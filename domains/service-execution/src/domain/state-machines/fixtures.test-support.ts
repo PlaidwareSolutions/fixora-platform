@@ -81,6 +81,7 @@ export const version = (
     workDescription: `Scope ${String(versionNumber)}`,
     authoredByTechnicianId: TECH_ID,
     createdAt: T0,
+    price: null,
     ...overrides,
   });
 

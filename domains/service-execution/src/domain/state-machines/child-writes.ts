@@ -26,6 +26,7 @@ import {
 } from '../errors/service-rule-errors.js';
 import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import { type ScopePrice, isScopePrice } from '../value-objects/price.js';
 import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
 import {
   type ServiceActor,
@@ -165,7 +166,10 @@ export function findingWriteOptions(
 /**
  * Decision D-8: a draft in `TECH_REVIEW` is based on the latest version (null for the first); a
  * proposal in `IN_PROGRESS` is based on the current authorised version. Anything else would branch
- * the history: `SERVICE_SCOPE_VERSION_STALE`. OD-W5-04: the input carries the work authorised only.
+ * the history: `SERVICE_SCOPE_VERSION_STALE`. FIX-SVC-006 D-4 (OD-W6-04 option A): the version
+ * carries the technician's price, or none (OD-SVC-006-02); once any version of the work order is
+ * priced, every later one must be (`PRICE_REQUIRED`), so a proposal never drops the price the
+ * homeowner approved. The price is immutable with the version: a changed price is a new version.
  */
 export function prepareScopeVersion(
   workOrder: WorkOrder,
@@ -173,6 +177,7 @@ export function prepareScopeVersion(
     readonly actor: ServiceActor;
     readonly basedOnScopeVersionId: string | null;
     readonly workDescription: string;
+    readonly price: ScopePrice | null;
     readonly scope: ScopeHistory;
   },
 ): ChildWrite<NewScopeVersion> {
@@ -182,6 +187,12 @@ export function prepareScopeVersion(
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
   requireChildWriteState(workOrder, 'scopeVersion');
   assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(
+    input.price === null || isScopePrice(input.price),
+    operation,
+    'price',
+    'a ScopePrice or null',
+  );
   const basedOn = supersedesOf(input.basedOnScopeVersionId, operation, 'basedOnScopeVersionId');
   const required =
     workOrder.state === 'TECH_REVIEW'
@@ -189,10 +200,14 @@ export function prepareScopeVersion(
       : authorisedScopeVersion(input.scope)?.id;
   if (required === undefined) throw precondition('NO_AUTHORISED_SCOPE');
   if (basedOn !== required) throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  if (input.price === null && input.scope.versions.some((v) => v.price !== null)) {
+    throw precondition('PRICE_REQUIRED');
+  }
   return childWrite(workOrder, {
     basedOnScopeVersionId: basedOn,
     workDescription: input.workDescription,
     authoredByTechnicianId: technicianId,
+    price: input.price,
   });
 }
 

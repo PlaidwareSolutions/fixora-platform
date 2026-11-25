@@ -1,3 +1,5 @@
+import type { MoneyWire } from '@fixora/money';
+
 /**
  * The registered Service Execution payloads, version 1 (FIX-SVC-004, plan sections 3 and 4). The
  * machine-readable contracts are `contracts/events/service-execution/*.v1.schema.json`;
@@ -46,6 +48,15 @@ export interface ScopeConfirmedPayloadV1 {
   readonly confirmed_at: string;
 }
 
+/**
+ * FIX-SVC-006 (founder round 18, correction W6-C4): version 2 is version 1 plus the total of the
+ * scope version's technician-confirmed price as the ADR-0018 M-7 wire object, `null` for a version
+ * recorded without a price; the total only, never the lines. Version 1 is no longer published.
+ */
+export interface ScopeConfirmedPayloadV2 extends ScopeConfirmedPayloadV1 {
+  readonly approved_total: MoneyWire | null;
+}
+
 export interface ScopeChangeRequestedPayloadV1 {
   readonly scope_change_id: string;
   readonly work_order_id: string;
@@ -66,6 +77,10 @@ interface ScopeChangeDecidedPayloadV1 {
 }
 export type ScopeChangeApprovedPayloadV1 = ScopeChangeDecidedPayloadV1;
 export type ScopeChangeRejectedPayloadV1 = ScopeChangeDecidedPayloadV1;
+/** FIX-SVC-006: version 1 plus the approved version's price total (see `ScopeConfirmedPayloadV2`). */
+export interface ScopeChangeApprovedPayloadV2 extends ScopeChangeDecidedPayloadV1 {
+  readonly approved_total: MoneyWire | null;
+}
 
 export interface WorkStartedPayloadV1 {
   readonly work_order_id: string;

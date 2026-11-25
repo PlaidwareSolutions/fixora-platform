@@ -1,3 +1,4 @@
+import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
@@ -21,7 +22,8 @@ import {
   toTechnicianFindingDto,
   toWorkOrderDto,
 } from '../../domain/aggregates/dto.js';
-import type { PendingScopeChange, WorkOrder } from '../../domain/aggregates/model.js';
+import type { PendingScopeChange, ScopeVersion, WorkOrder } from '../../domain/aggregates/model.js';
+import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import { findingWriteOptions, rejectedChange } from '../../domain/state-machines/child-writes.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
@@ -40,7 +42,8 @@ import {
 /**
  * The queries of specification section 8 and the A-3 list queries (FIX-SVC-002 plan section 4).
  * Each returns a purpose-built DTO, never a row: no assignment, technician, user or actor id, no
- * bucket or object key, no price (OD-W5-04). Authorization is the route's (property grant for the
+ * bucket or object key, and no amount but the technician-confirmed price of a scope version
+ * (FIX-SVC-006; OD-W6-04 option A). Authorization is the route's (property grant for the
  * homeowner, the assignee's contractor for the technician, a staff key for staff); the query
  * re-checks the technician's relation (an ACTIVE row that is the work order's technician, D-13).
  * The homeowner reads no technician finding and no evidence (OD-W5-10: a separate privacy decision).
@@ -182,8 +185,21 @@ export async function getServiceOutcome(
 }
 
 /**
+ * FIX-SVC-006 D-7: what the homeowner approves with a change: both prices and the signed change
+ * between their totals (`@fixora/money` `subtract`, exact), computed here, never by a client.
+ */
+function approvalPrices(base: ScopeVersion, proposed: ScopeVersion) {
+  const change = priceChange(base.price, proposed.price);
+  return {
+    base_price: base.price === null ? null : scopePriceToWire(base.price),
+    proposed_price: proposed.price === null ? null : scopePriceToWire(proposed.price),
+    price_change: change === null ? null : toWire(change),
+  };
+}
+
+/**
  * `GetCustomerApprovalStatus`: what the homeowner is asked to decide, with the version to send back
- * (invariant 4), or the latest decision. No amount (OD-W5-04).
+ * (invariant 4), or the latest decision, with the technician-confirmed prices (FIX-SVC-006).
  */
 export async function getCustomerApprovalStatus(
   runtime: ServiceRuntime,
@@ -194,27 +210,30 @@ export async function getCustomerApprovalStatus(
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const pending = pendingScopeChange(scope);
-  const describe = (id: string): string => {
+  const versionOf = (id: string): ScopeVersion => {
     const found = scope.versions.find((v) => v.id === id);
     if (found === undefined) throw new Error('a scope change names a version that is not loaded');
-    return found.workDescription;
+    return found;
+  };
+  const pendingView = (change: NonNullable<typeof pending>) => {
+    const base = versionOf(change.baseScopeVersionId);
+    const proposed = versionOf(change.proposedScopeVersionId);
+    return Object.freeze({
+      scope_change_id: change.id,
+      version: change.version,
+      requested_at: change.requestedAt.toISOString(),
+      base_scope_version_id: change.baseScopeVersionId,
+      base_work_description: base.workDescription,
+      proposed_scope_version_id: change.proposedScopeVersionId,
+      proposed_work_description: proposed.workDescription,
+      ...approvalPrices(base, proposed),
+    });
   };
   const decided = scope.changes.filter((c) => c.decidedAt !== null).at(-1);
   return Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
-    pending:
-      pending === undefined
-        ? null
-        : Object.freeze({
-            scope_change_id: pending.id,
-            version: pending.version,
-            requested_at: pending.requestedAt.toISOString(),
-            base_scope_version_id: pending.baseScopeVersionId,
-            base_work_description: describe(pending.baseScopeVersionId),
-            proposed_scope_version_id: pending.proposedScopeVersionId,
-            proposed_work_description: describe(pending.proposedScopeVersionId),
-          }),
+    pending: pending === undefined ? null : pendingView(pending),
     last_decision:
       decided?.decidedAt === undefined || decided.decidedAt === null
         ? null

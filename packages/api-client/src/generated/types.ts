@@ -1957,10 +1957,41 @@ export type TechnicianFindingRequest = {
   readonly supersedes_finding_id?: string | null;
 };
 
-/** The work authorised, in words (OD-W5-04: never an amount); the server computes which version it is based on. */
+/** An amount of money (ADR-0018 M-7): a whole number of the currency's minor units (cents for USD) and the ISO 4217 code; never a fraction. The server refuses a currency it does not support (MONEY_CURRENCY_UNSUPPORTED, read as a field error). */
+export type Money = {
+  readonly amount_minor: number;
+  readonly currency: string;
+};
+
+/** A signed difference of two amounts (ADR-0018 M-6, M-7), in minor units and the ISO 4217 code. */
+export type SignedMoney = {
+  readonly amount_minor: number;
+  readonly currency: string;
+};
+
+/** A positive amount of money (ADR-0018 M-6, M-7): at least one minor unit, a whole number of the currency's minor units and the ISO 4217 code. A price line and a price total are positive. */
+export type PositiveMoney = {
+  readonly amount_minor: number;
+  readonly currency: string;
+};
+
+/** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
+export type ScopePriceLine = {
+  readonly kind: "LABOR" | "MATERIALS";
+  readonly amount: PositiveMoney;
+};
+
+/** The technician-confirmed price of a scope version (FIX-SVC-006, OD-W6-04 option A): one or two lines of distinct kinds, each positive, all in one supported currency, and the total the technician saw, which must be their exact sum (never rounded). No fee, tax, minimum or default. */
+export type ScopePriceRequest = {
+  readonly lines: readonly ScopePriceLine[];
+  readonly total: PositiveMoney;
+};
+
+/** The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. */
 export type ScopeDescriptionRequest = {
   readonly expected_version: number;
   readonly work_description: string;
+  readonly price?: ScopePriceRequest;
 };
 
 /** A task performed under the current authorised scope version (invariant 3). */
@@ -2074,7 +2105,7 @@ export type TechnicianFindingResponse = {
   readonly recorded_at: string;
 };
 
-/** An immutable scope version (invariant 2): the work authorised, in words. No amount (OD-W5-04). */
+/** An immutable scope version (invariant 2): the work authorised, in words, and its technician-confirmed price (FIX-SVC-006), immutable with it. */
 export type ScopeVersionResponse = {
   readonly id: string;
   readonly work_order_id: string;
@@ -2082,6 +2113,10 @@ export type ScopeVersionResponse = {
   readonly based_on_scope_version_id: string | null;
   readonly work_description: string;
   readonly created_at: string;
+  readonly price: {
+    readonly total: PositiveMoney;
+    readonly lines: readonly ScopePriceLine[];
+  } | null;
 };
 
 /** A scope change: the base and proposed versions, its status and its version (sent back with a decision). */
@@ -2174,6 +2209,10 @@ export type CurrentScopeResponse = {
     readonly based_on_scope_version_id: string | null;
     readonly work_description: string;
     readonly created_at: string;
+    readonly price: {
+      readonly total: PositiveMoney;
+      readonly lines: readonly ScopePriceLine[];
+    } | null;
   } | null;
   readonly pending_change: {
     readonly id: string;
@@ -2224,7 +2263,7 @@ export type ServiceOutcomeViewResponse = {
   } | null;
 };
 
-/** What the homeowner is asked to decide, with the version to send back (invariant 4), or the latest decision. No amount (OD-W5-04). */
+/** What the homeowner is asked to decide, with the version to send back (invariant 4) and the technician-confirmed prices of both versions with the signed change between their totals (FIX-SVC-006), or the latest decision. */
 export type CustomerApprovalStatusResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
@@ -2236,6 +2275,18 @@ export type CustomerApprovalStatusResponse = {
     readonly base_work_description: string;
     readonly proposed_scope_version_id: string;
     readonly proposed_work_description: string;
+    readonly base_price: {
+      readonly total: PositiveMoney;
+      readonly lines: readonly ScopePriceLine[];
+    } | null;
+    readonly proposed_price: {
+      readonly total: PositiveMoney;
+      readonly lines: readonly ScopePriceLine[];
+    } | null;
+    readonly price_change: {
+      readonly amount_minor: number;
+      readonly currency: string;
+    } | null;
   } | null;
   readonly last_decision: {
     readonly scope_change_id: string;

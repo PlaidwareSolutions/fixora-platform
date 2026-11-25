@@ -56,6 +56,8 @@ operations:
     - GetCompletionEvidence
     - GetServiceOutcome
     - GetCustomerApprovalStatus
+    # Amendment 2026-11-25 (FIX-SVC-006 review m2): the cross-domain facade read Commerce calls
+    - GetApprovedScopeVersion
   # Section 16
   jobs:
     - CompletionEvidenceValidation

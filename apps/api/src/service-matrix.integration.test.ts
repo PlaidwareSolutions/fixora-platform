@@ -64,6 +64,29 @@ const KINDS: readonly Kind[] = [
   'staffTooOld',
 ];
 const HOUSEHOLD: readonly Kind[] = ['owner', 'coOwner', 'member'];
+/** FIX-SVC-006 D-7: the answers that carry a technician-confirmed price, and its closed keys. */
+const PRICED_OPERATIONS: ReadonlySet<string> = new Set([
+  'confirmScope',
+  'requestScopeChange',
+  'getCurrentScopeAsTechnician',
+  'getScopeHistoryAsTechnician',
+  'getCurrentScope',
+  'getScopeHistory',
+  'getCustomerApprovalStatus',
+]);
+const PRICE_KEYS: ReadonlySet<string> = new Set([
+  'price',
+  'amount',
+  'amount_minor',
+  'base_price',
+  'proposed_price',
+  'price_change',
+]);
+/** FIX-SVC-006: the price the scope cells send (ADR-0018 wire amounts). */
+const MATRIX_PRICE = {
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 9900, currency: 'USD' } }],
+  total: { amount_minor: 9900, currency: 'USD' },
+};
 
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 const hours = (n: number): string => new Date(Date.now() - n * 3_600_000).toISOString();
@@ -348,6 +371,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     if (target === 'TECH_REVIEW') return s;
     const confirmed = await step('confirmScope', '/scope/confirm', {
       work_description: 'Clear the line.',
+      price: MATRIX_PRICE,
     });
     s.scopeVersionId = (confirmed.data as { scope_version: { id: string } }).scope_version.id;
     if (target === 'ARRIVED') return s;
@@ -374,6 +398,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     }
     const requested = await step('requestScopeChange', '/scope-changes', {
       work_description: 'Clear the line and replace the trap.',
+      price: MATRIX_PRICE,
     });
     const change = (
       requested.data as {
@@ -515,7 +540,12 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       method: 'POST',
       stage: 'TECH_REVIEW',
       path: (s) => `${wo(s)}/scope/confirm`,
-      body: (s) => ({ expected_version: s.version, work_description: 'Clear the line.' }),
+      // FIX-SVC-006: the scope cells carry a technician-confirmed price (no route was added)
+      body: (s) => ({
+        expected_version: s.version,
+        work_description: 'Clear the line.',
+        price: MATRIX_PRICE,
+      }),
       allow: TECH,
     },
     {
@@ -535,7 +565,11 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       method: 'POST',
       stage: 'IN_PROGRESS',
       path: (s) => `${wo(s)}/scope-changes`,
-      body: (s) => ({ expected_version: s.version, work_description: 'And the trap.' }),
+      body: (s) => ({
+        expected_version: s.version,
+        work_description: 'And the trap.',
+        price: MATRIX_PRICE,
+      }),
       allow: { who: ['tech'], status: 201 },
     },
     {
@@ -1090,10 +1124,14 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
         }
       };
       walk(got.body);
-      const named = [...keys].filter((k) =>
-        /technician_id|assignment_id|user_id|requester|object_key|bucket|address|street|e-?mail|phone|price|amount/i.test(
-          k,
-        ),
+      // FIX-SVC-006 (OD-W6-04 option A lifts OD-W5-04 for technician-confirmed prices only): the
+      // closed price keys are allowed on the scope commands and reads, and nowhere else
+      const priced = PRICED_OPERATIONS.has(row.operationId);
+      const named = [...keys].filter(
+        (k) =>
+          /technician_id|assignment_id|user_id|requester|object_key|bucket|address|street|e-?mail|phone|price|amount/i.test(
+            k,
+          ) && !(priced && PRICE_KEYS.has(k)),
       );
       if (named.length > 0) leaks.push(`${row.operationId} (${kind}) names ${named.join(', ')}`);
     }
