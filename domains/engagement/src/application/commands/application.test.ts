@@ -66,20 +66,22 @@ describe('the fact builder (D-5): known answers map, everything else is unknown,
   });
 
   test.each([
-    [{ consent: 'GRANTED', preference: 'ENABLED' }, true, true],
-    [{ consent: 'NOT_GRANTED', preference: 'DISABLED' }, false, false],
-    [{ consent: 'UNDECIDED', preference: 'NOT_SET' }, null, null],
-    [{ consent: 'granted', preference: 'enabled' }, null, null],
-    [{ consent: 'toString', preference: '__proto__' }, null, null],
-    [null, null, null],
-    ['GRANTED', null, null],
-  ])('%j -> granted %s, enabled %s', async (answer, granted, enabled) => {
+    [{ consent: 'GRANTED', preference: 'ENABLED' }, true, 'RECORDED_CONSENT', true],
+    [{ consent: 'NOT_REQUIRED', preference: 'ENABLED' }, true, 'NOT_REQUIRED', true],
+    [{ consent: 'NOT_GRANTED', preference: 'DISABLED' }, false, null, false],
+    [{ consent: 'UNDECIDED', preference: 'NOT_SET' }, null, null, null],
+    [{ consent: 'granted', preference: 'enabled' }, null, null, null],
+    [{ consent: 'toString', preference: '__proto__' }, null, null, null],
+    [null, null, null, null],
+    ['GRANTED', null, null, null],
+  ])('%j -> granted %s, basis %s, enabled %s', async (answer, granted, basis, enabled) => {
     const facts = await readContactFacts(port(answer), n, 'service_updates');
     expect(facts.consent).toEqual({
       source: 'CUSTOMER_IDENTITY',
       userId: RECIPIENT,
       channel: 'IN_APP',
       granted,
+      basis,
     });
     expect(facts.preference).toEqual({
       source: 'CUSTOMER_IDENTITY',

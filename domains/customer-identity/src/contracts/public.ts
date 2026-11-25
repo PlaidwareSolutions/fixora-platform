@@ -75,7 +75,7 @@ export interface OrganizationMembershipsView {
 }
 
 /**
- * `GetContactFacts` (FIX-ENG-002 D-5): consent `GRANTED`, `NOT_GRANTED` or `UNDECIDED` (counsel has
+ * `GetContactFacts` (FIX-ENG-002 D-5): consent `GRANTED` (a recorded consent), `NOT_REQUIRED` (the in-app basis, OD-ENG-002-01: no consent is claimed), `NOT_GRANTED` or `UNDECIDED` (counsel has
  * not answered for the channel, OD-W7-12); preference `ENABLED`, `DISABLED` or `NOT_SET`.
  */
 export interface ContactFactsView {

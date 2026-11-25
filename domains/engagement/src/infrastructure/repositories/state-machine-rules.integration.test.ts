@@ -47,6 +47,7 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
       userId: n.recipientUserId,
       channel: n.channel,
       granted: true,
+      basis: 'NOT_REQUIRED',
     },
     preference: {
       source: 'CUSTOMER_IDENTITY',

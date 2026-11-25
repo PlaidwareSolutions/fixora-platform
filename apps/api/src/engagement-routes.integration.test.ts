@@ -90,6 +90,13 @@ describe('FIX-ENG-002: the Engagement routes with the real Authorizer and the re
   const deliver = (notificationId: string) =>
     run(() => app().deliverInApp({ actor: SYSTEM, operationId: randomUUID(), notificationId }));
 
+  /** Revokes the homeowner role every registration assigns (OD-ID-002-03): a person who cannot read notices. */
+  const dropHomeownerRole = (userId: string) =>
+    world.sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND role_id = (SELECT id FROM identity.roles WHERE key = 'homeowner')",
+      [userId],
+    );
+
   /** The person switches the in-app service notices on, through Customer & Identity's own route. */
   async function optIn(who: { principal: Principal }): Promise<void> {
     const set = await call(
@@ -175,10 +182,16 @@ describe('FIX-ENG-002: the Engagement routes with the real Authorizer and the re
     const foreign = answer(await mark(stranger.principal, delivered));
     const unknown = answer(await mark(stranger.principal, randomUUID()));
     const notYet = answer(await mark(homeowner.principal, queued));
+    // review m7: a caller without notification.mark-read (a technician only) answers the same
+    const company = await world.company();
+    const technicianOnly = await world.member(company.id, 'technician');
+    await dropHomeownerRole(technicianOnly.userId);
+    const noKey = answer(await mark(technicianOnly.principal, delivered));
     expect(foreign.status).toBe(403);
     expect((foreign.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
     expect(unknown).toEqual(foreign);
     expect(notYet).toEqual(foreign);
+    expect(noKey).toEqual(foreign);
     // the list's cursor: another person's notice and an unknown id answer alike
     const foreignCursor = await call(
       'listNotifications',
@@ -214,6 +227,22 @@ describe('FIX-ENG-002: the Engagement routes with the real Authorizer and the re
     );
     expect(status.status).toBe(200);
     expect(status.data).toMatchObject({ state: 'QUEUED', attempts: [], awaiting: null });
+  });
+
+  test('review m4: an ACTIVE account without the role that reads notices, topic switched on, gets nothing delivered', async () => {
+    const reader = await activeUser(a());
+    await optIn(reader);
+    await dropHomeownerRole(reader.userId);
+    const id = await queuedFor(reader.userId);
+    const sent = await deliver(id);
+    expect([sent.outcome, sent.data.withheld_reason]).toEqual(['withheld', 'CONSENT_NOT_GRANTED']);
+    const status = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${id}/delivery-status`,
+      staff.principal,
+    );
+    expect(status.data).toMatchObject({ state: 'QUEUED', attempts: [] });
   });
 
   test('AC-2: the consent port failing or timing out sends nothing', async () => {

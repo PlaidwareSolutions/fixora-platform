@@ -84,6 +84,7 @@ export function consent(overrides: Partial<ConsentFact> = {}): ConsentFact {
     userId: RECIPIENT,
     channel: 'IN_APP',
     granted: true,
+    basis: 'RECORDED_CONSENT',
     ...overrides,
   });
 }

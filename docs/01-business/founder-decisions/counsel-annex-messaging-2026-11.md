@@ -26,6 +26,7 @@
 2. Does the answer change if a message also mentions Fixora's other services, or invites the homeowner to give feedback?
 3. May Fixora send these to a household member who did not book the job but shares the property?
 4. Fixora's architecture distinguishes "essential" from "non-essential" delivery and rechecks consent and preferences before non-essential ones. Which of the messages above may be sent regardless of a preference setting while a job is open?
+5. Fixora shows these notices in the app to an active account holder who has switched the topic on, with no separate consent record. Is that sufficient, or is a recorded consent needed?
 
 **What Fixora does today.** In-app notices only; nothing is emailed to a real person.
 

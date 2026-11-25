@@ -75,13 +75,14 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
       return Promise.resolve();
     },
   });
+  const logs = createMemorySink();
   let app: EngagementApplication | undefined;
   const a = (): EngagementApplication => {
     app ??= composeEngagementApplication({
       database: db(),
       logger: createLogger({
         identity: { service_name: 'fixora-api', service_version: 't', environment: 'development' },
-        sink: createMemorySink(),
+        sink: logs,
       }),
       contactFacts: {
         contactFacts(request) {
@@ -91,7 +92,8 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
           if (answer === 'malformed') {
             return Promise.resolve({ consent: 'MAYBE', preference: 42 } as never);
           }
-          return Promise.resolve(answer ?? { consent: 'GRANTED', preference: 'ENABLED' });
+          // the production in-app answer: no consent is required or claimed (OD-ENG-002-01)
+          return Promise.resolve(answer ?? { consent: 'NOT_REQUIRED', preference: 'ENABLED' });
         },
       },
       transitions: sink,
@@ -222,6 +224,42 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
     ]);
     expect(JSON.stringify(audits)).not.toContain(recipient);
     expect(JSON.stringify(audits)).not.toContain(BODY_NEEDLE);
+    // review m1: the send records WHY it was permitted, never a consent nobody gave
+    expect(
+      audits.find((row) => row.action === 'engagement.notification.sent')?.after,
+    ).toMatchObject({
+      consent_basis: 'NOT_REQUIRED',
+    });
+    expect(records.find((r) => r.aggregateId === id && r.to === 'SENT')?.consentBasis).toBe(
+      'NOT_REQUIRED',
+    );
+  });
+
+  test('a recorded consent is carried as such; a withheld send is audited once per notice and reason, however often it is retried', async () => {
+    const consenting = newId();
+    answers.set(consenting, { consent: 'GRANTED', preference: 'ENABLED' });
+    const ok = await createQueued(consenting);
+    await deliver({ actor: SYSTEM, operationId: newId(), notificationId: ok.id });
+    expect(records.find((r) => r.aggregateId === ok.id && r.to === 'SENT')?.consentBasis).toBe(
+      'RECORDED_CONSENT',
+    );
+    const quiet = newId();
+    answers.set(quiet, { consent: 'NOT_REQUIRED', preference: 'NOT_SET' });
+    const { id } = await createQueued(quiet);
+    for (let i = 0; i < 3; i += 1) {
+      const sent = await deliver({ actor: SYSTEM, operationId: newId(), notificationId: id });
+      expect(sent.outcome).toBe('withheld');
+    }
+    const withheld = (await auditRows(id)).filter(
+      (row) => row.action === 'engagement.notification.withheld',
+    );
+    expect(withheld).toHaveLength(1);
+    // another reason is its own row
+    answers.set(quiet, { consent: 'NOT_GRANTED', preference: 'ENABLED' });
+    await deliver({ actor: SYSTEM, operationId: newId(), notificationId: id });
+    expect(
+      (await auditRows(id)).filter((row) => row.action === 'engagement.notification.withheld'),
+    ).toHaveLength(2);
   });
 
   test.each([
@@ -336,6 +374,17 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
         'engagement.notification.created',
         'engagement.notification.queued',
       ]);
+      // review m9: one closed line, the cause kept on the error, no person in the log
+      const line = logs.records
+        .filter((x) => x.message === 'engagement contact facts unavailable')
+        .at(-1);
+      expect(line).toMatchObject({
+        operation: 'SendMessage',
+        aggregate_id: id,
+        error_class: 'Error',
+      });
+      expect(JSON.stringify(line)).not.toContain(recipient);
+      expect((refused.cause as Error).message).toBe(failure.message);
     }
   });
 
@@ -470,14 +519,51 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
       }),
     );
     expect(second.data.template_version.version_number).toBe(2);
+    // review m3: once the template exists expected_version is required
+    const unversioned = await appRejection(
+      uow((tx) =>
+        a().commands.createTemplateVersion(tx, {
+          actor: STAFF,
+          operationId: newId(),
+          templateKey: 'WORK_COMPLETED',
+          channel: 'IN_APP',
+          body: 'Third.',
+        }),
+      ),
+    );
+    expect(unversioned.details).toEqual({ fields: ['expected_version'] });
+    // two appends at one version: exactly one wins
+    const racing = await Promise.allSettled(
+      ['Race A.', 'Race B.'].map((body) =>
+        uow((tx) =>
+          a().commands.createTemplateVersion(tx, {
+            actor: STAFF,
+            operationId: newId(),
+            templateKey: 'WORK_COMPLETED',
+            channel: 'IN_APP',
+            body,
+            expectedVersion: second.data.version,
+          }),
+        ),
+      ),
+    );
+    expect(racing.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    const lost = racing.find((x) => x.status === 'rejected');
+    expect(lost?.reason).toMatchObject({
+      code: 'VERSION_CONFLICT',
+    });
     const audit = (await auditRows(first.aggregateId)).map((row) => JSON.stringify(row));
     expect(audit.join()).not.toMatch(/Your job is complete|Second\./);
   });
 
   test('invariant 4: a notice renders the version it was created with, after a newer one is appended', async () => {
     const { id, recipient } = await createQueued();
+    const current = await uow((tx) =>
+      templateRepository.findTemplate(tx, 'DIAGNOSTIC_RESULT_READY', 'IN_APP'),
+    );
     await uow((tx) =>
       a().commands.createTemplateVersion(tx, {
+        expectedVersion: current?.version ?? 1,
         actor: STAFF,
         operationId: newId(),
         templateKey: 'DIAGNOSTIC_RESULT_READY',

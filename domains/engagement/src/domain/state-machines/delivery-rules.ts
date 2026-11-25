@@ -65,7 +65,17 @@ export interface ConsentFact {
   readonly userId: string;
   readonly channel: DeliveryChannel;
   readonly granted: boolean | null;
+  /**
+   * FIX-ENG-002 review m1 (OD-ENG-002-01): WHY delivery is permitted, present exactly when `granted`
+   * is true. `RECORDED_CONSENT`: a consent the person gave; `NOT_REQUIRED`: Customer & Identity
+   * answered that no consent record is required (the in-app basis). Carried into the send's
+   * transition record, so no event or audit row ever claims a consent nobody gave.
+   */
+  readonly basis: ConsentBasis | null;
 }
+
+export const CONSENT_BASES = Object.freeze(['RECORDED_CONSENT', 'NOT_REQUIRED'] as const);
+export type ConsentBasis = (typeof CONSENT_BASES)[number];
 
 /**
  * The recipient's current communication preference for the notice's topic, read live from Customer
@@ -172,6 +182,18 @@ export function deliveryEligibility(
     'null (no quiet-hours shape is decided, OD-W7-10)',
   );
   assertOwnFact(f.consent, notification, operation, 'facts.consent', 'granted');
+  if (f.consent !== null) {
+    const c = f.consent as Record<string, unknown>;
+    // review m1: a basis exactly when delivery is permitted, and only a known one
+    assertThat(
+      c.granted === true
+        ? (CONSENT_BASES as readonly unknown[]).includes(c.basis)
+        : c.basis === null,
+      operation,
+      'facts.consent.basis',
+      'RECORDED_CONSENT or NOT_REQUIRED when granted, null otherwise',
+    );
+  }
   assertOwnFact(f.preference, notification, operation, 'facts.preference', 'enabled');
   if (f.preference !== null) {
     const topic = (f.preference as Record<string, unknown>).topic;

@@ -245,9 +245,14 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     const user = await userAt(h(), 'ACTIVE');
     const facts = (userId: string, channel: string, topic: string) =>
       facade.getContactFacts(userId, { channel, topic });
+    // OD-ENG-002-01 (review m1): the in-app basis is NOT_REQUIRED, never a GRANTED consent nobody gave
     expect(await facts(user.userId, 'in_app', 'service_updates')).toMatchObject({
-      consent: 'GRANTED',
+      consent: 'NOT_REQUIRED',
       preference: 'NOT_SET',
+    });
+    // review m2: only a topic of the vocabulary that is not marketing has the in-app basis
+    expect(await facts(user.userId, 'in_app', 'promotions')).toMatchObject({
+      consent: 'UNDECIDED',
     });
     const set = (topic: string, enabled: boolean) =>
       h().run((tx) =>
@@ -263,7 +268,7 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     valueOf(await set('account_notices', false));
     expect(codeOf(await set('promotions', true))).toBe('IDENTITY_REQUEST_INVALID');
     expect(await facts(user.userId, 'in_app', 'service_updates')).toMatchObject({
-      consent: 'GRANTED',
+      consent: 'NOT_REQUIRED',
       preference: 'ENABLED',
     });
     expect(await facts(user.userId, 'in_app', 'account_notices')).toMatchObject({
@@ -290,6 +295,16 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
         consent: 'NOT_GRANTED',
       });
     }
+    // review m4: an ACTIVE account that cannot read notifications (no homeowner role) is never told
+    const noReader = await userAt(h(), 'ACTIVE');
+    await db().transaction((tx) =>
+      tx.query('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
+        noReader.userId,
+      ]),
+    );
+    expect(await facts(noReader.userId, 'in_app', 'service_updates')).toMatchObject({
+      consent: 'UNDECIDED',
+    });
     expect(
       await facts('00000000-0000-4000-8000-0000000000aa', 'in_app', 'service_updates'),
     ).toEqual({

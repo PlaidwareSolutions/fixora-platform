@@ -39,7 +39,10 @@ export interface TemplateVersionInput {
   readonly channel: unknown;
   readonly subject?: unknown;
   readonly body: unknown;
-  /** The template's `version`, when the template exists (FIX-API-004); compared when given. */
+  /**
+   * The template's `version` (FIX-API-004): required once the template exists (review m3), absent
+   * only for the first version of a template.
+   */
   readonly expectedVersion?: number;
 }
 
@@ -65,9 +68,13 @@ export function createTemplateVersionCommand(
     if (invalid.length > 0 || !isDeliveryChannel(input.channel)) throw requestInvalid(invalid);
     const templateKey = input.templateKey as string;
     const channel = input.channel;
+    const existing = await runtime.templates.findTemplate(tx, templateKey, channel);
+    // review m3: once the template exists, a new version names the version the author read
+    if (existing !== undefined && input.expectedVersion === undefined) {
+      throw requestInvalid(['expected_version']);
+    }
     const template =
-      (await runtime.templates.findTemplate(tx, templateKey, channel)) ??
-      (await runtime.templates.createTemplate(tx, { templateKey, channel }));
+      existing ?? (await runtime.templates.createTemplate(tx, { templateKey, channel }));
     const aggregate = { type: 'MessageTemplate' as const, id: template.id };
     if (!(await claimOperation(runtime, tx, aggregate, input.operationId, name))) {
       const versions = await runtime.templates.listTemplateVersions(tx, template.id);

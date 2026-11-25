@@ -240,6 +240,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 **Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): option A.**
 
+**Note 2026-11-25 (FIX-ENG-002 review).** The clause "not switch-off-able while a job is open" of option A is carved out to **OD-ENG-002-02** and is not enforced: it decides which notices are essential, which is counsel's open M-1 question 4. The rest of option A (the six homeowner in-app notices, the topics `service_updates` and `account_notices`) is built by FIX-ENG-002.
+
 - **Question.** Which events become which notices, for whom, critical or not, and which may a person turn off? Which topic keys does Customer & Identity accept (today only `marketing`)?
 - **Why.** Engagement's consumed-event list and the app specifications disagree (outline A-1); IDN2-F2 waits for this.
 - **Blocks.** FIX-ENG-002 (planned for build), FIX-ENG-004, FIX-HO-017, FIX-VS-010.
@@ -354,12 +356,14 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-ENG-002-01 What consent covers a transactional in-app notice (lead, with counsel's OD-W7-12 answer; raised by the FIX-ENG-002 plan)
 
+**Lead-adopted 2026-11-25 (engineering lead, FIX-ENG-002 review; not a founder or counsel decision): the placeholder below. Counsel is asked in the messaging annex, M-1 item 5 (`docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`).**
+
 - **Question.** Engagement invariant 2 rechecks consent before every delivery, and FIX-ENG-003's rule needs a granted consent. None of FD-14's five consent types covers transactional messaging (OD-W7-12 question (v) asks counsel whether a sixth is needed). On what basis may a person be told something inside the app?
 - **Why.** If the answer is "unknown", nothing could ever reach the inbox, although the requirement expects in-app delivery ("nothing external is sent") and OD-W7-12's placeholder reads "in-app only for real people".
 - **Blocks.** Nothing (FIX-ENG-002 ships on the placeholder); counsel's answer may change it before real users.
 - **Options.** (A) The placeholder: an `ACTIVE` account is the basis for in-app transactional notices; every external channel stays undecided, so refused. (B) A recorded consent of a new type (needs counsel and an FD-14 amendment). (C) No in-app delivery until counsel answers.
 - **Engineering recommendation.** A for the alpha; B if counsel asks for a record.
-- **Placeholder until decided.** A, decided by Customer & Identity's `GetContactFacts` (its amendment of 2026-11-25): `in_app` with a transactional topic is `GRANTED` only for an `ACTIVE` account; `email` and any other channel are `UNDECIDED`, which Engagement refuses. A person must also switch the topic on: no preference stored is off.
+- **Placeholder until decided (lead-adopted wording).** In-app notices about the person's own job or account are shown to an ACTIVE account holder who has switched the topic on; no consent record is required or claimed (FD-14 has none for transactional messages). Every external channel stays UNDECIDED (refused). Counsel may require a recorded consent (option B). As built: Customer & Identity's `GetContactFacts` answers `NOT_REQUIRED` (never `GRANTED`) for a transactional topic on `in_app` when the account is `ACTIVE` and holds the permission to read notifications; Engagement records that basis on the fact, so no event or audit row ever claims a consent; anything else is `UNDECIDED` or `NOT_GRANTED`.
 
 ### OD-ENG-002-02 "Not switch-off-able while a job is open" (lead with counsel; raised by the FIX-ENG-002 plan)
 
@@ -368,7 +372,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing.
 - **Options.** (A) Not enforced: every topic can be switched off. (B) Enforced for `service_updates` while a job is open, once counsel defines essential. (C) An essential notice bypasses the preference instead (the recheck's "non-essential" wording).
 - **Engineering recommendation.** A until counsel answers OD-W7-12; then B or C with it.
-- **Placeholder until decided (fails closed).** A: every topic may be switched off (less contact, never more).
+- **Placeholder until decided (fails closed).** A: every topic may be switched off (less contact, never more). Counsel's open M-1 question 4 covers it.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

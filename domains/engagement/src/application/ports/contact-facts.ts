@@ -16,8 +16,9 @@ export interface ContactFactsRequest {
 }
 
 /**
- * Customer & Identity's answer, as its query `GetContactFacts` gives it: consent `GRANTED`,
- * `NOT_GRANTED` or `UNDECIDED` (counsel has not answered for that channel, OD-W7-12); preference
+ * Customer & Identity's answer, as its query `GetContactFacts` gives it: consent `GRANTED` (a recorded
+ * consent), `NOT_REQUIRED` (the in-app basis of OD-ENG-002-01: no consent record is required or
+ * claimed), `NOT_GRANTED` or `UNDECIDED` (counsel has not answered for that channel, OD-W7-12); preference
  * `ENABLED`, `DISABLED` or `NOT_SET`. Any other value is read as unknown, which refuses.
  */
 export interface ContactFactsAnswer {

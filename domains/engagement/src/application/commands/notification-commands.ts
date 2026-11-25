@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
@@ -212,6 +214,12 @@ async function auditMove(
   });
 }
 
+/** A uuid-shaped id derived from the notice and the refusal reason (the withheld-row dedupe key). */
+function withheldMarker(notificationId: string, reason: string): string {
+  const h = createHash('sha256').update(`withheld:${notificationId}:${reason}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 // SendMessage: the first send (plan D-6; the FIX-ENG-003 hand-off) --------------------------------
 
 /**
@@ -225,7 +233,10 @@ async function deliveryFactsOf(
   n: Notification,
   topic: string,
 ): Promise<DeliveryFacts> {
-  const { consent, preference } = await readContactFacts(runtime.contactFacts, n, topic);
+  const { consent, preference } = await readContactFacts(runtime.contactFacts, n, topic, {
+    logger: runtime.logger,
+    operation: 'SendMessage',
+  });
   const suppressions = await runtime.suppressions.listSuppressions(tx, n.recipientUserId);
   let quietHours;
   try {
@@ -262,9 +273,20 @@ export function sendMessageCommand(
     // notice QUEUED (OD-ENG-003-01) and records why
     const eligibility = deliveryEligibility(n, facts, operation);
     if (!eligibility.eligible) {
-      await auditMove(runtime, tx, actor, 'engagement.notification.withheld', n, n, {
-        reason: eligibility.reason,
-      });
+      // review hand-off: one withheld row per notice and reason, however often the send is retried
+      // (a deterministic operation id in the idempotency table; bounded by its 30-day retention)
+      const marker = withheldMarker(n.id, eligibility.reason);
+      const first = await runtime.operations.recordOperation(
+        tx,
+        { type: 'Notification', id: n.id },
+        marker,
+        'SendMessageWithheld',
+      );
+      if (first.recorded) {
+        await auditMove(runtime, tx, actor, 'engagement.notification.withheld', n, n, {
+          reason: eligibility.reason,
+        });
+      }
       return resultOf('withheld', n, { withheld_reason: eligibility.reason });
     }
     const templateVersion = await runtime.templates.loadTemplateVersion(tx, n.templateVersionId);
@@ -286,6 +308,8 @@ export function sendMessageCommand(
     await handOver(runtime, tx, name, [transition], actor);
     await auditMove(runtime, tx, actor, 'engagement.notification.sent', n, saved, {
       channel: saved.channel,
+      // review m1: why delivery was permitted; never a claimed consent
+      consent_basis: transition.consentBasis ?? null,
     });
     return resultOf('changed', saved, { delivery_attempt_id: deliveryAttempt.id });
   });

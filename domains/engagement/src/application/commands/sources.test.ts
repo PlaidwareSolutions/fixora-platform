@@ -22,6 +22,9 @@ const specifiers = (code: string): string[] =>
 /** The fact builder may import exactly these. */
 const FACT_BUILDER_IMPORTS = [
   '@fixora/platform-errors',
+  // review m9: the type of the logger it writes one closed line to on a port failure
+  '@fixora/platform-observability',
+  '../../domain/value-objects/log-context.js',
   '../../domain/aggregates/model.js',
   '../../domain/errors/engagement-application-errors.js',
   '../../domain/state-machines/delivery-rules.js',

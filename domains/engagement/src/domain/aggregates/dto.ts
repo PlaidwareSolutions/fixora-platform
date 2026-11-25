@@ -14,7 +14,7 @@ import type {
  * The purpose-built DTOs of the Engagement application layer (FIX-ENG-002 plan section 4). No DTO
  * carries a recipient id, a provider reference, a source event id or an address; the inbox item
  * carries the Fixora-authored wording of its own template version (no variable, D-4). Each has a
- * key-allowlist test (`application/queries/dto.test.ts`).
+ * key-allowlist test (`application/commands/application.test.ts`).
  */
 
 export interface NotificationDto {

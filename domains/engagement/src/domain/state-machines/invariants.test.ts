@@ -101,11 +101,35 @@ describe('invariant 2: the recheck before delivery; no notice is essential (OD-W
   });
 
   test('consent that is not granted, unknown or missing refuses', () => {
-    for (const fact of [consent({ granted: false }), consent({ granted: null }), null]) {
+    for (const fact of [
+      consent({ granted: false, basis: null }),
+      consent({ granted: null, basis: null }),
+      null,
+    ]) {
       expect(eligibility(eligibleFacts({ consent: fact }))).toEqual({
         eligible: false,
         reason: 'CONSENT_NOT_GRANTED',
       });
+    }
+  });
+
+  test('FIX-ENG-002 review m1: a basis exactly when granted; the send records it and never claims a consent', () => {
+    expect(() => eligibility(eligibleFacts({ consent: consent({ basis: null }) }))).toThrow(
+      TypeError,
+    );
+    expect(() =>
+      eligibility(eligibleFacts({ consent: consent({ granted: false, basis: 'NOT_REQUIRED' }) })),
+    ).toThrow(TypeError);
+    expect(() =>
+      eligibility(eligibleFacts({ consent: consent({ basis: 'IMPLIED' as never }) })),
+    ).toThrow(TypeError);
+    for (const basis of ['RECORDED_CONSENT', 'NOT_REQUIRED'] as const) {
+      const sent = dispatchNotification(notification('QUEUED'), {
+        templateVersion: templateVersion(),
+        attempts: attempts(null),
+        facts: eligibleFacts({ consent: consent({ basis }) }),
+      });
+      expect(sent.transition.consentBasis).toBe(basis);
     }
   });
 

@@ -1,8 +1,14 @@
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import type { Logger } from '@fixora/platform-observability';
 
 import type { Notification } from '../../domain/aggregates/model.js';
 import { ENGAGEMENT_PORT_UNAVAILABLE } from '../../domain/errors/engagement-application-errors.js';
-import type { ConsentFact, PreferenceFact } from '../../domain/state-machines/delivery-rules.js';
+import type {
+  ConsentBasis,
+  ConsentFact,
+  PreferenceFact,
+} from '../../domain/state-machines/delivery-rules.js';
+import { engagementLogContext } from '../../domain/value-objects/log-context.js';
 import type { ContactFactsPort } from '../ports/contact-facts.js';
 
 /**
@@ -19,24 +25,39 @@ export interface ContactFacts {
   readonly preference: PreferenceFact;
 }
 
-const CONSENT: Readonly<Record<string, boolean>> = Object.freeze({
-  GRANTED: true,
-  NOT_GRANTED: false,
+/**
+ * Customer & Identity's consent answer (review m1): `GRANTED` is a recorded consent; `NOT_REQUIRED`
+ * is the in-app basis of OD-ENG-002-01 (no consent record is required or claimed); `NOT_GRANTED`
+ * refuses; anything else is unknown, which refuses.
+ */
+const CONSENT: Readonly<
+  Record<string, { readonly granted: boolean; readonly basis: ConsentBasis | null }>
+> = Object.freeze({
+  GRANTED: Object.freeze({ granted: true, basis: 'RECORDED_CONSENT' as const }),
+  NOT_REQUIRED: Object.freeze({ granted: true, basis: 'NOT_REQUIRED' as const }),
+  NOT_GRANTED: Object.freeze({ granted: false, basis: null }),
 });
 const PREFERENCE: Readonly<Record<string, boolean>> = Object.freeze({
   ENABLED: true,
   DISABLED: false,
 });
 
-/** `true` / `false` for a known answer; anything else (`UNDECIDED`, `NOT_SET`, garbage) is unknown. */
-function known(table: Readonly<Record<string, boolean>>, value: unknown): boolean | null {
+/** The entry of a known answer; anything else (`UNDECIDED`, `NOT_SET`, garbage) is unknown. */
+function known<T>(table: Readonly<Record<string, T>>, value: unknown): T | null {
   return typeof value === 'string' && Object.hasOwn(table, value) ? (table[value] ?? null) : null;
+}
+
+/** Where a port failure is logged (review m9): closed context only, never a person or wording. */
+export interface FactsLog {
+  readonly logger: Pick<Logger, 'warn'>;
+  readonly operation: string;
 }
 
 export async function readContactFacts(
   port: ContactFactsPort | undefined,
   notification: Notification,
   topic: string,
+  log?: FactsLog,
 ): Promise<ContactFacts> {
   if (port === undefined) throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE);
   let answer: unknown;
@@ -46,9 +67,23 @@ export async function readContactFacts(
       channel: notification.channel,
       topic,
     });
-  } catch {
-    // a failed read and the decision pool's bounded acquire wait both land here: nothing is sent
-    throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE);
+  } catch (error) {
+    // a failed read and the decision pool's bounded acquire wait both land here: nothing is sent;
+    // one line with closed context, the cause kept on the thrown error for server-side diagnosis
+    try {
+      log?.logger.warn('engagement contact facts unavailable', {
+        operation: log.operation,
+        error_class: isAppError(error)
+          ? error.code
+          : error instanceof Error
+            ? error.name
+            : 'unknown',
+        ...engagementLogContext('Notification', notification.id),
+      });
+    } catch {
+      // logging never changes the answer
+    }
+    throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE, { cause: error });
   }
   const record =
     typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
@@ -57,7 +92,8 @@ export async function readContactFacts(
       source: 'CUSTOMER_IDENTITY' as const,
       userId: notification.recipientUserId,
       channel: notification.channel,
-      granted: known(CONSENT, record.consent),
+      granted: known(CONSENT, record.consent)?.granted ?? null,
+      basis: known(CONSENT, record.consent)?.basis ?? null,
     }),
     preference: Object.freeze({
       source: 'CUSTOMER_IDENTITY' as const,

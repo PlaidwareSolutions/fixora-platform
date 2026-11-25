@@ -1005,7 +1005,7 @@
       "put": {
         "operationId": "updateCommunicationPreference",
         "summary": "Set one communication preference",
-        "description": "UpdateCommunicationPreference: sets enabled for one channel and topic. The topic is marketing only until the Engagement requirement declares the vocabulary (D11); enabling marketing needs marketing consent. Not version-checked (reading R-1). Permission communication-preference.update.",
+        "description": "UpdateCommunicationPreference: sets enabled for one channel and topic. The topic is one of marketing, service_updates and account_notices (D11; the vocabulary of FIX-ENG-002, closing IDN2-F2); enabling marketing needs marketing consent; the transactional topics service_updates and account_notices need no marketing consent. Not version-checked (reading R-1). Permission communication-preference.update.",
         "security": [
           {
             "bearerAuth": []
@@ -1025,7 +1025,7 @@
             "name": "topic",
             "in": "path",
             "required": true,
-            "description": "The topic: marketing.",
+            "description": "The topic: marketing, service_updates or account_notices (the two transactional topics need no marketing consent).",
             "schema": {
               "type": "string"
             }
@@ -23042,7 +23042,7 @@
       "post": {
         "operationId": "createMessageTemplateVersion",
         "summary": "Create a message template version (staff)",
-        "description": "CreateTemplateVersion (Engagement specification section 7; invariant 4): appends an immutable version of the catalogue template of a notification type on a channel (OD-W7-18 option A: the six homeowner in-app notices), creating the template on its first version. The wording is Fixora-authored and rendered verbatim; which wording may reach real people is counsel's (OD-W7-13). expected_version, when given, is compared with the template's version. Permission message-template.version.create; a staff power action (a sign-in within 15 minutes).",
+        "description": "CreateTemplateVersion (Engagement specification section 7; invariant 4): appends an immutable version of the catalogue template of a notification type on a channel (OD-W7-18 option A: the six homeowner in-app notices), creating the template on its first version. The wording is Fixora-authored and rendered verbatim; which wording may reach real people is counsel's (OD-W7-13). expected_version is required once the template exists (the template's version as last read; a stale one is refused 409) and absent only for its first version. Permission message-template.version.create; a staff power action (a sign-in within 15 minutes).",
         "security": [
           {
             "bearerAuth": []
