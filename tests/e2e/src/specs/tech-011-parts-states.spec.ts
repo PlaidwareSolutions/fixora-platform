@@ -1,0 +1,437 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-TECH-011: the states of the parts screen that the real server cannot be driven to on demand (a
+ * lost response, each refusal, an outage on a background re-read, the device offline, a 4000-code-
+ * point unbroken text at 360 px). Every one runs against a MOCKED API origin, and every 2xx body
+ * served is held to the published contract by the E2E control server (`checkMockedAnswer`; the spec
+ * fails on any violation). The journey itself (a part recorded and corrected on the screen, the
+ * closed state before work starts, a stranger) runs UNMOCKED in `tech-011-parts.spec.ts`.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.part-intents.v1';
+const WORDS = 'Shut-off valve, quarter turn';
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string, details: Record<string, unknown> = {}) => ({
+  error: { code, message: 'x', retryable: false, details },
+});
+
+const part = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  work_order_id: WORK_ORDER,
+  work_task_id: null,
+  description: 'P-trap',
+  manufacturer: null,
+  model_number: null,
+  serial_number: null,
+  quantity: 1,
+  installed_at: '2030-01-05T15:00:00Z',
+  supersedes_installed_part_id: null,
+  ...extra,
+});
+const partsBody = (extra: Record<string, unknown> = {}) => ({
+  data: {
+    work_order_id: WORK_ORDER,
+    parts: [],
+    work_order_version: 5,
+    can_record_part: true,
+    correctable_part_ids: [],
+    ...extra,
+  },
+});
+const workOrder = (v: number, state = 'IN_PROGRESS') => ({
+  id: WORK_ORDER,
+  service_request_id: REQUEST,
+  state,
+  state_changed_at: '2030-01-05T14:00:00Z',
+  version: v,
+});
+const recorded = (row: unknown) => ({ data: { work_order: workOrder(6), installed_part: row } });
+const NEW_PART = part(P1, { description: WORDS, quantity: 2 });
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly parts?: Handler;
+  readonly record?: Handler;
+}
+
+/** One dispatcher over the API origin: the self reads, the work-order list, the parts read and write. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      return answer(route, 200, { data: { work_orders: [workOrder(5)] } });
+    }
+    const base = `/technician/work-orders/${WORK_ORDER}`;
+    if (path === `${base}/parts` && method === 'GET') {
+      return (mocks.parts ?? ((r) => answer(r, 200, partsBody())))(route);
+    }
+    if (path === `${base}/parts` && method === 'POST') {
+      return (mocks.record ?? ((r) => answer(r, 200, recorded(NEW_PART))))(route);
+    }
+    return answer(route, 500, error('INTERNAL_UNEXPECTED'));
+  });
+}
+
+interface Posted {
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+function partPosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() === 'POST' && request.url().endsWith(`/work-orders/${WORK_ORDER}/parts`)) {
+      posts.push({ key: request.headers()['idempotency-key'], body: request.postData() });
+    }
+  });
+  return posts;
+}
+
+async function openAndWrite(page: Page, words = WORDS, quantity = '2'): Promise<void> {
+  await page.goto(`/jobs/${REQUEST}/parts`);
+  await expect(page.getByTestId('part-form')).toBeVisible();
+  await page.getByTestId('part-description').fill(words);
+  await page.getByTestId('part-quantity').fill(quantity);
+}
+const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+
+test('signed-out access to the parts screen redirects to sign-in and calls no API', async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(`${API_ORIGIN}/api/`)) calls.push(request.url());
+  });
+  await page.goto(`/jobs/${REQUEST}/parts`);
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(calls).toEqual([]);
+});
+
+test.describe('Parts (mocked states)', () => {
+  test('a lost record is "may or may not"; a reload sends nothing by itself; the check resends the SAME key and body; then it is listed', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = partPosts(page);
+    let lost = true;
+    await mock(page, {
+      record: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await answer(route, 200, recorded(NEW_PART));
+      },
+      parts: (route) =>
+        answer(
+          route,
+          200,
+          lost ? partsBody() : partsBody({ parts: [NEW_PART], correctable_part_ids: [P1] }),
+        ),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    const result = page.getByTestId('part-result');
+    await expect(result).toContainText('We could not confirm whether this part was recorded');
+    await expect(result).toContainText('It may or may not have been saved.');
+    await expect(page.getByTestId('part-sent-text')).toHaveText(WORDS);
+    await expect(result).toBeFocused();
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
+    await checkAccessibility();
+    const sentBefore = posts.length;
+    await page.reload();
+    await expect(page.getByTestId('part-sent-text')).toHaveText(WORDS);
+    expect(posts.length).toBe(sentBefore);
+    lost = false;
+    await page.getByTestId('part-check').click();
+    await expect(result).toContainText('Part recorded. Fixora confirmed it.');
+    await expect(page.getByTestId('part-text')).toHaveText(WORDS);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    // exactly the contract fields: no money field is ever sent (OD-W5-04)
+    const sent = JSON.parse(posts[0]?.body ?? '{}') as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(
+      [
+        'description',
+        'expected_version',
+        'installed_at',
+        'manufacturer',
+        'model_number',
+        'quantity',
+        'serial_number',
+        'supersedes_installed_part_id',
+      ].sort(),
+    );
+    expect(sent).toMatchObject({
+      expected_version: 5,
+      description: WORDS,
+      quantity: 2,
+      manufacturer: null,
+      supersedes_installed_part_id: null,
+    });
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  test('offline: nothing is stored or sent (never queued); the words stay; online again, it is recorded', async ({
+    page,
+    signInAs,
+    context,
+  }) => {
+    await signInAs('homeowner');
+    const posts = partPosts(page);
+    await mock(page);
+    await openAndWrite(page);
+    await context.setOffline(true);
+    await page.getByTestId('record-part').click();
+    const result = page.getByTestId('part-result');
+    await expect(result).toContainText('You are offline, so nothing was sent');
+    await expect(result).toContainText('Nothing was kept to send later');
+    await expect(page.getByTestId('part-description')).toHaveValue(WORDS);
+    expect(posts).toHaveLength(0);
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+    await context.setOffline(false);
+    await page.getByTestId('record-part').click();
+    await expect(result).toContainText('Part recorded.');
+    expect(posts).toHaveLength(1);
+  });
+
+  for (const [name, status, body, title] of [
+    ['a refusal (403)', 403, error('AUTH_FORBIDDEN'), 'Fixora did not let you record this part'],
+    [
+      'work no longer in progress (409)',
+      409,
+      error('SERVICE_WRITE_NOT_ALLOWED_IN_STATE', { record: 'installedPart', state: 'COMPLETED' }),
+      'Parts cannot be recorded on this job right now',
+    ],
+    [
+      'a stale version (409)',
+      409,
+      error('VERSION_CONFLICT'),
+      'The job changed, so this request saved nothing',
+    ],
+    [
+      'an instant the server refuses (400)',
+      400,
+      error('SERVICE_REQUEST_INVALID', { fields: ['installed_at'] }),
+      'Fixora did not accept this part as written',
+    ],
+  ] as const) {
+    test(`${name}: nothing was saved, the words are kept`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      await mock(page, { record: (route) => answer(route, status, body) });
+      await openAndWrite(page);
+      await page.getByTestId('record-part').click();
+      const result = page.getByTestId('part-result');
+      await expect(result).toContainText(title);
+      await expect(result).toContainText('Nothing was saved');
+      await expect(page.getByTestId('part-description')).toHaveValue(WORDS);
+      await expect(page.getByTestId('part-quantity')).toHaveValue('2');
+      if (status === 400) {
+        await expect(page.getByTestId('part-invalid-fields')).toContainText(
+          'the time it was recorded',
+        );
+      }
+      expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+      await checkAccessibility();
+    });
+  }
+
+  test('a correction whose part was corrected meanwhile: nothing saved, the words kept, the history as Fixora holds it', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    const later = part(P2, {
+      description: 'Corrected elsewhere',
+      supersedes_installed_part_id: P1,
+    });
+    await mock(page, {
+      parts: (route) => {
+        reads += 1;
+        return answer(
+          route,
+          200,
+          reads > 1
+            ? partsBody({ parts: [part(P1), later], correctable_part_ids: [P2] })
+            : partsBody({ parts: [part(P1)], correctable_part_ids: [P1] }),
+        );
+      },
+      record: (route) =>
+        answer(
+          route,
+          409,
+          error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'ROW_ALREADY_SUPERSEDED' }),
+        ),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await page.getByTestId('correct-part').click();
+    await page.getByTestId('part-description').fill('My correction');
+    await page.getByTestId('record-part').click();
+    const result = page.getByTestId('part-result');
+    await expect(result).toContainText('already been corrected');
+    await expect(result).toContainText('Nothing was saved');
+    await expect(page.getByTestId('part')).toHaveCount(2);
+    await expect(page.getByTestId('part-description')).toHaveValue('My correction');
+    // the correction target is no longer offered: the form records a new part
+    await expect(page.getByTestId('part-correcting')).toHaveCount(0);
+  });
+
+  test('rule 6: a failed background re-read keeps the last view with a small notice', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      parts: (route) => {
+        reads += 1;
+        return reads > 1
+          ? answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'))
+          : answer(route, 200, partsBody({ parts: [part(P1)], correctable_part_ids: [P1] }));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('record-part').click();
+    await expect(page.getByTestId('part-result')).toContainText('Part recorded.');
+    await expect(page.getByTestId('parts-reread-failed')).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toBeVisible();
+    await expect(page.getByTestId('part-form')).toBeVisible();
+  });
+
+  test('no part offered (for example a cancelled job): the list read-only, a sentence and links, never a dead end', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      parts: (route) =>
+        answer(route, 200, partsBody({ parts: [part(P1)], can_record_part: false })),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await expect(page.getByTestId('parts-closed')).toBeVisible();
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
+    await expect(page.getByTestId('correct-part')).toHaveCount(0);
+    await expect(page.getByTestId('parts-scope-link')).toBeVisible();
+    await expect(page.getByTestId('parts-scope-change-link')).toBeVisible();
+    await expect(page.getByTestId('back-to-jobs')).toBeVisible();
+    await checkAccessibility();
+  });
+
+  test('a refused read is the one neutral answer with a way back', async ({ page, signInAs }) => {
+    await signInAs('homeowner');
+    await mock(page, { parts: (route) => answer(route, 403, error('AUTH_FORBIDDEN')) });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await expect(page.getByTestId('parts-refused')).toContainText('not available to you');
+    await expect(page.getByTestId('back-to-jobs')).toBeVisible();
+  });
+
+  test('a 4000-code-point unbroken description and 200-code-point details at 360 px: shown whole, no horizontal scroll', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const long = '\u{1F527}'.repeat(10) + 'x'.repeat(3990);
+    const serial = 'S'.repeat(200);
+    await mock(page, {
+      parts: (route) =>
+        answer(
+          route,
+          200,
+          partsBody({
+            parts: [part(P1, { description: long, serial_number: serial, model_number: serial })],
+            correctable_part_ids: [P1],
+          }),
+        ),
+    });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await expect(page.getByTestId('part-text')).toHaveText(long);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    // the same words typed into the form (the server bound by code points) are accepted and kept
+    await page.getByTestId('part-description').fill(long);
+    await page.getByTestId('part-quantity').fill('1');
+    const overflowTyped = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflowTyped).toBeLessThanOrEqual(0);
+    await checkAccessibility();
+  });
+});

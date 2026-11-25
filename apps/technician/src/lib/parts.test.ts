@@ -275,7 +275,7 @@ const answerOf = (state: string, code = 'X', details = {}) =>
   }) as never;
 
 describe('the settle table (plan section 3)', () => {
-  it('a 201 (first answer or replay) is saved', () => {
+  it('a 200 (first answer or replay) is saved', () => {
     expect(
       settlePart({
         ok: true,
@@ -385,7 +385,7 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
   it('calls recordInstalledPart with exactly the contract fields, the stored body and key; a retried timeout keeps both', async () => {
     const { api, seen } = scripted(
       { ok: false, failure: { kind: 'timeout', correlationId: 'x' } },
-      ok({ work_order: { id: WORK_ORDER } }, 201),
+      ok({ work_order: { id: WORK_ORDER } }),
     );
     const outcome = await sendPart(api, session, intent, { sleep: () => Promise.resolve() });
     expect(outcome.ok).toBe(true);
