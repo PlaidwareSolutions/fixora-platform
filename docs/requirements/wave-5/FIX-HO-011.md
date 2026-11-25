@@ -1,6 +1,6 @@
 # FIX-HO-011 - Current scope review
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 08 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -80,6 +80,8 @@ Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-0
 
 - [ ] Show `price` of the scope version, and in the approval status `base_price`, `proposed_price` and `price_change`, formatted by the client from the M-7 object with the currency's exponent (ADR-0018 M-16); no server string is a formatted amount.
 - [ ] Wording around a price is marked not for release until counsel answers (OD-W6-12). Whether household members (not only owners) may see the price is open (OD-SVC-006-03, with FIX-SVC-002 H-7).
+
+**Note 2026-11-25 (FIX-HO-011 plan, contradiction C-1).** The two items above are not built by this requirement: FIX-HO-011 is a Wave 5 row and OD-W5-04 option A, amended by founder round 18 for Wave 6 only, keeps every Wave 5 screen free of amounts ("Wave 5's own rows still carry no amount"); OD-SVC-006-03 is open. The screen reads, shows and sends no money field. The items are held as gap G-HO-011-2 in `docs/execution/wave-5/founder-decisions-needed.md` for the requirement that shows the homeowner a technician-confirmed price.
 
 ## Tests
 

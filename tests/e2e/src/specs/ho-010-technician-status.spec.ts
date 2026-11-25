@@ -84,6 +84,10 @@ async function install(
       },
     }),
   );
+  // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
+    answer(route, 200, { data: { work_orders: [] } }),
+  );
   await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) => {
     if (route.request().method() === 'OPTIONS')
       return route.fulfill({ status: 204, headers: CORS });

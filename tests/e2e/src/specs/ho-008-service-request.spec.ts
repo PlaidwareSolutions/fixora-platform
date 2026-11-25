@@ -202,6 +202,10 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       }),
     }),
   );
+  // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
+    answer(route, 200, { data: { work_orders: [] } }),
+  );
   return stub;
 }
 

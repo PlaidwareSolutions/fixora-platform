@@ -323,6 +323,24 @@ Reached from the `READY` step of the progress screen. The case id is the only th
 - **Tests:** `src/lib/booking/*.test.ts`, `src/components/booking/booking-views.test.tsx`, and
   `tests/e2e/src/specs/ho-008-service-request.spec.ts` (stubbed routes; axe on each main state).
 
+## Current scope review (FIX-HO-011)
+
+`/service/<request uuid>/scope` (the technician-confirmed scope and the work status) and a "The work"
+card on `/diagnose/request`. Record: `docs/implementation/FIX-HO-011-plan.md`.
+
+- **The current work order is the newest** the server lists for the request, shown only while the
+  request is assigned or scheduled (a superseded one is cancelled when its successor is created).
+- **Plain-words work status** from the server's work-order state through one copy table
+  (`src/lib/service-work/work-status.ts`), held EQUAL to the server's vocabulary by a test; an unknown
+  word is neutral. The arrived card stays on the request page until the server's state is past the
+  start of work (OD-W5-10 A), and stays whenever that read is missing.
+- **Read only:** no approval, rejection, sign-off, evidence or price (OD-W5-04); the scope words are
+  read by the server's own count (`src/lib/text-bound.ts`, code points) and shown as text.
+- **Not for release** to households with members until OD-HO-011-01 is answered.
+- **Tests:** `src/lib/service-work/*.test.ts`, `src/components/service-work/scope-view.test.tsx`,
+  `tests/e2e/src/specs/ho-011-scope-live.spec.ts` (unmocked, technician project) and
+  `ho-011-scope-states.spec.ts` (stubbed, contract-guarded).
+
 ## FIX-HO-021 (password sign-up, reset and passkeys)
 
 - **Sign-up is email first** (code, then password), so no account holds a password or a passkey before its address is proven; passkeys are managed only on an `ACTIVE` account (screen and server).

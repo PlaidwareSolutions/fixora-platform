@@ -2,9 +2,12 @@
 
 import { isUuid } from '@fixora/api-client';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { ROUTES } from '../../lib/routes';
+import { isActive, loadServiceWork } from '../../lib/service-work/load';
+import { workStarted } from '../../lib/service-work/work-status';
 import { isDefinitiveRefusal } from '../../lib/booking/refusal';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
@@ -17,6 +20,7 @@ import { afterCancel, afterReschedule } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
+import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
 import {
   ActionRefusalView,
@@ -161,6 +165,50 @@ function AppointmentPanel({
 }
 
 /**
+ * The work on the request's current work order (FIX-HO-011 D-1, D-2; OD-W5-10 option A): one read
+ * per refresh (the work-order list). `children` renders the appointment panel and is told whether
+ * work has started: the arrived card is kept until then. While the read loads, fails or reads an
+ * unknown state, and when no work order exists, the Wave 4 view stands (fail closed).
+ */
+function ServiceWork({
+  requestId,
+  tick,
+  children,
+}: {
+  readonly requestId: string;
+  readonly tick: number;
+  readonly children: (started: boolean) => ReactNode;
+}) {
+  const { api } = useServices();
+  const { state, retry } = useRevalidatingLoad(
+    (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
+    `service-work:${requestId}`,
+  );
+  useEffect(() => {
+    if (tick > 0) retry();
+    // a poll tick only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
+  const work = state.phase === 'success' ? state.data : undefined;
+  const started = work?.kind === 'work' && workStarted(work.outcome);
+  return (
+    <>
+      {children(started)}
+      {state.phase === 'error' ? <WorkUnavailable onRetry={retry} /> : null}
+      {work?.kind === 'unreadable' ? <WorkUnavailable onRetry={retry} /> : null}
+      {work?.kind === 'work' ? (
+        <WorkStatusCard
+          outcome={work.outcome}
+          stale={state.phase === 'success' && state.stale}
+          onRetry={retry}
+          scopeHref={ROUTES.serviceScope(requestId)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
  * `/diagnose/request?request=<uuid>`: the server's state of one request, polled only while it can
  * change. The appointment card is the one the request names as current (FIX-FUL-007 D-6, D-9), never
  * one taken from the address.
@@ -231,19 +279,22 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     );
   }
   const appointmentId = state.data.currentAppointmentId;
-  const showAppointment =
-    appointmentId !== undefined &&
-    (state.data.outcome === 'assigned' || state.data.outcome === 'scheduled');
   return (
     <>
       <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />
-      {showAppointment ? (
-        <AppointmentPanel
-          requestId={requestId}
-          appointmentId={appointmentId}
-          tick={tick}
-          onChanged={retry}
-        />
+      {isActive(state.data.outcome) ? (
+        <ServiceWork requestId={requestId} tick={tick}>
+          {(started) =>
+            appointmentId === undefined || started ? null : (
+              <AppointmentPanel
+                requestId={requestId}
+                appointmentId={appointmentId}
+                tick={tick}
+                onChanged={retry}
+              />
+            )
+          }
+        </ServiceWork>
       ) : null}
     </>
   );
