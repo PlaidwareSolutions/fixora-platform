@@ -174,18 +174,95 @@ export async function seedFulfillmentWorld(
   });
 }
 
+/**
+ * FIX-VS-004 Part 2a: the OUTCOME of the Wave 3 onboarding for each technician, and nothing more. The
+ * onboarding path itself is proven in the browser by `vs-003-onboarding.spec.ts` (and on the API by
+ * the Part 1 suites); repeating it per technician here would only repeat that proof. Seeded, as
+ * `seedFulfillmentWorld` seeds it: the company membership and the `technician` role, an `ACTIVE`
+ * technician row and one `VERIFIED` credential of the fixture compliance code. Deliberately NOT
+ * seeded, because the journey makes them through the real routes and screens the Staging run uses:
+ * the trade, the skill and the technician's skill (staff, FIX-SUP-006), the service zone (the
+ * company's administrator), the availability (the technician's own page), every request, candidate
+ * and offer (the homeowner's booking and matching). The company itself is created through
+ * `createContractor`.
+ */
+export async function seedActiveTechnicians(
+  database: Database,
+  seed: {
+    readonly contractorId: string;
+    readonly subjects: readonly string[];
+    readonly credentialCode: string;
+  },
+): Promise<readonly { readonly technician_id: string; readonly user_id: string }[]> {
+  return database.transaction(async (tx) => {
+    const made: { technician_id: string; user_id: string }[] = [];
+    for (const subject of seed.subjects) {
+      const user = (
+        await tx.query('SELECT user_id FROM identity.auth_identity_references WHERE subject = $1', [
+          subject,
+        ])
+      ).rows[0] as { user_id: string } | undefined;
+      if (user === undefined) throw new Error('the technician principal is not registered');
+      await tx.query(
+        'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [seed.contractorId, user.user_id],
+      );
+      await tx.query(
+        `INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id)
+           SELECT $1, r.id, 'organization', $2 FROM identity.roles r
+            WHERE r.key = 'technician'
+              AND NOT EXISTS (
+                SELECT 1 FROM identity.role_assignments x
+                 WHERE x.user_id = $1 AND x.role_id = r.id AND x.scope_id = $2
+                   AND x.revoked_at IS NULL)`,
+        [user.user_id, seed.contractorId],
+      );
+      // a second call for the same person is safe: the existing technician row is returned as it is
+      const existing = (
+        await tx.query(
+          'SELECT id FROM supply.technicians WHERE contractor_id = $1 AND user_id = $2',
+          [seed.contractorId, user.user_id],
+        )
+      ).rows[0] as { id: string } | undefined;
+      if (existing !== undefined) {
+        made.push({ technician_id: existing.id, user_id: user.user_id });
+        continue;
+      }
+      const technician = (
+        await tx.query(
+          `INSERT INTO supply.technicians (contractor_id, user_id, status) VALUES ($1, $2, 'ACTIVE') RETURNING id`,
+          [seed.contractorId, user.user_id],
+        )
+      ).rows[0] as { id: string };
+      await tx.query(
+        `INSERT INTO supply.credentials
+           (contractor_id, technician_id, kind, credential_code, status, submitted_at, expires_at,
+            decided_at, decided_by_user_id)
+         VALUES ($1, $2, 'OTHER', $3, 'VERIFIED', now() - interval '2 days', now() + interval '365 days',
+                 now() - interval '1 day', $4)`,
+        [seed.contractorId, technician.id, seed.credentialCode, randomUUID()],
+      );
+      made.push({ technician_id: technician.id, user_id: user.user_id });
+    }
+    return made;
+  });
+}
+
 /** What the browser run left for a request: assignment rows and each offer's state (ids and counts only). */
 export async function fulfillmentRows(
   database: Database,
   requestId: string,
 ): Promise<{
   readonly assignments: number;
+  /** FIX-VS-004 Part 2a: the assignments not ended (at most one by the domain's rule). */
+  readonly live_assignments: number;
   readonly offers: readonly { readonly id: string; readonly state: string }[];
   readonly request_state: string;
 }> {
   return database.transaction(async (tx) => {
     const assignments = await tx.query(
-      'SELECT count(*)::int AS n FROM fulfillment.assignments WHERE service_request_id = $1',
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE ended_at IS NULL)::int AS live
+         FROM fulfillment.assignments WHERE service_request_id = $1`,
       [requestId],
     );
     const offers = await tx.query(
@@ -197,6 +274,7 @@ export async function fulfillmentRows(
     ]);
     return {
       assignments: (assignments.rows[0] as { n: number }).n,
+      live_assignments: (assignments.rows[0] as { live: number }).live,
       offers: offers.rows as { id: string; state: string }[],
       request_state: (request.rows[0] as { state: string }).state,
     };

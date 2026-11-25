@@ -22,6 +22,10 @@ append profiles, never change one.
 
 ## Running it locally
 
+Run the homeowner web server on its default port 3101 (`E2E_WEB_PORT` unset or `3101`) for a whole
+`chromium` run: the mocked `ho-003`, `ho-009` and `ho-010` specs hard-code that CORS origin and fail
+on any other port.
+
 ```sh
 pnpm --filter @fixora/e2e-tests exec playwright install chromium   # once per Playwright version
 DATABASE_URL=postgres://<user>@localhost:5432/<dedicated test database> pnpm test:e2e
@@ -79,6 +83,32 @@ its own specs.
   hand-off H-D), `confirmServiceZone`, `activateFixturePolicy`, `setStepGateFixture`, `placeBlock`,
   `tokenOf`, `data`.
 - `specs/vs-003-onboarding.spec.ts`: the ten-step journey, nothing mocked (plan section 7).
+
+## FIX-VS-004 Part 2a additions
+
+- Three control endpoints, all test-only (`apps/api/src/test-support/`, never in a deployable):
+  `POST /fulfillment/technicians {contractor_id, tokens, credential_code}` (the Wave 3 onboarding
+  outcome for registered principals: membership, the technician role, an `ACTIVE` technician, one
+  `VERIFIED` credential; no skill, zone or availability), `POST /fulfillment/jobs/run` with `job`
+  and `advance_minutes` (one run of the worker's `match`, `retry` or `expire` job, composed as
+  `fixora-worker` composes it with automatic matching on, optionally later than the wall clock) and
+  `POST /fulfillment/consumers {on}` (the worker's Fulfillment consumers fed by the in-process outbox
+  dispatcher; off by default, so earlier specs are unchanged).
+- `harness/fulfillment-fixtures.ts`: `seedActiveTechnicians`, `runFulfillmentJob`,
+  `setFulfillmentConsumers`.
+- How the job stand-in differs from `fixora-worker`: the unfulfilled-request escalation job is not
+  exposed (only `match`, `retry`, `expire`); `advance_minutes` moves only the jobs' clock and the
+  candidate pool's clock (Trust & Risk and the API keep the wall clock); there is no schedule,
+  lease or job log line; the consumers are fed in process by the composition's dispatcher, not
+  over Redis.
+- `specs/vs-004-book-match-dispatch.spec.ts`: the dispatch run sheet's phases in a homeowner and two
+  technician browsers plus the staff routes, nothing mocked. It runs last in the `chromium` project
+  (its fixture versions must not be active while the earlier fail-closed specs run) and retires the
+  matching version (Staff B's real retire route) and the scheduling and booking-blocks fixtures it
+  activated; the compliance and freshness fixtures stay active, as every spec that activates them
+  leaves them.
+- `scripts/exit-journey-no-mock.test.mjs` (under `pnpm workspace:test`): fails when a `vs-*` spec
+  intercepts, fulfils or stubs a request (founder round 20, D-12).
 
 ## Service workers (FIX-HO-018)
 
