@@ -114,3 +114,81 @@ The fail-closed claim of step 0 has an in-suite control rather than a hand-break
 6. GAP-1 and GAP-2 answered by the lead and, if fixed, the two `test.fails` become matrix rows.
 7. The notification of a new offer and of an arrival (Wave 7), payment (Wave 6) and service execution (Wave 5) are the gaps for later waves, recorded in the completion record as the requirement asks.
 8. Cleanup of the synthetic request, technician, company and policy versions on Staging; nothing real retained.
+
+## 9. Part 2 addendum: Part 2a, the local two-browser journey (built 2026-11-24)
+
+**Scope:** exit-readiness plan section 2.9 (founder round 20, D-1 and D-12), on branch `req/FIX-VS-004-part2a-local-journey` from `main` `0a8b7acf`, which holds every Wave 4 exit row (FIX-FUL-006 to 009, FIX-DIAG-009 and 010, FIX-TECH-020, FIX-SUP-006). Proof work only: no route, contract, migration, permission, event, policy definition or product behaviour changes. **Status stays `IN PROGRESS`**: Part 2b (Staging) follows.
+
+### 9.1 Understanding (facts read on `0a8b7acf`)
+
+- The E2E composition (`apps/api/src/test-support/e2e-server.ts`) runs the real Diagnosis, Supply, Trust & Risk, Home Intelligence and Fulfillment applications and routes, the real Authorizer and PostgreSQL. It has **no worker**: no Fulfillment job runs and the in-process outbox dispatcher feeds only Customer & Identity's property consumer, so neither automatic matching, nor offer expiry, nor the suspension consumer (which writes `ASSIGNED_TECHNICIAN_UNAVAILABLE`, the source of the takeover's dispatch-exception entry) happens by itself.
+- The control server already authors the compliance, freshness, scheduling and booking-blocks fixture versions; none authors a matching version. The Trust & Risk authoring routes are real and staff-reachable, so the matching version can be made exactly as run sheet phase 2 makes it.
+- Getting a technician to `ACTIVE` takes the whole Wave 3 path (`vs-003-onboarding.spec.ts`, ten tests); the existing Fulfillment fixture (`seedFulfillmentWorld`) seeds an ACTIVE technician together with a request and an offer, which this journey must make through the real booking and matching instead.
+- No operation returns a `SUSPENDED` technician to `ACTIVE` (`domains/marketplace-supply/src/domain/state-machines/transitions.ts`, OD-SUP-003-02).
+
+### 9.2 Decisions (recommended options adopted)
+
+| ID | Decision | Alternatives rejected |
+| --- | --- | --- |
+| P2a-1 | One serial spec `tests/e2e/src/specs/vs-004-book-match-dispatch.spec.ts`, eight tests in run-sheet order (B5 to B8, phase 3 then 1, phase 2, phases 4 to 8, the phase 5 fallback with a decline, phase 9, phase 10, phase 9b last). Contexts: one Homeowner (device zone `Asia/Tokyo`, so a label in Central Time proves the area's zone), two Technicians; staff as two staff principals (A authors, B approves) on the real `/manage` routes | Three specs (the phases share one world: the case, the company, the versions) |
+| P2a-2 | It runs in the `chromium` project, which it ends (`vs-` sorts last): its versions must not be active while the earlier fail-closed specs run, and the `technician` project (which depends on `chromium`) runs after it; `afterAll` retires the matching version through Staff B's real route and the scheduling fixtures through the control server | The `technician` project (its glob is `(tech|ful)-`; renaming the spec breaks the plan's file name) |
+| P2a-3 | Named stand-in S1, `POST /fulfillment/technicians`: the Wave 3 onboarding OUTCOME (membership, role, ACTIVE, one VERIFIED credential of the fixture code), nothing else; trade, skill, technician skill, zone and availability go through the real routes and screens | Re-running the onboarding per technician (repeats VS-003's proof, doubles the run); `seedFulfillmentWorld` (seeds the request and offer this journey must make) |
+| P2a-4 | Named stand-in S2, `POST /fulfillment/jobs/run`: the worker's `match`, `retry` and `expire` jobs composed as `fixora-worker` composes them with `FULFILLMENT_MATCHING_ENABLED` on (`createFulfillmentWorker` over `composeFulfillmentPorts` on the decision pool), each run once on demand and optionally `advance_minutes` later than the wall clock (the jobs' own clock option, as the FIX-FUL-009 suite drives them); the API keeps the wall clock | A short fixture offer expiry (a matching value that is not the decided 120 minutes); a worker process (no Redis in the E2E harness) |
+| P2a-5 | Named stand-in S3, `POST /fulfillment/consumers`: the worker's Fulfillment consumers fed by the composition's own dispatcher, **off by default** and switched on only around the suspension | Always on (changes what every earlier spec sees after a block or suspension) |
+| P2a-6 | The matching version (OD-W4-02 and 03, the decided values 120 minutes, 1 open, 3 tried, the one ordering rule) is authored by Staff A and approved and activated by Staff B through the real Trust & Risk routes, with the run sheet's body; the other versions come from the existing control fixtures, as the lead directed. The booking-blocks values are the OD-W4-17 STARTING values used as labelled test data | A new control fixture for matching (proves less of phase 2) |
+| P2a-7 | Who is offered is read, never assumed: the ranking ties on arrival, then rotates by last offer, so the spec finds the one open offer of a request across both technicians | Fixing ranks with unequal availability (tests the ranking, not the journey) |
+| P2a-8 | The no-mock rule is a source scan under `pnpm workspace:test`, `scripts/exit-journey-no-mock.test.mjs` (the requirement says "in `tests/e2e`": it scans `tests/e2e/src/specs/vs-*.spec.ts`; it lives under `scripts/` because that is where `workspace:test` runs node tests). Comments and strings are not code; it flags `.route(`, `.unroute(`, `.fulfill(`, `routeFromHAR`, `routeWebSocket`, the mocked-answer helpers and their module | A Playwright spec for a static check |
+
+### 9.3 Test matrix (section 2.9 items to tests)
+
+| Item of section 2.9 | Test (title begins) | What the people see, asserted |
+| --- | --- | --- |
+| 1 trade, skill, technician skill, availability | "B5 to B8" | staff `createTrade`, `createSkill`, `reviseTechnicianSkills` (200; the company's own route `SUPPLY_SKILLS_LOCKED`); each Technician on **Availability**: "Your windows", "Save availability", "Saved. Fixora confirmed it."; staff reads `getTechnicianEligibility` (eligible), `getTechnicianServiceZones`, `getContractorServiceZones` (the fixture ZIP), `getTechnicianAvailability` (one window) |
+| 2 case to a published result with a trade | "phase 3 then phase 1" | reviewer routes conclude with `PLUMBING` (stand-in: processed upload row); the Homeowner's result page |
+| 3 fail closed first, then the versions | "phase 3 then phase 1", "phase 2" | `listPolicies` none active; result page without "Request a technician", the booking page "Requests are not available for this result", the direct call 422 `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`; Technicians "No offers right now"; then four versions active, matching by A then B |
+| 4 book, leave, return | "phases 4 to 8" | a morning block labelled "<Day>, <Month> <d>, morning, 8 AM to 12 PM, Central Time"; "Your request", "Looking for a technician"; the result page lists exactly one request (the refused call created none) and links to it |
+| 5 matching, accept, My jobs, visit time | "phases 4 to 8", "phase 5 fallback" | the matching job offers it (events `matching_started`, `match_candidates_generated`, `job_offered`); Job offers card (area, "Open until"); "Accept this job", "Accepted. Fixora confirmed it.", "Your assignment"; Homeowner "A technician is assigned"; My jobs card (zone, "Not set yet."), "Set the visit time", "Visit time set. Fixora confirmed it.", "Confirmed."; Homeowner "Your appointment is scheduled" and "Your appointment" with the window label equal to the Central Time label, not the device's. Fallback: `startMatching`, `generateMatchCandidates` (`OFFERING`, 2 admitted), `offerJob`; the first Technician declines ("Decline this offer?", "Declined. Fixora confirmed it."), the request is listed `OFFERING` for a person, `offerJob` again offers the other Technician, who accepts and schedules |
+| 6 on the way, arrived | "phases 4 to 8" | only "I'm on my way" first; arrived before en route 409 `FULFILLMENT_INVALID_STATE_TRANSITION`; "Marked en route. Fixora confirmed it." and Homeowner "Your technician is on the way" ("This is not live tracking."); "Marked arrived. Fixora confirmed it." and "Your technician has arrived" |
+| 7 forced failure | "phase 9" | the first offer expires (job 3 h on), the other Technician is offered, that expires (6 h on), the retry routes to a person; the first Technician's offer page "This offer has expired" with no answer buttons; `listOpenDispatchExceptions` `MANUAL_DISPATCH`/`CANDIDATES_EXHAUSTED`; Homeowner "A person is looking at your request"; `assignTechnician` of the technician whose offer expired 200; that Technician finds F in My jobs and sets the visit time |
+| (run sheet phase 10) | "phase 10" | one Technician, two tabs, Accept at once: both tabs "Accepted. Fixora confirmed it.", one assignment, one `ACCEPTED` offer |
+| 8 suspended assignee, takeover | "phase 9b" | after `suspendTechnician` (consumers on): "No change can be made from here.", no "I'm on my way", a press 403 `FULFILLMENT_ACTOR_NOT_PERMITTED`; the request listed `SCHEDULED`/`TECHNICIAN_SUSPENDED`; `takeOverServiceRequest` at the listed version: `MANUAL_DISPATCH`, `STAFF_TAKEOVER`, the visit cancelled; the displaced page "not available to you", gone from My jobs; Homeowner "A person is looking at your request"; `assignTechnician` of the other Technician, who sets the visit time |
+| 9 one correlation id per hop | every test | each hop's correlation id (the browser's answer header, a staff answer's `meta`, a job run's id) read back through `/rows/by-correlation`, the event types asserted; the table is printed at the end |
+| no-mock rule | `scripts/exit-journey-no-mock.test.mjs` | three tests: the specs exist, none breaks the rule, the scan catches each way (and ignores comments and strings) |
+
+### 9.4 Run-sheet findings
+
+Fixed in the run sheet (wording only; each is what the journey showed):
+
+1. The status banner (not runnable; R-1 to R-5 open) replaced by the Part 2a state and what only Staging can prove.
+2. B10: the Homeowner and Technician need no terminal (the script route was withdrawn).
+3. Phase 1: "book ... refused 422" cannot be executed on Staging: with no version the screen offers no booking (the booking page says "Requests are not available for this result"), and the staff script refuses `createServiceRequest`. The row now records the screen as the Staging evidence and points at the local proof and Part 1 test 0 for the 422.
+4. Phase 2: the id to keep is `data.policy_version_id` (not "`data` id"), and each call sends the previous answer's `version`.
+5. Phase 3: case `c159d494` can never move (exit-readiness plan G-1): a new case is started; "BLOCKED: R-1" now reads "on Staging: needs R-1".
+6. Phase 5: "BLOCKED: R-5" removed (closed by FIX-SUP-006).
+7. Phase 7 rewritten for the screens: My jobs, "Set the visit time", Day and Start, "Send this visit time", "Visit time set. Fixora confirmed it.", "Open the appointment", "Confirmed."; the Homeowner reaches the appointment from the request (no hand-built address; FIX-FUL-007).
+8. Phase 8 rewritten: the buttons follow the server's allowed actions; arrived before en route cannot be sent from the screen or by the script, so on Staging the absent button is the evidence and the 409 is the local proof.
+9. Phase 9: assigning the technician whose offer expired is accepted (proven locally); the staff-assigned F is then found in My jobs and scheduled (a row added).
+10. Phase 9b: no operation lifts a suspension on `main` (OD-SUP-003-02): run it last, never with the only technician a later run needs.
+11. Phase 11: four Fulfillment fixture versions are retired, not three (booking blocks was missing).
+12. Evidence: no audit-file lines exist for the Homeowner's and Technician's screen steps; the takeover's events added; the local evidence table named as the reference.
+13. Known limits: the "appointment only through an address" limit is gone; replaced by "no list of requests" (reached from the result page).
+14. Readiness R-14: every listed operation is a screen step now, and every staff operation the sheet names passes the script's `isAllowed` (checked against the committed contract index).
+
+Needs code (reported, not built here):
+
+- **None blocks the run sheet as written for Staging.** Every phase 1 to 10 step ran on the real screens and staff routes. The items that stay outside the screens are already recorded known limits: no route lists eligibility blocks (phase 0 reads the database), no Operations screen (the script), no list of a homeowner's requests, no reinstatement after a suspension (OD-SUP-003-02, a founder item, not code to build in Wave 4).
+- Phase 9b on Staging needs a **second** active technician of the company (data: a second Wave 3 onboarding), or it stays shown by this journey and `ful-008-takeover.spec.ts`.
+
+Flake found and fixed in the spec itself (not product): the outbox rows of one transaction share `recorded_at`, so the order of `job_accepted` and `technician_assigned` read back by correlation is not defined; the third of the first three runs failed on it. The journey now compares event types sorted.
+
+### 9.5 Completion record (Part 2a)
+
+Files: the spec `tests/e2e/src/specs/vs-004-book-match-dispatch.spec.ts`; the scan `scripts/exit-journey-no-mock.test.mjs`; test-support only in `apps/api/src/test-support/e2e-server.ts` (three control endpoints) and `e2e-fulfillment.ts` (`seedActiveTechnicians`); harness `tests/e2e/src/harness/fulfillment-fixtures.ts` and `index.ts`; `tests/e2e/README.md`; the run sheet and its Readiness appendix (state proven on the local stack); this section. No pinned count moves (no route, operation, permission, policy, matrix row or retention class).
+
+Evidence on the branch (own database and ports; `apps/api/dist/e2e` rebuilt by hand with `tsc -p tsconfig.e2e.json`):
+
+- The journey alone, `--project=chromium`: the first three runs were pass, pass, **fail** (the event-order flake of section 9.4, fixed); after the fix five consecutive runs, each 8 passed (about 25 s).
+- The whole `technician` project with its `chromium` dependency: 394 passed. A first run with the web server on a non-default port failed 27 mocked homeowner tests (`ho-003-dashboard`, `ho-003-mocked`, `ho-009-tracking`, `ho-010-technician-status`), which hard-code the CORS origin `http://127.0.0.1:3101`, and so skipped the technician project; on port 3101 every test passed. Not caused by this change; recorded for the harness (those mocks could read `WEB_ORIGIN`).
+- `pnpm build`, `lint`, `format:check`, `typecheck`, `test:architecture`, `workspace:test` (1427 passed, 0 failed), `turbo run test --concurrency=1`, `contracts:validate`, `events:validate`, `check-planning-docs`: all exit 0.
+- Break by hand: a `home.route('**', (r) => r.fulfill({}))` line added to the journey turned the scan red (rules `route` and `fulfill` on that line); restored, green.
+- Not run: the repository-wide `test:integration` (as instructed), and anything on Staging (Part 2b).

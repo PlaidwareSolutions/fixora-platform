@@ -208,3 +208,45 @@ export async function ensureTrade(staff: TestPrincipal, tradeCode: string): Prom
     throw new Error(`createTrade answered ${String(answer.status)}`);
   }
 }
+
+/**
+ * FIX-VS-004 Part 2a (named stand-in): the Wave 3 onboarding OUTCOME for each registered principal in
+ * the company (membership, the technician role, an `ACTIVE` technician, one `VERIFIED` credential of
+ * the fixture compliance code). The onboarding itself is `vs-003-onboarding.spec.ts`'s proof; skill,
+ * zone and availability are NOT seeded (the journey sets them through the real routes and screens).
+ */
+export async function seedActiveTechnicians(
+  contractorId: string,
+  principals: readonly TestPrincipal[],
+): Promise<readonly string[]> {
+  const response = await post('/fulfillment/technicians', {
+    contractor_id: contractorId,
+    tokens: principals.map((p) => p.token),
+    credential_code: FULFILLMENT_CREDENTIAL,
+  });
+  const body = (await response.json()) as { technicians: { technician_id: string }[] };
+  return body.technicians.map((t) => t.technician_id);
+}
+
+export type FulfillmentJob = 'match' | 'retry' | 'expire';
+
+export interface JobRun {
+  readonly job: string;
+  readonly correlation_id: string;
+  readonly result: { readonly outcome: string; readonly summary: Record<string, unknown> };
+}
+
+/**
+ * FIX-VS-004 Part 2a (named stand-in for the worker's one-minute schedule): one run of a Fulfillment
+ * job of `fixora-worker`, composed with automatic matching switched on, optionally `advanceMinutes`
+ * later than the wall clock (an offer's two hours cannot pass in a browser run).
+ */
+export async function runFulfillmentJob(job: FulfillmentJob, advanceMinutes = 0): Promise<JobRun> {
+  const response = await post('/fulfillment/jobs/run', { job, advance_minutes: advanceMinutes });
+  return (await response.json()) as JobRun;
+}
+
+/** FIX-VS-004 Part 2a: the worker's Fulfillment consumers fed by the in-process dispatcher, or not. */
+export async function setFulfillmentConsumers(on: boolean): Promise<void> {
+  await post('/fulfillment/consumers', { on });
+}

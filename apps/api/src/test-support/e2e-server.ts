@@ -32,6 +32,7 @@ import {
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
@@ -108,7 +109,7 @@ import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
 import { createE2eStorage } from './e2e-storage.js';
-import { fulfillmentRows, seedFulfillmentWorld } from './e2e-fulfillment.js';
+import { fulfillmentRows, seedActiveTechnicians, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
 import { createApiServer } from '../http/server.js';
 import { POLICY_DEFINITIONS } from '../policy-definitions.js';
@@ -502,12 +503,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     accountDeletion: { intervalMs: 3_600_000, runBoundMs: 60_000 },
   });
   const consumers = identityWorker.consumers.filter((c) => c.name === PROPERTY_CREATED_CONSUMER);
+  // FIX-VS-004 Part 2a: the Fulfillment consumers of `fixora-worker` (the suspension and block
+  // consumers among them), fed by the same in-process dispatcher only while a spec switches them on
+  // through `POST /fulfillment/consumers` (off by default, so no earlier spec changes behaviour)
+  let fulfillmentConsumers: typeof consumers = [];
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
     publisher: {
       async publish(event) {
-        for (const consumer of consumers) {
+        for (const consumer of [...consumers, ...fulfillmentConsumers]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
           await database.transaction((tx) =>
@@ -664,6 +669,37 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       serviceVersion: IDENTITY.service_version,
     }),
   });
+  // FIX-VS-004 Part 2a: the worker side of Fulfillment, composed as `fixora-worker` composes it with
+  // the switch `FULFILLMENT_MATCHING_ENABLED` on (the same jobs over the same shared ports, on the
+  // decision pool), but run ON DEMAND by the control server instead of every minute: the named
+  // stand-in for the worker's schedule (`POST /fulfillment/jobs/run`). A run may be told to happen
+  // `advance_minutes` later than the wall clock (the jobs' own clock option, as the FIX-FUL-009 suite
+  // drives them), because an offer's two hours cannot pass in a browser run; the API keeps the wall
+  // clock. The consumers are the switchable set the dispatcher above feeds.
+  let jobClockOffsetMs = 0;
+  const jobClock = (): Date => new Date(Date.now() + jobClockOffsetMs);
+  const fulfillmentWorker = createFulfillmentWorker({
+    database,
+    logger,
+    outbox,
+    ...composeFulfillmentPorts({
+      decisionDatabase,
+      declared: declaredPolicies,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      serviceVersion: IDENTITY.service_version,
+      clock: jobClock,
+    }),
+    matching: { wired: true },
+    jobs: { intervalMs: 60_000, runBoundMs: 30_000, pageSize: 50 },
+    retry: { maxConsecutiveFailures: 3, backoffBaseMs: 60_000, backoffMaxMs: 600_000 },
+    clock: jobClock,
+  });
+  const fulfillmentJobs = {
+    match: fulfillmentWorker.matchServiceRequest,
+    retry: fulfillmentWorker.dispatchRetry,
+    expire: fulfillmentWorker.expireJobOffers,
+  } as const;
   const overrideScope = composeOverrideScope({
     decisionDatabase,
     blockSubject: (blockId) => trustRiskReads.queries.getEligibilityBlockSubject(blockId),
@@ -1167,6 +1203,83 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ...(body.with_region === true ? { withRegion: true } : {}),
             }),
           );
+          return;
+        }
+        // FIX-VS-004 Part 2a: the onboarding OUTCOME for registered principals (see `e2e-fulfillment.ts`)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/technicians') {
+          const body = (await readJson(request)) as {
+            contractor_id?: unknown;
+            tokens?: unknown;
+            credential_code?: unknown;
+          };
+          const tokens = Array.isArray(body.tokens)
+            ? body.tokens.filter((t): t is string => typeof t === 'string')
+            : [];
+          const subjects = tokens.map((t) => provider.subjectOf(t));
+          if (
+            typeof body.contractor_id !== 'string' ||
+            typeof body.credential_code !== 'string' ||
+            tokens.length === 0 ||
+            subjects.some((s) => s === undefined)
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          send(response, 201, {
+            technicians: await seedActiveTechnicians(database, {
+              contractorId: body.contractor_id,
+              subjects: subjects as string[],
+              credentialCode: body.credential_code,
+            }),
+          });
+          return;
+        }
+        // FIX-VS-004 Part 2a: one run of a worker job (the stand-in for its one-minute schedule)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/jobs/run') {
+          const body = (await readJson(request)) as { job?: unknown; advance_minutes?: unknown };
+          const job =
+            body.job === 'match' || body.job === 'retry' || body.job === 'expire'
+              ? fulfillmentJobs[body.job]
+              : undefined;
+          const advance = body.advance_minutes ?? 0;
+          if (
+            job === undefined ||
+            typeof advance !== 'number' ||
+            !Number.isInteger(advance) ||
+            advance < 0 ||
+            advance > 1440
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          const correlationId = randomUUID();
+          jobClockOffsetMs = advance * 60_000;
+          try {
+            const result = await runWithContext(
+              { request_id: `job-${randomUUID()}`, correlation_id: correlationId },
+              () =>
+                job.run({
+                  signal: new AbortController().signal,
+                  correlationId,
+                  runBoundMs: 30_000,
+                  boundReached: () => false,
+                }),
+            );
+            send(response, 200, { job: job.name, correlation_id: correlationId, result });
+          } finally {
+            jobClockOffsetMs = 0;
+          }
+          return;
+        }
+        // FIX-VS-004 Part 2a: the worker's Fulfillment consumers on or off (off by default)
+        if (request.method === 'POST' && url.pathname === '/fulfillment/consumers') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          fulfillmentConsumers = body.on ? [...fulfillmentWorker.consumers] : [];
+          send(response, 204, {});
           return;
         }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only

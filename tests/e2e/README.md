@@ -80,6 +80,25 @@ its own specs.
   `tokenOf`, `data`.
 - `specs/vs-003-onboarding.spec.ts`: the ten-step journey, nothing mocked (plan section 7).
 
+## FIX-VS-004 Part 2a additions
+
+- Three control endpoints, all test-only (`apps/api/src/test-support/`, never in a deployable):
+  `POST /fulfillment/technicians {contractor_id, tokens, credential_code}` (the Wave 3 onboarding
+  outcome for registered principals: membership, the technician role, an `ACTIVE` technician, one
+  `VERIFIED` credential; no skill, zone or availability), `POST /fulfillment/jobs/run` with `job`
+  and `advance_minutes` (one run of the worker's `match`, `retry` or `expire` job, composed as
+  `fixora-worker` composes it with automatic matching on, optionally later than the wall clock) and
+  `POST /fulfillment/consumers {on}` (the worker's Fulfillment consumers fed by the in-process outbox
+  dispatcher; off by default, so earlier specs are unchanged).
+- `harness/fulfillment-fixtures.ts`: `seedActiveTechnicians`, `runFulfillmentJob`,
+  `setFulfillmentConsumers`.
+- `specs/vs-004-book-match-dispatch.spec.ts`: the dispatch run sheet's phases in a homeowner and two
+  technician browsers plus the staff routes, nothing mocked. It runs last in the `chromium` project
+  (its fixture versions must not be active while the earlier fail-closed specs run) and retires the
+  matching and scheduling versions it activated.
+- `scripts/exit-journey-no-mock.test.mjs` (under `pnpm workspace:test`): fails when a `vs-*` spec
+  intercepts, fulfils or stubs a request (founder round 20, D-12).
+
 ## Service workers (FIX-HO-018)
 
 The homeowner app registers a service worker. The `chromium` project blocks service workers
