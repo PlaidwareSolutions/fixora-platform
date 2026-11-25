@@ -218,6 +218,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'template_versions.subject_text',
         'template_versions.body_text',
         'notifications.recipient_user_id',
+        // FIX-ENG-002 D-9 (the engagement-notification-read migration)
+        'notifications.read_at',
         'delivery_attempts.provider_reference',
         'preference_projections.user_id',
         'suppressions.user_id',
@@ -255,6 +257,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'source_event_id',
         'state',
         'state_changed_at',
+        // FIX-ENG-002 D-9: the inbox read mark (the engagement-notification-read migration)
+        'read_at',
         'version',
         'created_at',
         'updated_at',

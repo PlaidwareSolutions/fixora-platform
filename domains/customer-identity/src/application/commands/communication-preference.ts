@@ -18,14 +18,26 @@ import { appendCommandEvents } from './identity-events.js';
 /**
  * `UpdateCommunicationPreference` (FIX-ID-002 decision D11; invariant 4; reading R-1): sets one
  * channel and topic of the acting user to `enabled` or not. The channel is a token in the `0006`
- * key grammar with no closed vocabulary; the topic is closed to `marketing`, the only topic any
- * source gives a meaning (FIX-ID-003 D7), so no promotional topic can broaden legal consent. Any
- * other topic is refused with `IDENTITY_REQUEST_INVALID` until the Engagement requirement declares
- * the vocabulary (follow-up IDN2-F2). Enabling needs effective marketing consent (the runner).
+ * key grammar with no closed vocabulary; the topic is closed to the vocabulary below, so no
+ * promotional topic can broaden legal consent. Any other topic is refused with
+ * `IDENTITY_REQUEST_INVALID`. Enabling a `marketing` preference needs effective marketing consent
+ * (the runner and the `0012` guard); the transactional topics need none to be switched on.
  */
 
-/** D11: the topics a preference may name in Wave 1. */
-export const COMMUNICATION_TOPICS: readonly string[] = Object.freeze(['marketing']);
+/**
+ * The topics a preference may name. D11 (Wave 1): `marketing`, the only topic any source then gave a
+ * meaning (FIX-ID-003 D7). Follow-up IDN2-F2, closed by FIX-ENG-002 (plan D-19; OD-W7-18 option A,
+ * lead-adopted in round 19): `service_updates` (the homeowner's service notices) and
+ * `account_notices` (the account notice that a data copy is ready). Both are transactional, not
+ * marketing: the `0012` marketing-consent guard does not apply to them. OD-W7-18 A's "not
+ * switch-off-able while a job is open" is not enforced (OD-ENG-002-02): every topic can be switched
+ * off, the fail-closed direction.
+ */
+export const COMMUNICATION_TOPICS: readonly string[] = Object.freeze([
+  'marketing',
+  'service_updates',
+  'account_notices',
+]);
 
 export const COMMUNICATION_PREFERENCE_UPDATE = declareIdentityPermission({
   key: 'communication-preference.update',

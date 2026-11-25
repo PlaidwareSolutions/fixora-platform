@@ -228,15 +228,76 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
         { channel: 'sms', topic: 'marketing' },
       ],
     });
-    // D11: a topic other than marketing is refused before any write
+    // D11 (IDN2-F2 closed by FIX-ENG-002): a topic outside the vocabulary is refused before any write
     const other = await h().run((tx) =>
       h().app.commands.updateCommunicationPreference(tx, {
         actor: as(user.userId),
         channel: 'email',
-        topic: 'service_updates',
+        topic: 'promotions',
         body: { enabled: false },
       }),
     );
     expect(codeOf(other)).toBe('IDENTITY_REQUEST_INVALID');
+  });
+
+  test('FIX-ENG-002 GetContactFacts: the transactional topics, the in-app basis, external channels undecided, unknown users told nothing', async () => {
+    const facade = createCustomerIdentityFacade({ database: db() });
+    const user = await userAt(h(), 'ACTIVE');
+    const facts = (userId: string, channel: string, topic: string) =>
+      facade.getContactFacts(userId, { channel, topic });
+    expect(await facts(user.userId, 'in_app', 'service_updates')).toMatchObject({
+      consent: 'GRANTED',
+      preference: 'NOT_SET',
+    });
+    const set = (topic: string, enabled: boolean) =>
+      h().run((tx) =>
+        h().app.commands.updateCommunicationPreference(tx, {
+          actor: as(user.userId),
+          channel: 'in_app',
+          topic,
+          body: { enabled },
+        }),
+      );
+    // IDN2-F2 closed: the transactional topics need no marketing consent to be switched on
+    valueOf(await set('service_updates', true));
+    valueOf(await set('account_notices', false));
+    expect(codeOf(await set('promotions', true))).toBe('IDENTITY_REQUEST_INVALID');
+    expect(await facts(user.userId, 'in_app', 'service_updates')).toMatchObject({
+      consent: 'GRANTED',
+      preference: 'ENABLED',
+    });
+    expect(await facts(user.userId, 'in_app', 'account_notices')).toMatchObject({
+      preference: 'DISABLED',
+    });
+    // OD-W7-12: counsel has not answered for any external channel
+    expect(await facts(user.userId, 'email', 'service_updates')).toMatchObject({
+      consent: 'UNDECIDED',
+    });
+    // marketing is the FD-14 marketing consent, whatever the channel
+    expect(await facts(user.userId, 'in_app', 'marketing')).toMatchObject({
+      consent: 'NOT_GRANTED',
+    });
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.grantConsent(tx, { actor: as(user.userId), consentType: 'marketing' }),
+      ),
+    );
+    expect(await facts(user.userId, 'email', 'marketing')).toMatchObject({ consent: 'GRANTED' });
+    // OD-ENG-002-01: the in-app basis is an ACTIVE account; an unverified or closed one is told nothing
+    for (const status of ['PENDING_VERIFICATION', 'CLOSED'] as const) {
+      const other = await userAt(h(), status);
+      expect(await facts(other.userId, 'in_app', 'service_updates'), status).toMatchObject({
+        consent: 'NOT_GRANTED',
+      });
+    }
+    expect(
+      await facts('00000000-0000-4000-8000-0000000000aa', 'in_app', 'service_updates'),
+    ).toEqual({
+      userId: '00000000-0000-4000-8000-0000000000aa',
+      channel: 'in_app',
+      topic: 'service_updates',
+      consent: 'NOT_GRANTED',
+      preference: 'NOT_SET',
+    });
   });
 });

@@ -1,0 +1,74 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { stripComments } from '../../domain/state-machines/strip-comments.test-support.js';
+
+/**
+ * FIX-ENG-002 plan D-18 (the FIX-ENG-003 review m3 hand-off; invariant 1): the code that builds the
+ * consent and preference facts of a send imports ONLY Customer & Identity's port (declared here, in
+ * Engagement's vocabulary) and the domain's own types and errors, never the Engagement preference
+ * projection, and no application source reaches another domain's package or the projection.
+ */
+// the whole application layer, from its root
+const root = fileURLToPath(new URL('../', import.meta.url));
+const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ts') && !/\.test(-support)?\.ts$/.test(name))
+  .map((name) => ({ name, code: stripComments(readFileSync(`${root}${name}`, 'utf8')) }));
+const specifiers = (code: string): string[] =>
+  [...code.matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1] ?? '');
+
+/** The fact builder may import exactly these. */
+const FACT_BUILDER_IMPORTS = [
+  '@fixora/platform-errors',
+  '../../domain/aggregates/model.js',
+  '../../domain/errors/engagement-application-errors.js',
+  '../../domain/state-machines/delivery-rules.js',
+  '../ports/contact-facts.js',
+].sort();
+
+describe('D-18: the fact builder reads Customer & Identity through its port only', () => {
+  test('the whole application layer is scanned', () => {
+    expect(sources.map((s) => s.name)).toContain('commands/delivery-facts.ts');
+    expect(sources.length).toBeGreaterThanOrEqual(9);
+  });
+
+  test('the fact builder imports only the port, the domain types and errors, and the platform errors', () => {
+    const builder = sources.find((s) => s.name === 'commands/delivery-facts.ts');
+    expect([...new Set(specifiers(builder?.code ?? ''))].sort()).toEqual(FACT_BUILDER_IMPORTS);
+  });
+
+  test('no application source names the preference projection or another domain', () => {
+    for (const { name, code } of sources) {
+      expect(code, name).not.toMatch(
+        /preference-projection|preferenceProjection|PreferenceProjection/,
+      );
+      for (const specifier of specifiers(code)) {
+        expect(specifier, name).not.toMatch(/^@fixora\/domain-/);
+      }
+    }
+  });
+
+  test('the consent and preference facts are built in the fact builder alone', () => {
+    for (const { name, code } of sources) {
+      if (name === 'commands/delivery-facts.ts') continue;
+      expect(code, name).not.toMatch(/source:\s*'CUSTOMER_IDENTITY'/);
+      expect(code, name).not.toMatch(/\.contactFacts\(/);
+    }
+  });
+
+  test('the scan sees what it must (plants)', () => {
+    expect(
+      specifiers(
+        "import { x } from '../../infrastructure/repositories/preference-projection-repository.js';",
+      ),
+    ).toEqual(['../../infrastructure/repositories/preference-projection-repository.js']);
+    expect(specifiers("const m = await import('@fixora/domain-customer-identity');")).toEqual([
+      '@fixora/domain-customer-identity',
+    ]);
+    expect(stripComments("/* source: 'CUSTOMER_IDENTITY' */ const a = 1;")).not.toMatch(
+      /CUSTOMER_IDENTITY/,
+    );
+  });
+});

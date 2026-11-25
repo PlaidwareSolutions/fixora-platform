@@ -161,6 +161,16 @@ describe('invariant 2: the recheck before delivery; no notice is essential (OD-W
       ),
     ).toEqual({ reason: 'QUIET_HOURS_UNCONFIGURED' });
   });
+
+  test('FIX-ENG-002 D-8: the quiet-hours input is required and admits only null while OD-W7-10 is open', () => {
+    const withoutQuietHours: Record<string, unknown> = { ...eligibleFacts() };
+    delete withoutQuietHours.quietHours;
+    expect(() => eligibility(withoutQuietHours)).toThrow(TypeError);
+    expect(() => eligibility(eligibleFacts({ quietHours: { window: '22-07' } as never }))).toThrow(
+      /no quiet-hours shape is decided/,
+    );
+    expect(eligibility(eligibleFacts({ quietHours: null }))).toEqual({ eligible: true });
+  });
 });
 
 describe('section 17: never broaden contact eligibility to improve delivery', () => {

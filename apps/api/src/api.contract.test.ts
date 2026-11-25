@@ -8,6 +8,11 @@ import {
   DIAGNOSIS_SAFETY_ERRORS,
   DIAGNOSIS_TRANSITION_ERRORS,
 } from '@fixora/domain-diagnosis-ai/application';
+import {
+  ENGAGEMENT_APPLICATION_ERRORS,
+  ENGAGEMENT_ERRORS,
+  ENGAGEMENT_RULE_ERRORS,
+} from '@fixora/domain-engagement/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import {
   SUPPLY_APPLICATION_ERRORS,
@@ -94,6 +99,9 @@ const CATALOG = createErrorCatalog([
   ...SERVICE_ERRORS,
   ...SERVICE_RULE_ERRORS,
   ...SERVICE_APPLICATION_ERRORS,
+  ...ENGAGEMENT_ERRORS,
+  ...ENGAGEMENT_RULE_ERRORS,
+  ...ENGAGEMENT_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -176,7 +184,9 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-FUL-007: +2 (getTechnicianAppointment, listMyAssignments)
     // FIX-FUL-008: +1 (takeOverServiceRequest)
     // FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
-    expect(published).toBe(211);
+    // FIX-ENG-002: +6 (listNotifications, getUnreadNotificationCount, markNotificationRead,
+    // createMessageTemplateVersion, createSuppression, getNotificationDeliveryStatus)
+    expect(published).toBe(217);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

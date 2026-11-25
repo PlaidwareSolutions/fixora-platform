@@ -46,10 +46,15 @@ const POWER_ACTIONS = [
   'approvePolicyVersion',
   'assignRole',
   'closeUserAccount',
+  // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
+  // cannot be lifted (OD-ENG-001-03); the founder's list names neither, and the lead applied the
+  // stricter rule (fail closed) pending the owner's word, as FIX-SVC-002 M5 and FIX-SUP-006 D-4 did
+  'createMessageTemplateVersion',
   // FIX-SUP-006 D-4: the reference-data creates and the post-review skill change, as the
   // exit-readiness plan asks of them ("recent second factor"); the founder sees the list grown by
   // three (OD-SUP-006-01), as FIX-RISK-012 did for overrideEligibilityBlock
   'createSkill',
+  'createSuppression',
   'createTrade',
   'overrideEligibilityBlock',
   'placeRetentionHold',
@@ -86,13 +91,15 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 66 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 69 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
     // FIX-SUP-006 adds five: listTradesWithSkills, createTrade, createSkill, reviseTechnicianSkills,
     // and overrideTechnicianAvailability (the staff fallback write of review m2)
-    expect(staff).toHaveLength(66);
+    // FIX-ENG-002 adds three: createMessageTemplateVersion, createSuppression,
+    // getNotificationDeliveryStatus (66 -> 69)
+    expect(staff).toHaveLength(69);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

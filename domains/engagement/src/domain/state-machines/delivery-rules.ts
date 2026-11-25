@@ -80,6 +80,17 @@ export interface PreferenceFact {
   readonly enabled: boolean | null;
 }
 
+/**
+ * The quiet-hours configuration of an external channel (OD-W7-10; FIX-ENG-002 plan D-8). Its shape
+ * (whose time zone, which window, which channels) is part of what OD-W7-10 decides, so no shape
+ * exists yet: the type admits no value and the only input the rule accepts is `null`. The
+ * requirement that decides OD-W7-10 widens this type and adds the evaluator.
+ */
+export interface QuietHoursConfiguration {
+  /** No shape is decided: no value of this type can exist without a cast. */
+  readonly undecided: never;
+}
+
 export interface DeliveryFacts {
   readonly consent: ConsentFact | null;
   readonly preference: PreferenceFact | null;
@@ -88,6 +99,11 @@ export interface DeliveryFacts {
     readonly userId: string;
     readonly channel: DeliveryChannel;
   }[];
+  /**
+   * FIX-ENG-002 D-8: the quiet-hours configuration read at decision time; `null` while OD-W7-10 is
+   * undecided, which refuses every external send.
+   */
+  readonly quietHours: QuietHoursConfiguration | null;
 }
 
 export type Eligibility =
@@ -147,6 +163,13 @@ export function deliveryEligibility(
     operation,
     'facts',
     'consent and preference (each a fact or null)',
+  );
+  // FIX-ENG-002 D-8 (OD-W7-10): the input exists, and no shape is decided, so only null is accepted
+  assertThat(
+    f.quietHours === null,
+    operation,
+    'facts.quietHours',
+    'null (no quiet-hours shape is decided, OD-W7-10)',
   );
   assertOwnFact(f.consent, notification, operation, 'facts.consent', 'granted');
   assertOwnFact(f.preference, notification, operation, 'facts.preference', 'enabled');

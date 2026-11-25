@@ -3,6 +3,7 @@ import { IDENTITY_PERMISSIONS } from '@fixora/domain-customer-identity/applicati
 import { FULFILLMENT_PERMISSIONS } from '@fixora/domain-marketplace-fulfillment/application';
 import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
+import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
@@ -78,6 +79,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...SUPPLY_PERMISSIONS.map((declared) => declared.permission.key),
         ...FULFILLMENT_PERMISSIONS.map((declared) => declared.permission.key),
         ...SERVICE_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-ENG-002: the five Engagement keys
+        ...ENGAGEMENT_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),
     );
   });

@@ -42,6 +42,8 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'template_versions_number_key',
   'notifications_pkey',
   'notifications_source_event_key',
+  // FIX-ENG-002 D-9: a read mark already written
+  'notifications_read_fixed',
   'delivery_attempts_pkey',
   'delivery_attempts_number_key',
   'delivery_attempts_result_fixed',

@@ -56,6 +56,7 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
       enabled: true,
     },
     suppressions,
+    quietHours: null,
   });
 
   const save = async (tx: Transaction, result: NotificationResult) =>

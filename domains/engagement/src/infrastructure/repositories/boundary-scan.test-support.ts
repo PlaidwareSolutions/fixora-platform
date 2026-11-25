@@ -42,9 +42,15 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
+/**
+ * Import specifiers that are not an own module, node:crypto or an allowed platform package. FIX-ENG-002
+ * (plan D-1, the FIX-SVC-002 D-22 pattern) adds the platform packages the application layer needs:
+ * audit, auth (permission definitions), events (the system-actor registry) and observability. No
+ * other domain's package is ever allowed: Customer & Identity is reached only through the port.
+ */
 export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+  const allowed =
+    /^@fixora\/(platform-database|platform-errors|shared-types|platform-audit|platform-auth|platform-events|platform-observability)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

@@ -352,6 +352,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** Decide with OD-ENG-001-01; C keeps the review machine at one arrow.
 - **Placeholder until decided (fails closed).** No `MODERATED` state and no moderation; `SUBMITTED` is terminal; no submission exists anyway.
 
+### OD-ENG-002-01 What consent covers a transactional in-app notice (lead, with counsel's OD-W7-12 answer; raised by the FIX-ENG-002 plan)
+
+- **Question.** Engagement invariant 2 rechecks consent before every delivery, and FIX-ENG-003's rule needs a granted consent. None of FD-14's five consent types covers transactional messaging (OD-W7-12 question (v) asks counsel whether a sixth is needed). On what basis may a person be told something inside the app?
+- **Why.** If the answer is "unknown", nothing could ever reach the inbox, although the requirement expects in-app delivery ("nothing external is sent") and OD-W7-12's placeholder reads "in-app only for real people".
+- **Blocks.** Nothing (FIX-ENG-002 ships on the placeholder); counsel's answer may change it before real users.
+- **Options.** (A) The placeholder: an `ACTIVE` account is the basis for in-app transactional notices; every external channel stays undecided, so refused. (B) A recorded consent of a new type (needs counsel and an FD-14 amendment). (C) No in-app delivery until counsel answers.
+- **Engineering recommendation.** A for the alpha; B if counsel asks for a record.
+- **Placeholder until decided.** A, decided by Customer & Identity's `GetContactFacts` (its amendment of 2026-11-25): `in_app` with a transactional topic is `GRANTED` only for an `ACTIVE` account; `email` and any other channel are `UNDECIDED`, which Engagement refuses. A person must also switch the topic on: no preference stored is off.
+
+### OD-ENG-002-02 "Not switch-off-able while a job is open" (lead with counsel; raised by the FIX-ENG-002 plan)
+
+- **Question.** OD-W7-18 option A (lead-adopted) lists the topics `service_updates` and `account_notices` "(not switch-off-able while a job is open)". Should Customer & Identity refuse to switch these off while the person has an open job, and which notices does that cover?
+- **Why.** Refusing an opt-out is a rule about which notices are essential, which OD-W7-12 (counsel) decides; enforcing it also needs Customer & Identity to know whether a job is open (a new port on Fulfillment).
+- **Blocks.** Nothing.
+- **Options.** (A) Not enforced: every topic can be switched off. (B) Enforced for `service_updates` while a job is open, once counsel defines essential. (C) An essential notice bypasses the preference instead (the recheck's "non-essential" wording).
+- **Engineering recommendation.** A until counsel answers OD-W7-12; then B or C with it.
+- **Placeholder until decided (fails closed).** A: every topic may be switched off (less contact, never more).
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

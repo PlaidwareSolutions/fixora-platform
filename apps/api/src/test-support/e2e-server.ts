@@ -34,6 +34,10 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
+import {
+  composeEngagementApplication,
+  createEngagementContactFactsAdapter,
+} from '../composition/engagement.js';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -804,6 +808,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: supplyApplication,
             regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
+          },
+          // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
+          engagement: {
+            application: composeEngagementApplication({
+              database,
+              logger,
+              contactFacts: createEngagementContactFactsAdapter(identityFacade),
+            }),
           },
           // FIX-SVC-002: the Service Execution routes over the real application; nothing configured
           serviceExecution: {

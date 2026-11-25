@@ -23,7 +23,8 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
       'suppressionRepository',
       'templateRepository',
     ]);
-    expect(entries).toHaveLength(23);
+    // FIX-ENG-002 adds listInbox, countUnread and markNotificationRead (23 -> 26)
+    expect(entries).toHaveLength(26);
   });
 
   test.each(entries)('$name', async ({ call }) => {

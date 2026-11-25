@@ -41,6 +41,7 @@ export function notification(
     sourceEventId: null,
     state,
     stateChangedAt: T0,
+    readAt: null,
     version: 4,
     createdAt: T0,
     updatedAt: T0,
@@ -115,6 +116,7 @@ export function eligibleFacts(overrides: Partial<DeliveryFacts> = {}): DeliveryF
     consent: consent(),
     preference: preference(),
     suppressions: [],
+    quietHours: null,
     ...overrides,
   });
 }

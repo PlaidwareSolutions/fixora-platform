@@ -2230,6 +2230,104 @@ export type CustomerApprovalStatusResponse = {
   } | null;
 };
 
+/** One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read. */
+export type InboxNotification = {
+  readonly id: string;
+  readonly notification_type: string;
+  readonly topic: string | null;
+  readonly related_record: {
+    readonly type: string;
+    readonly id: string;
+  } | null;
+  readonly subject: string | null;
+  readonly body: string;
+  readonly created_at: string;
+  readonly delivered_at: string;
+  readonly read_at: string | null;
+  readonly version: number;
+};
+
+/** A keyset page of the caller's delivered in-app notifications, newest first. */
+export type NotificationListResponse = {
+  readonly notifications: readonly InboxNotification[];
+  readonly next_after: string | null;
+};
+
+/** How many of the caller's delivered in-app notifications are unread. */
+export type UnreadNotificationCountResponse = {
+  readonly unread_count: number;
+};
+
+/** A notification command at the version the client read (FIX-API-004). */
+export type NotificationVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The notification as marked read. */
+export type MarkNotificationReadResponse = {
+  readonly notification: {
+    readonly id: string;
+    readonly read_at: string;
+    readonly version: number;
+  };
+};
+
+/** A new version of a catalogue template (OD-W7-18 option A): the notification type's template key and a channel its catalogue entry names, one-line subject, body. */
+export type CreateMessageTemplateVersionRequest = {
+  readonly template_key: string;
+  readonly channel: "IN_APP" | "EMAIL";
+  readonly subject?: string | null;
+  readonly body: string;
+  readonly expected_version?: number;
+};
+
+/** The template and the version appended; version is the template version to send as expected_version next. */
+export type MessageTemplateVersionResponse = {
+  readonly message_template_id: string;
+  readonly template_key: string;
+  readonly channel: "IN_APP" | "EMAIL";
+  readonly version: number;
+  readonly template_version: {
+    readonly id: string;
+    readonly version_number: number;
+    readonly subject: string | null;
+    readonly body: string;
+    readonly created_at: string;
+  };
+};
+
+/** A suppression of a person's channel: the user, the channel and an opaque upper-case reason code (no list is seeded). */
+export type CreateSuppressionRequest = {
+  readonly user_id: string;
+  readonly channel: "IN_APP" | "EMAIL";
+  readonly reason_code: string;
+};
+
+/** The suppression recorded (no user id is returned). */
+export type SuppressionResponse = {
+  readonly id: string;
+  readonly channel: "IN_APP" | "EMAIL";
+  readonly reason_code: string;
+  readonly effective_at: string;
+};
+
+/** A notification's delivery status for staff: state, attempts and outcomes (no provider reference), and whether an answer is awaited or a person is needed. */
+export type NotificationDeliveryStatusResponse = {
+  readonly notification_id: string;
+  readonly notification_type: string;
+  readonly channel: "IN_APP" | "EMAIL";
+  readonly state: "CREATED" | "QUEUED" | "SENT" | "DELIVERED" | "FAILED" | "RETRYING" | "FAILED_FINAL";
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly attempts: ReadonlyArray<{
+    readonly attempt_number: number;
+    readonly attempted_at: string;
+    readonly outcome: string | null;
+    readonly outcome_recorded_at: string | null;
+  }>;
+  readonly awaiting: "AWAIT_ANSWER" | "NEEDS_PERSON" | null;
+};
+
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
 export interface OperationTypes {
   readonly getApiRoot: {
@@ -2586,6 +2684,18 @@ export interface OperationTypes {
     readonly body: UpdateMarketRequest;
     readonly data: MarketResponse;
   };
+  readonly createMessageTemplateVersion: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateMessageTemplateVersionRequest;
+    readonly data: MessageTemplateVersionResponse;
+  };
+  readonly getNotificationDeliveryStatus: {
+    readonly params: { readonly notificationId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: NotificationDeliveryStatusResponse;
+  };
   readonly listPolicies: {
     readonly params: undefined;
     readonly query: undefined;
@@ -2741,6 +2851,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderListResponse;
+  };
+  readonly createSuppression: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateSuppressionRequest;
+    readonly data: SuppressionResponse;
   };
   readonly activateTechnician: {
     readonly params: { readonly technicianId: string; };
@@ -2987,6 +3103,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: AcceptTermsRequest;
     readonly data: TermsAcceptanceResponse;
+  };
+  readonly listNotifications: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: NotificationListResponse;
+  };
+  readonly getUnreadNotificationCount: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: UnreadNotificationCountResponse;
+  };
+  readonly markNotificationRead: {
+    readonly params: { readonly notificationId: string; };
+    readonly query: undefined;
+    readonly body: NotificationVersionRequest;
+    readonly data: MarkNotificationReadResponse;
   };
   readonly acceptOrganizationInvitation: {
     readonly params: undefined;
