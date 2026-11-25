@@ -14,6 +14,7 @@ import type {
   WorkOrderChange,
 } from '../aggregates/model.js';
 import {
+  SERVICE_INVALID_STATE_TRANSITION,
   SERVICE_OPEN_WORK_ORDER_EXISTS,
   SERVICE_SCOPE_VERSION_STALE,
 } from '../errors/service-rule-errors.js';
@@ -126,6 +127,30 @@ export function acceptWorkOrder(
 /** No command (A-2): the technician begins reviewing the brief. Trigger: FIX-SVC-002. */
 export const beginTechnicianReview = (workOrder: WorkOrder): WorkOrderResult =>
   move(workOrder, 'beginTechnicianReview');
+
+/**
+ * FIX-TECH-007 (lead ruling, G-TECH-007-1): whether `AcceptWorkOrder` would move the work order now,
+ * through the command's OWN pure steps (`acceptWorkOrder`, then `beginTechnicianReview` on its result,
+ * as the command runs them), for the work order's own technician. Only a state refusal
+ * (`SERVICE_INVALID_STATE_TRANSITION`) is "no"; any other failure propagates. The actor's standing and
+ * the live assignment are the caller's: the technician read that uses this has already applied the
+ * command's own checks.
+ */
+export function mayAcceptWorkOrder(workOrder: WorkOrder): boolean {
+  assertWorkOrder(workOrder, 'mayAcceptWorkOrder');
+  try {
+    const accepted = acceptWorkOrder(workOrder, {
+      actor: { kind: 'TECHNICIAN', technicianId: workOrder.technicianId },
+    });
+    beginTechnicianReview({ ...workOrder, state: accepted.change.state });
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && failure.code === SERVICE_INVALID_STATE_TRANSITION.code) {
+      return false;
+    }
+    throw failure;
+  }
+}
 
 export interface ConfirmScopeInput {
   readonly actor: ServiceActor;

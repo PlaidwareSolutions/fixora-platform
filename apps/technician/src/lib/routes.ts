@@ -30,3 +30,10 @@ export const briefPath = (requestId: string): string | undefined =>
  */
 export const visitTimePath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/visit-time` : undefined;
+
+/**
+ * "Findings" of a job (FIX-TECH-007 D-1). The id comes from a server response or the route and is
+ * UUID-validated as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const findingsPath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/findings` : undefined;

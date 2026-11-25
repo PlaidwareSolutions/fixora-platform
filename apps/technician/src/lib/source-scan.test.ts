@@ -7,6 +7,7 @@ import { APPOINTMENT_OPERATIONS } from './appointments';
 import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
 import { CONTEXT_OPERATIONS } from './context';
+import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { OFFER_OPERATIONS } from './offers';
@@ -76,6 +77,8 @@ describe('FIX-TECH-001 source scans', () => {
         // FIX-TECH-020: the technician's own job list and the visit time
         ...JOB_OPERATIONS,
         ...VISIT_TIME_OPERATIONS,
+        // FIX-TECH-007: the technician's own work orders, their findings and recording one
+        ...FINDINGS_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -105,8 +108,13 @@ describe('FIX-TECH-001 source scans', () => {
     }
   });
 
-  it('writes the profile to no storage; only the two intent stores touch localStorage', () => {
-    const stores = [join('lib', 'pending-intents.ts'), join('lib', 'action-intents.ts')];
+  it('writes the profile to no storage; only the three intent stores touch localStorage', () => {
+    // FIX-TECH-007 D-6 adds the third, deliberately: the unresolved send of a finding (cleared at sign-out)
+    const stores = [
+      join('lib', 'pending-intents.ts'),
+      join('lib', 'action-intents.ts'),
+      join('lib', 'finding-intents.ts'),
+    ];
     for (const file of files.filter((f) => !stores.some((s) => f.endsWith(s)))) {
       expect(code(file), file).not.toMatch(/localStorage|indexedDB|document\.cookie/);
     }
@@ -351,11 +359,15 @@ describe('FIX-TECH-006 brief source scans', () => {
         /\b(tel|mailto|sms|geo):|maps-link|maps\.google|openstreetmap/i,
       );
     }
-    // the screen's only link is the way back, a route of this app
+    // the screen's links are the way back, a route of this app, and (FIX-TECH-007 D-1, narrowed
+    // deliberately) the findings of the same job, built only by the UUID-guarded `findingsPath`
+    // from the route's own request id
     const screen = code(join(SRC, 'components/brief.tsx'));
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
-      expect(attribute[1] ?? '', attribute[0]).toMatch(/^ROUTES\./);
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.|findingsHref$)/);
     }
+    expect(screen.match(/\bfindingsHref\s*=(?!=)/g)).toHaveLength(1);
+    expect(screen).toMatch(/const findingsHref = findingsPath\(requestId\);/);
     // the app's one allowed place for a link of its own into the brief: the appointment detail
     expect(code(join(SRC, 'components/appointment-detail.tsx'))).toContain(
       'briefPath(appointment.requestId)',
@@ -392,5 +404,84 @@ describe('FIX-TECH-006 brief source scans', () => {
     const screen = code(join(SRC, 'components/brief.tsx'));
     expect(screen).not.toMatch(/<form|<input|<textarea|<select|contentEditable|onSubmit/);
     expect(screen.match(/<button/g)?.length).toBe(3);
+  });
+});
+
+describe('FIX-TECH-007 findings source scans', () => {
+  const findingFiles = [
+    'lib/findings.ts',
+    'lib/finding-intents.ts',
+    'components/findings.tsx',
+    'app/jobs/[requestId]/findings/page.tsx',
+  ];
+
+  it('the findings files exist and are scanned', () => {
+    for (const name of findingFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('restates no rule of the server: no work-order state is named, no state word is read', () => {
+    for (const name of findingFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /\b(CREATED|ACCEPTED|TECH_REVIEW|SCOPE_CONFIRMED|SCHEDULED|EN_ROUTE|ARRIVED|IN_PROGRESS|COMPLETED|CUSTOMER_REVIEW|CLOSED|CANCELLED|SCOPE_CHANGE_PENDING)\b/,
+      );
+      // the work order's state word and its change instant are never read (the list item's `state` included)
+      expect(text, name).not.toMatch(
+        /\b(w|item|workOrder|work_order)\.state\b|'state'|state_changed_at/,
+      );
+    }
+  });
+
+  it('only the intent store touches device storage; the screen and the reads persist and log nothing', () => {
+    for (const name of findingFiles.filter((n) => n !== 'lib/finding-intents.ts')) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\./,
+      );
+    }
+    expect(code(join(SRC, 'lib/finding-intents.ts'))).not.toMatch(
+      /sessionStorage|indexedDB|console\.|brief/i,
+    );
+  });
+
+  it('the brief is never written into a finding or the store, and reports carry no text', () => {
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    // the store is fed only the draft's text and the server's ids and version
+    // (and, for the accept of the lead ruling on G-TECH-007-1, the server's version alone)
+    for (const span of callSpans(screen, 'store.begin')) {
+      expect([
+        "store.begin(requestId, owner, view.workOrderId, 'record', body)",
+        "store.begin(requestId, owner, view.workOrderId, 'accept', body)",
+      ]).toContain(span);
+    }
+    expect(screen).toMatch(/const body: AcceptBody = \{ expected_version: view\.version \};/);
+    const body = /const body: FindingBody = \{[\s\S]*?\n {6}\};/.exec(screen)?.[0] ?? '';
+    expect(body).not.toBe('');
+    expect(body).not.toMatch(/brief|answer|presentation|recommendation/i);
+    for (const span of callSpans(screen, 'reporter.report')) {
+      expect(span).not.toMatch(/text|description|draft|body/i);
+    }
+  });
+
+  it('the sign-out clears the findings data of this device (OD-W5-12 option A; review M1: through the session)', () => {
+    // registered once as a session cleanup, so EVERY sign-out the session runs clears it
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(
+      /createSessionController\(\{ provider, destinations \}\);\s*clearFindingIntentsOnSignOut\(session\);/,
+    );
+    // every store read is the signed-in person's own (review M1)
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    // review M3: a read's screen is applied only through the latest-read gate (and the reload)
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+    );
+    for (const span of callSpans(screen, 'store.get')) {
+      expect(span).toBe('store.get(requestId, owner)');
+    }
   });
 });

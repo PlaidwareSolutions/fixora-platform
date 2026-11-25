@@ -19,8 +19,10 @@ import type {
   WorkTask,
 } from '../aggregates/model.js';
 import {
+  SERVICE_PRECONDITION_NOT_MET,
   SERVICE_SCOPE_APPROVAL_REQUIRED,
   SERVICE_SCOPE_VERSION_STALE,
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE,
 } from '../errors/service-rule-errors.js';
 import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
@@ -79,6 +81,10 @@ const supersedesOf = (value: unknown, operation: string, field: string): string 
   return v as string | null;
 };
 
+/** The finding a finding corrects: the one link `prepareFinding` and `findingWriteOptions` both read. */
+const findingSupersedes = (finding: TechnicianFinding): string | null =>
+  finding.supersedesFindingId;
+
 /**
  * Invariant 1: a finding is the technician's own record, distinct from the AI preliminary diagnosis.
  * Only the work order's technician may record one (a person, an operator or any other actor is
@@ -101,13 +107,60 @@ export function prepareFinding(
   requireChildWriteState(workOrder, 'finding');
   assertOwnRows(input.findings, workOrder.id, operation, 'findings');
   const supersedes = supersedesOf(input.supersedesFindingId, operation, 'supersedesFindingId');
-  requireSupersedable(input.findings, supersedes, (f) => f.supersedesFindingId);
+  requireSupersedable(input.findings, supersedes, findingSupersedes);
   return childWrite(workOrder, {
     technicianId,
     description: input.description,
     observedAt: input.observedAt,
     supersedesFindingId: supersedes,
   });
+}
+
+/** What `prepareFinding` would accept now, for the work order's own technician (FIX-TECH-007 D-3). */
+export interface FindingWriteOptions {
+  /** `prepareFinding`'s state rule accepts a finding now. */
+  readonly canRecord: boolean;
+  /** The findings `prepareFinding` would accept as `supersedesFindingId`; empty when `canRecord` is false. */
+  readonly correctableIds: readonly string[];
+}
+
+/** True when `check` passes, false when it refuses with exactly `code`; any other failure propagates. */
+function accepts(check: () => void, code: string): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && failure.code === code) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-007 D-3: the read states what `RecordTechnicianFinding` enforces, through the SAME rules
+ * `prepareFinding` runs (`requireChildWriteState`, `requireSupersedable`), so the screen offers
+ * exactly what the command accepts and the two cannot drift (review lesson 7). The actor checks stay
+ * the caller's: the technician read that uses this has already applied the command's own.
+ */
+export function findingWriteOptions(
+  workOrder: WorkOrder,
+  findings: readonly TechnicianFinding[],
+): FindingWriteOptions {
+  const operation = 'findingWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  assertOwnRows(findings, workOrder.id, operation, 'findings');
+  const canRecord = accepts(() => {
+    requireChildWriteState(workOrder, 'finding');
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  const correctableIds = canRecord
+    ? findings
+        .filter((f) =>
+          accepts(() => {
+            requireSupersedable(findings, f.id, findingSupersedes);
+          }, SERVICE_PRECONDITION_NOT_MET.code),
+        )
+        .map((f) => f.id)
+    : [];
+  return Object.freeze({ canRecord, correctableIds: Object.freeze(correctableIds) });
 }
 
 /**

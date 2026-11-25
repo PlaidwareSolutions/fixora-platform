@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
 import {
+  findingWriteOptions,
   prepareCustomerSignoff,
   prepareEvidence,
   prepareFinding,
@@ -30,6 +31,7 @@ import {
   completion,
   confirmedScope,
   draftScope,
+  finding,
   signoff,
   task,
   withChange,
@@ -349,5 +351,64 @@ describe('the path after a rejection (OD-W5-06; review M3)', () => {
       createdAt: T1,
     };
     expect(codeOf(() => choose({ existing })).code).toBe('SERVICE_WRITE_CONFLICT');
+  });
+});
+
+describe('FIX-TECH-007 D-3: the read states what RecordTechnicianFinding accepts, by its own rules', () => {
+  test('canRecord is exactly the states in which prepareFinding accepts a finding', () => {
+    for (const state of WORK_ORDER_STATES) {
+      let accepted = true;
+      try {
+        prepareFinding(workOrder(state), {
+          actor: TECH,
+          description: 'x',
+          observedAt: T1,
+          findings: [],
+        });
+      } catch {
+        accepted = false;
+      }
+      expect(findingWriteOptions(workOrder(state), []).canRecord, state).toBe(accepted);
+    }
+    expect(
+      WORK_ORDER_STATES.filter((s) => findingWriteOptions(workOrder(s), []).canRecord),
+    ).toEqual([...CHILD_WRITE_STATES.finding]);
+  });
+
+  test('a finding is correctable exactly when prepareFinding would accept it as the one corrected', () => {
+    const f1 = finding(30);
+    const f2 = finding(31, f1.id);
+    const f3 = finding(32);
+    const rows = [f1, f2, f3];
+    const options = findingWriteOptions(workOrder('IN_PROGRESS'), rows);
+    for (const row of rows) {
+      let accepted = true;
+      try {
+        prepareFinding(workOrder('IN_PROGRESS'), {
+          actor: TECH,
+          description: 'x',
+          observedAt: T1,
+          supersedesFindingId: row.id,
+          findings: rows,
+        });
+      } catch {
+        accepted = false;
+      }
+      expect(options.correctableIds.includes(row.id), row.id).toBe(accepted);
+    }
+    expect(options.correctableIds).toEqual([f2.id, f3.id]);
+  });
+
+  test('nothing is correctable when no finding may be recorded', () => {
+    const options = findingWriteOptions(workOrder('COMPLETED'), [finding(40)]);
+    expect(options).toEqual({ canRecord: false, correctableIds: [] });
+  });
+
+  test('rows of another work order are a programming error, not an answer', () => {
+    expect(() =>
+      findingWriteOptions(workOrder('IN_PROGRESS'), [
+        { ...finding(41), workOrderId: OTHER_WORK_ORDER_ID },
+      ]),
+    ).toThrow(TypeError);
   });
 });

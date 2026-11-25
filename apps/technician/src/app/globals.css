@@ -168,3 +168,26 @@ input[type='radio'] {
   width: auto;
   min-height: auto;
 }
+
+/* FIX-TECH-007: the finding text area, and the AI hypothesis set apart from the technician's own findings */
+textarea {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+.ai-hypothesis {
+  border-style: dashed;
+  border-width: 2px;
+}
+blockquote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+}
+.finding-text {
+  white-space: pre-wrap;
+}

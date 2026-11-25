@@ -1,0 +1,408 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { BriefAnswer } from '../lib/brief';
+import type { FindingIntent } from '../lib/finding-intents';
+import type { FindingSettled, FindingsView } from '../lib/findings';
+import {
+  AiHypothesis,
+  type Draft,
+  FindingsBody,
+  type Outcome,
+  SETTLED_TITLES,
+  type Screen,
+  announcementOf,
+  takesFocus,
+} from './findings';
+
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const F1 = '11111111-1111-4111-8111-111111111111';
+const F2 = '22222222-2222-4222-8222-222222222222';
+const handlers = {
+  edit: () => undefined,
+  save: () => undefined,
+  accept: () => undefined,
+  check: () => undefined,
+  forget: () => undefined,
+  reload: () => undefined,
+};
+const view = (over: Partial<FindingsView> = {}): FindingsView => ({
+  workOrderId: WORK_ORDER,
+  findings: [
+    {
+      id: F1,
+      text: 'Corroded valve',
+      observedAt: '2030-01-05T15:00:00Z',
+      recordedAt: '2030-01-05T15:01:00Z',
+      corrects: null,
+    },
+    {
+      id: F2,
+      text: 'Corroded valve and a cracked trap',
+      observedAt: '2030-01-05T15:10:00Z',
+      recordedAt: '2030-01-05T15:11:00Z',
+      corrects: F1,
+    },
+  ],
+  version: 5,
+  canRecord: true,
+  correctable: [F2],
+  canAccept: false,
+  ...over,
+});
+const EMPTY: Draft = { text: '', correcting: null };
+const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem = false) =>
+  renderToStaticMarkup(
+    <FindingsBody
+      screen={screen}
+      draft={draft}
+      outcome={outcome}
+      handlers={handlers}
+      problem={problem}
+    />,
+  );
+/** The markup of one `data-testid` element (the first), to assert what a region holds. */
+function region(html: string, testId: string): string {
+  const start = html.indexOf(`data-testid="${testId}"`);
+  if (start < 0) return '';
+  const open = html.lastIndexOf('<section', start);
+  const close = html.indexOf('</section>', start);
+  return html.slice(open, close);
+}
+const brief: BriefAnswer = {
+  kind: 'ready',
+  brief: {
+    safetyNotice: 'Turn off the water before inspecting.',
+    presentation: {
+      preliminaryLabel: 'Likely a leaking supply valve',
+      confidenceNotice: 'Moderate confidence.',
+      limitationsNotice: 'Based on photos only.',
+      reviewedNotice: null,
+    },
+    recommendations: [{ text: 'Check the shut-off valve' }],
+    equipment: null,
+    postalCode: null,
+    systems: [],
+    facts: [],
+    media: null,
+  },
+};
+
+describe('FIX-TECH-007 D-4: the two regions never mix (invariant 1)', () => {
+  it('the findings region holds the technician’s records only; the AI region holds the brief only', () => {
+    const findings = render({ phase: 'ready', view: view() });
+    const ai = renderToStaticMarkup(
+      <AiHypothesis answer={brief} failed={false} requestId={REQUEST} />,
+    );
+    expect(findings).toContain('Your findings');
+    expect(findings).toContain('Corroded valve and a cracked trap');
+    expect(findings).not.toMatch(/Likely a leaking|shut-off valve|Turn off the water|AI/);
+    expect(ai).toContain('AI hypothesis: not a finding');
+    expect(ai).toContain('Preliminary: this is not a confirmed finding and not a scope of work.');
+    expect(ai).toContain('Likely a leaking supply valve');
+    expect(ai).toContain('Turn off the water before inspecting.');
+    expect(ai).not.toContain('Corroded');
+    expect(ai).toContain(`href="/jobs/${REQUEST}/brief"`);
+  });
+
+  it('each brief state is said in the AI region and claims nothing else', () => {
+    const cases: [BriefAnswer | undefined, boolean, string][] = [
+      [{ kind: 'not_ready' }, false, 'No AI hypothesis is ready for this job yet.'],
+      [{ kind: 'refused' }, false, 'The AI hypothesis is not available to you.'],
+      [{ kind: 'unreadable' }, false, 'could not be shown safely'],
+      [
+        { kind: 'stopped', notice: 'Stop: gas smell reported.' },
+        false,
+        'Stop: gas smell reported.',
+      ],
+      [undefined, true, 'could not be loaded right now'],
+    ];
+    for (const [answer, failed, words] of cases) {
+      const html = renderToStaticMarkup(
+        <AiHypothesis answer={answer} failed={failed} requestId={REQUEST} />,
+      );
+      expect(html, words).toContain(words);
+      expect(html).not.toContain('data-testid="ai-label"');
+    }
+  });
+});
+
+describe('the form is offered exactly when the server says (D-3)', () => {
+  it('can_record_finding true: the labelled form; Correct only on the findings the server lists', () => {
+    const html = render({ phase: 'ready', view: view() });
+    expect(html).toContain('data-testid="finding-form"');
+    expect(html).toMatch(/<label for="finding-input">What you found<\/label>/);
+    expect(html).toContain('aria-describedby="finding-input-help"');
+    expect(html.match(/data-testid="correct-finding"/g)).toHaveLength(1);
+    expect(html).toContain('Corrected by a later finding.');
+    expect(html).toContain('This corrects an earlier finding.');
+  });
+
+  it('can_record_finding false: no form, no Correct, neutral words that name no state', () => {
+    const html = render({ phase: 'ready', view: view({ canRecord: false, correctable: [] }) });
+    expect(html).not.toContain('data-testid="finding-form"');
+    expect(html).not.toContain('data-testid="correct-finding"');
+    expect(html).toContain('Findings cannot be recorded on this job right now.');
+    expect(html).not.toMatch(/TECH_REVIEW|ARRIVED|IN_PROGRESS|CREATED|accepted/i);
+  });
+
+  it('an empty finding is not sent: the problem is tied to the text area', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, undefined, true);
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('aria-describedby="finding-input-help finding-problem"');
+    expect(html).toContain('Write what you found before saving.');
+  });
+
+  it('correcting a finding says so and offers a way back to a new finding', () => {
+    const html = render({ phase: 'ready', view: view() }, { text: 'Edited', correcting: F2 });
+    expect(html).toContain('Correct a finding');
+    expect(html).toContain('Save the correction');
+    expect(html).toContain('data-testid="finding-correct-cancel"');
+  });
+});
+
+describe('a refused save shows its reason and loses no draft (AC-2)', () => {
+  const draft: Draft = { text: 'My unsaved words', correcting: null };
+  const refusals: FindingSettled['kind'][] = [
+    'forbidden',
+    'not_now',
+    'correction_stale',
+    'changed',
+    'invalid',
+    'key_reused',
+  ];
+  it.each(refusals)('%s: "Nothing was saved", the text kept in the form', (kind) => {
+    const html = render({ phase: 'ready', view: view() }, draft, {
+      kind: 'settled',
+      settled: kind === 'invalid' ? { kind, fields: [] } : { kind },
+    } as Outcome);
+    expect(html).toContain(SETTLED_TITLES[kind]);
+    expect(html).toMatch(/Nothing was saved( by this request)?\./);
+    expect(html).toContain('My unsaved words');
+  });
+
+  it('where no form is offered (refused read, closed job) the unsaved text is still shown', () => {
+    for (const screen of [
+      { phase: 'refused' },
+      { phase: 'absent' },
+      { phase: 'ready', view: view({ canRecord: false, correctable: [] }) },
+    ] as Screen[]) {
+      const html = render(screen, draft, {
+        kind: 'settled',
+        settled: { kind: 'forbidden' },
+      });
+      expect(html, screen.phase).toContain('Your text that was not saved');
+      expect(html, screen.phase).toContain('My unsaved words');
+    }
+  });
+
+  it('the forbidden refusal claims no reason', () => {
+    const html = render({ phase: 'refused' }, draft, {
+      kind: 'settled',
+      settled: { kind: 'forbidden' },
+    });
+    const result = region(html, 'finding-result');
+    expect(result).not.toMatch(/suspend|ended|assign|removed|status|permission/i);
+  });
+});
+
+describe('unknown outcomes are told apart from "not saved"', () => {
+  const intent: FindingIntent = {
+    subjectId: REQUEST,
+    ownerId: 'u1',
+    workOrderId: WORK_ORDER,
+    action: 'record',
+    idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+    correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+    body: {
+      expected_version: 5,
+      description: 'Sent words',
+      observed_at: '2030-01-05T15:00:00.000Z',
+      supersedes_finding_id: null,
+    },
+    createdAt: 1,
+  };
+
+  it('no answer: "may or may not have been saved", the sent text, Check with Fixora and Forget; no form', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, { kind: 'pending', intent });
+    expect(html).toContain('It may or may not have been saved.');
+    expect(html).toContain('Sent words');
+    expect(html).toContain('Check with Fixora');
+    expect(html).toContain('Forget it on this device');
+    expect(html).not.toContain('data-testid="finding-form"');
+    expect(html).not.toContain('Nothing was saved');
+  });
+
+  it('not taken (503, rate limited, signed out): "It was not saved", Try again with the same send', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'pending',
+      intent,
+      notTaken: true,
+    });
+    expect(html).toContain('It was not saved.');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('may or may not');
+  });
+
+  it('the live region speaks the outcome; a stored send found on load takes no focus', () => {
+    expect(announcementOf(undefined)).toBe('');
+    expect(announcementOf({ kind: 'sending' })).toBe('Saving your finding. It is not saved yet.');
+    expect(announcementOf({ kind: 'pending', intent, initial: true })).toBe('');
+    expect(takesFocus({ kind: 'pending', intent, initial: true })).toBe(false);
+    expect(takesFocus({ kind: 'pending', intent })).toBe(true);
+    expect(takesFocus({ kind: 'settled', settled: { kind: 'saved' } })).toBe(true);
+    const html = render({ phase: 'loading' });
+    expect(html).toContain('data-testid="findings-live"');
+    // lesson 11: the always-present region reuses no app-wide selector
+    expect(html).not.toMatch(
+      /data-testid="findings-live"[^>]*(role="status"|class="state"|data-state)/,
+    );
+  });
+
+  it('saved: the confirmation is the server’s, the findings list follows', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'saved' },
+    });
+    expect(html).toContain('Finding saved. Fixora confirmed it.');
+  });
+});
+
+describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
+  const closed = view({ canRecord: false, correctable: [], findings: [] });
+  it('offered only when the server says so; the words say what accepting does', () => {
+    const html = render({ phase: 'ready', view: { ...closed, canAccept: true } });
+    expect(html).toContain('data-testid="accept-work-order"');
+    expect(html).toContain('Accept this job and start your review');
+    expect(html).toContain('starts your review');
+    expect(html).not.toContain('data-testid="finding-form"');
+    expect(html).not.toMatch(/CREATED|ACCEPTED|TECH_REVIEW/);
+    const no = render({ phase: 'ready', view: closed });
+    expect(no).not.toContain('accept-work-order');
+    expect(no).toContain('Findings cannot be recorded on this job right now.');
+  });
+
+  it('the form wins when a finding may already be recorded', () => {
+    const html = render({ phase: 'ready', view: view({ canAccept: true }) });
+    expect(html).toContain('data-testid="finding-form"');
+    expect(html).not.toContain('accept-work-order');
+  });
+
+  it('an unknown accept says "may or may not have been accepted"; not taken says it changed nothing', () => {
+    const intent: FindingIntent = {
+      subjectId: REQUEST,
+      ownerId: 'u1',
+      workOrderId: WORK_ORDER,
+      action: 'accept',
+      idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+      correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+      body: { expected_version: 1 },
+      createdAt: 1,
+    };
+    const unknown = render({ phase: 'ready', view: closed }, EMPTY, { kind: 'pending', intent });
+    expect(unknown).toContain('It may or may not have been accepted.');
+    expect(unknown).toContain('data-testid="accept-sent"');
+    expect(unknown).not.toContain('finding-sent-text');
+    const notTaken = render({ phase: 'ready', view: closed }, EMPTY, {
+      kind: 'pending',
+      intent,
+      notTaken: true,
+    });
+    expect(notTaken).toContain('Nothing was changed by this request.');
+    expect(notTaken).not.toContain('may or may not');
+    expect(announcementOf({ kind: 'sending', action: 'accept' })).toBe(
+      'Accepting the job. It is not accepted yet.',
+    );
+  });
+
+  it.each(['accept_forbidden', 'accept_changed', 'accept_invalid', 'accept_key_reused'] as const)(
+    'review M2: %s says this request changed nothing, never that the job was not accepted, and claims no reason',
+    (kind) => {
+      const html = render({ phase: 'ready', view: closed }, EMPTY, {
+        kind: 'settled',
+        settled: { kind },
+      });
+      expect(html).toMatch(/This request changed nothing|Nothing was changed by this request/);
+      expect(html).not.toMatch(/not accepted|suspend|ended|status/i);
+    },
+  );
+});
+
+describe('review M2, m2, m3, m4', () => {
+  it('M2: while the job is read again after an answer, no action control is offered', () => {
+    const html = renderToStaticMarkup(
+      <FindingsBody
+        screen={{ phase: 'ready', view: view({ canAccept: false }) }}
+        draft={EMPTY}
+        outcome={{ kind: 'settled', settled: { kind: 'saved' } }}
+        handlers={handlers}
+        refreshing
+      />,
+    );
+    for (const id of ['finding-form', 'correct-finding', 'accept-work-order', 'findings-refresh']) {
+      expect(html, id).not.toContain(`data-testid="${id}"`);
+    }
+    const accept = renderToStaticMarkup(
+      <FindingsBody
+        screen={{
+          phase: 'ready',
+          view: view({ canRecord: false, correctable: [], canAccept: true }),
+        }}
+        draft={EMPTY}
+        outcome={{ kind: 'settled', settled: { kind: 'accept_started' } }}
+        handlers={handlers}
+        refreshing
+      />,
+    );
+    expect(accept).not.toContain('accept-work-order');
+  });
+
+  it('M2: a save conflict says this request saved nothing, not that the finding is missing', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'x', correcting: null },
+      {
+        kind: 'settled',
+        settled: { kind: 'changed' },
+      },
+    );
+    expect(html).toContain('this request saved nothing');
+    expect(html).toContain('If your finding is not listed, save it again.');
+  });
+
+  it('m2: absent and refused offer to read the findings again', () => {
+    for (const phase of ['absent', 'refused', 'unreadable'] as const) {
+      expect(render({ phase }), phase).toContain('data-testid="findings-refresh"');
+    }
+  });
+
+  it('m3: a 400 names the fields in plain words; the text area carries the contract limit', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'x', correcting: null },
+      {
+        kind: 'settled',
+        settled: { kind: 'invalid', fields: ['description', 'observed_at'] },
+      },
+    );
+    expect(html).toContain(
+      'Fixora named what it did not accept: what you found (the text), the time it was observed.',
+    );
+    expect(html).toContain('maxLength="4000"');
+    const none = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'invalid', fields: [] },
+    });
+    expect(none).not.toContain('finding-invalid-fields');
+  });
+
+  it('m4: a reused key is its own neutral "saved nothing"', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'key_reused' },
+    });
+    expect(html).toContain('This request saved nothing');
+    expect(html).not.toContain('The job changed');
+  });
+});

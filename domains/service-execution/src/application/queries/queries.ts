@@ -25,7 +25,8 @@ import {
 import type { PendingScopeChange, ScopeVersion, WorkOrder } from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
-import { rejectedChange } from '../../domain/state-machines/child-writes.js';
+import { findingWriteOptions, rejectedChange } from '../../domain/state-machines/child-writes.js';
+import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
@@ -135,9 +136,18 @@ export async function getTechnicianFindings(
   if (viewer.kind === 'HOMEOWNER') throw notParticipant();
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const findings = await runtime.workOrders.listFindings(tx, workOrder.id);
+  // FIX-TECH-007 D-3: the command's own rules, for the technician the read has just admitted
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? findingWriteOptions(workOrder, findings)
+      : { canRecord: false, correctableIds: [] };
   return Object.freeze({
     work_order_id: workOrder.id,
     findings: Object.freeze(findings.map(toTechnicianFindingDto)),
+    work_order_version: workOrder.version,
+    can_record_finding: options.canRecord,
+    correctable_finding_ids: Object.freeze([...options.correctableIds]),
+    can_accept_work_order: viewer.kind === 'TECHNICIAN' && mayAcceptWorkOrder(workOrder),
   });
 }
 

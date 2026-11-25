@@ -392,11 +392,67 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
     expect(stale.status).toBe(409);
     expect(codeOf(stale)).toBe('VERSION_CONFLICT');
+    // FIX-TECH-007 D-3: the read states what the command accepts, by its own rules
+    const findingsRead = async () => {
+      const read = await call(
+        'getTechnicianFindings',
+        'GET',
+        `${base}/findings`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            findings: { id: string }[];
+            work_order_version: number;
+            can_record_finding: boolean;
+            correctable_finding_ids: string[];
+            can_accept_work_order: boolean;
+          };
+        }
+      ).data;
+    };
+    expect(await findingsRead()).toMatchObject({
+      findings: [],
+      work_order_version: version,
+      can_record_finding: false, // CREATED: the state rule refuses a finding
+      correctable_finding_ids: [],
+      can_accept_work_order: true, // CREATED: AcceptWorkOrder would accept it
+    });
+    // another technician of the same company reads nothing (the non-participant answer)
+    const colleagueRead = await call(
+      'getTechnicianFindings',
+      'GET',
+      `${base}/findings`,
+      colleague.principal,
+    );
+    expect(colleagueRead.status).toBe(403);
     expect(workOrder(await step('acceptWorkOrder', `${base}/accept`)).state).toBe('TECH_REVIEW');
-    await step('recordTechnicianFinding', `${base}/findings`, {
+    expect(await findingsRead()).toMatchObject({
+      work_order_version: version,
+      can_record_finding: true,
+      can_accept_work_order: false, // accepted: the review has begun
+    });
+    const recorded = await step('recordTechnicianFinding', `${base}/findings`, {
       description: 'Blocked condensate line.',
       observed_at: new Date().toISOString(),
     });
+    const firstId = (recorded.body as { data: { finding: { id: string } } }).data.finding.id;
+    expect(await findingsRead()).toMatchObject({
+      findings: [{ id: firstId }],
+      work_order_version: version,
+      can_record_finding: true,
+      correctable_finding_ids: [firstId],
+    });
+    const corrected = await step('recordTechnicianFinding', `${base}/findings`, {
+      description: 'Blocked condensate line and a cracked trap.',
+      observed_at: new Date().toISOString(),
+      supersedes_finding_id: firstId,
+    });
+    const secondId = (corrected.body as { data: { finding: { id: string } } }).data.finding.id;
+    // a corrected finding is no longer offered for correction; the correction is
+    expect((await findingsRead()).correctable_finding_ids).toEqual([secondId]);
     // FIX-SVC-006: an invalid price is refused with its field paths, after the actor check passed
     const badPrice = await call(
       'confirmScope',

@@ -35,6 +35,7 @@ import {
 } from './fixtures.test-support.js';
 import {
   acceptWorkOrder,
+  mayAcceptWorkOrder,
   approveScopeChange,
   beginTechnicianReview,
   cancelAfterRejection,
@@ -543,5 +544,25 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
         reassignment: { ...reassignment, assignedAt: T2 },
       }).change.state,
     ).toBe('CANCELLED');
+  });
+});
+
+describe('FIX-TECH-007 (G-TECH-007-1): the read states what AcceptWorkOrder accepts, by its own steps', () => {
+  test('mayAcceptWorkOrder is exactly the states in which accept then review both move', () => {
+    for (const state of WORK_ORDER_STATES) {
+      let accepted = true;
+      try {
+        const first = acceptWorkOrder(workOrder(state), { actor: TECH });
+        beginTechnicianReview({ ...workOrder(state), state: first.change.state });
+      } catch {
+        accepted = false;
+      }
+      expect(mayAcceptWorkOrder(workOrder(state)), state).toBe(accepted);
+    }
+    expect(WORK_ORDER_STATES.filter((s) => mayAcceptWorkOrder(workOrder(s)))).toEqual(['CREATED']);
+  });
+
+  test('anything but a state refusal is a defect, not an answer', () => {
+    expect(() => mayAcceptWorkOrder({ ...workOrder('CREATED'), technicianId: 'x' })).toThrow();
   });
 });

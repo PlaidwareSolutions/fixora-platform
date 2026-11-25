@@ -174,3 +174,22 @@ describe('hostile server strings render as text', () => {
     expect(out).toContain('&lt;script&gt;');
   });
 });
+
+describe('FIX-TECH-007 D-1: from the brief to the findings of the same job', () => {
+  const withId = (answer: BriefAnswer, requestId: string) =>
+    renderToStaticMarkup(<BriefBody answer={answer} onRetry={retry} requestId={requestId} />);
+  it('the ready and not-ready brief link to the findings; the link is built from a UUID only', () => {
+    expect(withId({ kind: 'ready', brief: view() }, REQ)).toContain(`href="/jobs/${REQ}/findings"`);
+    expect(withId({ kind: 'not_ready' }, REQ)).toContain(`href="/jobs/${REQ}/findings"`);
+    expect(withId({ kind: 'ready', brief: view() }, '../x')).not.toContain('/findings');
+  });
+  it('a stopped, refused or unreadable brief offers no other control', () => {
+    for (const answer of [
+      { kind: 'stopped', notice: 'Stop.' },
+      { kind: 'refused' },
+      { kind: 'unreadable' },
+    ] as BriefAnswer[]) {
+      expect(withId(answer, REQ)).not.toContain('/findings');
+    }
+  });
+});
