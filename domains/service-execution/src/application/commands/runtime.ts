@@ -244,9 +244,7 @@ export function isLiveAssignmentOf(
   workOrder: WorkOrder,
 ): context is AssignmentContext {
   return (
-    context !== null &&
-    context !== undefined &&
-    context.endedAt === null &&
+    context?.endedAt === null &&
     context.technicianId === workOrder.technicianId &&
     context.serviceRequestId === workOrder.serviceRequestId
   );

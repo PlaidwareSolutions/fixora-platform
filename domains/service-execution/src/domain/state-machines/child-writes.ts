@@ -685,7 +685,7 @@ export function rejectionPathAwaitingConfirmation(
 ): RejectionPathChoice | undefined {
   if (workOrder.state !== 'CUSTOMER_REJECTED' || choice === undefined) return undefined;
   const rejected = rejectedChange(scope);
-  if (rejected === undefined || rejected.workOrderId !== workOrder.id) return undefined;
+  if (rejected?.workOrderId !== workOrder.id) return undefined;
   if (choice.scopeChangeId !== rejected.id || choice.workOrderId !== workOrder.id) return undefined;
   return choice.confirmedAt === null ? choice : undefined;
 }

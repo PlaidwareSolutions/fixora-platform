@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
+import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { LIST_LIMIT, type ServiceApplication } from '../../contracts/application.js';
@@ -17,7 +18,6 @@ import {
   user,
 } from './application.test-support.js';
 import { type Staged, codeOf, inTxOf, stagesOf } from './proving.test-support.js';
-import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 
 /**
  * G-TECH-009-1 (FIX-TECH-009 F8 and H-2; OD-W5-06 option A): the staff list of recorded rejection
@@ -33,14 +33,15 @@ type Row = Awaited<
 
 /** A Database whose transactions count the statements sent through them (both are frozen: copies). */
 function counting(real: Database, counter: { n: number }): Database {
-  const wrap = (tx: Transaction): Transaction =>
-    Object.freeze({
-      ...tx,
-      query: ((...args: Parameters<Transaction['query']>) => {
+  const wrap = (tx: Transaction): Transaction => {
+    const counted: Transaction = {
+      query(sql, params) {
         counter.n += 1;
-        return tx.query(...args);
-      }) as Transaction['query'],
-    });
+        return tx.query(sql, params);
+      },
+    };
+    return Object.freeze({ ...tx, ...counted });
+  };
   return Object.freeze({
     ...real,
     transaction: ((work: (tx: Transaction) => Promise<unknown>, ...rest: unknown[]) =>
@@ -59,7 +60,7 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
   let world: World;
   let app: ServiceApplication;
   const fresh = () => {
-    world = newWorld(createMemoryObjectStore({ ttlSeconds: 900 }) as never);
+    world = newWorld(createMemoryObjectStore({ ttlSeconds: 900 }));
     app = composeFor(db(), world);
   };
   const { stage, tech } = stagesOf({
