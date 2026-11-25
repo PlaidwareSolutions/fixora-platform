@@ -66,7 +66,7 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 - [x] The outline's section 6 exit criteria pass in CI (Part 1, `apps/api/src/technician-onboarding.integration.test.ts`).
 - [x] The same in the browser on the local stack, nothing mocked (Part 2a, `tests/e2e/src/specs/vs-003-onboarding.spec.ts`; plan section 7).
-- [ ] The same on Staging (Part 2b: the checklist is in the plan, section 7.1; gated on the owner's Staging sign-in sealing, the technician-web public token cue and the Staging identities. Open follow-up).
+- [x] The same on Staging (Part 2b, run 2026-11-23 to 2026-11-25: record in the plan, section 7.6; cleanup deferred to after the Wave 4 run).
 
 ## Tests
 
