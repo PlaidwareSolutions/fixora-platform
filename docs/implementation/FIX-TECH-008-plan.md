@@ -99,4 +99,53 @@ None blocking; nothing is invented.
 
 **Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.
 
-(Filled in below after the checks.)
+**Server (D-3, additive read only; HIGH look).** `scopeCommandOptions` (`domains/service-execution/src/domain/state-machines/child-writes.ts`, beside `prepareScopeVersion`; it imports `confirmScope` and `startWork` from `work-order-operations.ts`, no cycle); `getCurrentScope` (`application/queries/queries.ts`) returns `work_order_version`, `can_confirm_scope` and `can_start_work` from its existing transaction (no new statement, no outside call; false for any non-technician viewer); `CurrentScopeDto` (`domain/aggregates/dto.ts`); `CurrentScopeResponse` in `contracts/api/openapi.yaml` (three required fields), regenerated `contracts/generated/api/openapi.json` and `packages/api-client/src/generated/types.ts`. No route, operation, permission, policy, event, migration or state. No migration placeholder appears anywhere.
+
+**Client.** New: `lib/job-intents.ts` (the FIX-TECH-007 D-6 store rules, moved unchanged and made generic), `lib/scope-intents.ts`, `lib/scope.ts`, `components/scope.tsx`, `app/jobs/[requestId]/scope/page.tsx`, their unit tests (`scope.test.ts`, `scope-intents.test.ts`, `scope.test.tsx`). Changed: `lib/finding-intents.ts` (now one kind of the job intent store; same exports, key and behaviour), `lib/app-context.tsx` (the scope sends clear at every sign-out), `lib/routes.ts` (`scopePath`) and its test, `components/findings.tsx` (the "Go to the scope of work" link), `lib/source-scan.test.ts`. Browser: `tests/e2e/src/specs/tech-008-scope.spec.ts` (unmocked), `tech-008-scope-states.spec.ts` (mocked, contract-guarded). API integration `apps/api/src/service-routes.integration.test.ts` (the fields over HTTP). Docs: Service Execution and Technician App specification amendments of 2026-11-25; the Wave 5 register (G-TECH-007-2 names the scope store); the Wave 6 register (a fact on OD-SVC-006-02); the hand-off note in `FIX-TECH-013.md`; requirement status IN PROGRESS.
+
+**Pins (measured on this branch; old -> new).** Published operations 221 -> 221 (`contracts:validate`); routes, staff routes, permission census, declared policies, retention classes, the Service Execution HTTP matrix (32 routes) and the domain matrix inventory: unchanged. Moved only inside the technician app's own scans: the operation allowlist gains `getCurrentScopeAsTechnician`, `getScopeHistoryAsTechnician`, `confirmScope`, `startWork` (client calls of existing operations: 28 -> 32 named operations); the `localStorage` allowlist stays three files, `finding-intents.ts` replaced by `job-intents.ts` (the same access, moved); the FIX-TECH-004 money ban narrowed for `lib/scope.ts` to admit the one literal `'PRICE_REQUIRED'`; the FIX-TECH-004 derived set gains `lib/scope.ts`, `lib/scope-intents.ts`, `lib/job-intents.ts`, `components/scope.tsx` as required members. The planning-docs check counts 154 files (152 at FIX-TECH-007's record; other lanes moved it too).
+
+### 7.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| Battery: `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:architecture`, `contracts:validate` (221 operations, generated artefacts current, baseline compared), `test:contract`, `events:validate`, `bundles:check`, `check-planning-docs` (154 files), `workspace:test` (1446 passed, 0 failed) | all exit 0 |
+| Service Execution unit (whole package) / contract | 24 files, 299 passed (`child-writes.test.ts` 28, 4 new) / 56 passed |
+| Service Execution integration (whole package; database `fixora_tech008`) | 17 files, 221 passed |
+| API integration `service-routes.integration.test.ts` and `service-matrix.integration.test.ts` (the shared harness is unchanged; the matrix's leak scan admits the new field names) | 2 files, 56 passed |
+| API unit (whole package) | 51 files, 1027 passed |
+| `@fixora/api-client` unit | 3 files, 35 passed |
+| Technician app unit (whole package) | 40 files, 686 passed, 1 todo (new: `scope.test.ts`, `scope-intents.test.ts`, `scope.test.tsx`; extended: `source-scan`, `routes`; the finding-store tests unchanged and passing over the moved rules) |
+| Browser, **unmocked** `tech-008-scope.spec.ts` (real E2E composition, no `page.route`: the visit scheduled and arrived through the real Fulfillment routes, the work order created by the real staff route, accepted and a finding recorded on the findings screen, the scope confirmed and work started on the scope screen; the stale-version conflict made by a real second confirmation; the start not offered before the arrival; the stranger) | 4 passed |
+| Browser, mocked `tech-008-scope-states.spec.ts` (every 2xx held to the contract) | 9 passed |
+| Both scope specs, three consecutive runs (`--repeat-each 3`) | 39 passed |
+| Browser, whole technician project (`--no-deps`, database `fixora_tech008_e2e`, ports 5470 to 5476) | 169 passed, 0 failed (FIX-TECH-007's record: 156; this lane adds 13) |
+
+### 7.2 Break-by-hand (each reverted to the committed tree; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | `canConfirm` always true | unit "canConfirm is exactly the states in which the command steps accept an unpriced scope", "a priced history is never offered an unpriced confirmation" |
+| S2 | `canStart` ignores `startWork` | unit "canStart is exactly the states in which startWork accepts" |
+| S3 | the read drops the prices before running the command's rule (the PRICE_REQUIRED interaction) | unit "a priced history is never offered an unpriced confirmation (PRICE_REQUIRED answers false)" |
+| S4 | the read states `can_start_work` from the confirmation rule (domain rebuilt for the run) | API integration "the technician path through the routes ..." (and the serial tests after it) |
+| C1 | a truthy non-boolean offers a command | unit "only the exact boolean true (with a usable version) offers a command" |
+| C2 | the PRICE_REQUIRED row removed | unit settle row "... PRICE_REQUIRED -> confirm_not_here" |
+| C3 | the confirmation body carries another field | unit "calls confirmScope with the stored words and version and key ..."; source scan "OD-W5-04 (D-10): no money field ..." |
+| C4 | an unknown outcome resolves the key | unit "only a definitive answer resolves the key ..." |
+| C5 | the conflict view drops the unsent words | component "a stale version: what Fixora holds now beside the unsent words ..." |
+| C6 | the offline check removed | source scan "... nothing is sent while offline ..."; in the browser build (below) mocked "D-7: offline, nothing is stored or sent ..." |
+| C7 | the start offered on a confirmed scope whatever the server says | component "a confirmed scope without can_start_work: no start ..." |
+| C8 | the scope sign-out cleanup not registered | source scan "the sign-out clears the scope data of this device ..." |
+| C9 | the work-order state word read | source scan "restates no rule of the server ..." |
+| C10 | the price copied into the view | unit "reads the version ...", "D-10: a priced version is read without its money"; source scans (FIX-TECH-004 money ban, D-10) |
+| C11 | the "cannot be confirmed from this screen" sentence removed | component "can_confirm_scope false and no scope: no form, a neutral sentence ..." |
+| B1 | a refusal clears the words | browser mocked: the conflict, PRICE_REQUIRED and refusal tests; **unmocked** "AC-3: a stale version ..." |
+| B2 | a stored send resent by itself on load | browser mocked "a lost confirmation ... a reload sends nothing by itself ...", "a lost start of work ... a second tab ... sends nothing by itself" |
+| G1 | a mocked scope body without `can_start_work` | the contract guard: "response /data/can_start_work: is required and missing" |
+
+B1, B2 and C6 were broken in one technician build (different code paths): 8 of 11 scope browser tests failed, each on its own assertion; the three that passed (signed-out, the outage refusal, the arrival-less confirmation) exercise none of the three paths.
+
+### 7.3 Not run
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium and pwa projects (no homeowner file changed; the technician project ran with `--no-deps`); `platform/database` integration and `db:validate` (no migration); the other apps/api integration suites (the shared harness is unchanged); anything deployed; no push, no pull request. Redis database 12 was named for the integration runs (the suites run here use none of it); 13 was not needed. `apps/api/dist/e2e` was rebuilt by hand (`tsc -p tsconfig.e2e.json`) and the technician app rebuilt after each browser break.
