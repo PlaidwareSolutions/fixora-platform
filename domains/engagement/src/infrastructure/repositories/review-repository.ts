@@ -4,6 +4,7 @@ import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type { Review, ReviewRepository } from '../../domain/aggregates/model.js';
 import { ENGAGEMENT_REVIEW_NOT_FOUND } from '../../domain/errors/engagement-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isDate,
@@ -20,7 +21,8 @@ import { assertTransaction, insertOne, saveVersioned } from './sql.js';
  * job: a second request for the same work order is `ENGAGEMENT_REVIEW_ALREADY_REQUESTED` and writes
  * nothing. The review is saved by compare-and-set; `submittedAt` is present exactly when
  * `SUBMITTED` and is written once. No answer is stored: the founder names the questions first
- * (OD-ENG-001-01). Which moves are legal is FIX-ENG-003's.
+ * (OD-ENG-001-01). Which moves are legal is FIX-ENG-003's: a save takes only a change one of its
+ * operations returned (decision D-2), and `submitReview` returns none while OD-ENG-001-01 is open.
  */
 
 const COLUMNS = `id, work_order_id, requested_of_user_id, requested_at, state, state_changed_at,
@@ -109,6 +111,13 @@ export function createReviewRepository(): ReviewRepository {
       const operation = 'saveReview';
       assertTransaction(tx, operation);
       assertThat(isRecord(change), operation, 'change', 'an object');
+      // FIX-ENG-003 D-2 (AC-3): only a change a state-machine operation returned is saved
+      assertThat(
+        isMintedChange(change),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
       assertThat(isReviewState(change.state), operation, 'state', 'REQUESTED or SUBMITTED');
       assertThat(
