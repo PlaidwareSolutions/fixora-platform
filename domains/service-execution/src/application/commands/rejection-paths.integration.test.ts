@@ -249,6 +249,25 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     expect(mine(await listed(), both).map((r) => r.work_order_id)).toEqual([resume.workOrderId]);
   });
 
+  test('one rule for the list and the command: a choice confirmed out of band while the work order still waits (a state no command reaches) is neither listed nor confirmed again', async () => {
+    fresh();
+    const s = await recorded('CANCEL');
+    expect(mine(await listed(), [s])).toHaveLength(1);
+    // the confirmation is written once by the guard trigger's rule; the work order is left waiting
+    await db().transaction((tx) =>
+      tx.query(
+        'UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2, confirmed_at = now() WHERE work_order_id = $1',
+        [s.workOrderId, randomUUID()],
+      ),
+    );
+    expect(mine(await listed(), [s])).toEqual([]);
+    const refused = await confirm(s).catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'NO_REJECTION_PATH_CHOICE' },
+    });
+  });
+
   test('the cursor survives the confirmation of its own row; an unknown cursor is an empty page, a malformed one is refused', async () => {
     fresh();
     const a = await recorded('CANCEL');
