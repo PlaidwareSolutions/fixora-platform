@@ -98,6 +98,11 @@ export interface Notification {
   readonly sourceEventId: string | null;
   readonly state: NotificationState;
   readonly stateChangedAt: Date;
+  /**
+   * FIX-ENG-002 D-9: when the recipient marked the delivered in-app notice read; written once, only
+   * on a `DELIVERED` notice, never cleared (migration `engagement-notification-read`).
+   */
+  readonly readAt: Date | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -168,6 +173,21 @@ export interface NotificationForEvent {
   readonly notification: Notification;
 }
 
+/** One delivered in-app notice of the inbox with the template version it renders (FIX-ENG-002). */
+export interface InboxEntry {
+  readonly notification: Notification;
+  readonly subjectText: string | null;
+  readonly bodyText: string;
+}
+
+export interface InboxPageRequest {
+  readonly recipientUserId: string;
+  /** At most this many entries (the caller bounds it). */
+  readonly limit: number;
+  /** The id of the last entry of the previous page. */
+  readonly after?: string;
+}
+
 export interface NotificationRepository {
   createNotification(tx: Transaction, input: NewNotification): Promise<Notification>;
   /**
@@ -197,6 +217,25 @@ export interface NotificationRepository {
     tx: Transaction,
     notificationId: string,
   ): Promise<readonly DeliveryAttempt[]>;
+  /**
+   * FIX-ENG-002 (A-3): the recipient's delivered in-app notices, newest first (created, then id),
+   * one keyset page, each with its template version's wording, in one statement. `undefined` when
+   * `after` is not one of the recipient's delivered in-app notices.
+   */
+  listInbox(tx: Transaction, page: InboxPageRequest): Promise<readonly InboxEntry[] | undefined>;
+  /** FIX-ENG-002 (A-3): how many of the recipient's delivered in-app notices are unread. */
+  countUnread(tx: Transaction, recipientUserId: string): Promise<number>;
+  /**
+   * FIX-ENG-002 D-9: writes `readAt` once under the expected version (compare-and-set, bumped). A
+   * stale version is `VERSION_CONFLICT` and writes nothing; the database refuses a second write and a
+   * notice that is not `DELIVERED`.
+   */
+  markNotificationRead(
+    tx: Transaction,
+    id: string,
+    expectedVersion: number,
+    readAt: Date,
+  ): Promise<Notification>;
 }
 
 // review aggregate (decision D-11) -------------------------------------------------------------

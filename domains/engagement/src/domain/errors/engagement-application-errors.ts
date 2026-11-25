@@ -1,0 +1,75 @@
+import { defineError } from '@fixora/platform-errors';
+
+const OWNER = 'FIX-ENG-002';
+
+/**
+ * The stable errors of the Engagement application layer (FIX-ENG-002 plan section 5). Messages are
+ * fixed text; the only `details` are the names of refused request fields. FIX-ENG-001's seven and
+ * FIX-ENG-003's five stay; a stale write is the platform's `VERSION_CONFLICT`.
+ */
+
+/** A request field is missing or malformed (`details.fields`, sorted). */
+export const ENGAGEMENT_REQUEST_INVALID = defineError({
+  code: 'ENGAGEMENT_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is invalid.',
+  owner: OWNER,
+  description: 'details.fields names the refused request fields.',
+});
+
+/** An operation id already recorded for another command on the same aggregate. */
+export const ENGAGEMENT_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'ENGAGEMENT_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation id was already used for another command.',
+  owner: OWNER,
+});
+
+/**
+ * ADR-0011 S6: a Customer & Identity read the decision needs failed, timed out or could not be
+ * made. Nothing was written and nothing was sent; the caller may retry.
+ */
+export const ENGAGEMENT_PORT_UNAVAILABLE = defineError({
+  code: 'ENGAGEMENT_PORT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A fact the decision needs is unavailable; nothing was sent.',
+  owner: OWNER,
+});
+
+/**
+ * The one non-participant answer (plan D-11): an unknown notice, another person's, one not in the
+ * caller's inbox, a review asked of someone else. It never leaves a route: the route answers exactly
+ * as the Authorizer's `AUTH_FORBIDDEN`.
+ */
+export const ENGAGEMENT_ACTOR_NOT_PERMITTED = defineError({
+  code: 'ENGAGEMENT_ACTOR_NOT_PERMITTED',
+  category: 'AUTH',
+  status: 403,
+  retryable: false,
+  message: 'The action is not permitted.',
+  owner: OWNER,
+});
+
+/** The catalogue's template has no version on the channel: no notice can name one (invariant 4). */
+export const ENGAGEMENT_TEMPLATE_NOT_CONFIGURED = defineError({
+  code: 'ENGAGEMENT_TEMPLATE_NOT_CONFIGURED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'No template version exists for this notification on this channel.',
+  owner: OWNER,
+});
+
+export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
+  ENGAGEMENT_REQUEST_INVALID,
+  ENGAGEMENT_IDEMPOTENCY_MISMATCH,
+  ENGAGEMENT_PORT_UNAVAILABLE,
+  ENGAGEMENT_ACTOR_NOT_PERMITTED,
+  ENGAGEMENT_TEMPLATE_NOT_CONFIGURED,
+]);

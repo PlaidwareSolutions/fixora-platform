@@ -32,8 +32,13 @@ describe('FIX-ENG-001 public contract surface (AC-3, AC-4)', () => {
     );
   });
 
-  test('no DTO is published ahead of FIX-ENG-002', () => {
-    expect(strip('./public.ts')).not.toMatch(/Dto\b|dto\.js/);
+  test('FIX-ENG-002: the DTOs are published as types only, and no command, port or permission is', () => {
+    const source = strip('./public.ts');
+    const dto = source.slice(source.indexOf('Dto') - 200);
+    expect(dto).toMatch(
+      /^[\s\S]*export type \{[\s\S]*\} from '\.\.\/domain\/aggregates\/dto\.js';\s*$/,
+    );
+    expect(source).not.toMatch(/application\/|Permission|Port\b|Command/);
   });
 
   test('the events entry exports nothing: events arrive with FIX-ENG-004', async () => {

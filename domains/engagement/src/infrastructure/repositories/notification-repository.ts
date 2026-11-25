@@ -25,6 +25,7 @@ import {
 } from '../../domain/value-objects/checks.js';
 import {
   type DeliveryChannel,
+  INBOX_STATE,
   type NotificationState,
   isDeliveryChannel,
   isNotificationState,
@@ -43,7 +44,7 @@ import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './
  */
 
 const NOTIFICATION_COLUMNS = `id, recipient_user_id, notification_type, channel, template_version_id,
-  related_record_type, related_record_id, source_event_id, state, state_changed_at, version,
+  related_record_type, related_record_id, source_event_id, state, state_changed_at, read_at, version,
   created_at, updated_at`;
 const ATTEMPT_COLUMNS = `id, notification_id, attempt_number, attempted_at, provider_reference,
   outcome_code, outcome_recorded_at, created_at`;
@@ -59,9 +60,15 @@ interface NotificationRow extends QueryRow {
   readonly source_event_id: string | null;
   readonly state: NotificationState;
   readonly state_changed_at: Date;
+  readonly read_at: Date | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
+}
+
+interface InboxRow extends NotificationRow {
+  readonly subject_text: string | null;
+  readonly body_text: string;
 }
 
 interface AttemptRow extends QueryRow {
@@ -87,6 +94,7 @@ const toNotification = (row: NotificationRow): Notification =>
     sourceEventId: row.source_event_id,
     state: row.state,
     stateChangedAt: row.state_changed_at,
+    readAt: row.read_at,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -134,6 +142,31 @@ const INSERT_FOR_EVENT_SQL = `INSERT INTO engagement.notifications ${INSERT_COLU
   RETURNING ${NOTIFICATION_COLUMNS}`;
 const SELECT_BY_EVENT_SQL = `SELECT ${NOTIFICATION_COLUMNS} FROM engagement.notifications
   WHERE source_event_id = $1 AND recipient_user_id = $2 AND notification_type = $3 AND channel = $4`;
+// FIX-ENG-002 (A-3): the inbox is the recipient's delivered in-app notices, newest first; the keyset
+// cursor must be one of them (an unknown and another person's id answer alike)
+const INBOX_FILTER = `n.recipient_user_id = $1 AND n.channel = 'IN_APP' AND n.state = $2`;
+const INBOX_COLUMNS = NOTIFICATION_COLUMNS.split(',')
+  .map((column) => `n.${column.trim()}`)
+  .join(', ');
+const INBOX_SQL = `SELECT ${INBOX_COLUMNS}, v.subject_text, v.body_text
+  FROM engagement.notifications n
+  JOIN engagement.template_versions v ON v.id = n.template_version_id
+  WHERE ${INBOX_FILTER}
+  ORDER BY n.created_at DESC, n.id DESC LIMIT $3`;
+const INBOX_AFTER_SQL = `SELECT ${INBOX_COLUMNS}, v.subject_text, v.body_text
+  FROM engagement.notifications n
+  JOIN engagement.template_versions v ON v.id = n.template_version_id
+  JOIN engagement.notifications c ON c.id = $4 AND c.recipient_user_id = $1
+    AND c.channel = 'IN_APP' AND c.state = $2
+  WHERE ${INBOX_FILTER} AND (n.created_at, n.id) < (c.created_at, c.id)
+  ORDER BY n.created_at DESC, n.id DESC LIMIT $3`;
+const INBOX_CURSOR_SQL = `SELECT 1 AS found FROM engagement.notifications n
+  WHERE n.id = $3 AND ${INBOX_FILTER}`;
+const UNREAD_SQL = `SELECT count(*)::integer AS unread FROM engagement.notifications n
+  WHERE ${INBOX_FILTER} AND n.read_at IS NULL`;
+const MARK_READ_SQL = `UPDATE engagement.notifications SET read_at = $3, updated_at = now(),
+  version = version + 1 WHERE id = $1 AND version = $2 RETURNING version`;
+
 const ATTEMPT_OF_SQL = `SELECT 1 AS found FROM engagement.delivery_attempts
   WHERE id = $1 AND notification_id = $2`;
 
@@ -322,6 +355,75 @@ export function createNotificationRepository(): NotificationRepository {
         [notificationId],
       );
       return Object.freeze(rows.map(toAttempt));
+    },
+
+    async listInbox(tx: Transaction, page) {
+      const operation = 'listInbox';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(page), operation, 'page', 'an object');
+      assertThat(isUuid(page.recipientUserId), operation, 'recipientUserId', 'a lowercase uuid');
+      assertThat(
+        Number.isSafeInteger(page.limit) && page.limit >= 1 && page.limit <= 100,
+        operation,
+        'limit',
+        'an integer from 1 to 100',
+      );
+      assertThat(
+        page.after === undefined || isUuid(page.after),
+        operation,
+        'after',
+        'a lowercase uuid or absent',
+      );
+      if (page.after !== undefined) {
+        const cursor = (
+          await tx.query(INBOX_CURSOR_SQL, [page.recipientUserId, INBOX_STATE, page.after])
+        ).rows[0];
+        if (cursor === undefined) return undefined;
+      }
+      const { rows } =
+        page.after === undefined
+          ? await tx.query<InboxRow>(INBOX_SQL, [page.recipientUserId, INBOX_STATE, page.limit])
+          : await tx.query<InboxRow>(INBOX_AFTER_SQL, [
+              page.recipientUserId,
+              INBOX_STATE,
+              page.limit,
+              page.after,
+            ]);
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            notification: toNotification(row),
+            subjectText: row.subject_text,
+            bodyText: row.body_text,
+          }),
+        ),
+      );
+    },
+
+    async countUnread(tx: Transaction, recipientUserId) {
+      assertTransaction(tx, 'countUnread');
+      assertThat(isUuid(recipientUserId), 'countUnread', 'recipientUserId', 'a lowercase uuid');
+      const row = (await tx.query<{ unread: number }>(UNREAD_SQL, [recipientUserId, INBOX_STATE]))
+        .rows[0];
+      return row?.unread ?? 0;
+    },
+
+    async markNotificationRead(tx: Transaction, id, expectedVersion, readAt) {
+      const operation = 'markNotificationRead';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a version');
+      assertThat(isDate(readAt), operation, 'readAt', 'a valid Date');
+      await saveVersioned(tx, {
+        id,
+        updateSql: MARK_READ_SQL,
+        updateParams: [id, expectedVersion, readAt],
+        currentVersionSql: SELECT_VERSION_SQL,
+        notFound: ENGAGEMENT_NOTIFICATION_NOT_FOUND,
+      });
+      const row = (await tx.query<NotificationRow>(SELECT_SQL, [id])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toNotification(row);
     },
   });
 }

@@ -41,6 +41,7 @@ export function notification(
     sourceEventId: null,
     state,
     stateChangedAt: T0,
+    readAt: null,
     version: 4,
     createdAt: T0,
     updatedAt: T0,
@@ -83,6 +84,7 @@ export function consent(overrides: Partial<ConsentFact> = {}): ConsentFact {
     userId: RECIPIENT,
     channel: 'IN_APP',
     granted: true,
+    basis: 'RECORDED_CONSENT',
     ...overrides,
   });
 }
@@ -115,6 +117,7 @@ export function eligibleFacts(overrides: Partial<DeliveryFacts> = {}): DeliveryF
     consent: consent(),
     preference: preference(),
     suppressions: [],
+    quietHours: null,
     ...overrides,
   });
 }

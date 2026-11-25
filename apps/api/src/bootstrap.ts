@@ -64,6 +64,10 @@ import {
   createServiceTechnicianAdapter,
 } from './composition/service-execution.js';
 import {
+  composeEngagementApplication,
+  createEngagementContactFactsAdapter,
+} from './composition/engagement.js';
+import {
   composeDiagnosis,
   createMediaConsentAdapter,
   createDiagnosisBookingReader,
@@ -456,6 +460,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       evidenceLimits: settings.workOrderEvidenceLimits,
     });
+    // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
+    // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
+    // current consent and preference at decision time; the quiet-hours configuration is the empty
+    // default (OD-W7-10 open: no email is sent); the pending sink stands until FIX-ENG-004's outbox
+    const engagement = composeEngagementApplication({
+      database,
+      logger,
+      telemetry,
+      contactFacts: createEngagementContactFactsAdapter(identityFacade),
+    });
     const router = createRouter(
       apiRoutes(
         identity,
@@ -495,6 +509,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             environment: config.runtime.APP_ENV,
             telemetry,
           },
+          engagement: { application: engagement },
           serviceExecution: {
             application: serviceExecution,
             // S4: the property of a request, for the homeowner routes' resource (resolve-then-authorize)

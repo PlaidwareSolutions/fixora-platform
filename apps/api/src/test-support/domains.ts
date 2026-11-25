@@ -17,6 +17,7 @@ import {
   PENDING_TRANSITION_SINK,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
+import { composeEngagementApplication } from '@fixora/domain-engagement/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -116,6 +117,17 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
   });
 }
 
+/** FIX-ENG-002: the Engagement routes over a refusing database and no contact-facts port (fail closed). */
+export function stubEngagementRoutes(): ApiDomains['engagement'] {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  return Object.freeze({
+    application: composeEngagementApplication({ logger, database: NO_DATABASE }),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -135,6 +147,7 @@ export function stubApiDomains(): ApiDomains {
     supply: stubSupplyRoutes(),
     fulfillment: stubFulfillmentRoutes(),
     serviceExecution: stubServiceExecutionRoutes(),
+    engagement: stubEngagementRoutes(),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({
