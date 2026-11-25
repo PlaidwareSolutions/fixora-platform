@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import type { Page, Route } from '@playwright/test';
 
 import {
@@ -33,23 +37,23 @@ const CORS = {
 };
 const MONEY =
   /\$|\bprice|\bamount|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|USD|125/i;
-const STATES = [
-  'CREATED',
-  'ACCEPTED',
-  'TECH_REVIEW',
-  'SCOPE_CONFIRMED',
-  'SCHEDULED',
-  'EN_ROUTE',
-  'ARRIVED',
-  'IN_PROGRESS',
-  'SCOPE_CHANGE_PENDING',
-  'CUSTOMER_APPROVED',
-  'CUSTOMER_REJECTED',
-  'COMPLETED',
-  'CUSTOMER_REVIEW',
-  'CLOSED',
-  'CANCELLED',
-] as const;
+/**
+ * Review m6: the work-order states are read from the same source the homeowner unit test pins (the
+ * Service Execution vocabulary, as text), so this list cannot drift from the server; every state
+ * must have its expected title below, or the first test fails.
+ */
+const STATES: readonly string[] = (() => {
+  const source = readFileSync(
+    resolve(
+      fileURLToPath(new URL('.', import.meta.url)),
+      '../../../../domains/service-execution/src/domain/value-objects/vocabulary.ts',
+    ),
+    'utf8',
+  );
+  const block = /export const WORK_ORDER_STATES = Object\.freeze\(\[([\s\S]*?)\]/.exec(source);
+  if (block?.[1] === undefined) throw new Error('WORK_ORDER_STATES not found');
+  return [...block[1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1] ?? '');
+})();
 const TITLE: Record<string, string> = {
   CREATED: 'The scope of work is not confirmed',
   ACCEPTED: 'The scope of work is not confirmed',
@@ -120,6 +124,8 @@ interface Stub {
   scopeWorkOrder?: string;
   /** Every scope or history read, by work-order id. */
   readonly scopeReads: string[];
+  /** Review m3: how many times the work-order list was read. */
+  listReads: number;
 }
 
 test.afterEach(() => {
@@ -149,6 +155,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     pending: null,
     versions: [version(V1, 1, 'Clear the condensate line')],
     scopeReads: [],
+    listReads: 0,
     ...over,
   };
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}`, (route) =>
@@ -164,13 +171,14 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
       },
     }),
   );
-  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
-    stub.listStatus === undefined
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) => {
+    if (route.request().method() !== 'OPTIONS') stub.listReads += 1;
+    return stub.listStatus === undefined
       ? answer(route, 200, {
           data: { work_orders: stub.workOrders.map((w) => workOrder(w.id, w.state)) },
         })
-      : answer(route, stub.listStatus, failure(stub.listStatus)),
-  );
+      : answer(route, stub.listStatus, failure(stub.listStatus));
+  });
   await page.route(`${API_ORIGIN}/api/v1/appointments/*`, (route) =>
     answer(route, 200, {
       data: {
@@ -226,6 +234,9 @@ test('every work-order state: its plain words on both pages, and the arrived car
   checkAccessibility,
 }) => {
   test.setTimeout(180_000);
+  // review m6: the list is the server's and every state has its words here
+  expect(STATES).toHaveLength(15);
+  expect(STATES.filter((state) => TITLE[state] === undefined)).toEqual([]);
   await signInAs('homeowner');
   const stub = await install(page);
   for (const state of [...STATES, 'PAUSED']) {
@@ -397,4 +408,60 @@ test('a scope answer naming another work order is not shown at all', async ({ pa
   await openScope(page);
   await expect(page.getByTestId('scope-unreadable')).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Someone else');
+});
+
+test('review m2: 4000 characters with no break point reflow at phone width (no horizontal scroll)', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await signInAs('homeowner');
+  const long = 'x'.repeat(4000);
+  await install(page, { current: version(V1, 1, long), versions: [version(V1, 1, long)] });
+  await openScope(page);
+  await expect(page.getByTestId('scope-current-text')).toHaveText(long);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('review m3: the request page stops reading the work once it is closed, and keeps reading while it can move', async ({
+  page,
+  signInAs,
+}) => {
+  await page.clock.install();
+  await signInAs('homeowner');
+  const stub = await install(page, { workOrders: [{ id: WO, state: 'CLOSED' }] });
+  await openRequest(page);
+  await expect(page.getByTestId('service-work-title')).toHaveText('This work is closed');
+  const first = stub.listReads;
+  await page.clock.runFor(65_000);
+  await page.clock.runFor(65_000);
+  // the request itself is still read on each tick (it never leaves SCHEDULED); the list is not
+  await expect(page.getByTestId('service-work-title')).toHaveText('This work is closed');
+  expect(stub.listReads).toBe(first);
+  stub.workOrders = [{ id: WO, state: 'IN_PROGRESS' }];
+  await page.reload();
+  await expect(page.getByTestId('service-work-title')).toHaveText('Work in progress');
+  const moving = stub.listReads;
+  await page.clock.runFor(65_000);
+  await expect.poll(() => stub.listReads).toBeGreaterThan(moving);
+});
+
+test('review m4: after work began, a refused later read never brings the arrived card back', async ({
+  page,
+  signInAs,
+}) => {
+  await page.clock.install();
+  await signInAs('homeowner');
+  const stub = await install(page, { workOrders: [{ id: WO, state: 'IN_PROGRESS' }] });
+  await openRequest(page);
+  await expect(page.getByTestId('service-work-title')).toHaveText('Work in progress');
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  stub.listStatus = 403;
+  await page.clock.runFor(65_000);
+  await expect(page.getByTestId('service-work-failed')).toBeVisible();
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('has arrived');
 });

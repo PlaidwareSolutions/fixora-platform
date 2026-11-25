@@ -7,7 +7,7 @@ import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
-import { workStarted } from '../../lib/service-work/work-status';
+import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
 import { isDefinitiveRefusal } from '../../lib/booking/refusal';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
@@ -179,18 +179,27 @@ function ServiceWork({
   readonly tick: number;
   readonly children: (started: boolean) => ReactNode;
 }) {
-  const { api } = useServices();
+  const { api, session } = useServices();
   const { state, retry } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
     `service-work:${requestId}`,
   );
+  const work = state.phase === 'success' ? state.data : undefined;
   useEffect(() => {
-    if (tick > 0) retry();
+    // review m3: a closed or cancelled work order is not asked for again on a poll tick
+    if (tick > 0 && refreshesWork(work)) retry();
     // a poll tick only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick]);
-  const work = state.phase === 'success' ? state.data : undefined;
-  const started = work?.kind === 'work' && workStarted(work.outcome);
+  // review m4: the remembered answer is the memory of this tab only, cleared at sign-out
+  useEffect(
+    () =>
+      session.subscribe((next) => {
+        if (next.status === 'signed_out') STARTED_MEMORY.clear();
+      }),
+    [session],
+  );
+  const started = startedFor(STARTED_MEMORY, requestId, work);
   return (
     <>
       {children(started)}

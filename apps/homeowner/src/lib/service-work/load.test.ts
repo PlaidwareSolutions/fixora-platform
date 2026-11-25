@@ -10,7 +10,7 @@ import {
   version,
   workOrder,
 } from './fixtures.test-support';
-import { loadServiceScope, loadServiceWork } from './load';
+import { loadServiceScope, loadServiceWork, scopeRefreshes } from './load';
 
 const C = '99999999-9999-4999-8999-999999999999';
 
@@ -122,5 +122,22 @@ describe('FIX-HO-011 D-10: the loads and their call bounds', () => {
       ok: true,
       data: { kind: 'unreadable' },
     });
+  });
+});
+
+describe('FIX-HO-011 review N4: when the scope screen keeps asking', () => {
+  const view = (outcome: 'closed' | 'cancelled' | 'in_progress' | 'neutral') => ({
+    kind: 'scope' as const,
+    workOrderId: WO,
+    view: { outcome, current: null, proposedId: null, versions: [] },
+  });
+  it('while no work order exists and while the work order can move; never once closed or cancelled', () => {
+    expect(scopeRefreshes({ kind: 'none' })).toBe(true);
+    expect(scopeRefreshes(view('in_progress'))).toBe(true);
+    expect(scopeRefreshes(view('neutral'))).toBe(true);
+    expect(scopeRefreshes(view('closed'))).toBe(false);
+    expect(scopeRefreshes(view('cancelled'))).toBe(false);
+    expect(scopeRefreshes({ kind: 'inactive' })).toBe(false);
+    expect(scopeRefreshes({ kind: 'unreadable' })).toBe(false);
   });
 });

@@ -8,8 +8,7 @@ import { useServices } from '../../lib/app-context';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
-import { loadServiceScope } from '../../lib/service-work/load';
-import { workChanges } from '../../lib/service-work/work-status';
+import { loadServiceScope, scopeRefreshes } from '../../lib/service-work/load';
 import { POLL } from '../../lib/status/polling';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
@@ -26,10 +25,7 @@ function ScopeScreen({ requestId }: { readonly requestId: string }) {
     (correlationId, signal) => loadServiceScope(api, requestId, correlationId, signal),
     `service-scope:${requestId}`,
   );
-  const moving =
-    state.phase === 'success' &&
-    (state.data.kind === 'none' ||
-      (state.data.kind === 'scope' && workChanges(state.data.view.outcome)));
+  const moving = state.phase === 'success' && scopeRefreshes(state.data);
   useEffect(() => {
     if (!moving) return;
     const loop = createRefreshLoop({

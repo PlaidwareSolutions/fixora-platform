@@ -2,6 +2,7 @@ import type { ApiClient } from '@fixora/api-client';
 
 import { readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
+import { workChanges } from './work-status';
 import {
   type CurrentWorkOrder,
   type ScopeView,
@@ -78,4 +79,13 @@ export async function loadServiceScope(
     ok: true,
     data: parsed.kind === 'scope' ? { kind: 'scope', workOrderId, view: parsed.view } : parsed,
   };
+}
+
+/**
+ * Review N4: whether the scope screen keeps asking: while no work order exists yet, and while the
+ * work order can still move (not closed or cancelled). An inactive request or an unreadable answer
+ * starts no timer (the person's "Try again" reads it again).
+ */
+export function scopeRefreshes(data: ServiceScope): boolean {
+  return data.kind === 'none' || (data.kind === 'scope' && workChanges(data.view.outcome));
 }

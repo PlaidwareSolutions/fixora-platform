@@ -47,7 +47,7 @@ export const WORK_COPY: Readonly<
   },
   completed: {
     title: 'The work is recorded as complete',
-    text: "Fixora's record shows your technician has completed the work. Signing off the work is not offered in this app.",
+    text: "Fixora's record shows your technician has completed the work. Sign-off is not offered on this page.",
     support: true,
   },
   closed: {

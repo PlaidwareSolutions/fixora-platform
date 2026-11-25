@@ -164,7 +164,8 @@ button.secondary {
   background: var(--surface);
   color: var(--accent);
 }
-/* FIX-HO-011: the technician's scope words keep their line breaks */
+/* FIX-HO-011: the technician's scope words keep their line breaks and reflow at phone width (review m2) */
 .scope-words {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
