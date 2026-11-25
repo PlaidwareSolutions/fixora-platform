@@ -5,7 +5,11 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { useTestDatabase } from '../../infrastructure/repositories/engagement.test-support.js';
+import {
+  constraintOf,
+  rejection,
+  useTestDatabase,
+} from '../../infrastructure/repositories/engagement.test-support.js';
 import { notificationRepository } from '../../infrastructure/repositories/notification-repository.js';
 import { retryNotificationCommand } from './notification-commands.js';
 import {
@@ -345,7 +349,46 @@ describe('FIX-ENG-004: events through the outbox, and the delivery jobs', () => 
     await runJob(world().worker.sendNotificationJob);
     await runJob(world().worker.sendNotificationJob);
     expect(await stale('engagement.notification.stale-sent')).toHaveLength(1);
+    // review m-1: the durable mark holds after every operation key of the notice has expired
+    await uow((tx) =>
+      tx.query('DELETE FROM engagement.aggregate_operations WHERE aggregate_id = $1', [id]),
+    );
+    await runJob(world().worker.sendNotificationJob);
+    expect(await stale('engagement.notification.stale-sent')).toHaveLength(1);
+    expect((await load(id))?.staleFlaggedAt).toBeInstanceOf(Date);
+    // the database holds the mark write-once too
+    const rewrite = await rejection(
+      uow((tx) =>
+        tx.query(
+          "UPDATE engagement.notifications SET stale_flagged_at = now() + interval '1 hour' WHERE id = $1",
+          [id],
+        ),
+      ),
+    );
+    expect(constraintOf(rewrite)).toBe('notifications_stale_fixed');
     expect((await load(id))?.state).toBe('SENT');
     expect((await attempts(id)).map((a) => a.outcomeCode)).toEqual([null]);
+  });
+
+  test('review m-1: a page of already-surfaced stale notices never starves a newer one', async () => {
+    const paged = newWorld(db, { pageSize: 1 });
+    paged.now = world().now;
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const { id } = await queued();
+      await uow((tx) =>
+        paged.app.commands.sendMessage(tx, {
+          actor: CONSUMER,
+          operationId: newId(),
+          notificationId: id,
+        }),
+      );
+      ids.push(id);
+    }
+    paged.now = new Date(paged.now.getTime() + 16 * 60_000);
+    await runJob(paged.worker.sendNotificationJob);
+    await runJob(paged.worker.sendNotificationJob);
+    await runJob(paged.worker.sendNotificationJob);
+    for (const id of ids) expect((await load(id))?.staleFlaggedAt, id).toBeInstanceOf(Date);
   });
 });

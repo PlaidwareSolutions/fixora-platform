@@ -537,7 +537,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         // FIX-ENG-004 D-6, D-7, D-9, D-10, D-16: the Engagement consumers and jobs over the same
         // command runtime as the API with the outbox sink; every read of another domain (contact
         // facts, the case owner, the request's requester, the work order's request) runs on the
-        // DECISION pool (ADR-0011 P1). The erasure pass is exposed and not scheduled (D-12)
+        // DECISION pool (ADR-0011 P1). The erasure pass is exposed and NEVER scheduled here (D-12;
+        // review M-4: the runbook gate, OD-ENG-004-02, then together with Identity's pass)
         const decisionService = composeServiceApplication({
           database: decisionDatabase,
           logger,

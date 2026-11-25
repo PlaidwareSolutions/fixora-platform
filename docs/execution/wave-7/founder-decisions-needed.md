@@ -385,14 +385,14 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A until counsel answers OD-W7-12 (vi).
 - **Placeholder until decided (fails closed).** A: one recipient per event, the record's own person, and only when that person can read in-app notices (an `ACTIVE` account holding `notification.read`).
 
-### OD-ENG-004-02 Engagement's erasure intent: follow the account's intent, or publish one of its own (lead; raised by the FIX-ENG-004 plan)
+### OD-ENG-004-02 Engagement's erasure and holds on related records (owner with counsel; raised by the FIX-ENG-004 plan, re-filed by its review on 2026-11-25)
 
-- **Question.** ADR-0017 has each deleting domain record an intent and publish it, and Trust & Risk answer each. Engagement's personal records (notices, delivery attempts, preference projections, review requests) belong to the account being erased, and the catalog has no Engagement intent event. Should Engagement publish its own (`ENGAGEMENT_ERASURE_REQUESTED`, a new catalog entry with a Trust & Risk consumer), or follow the account's intent and Trust & Risk's answer to it?
-- **Why.** Following the account adds no event and no Trust & Risk change, and a hold on the person vetoes the account's intent, so it also stops Engagement's erasure. Publishing its own matches the ADR's wording one domain at a time.
-- **Blocks.** Nothing (FIX-ENG-004 ships on the placeholder; account erasure is switched off everywhere).
-- **Options.** (A) Follow the account's intent (as built). (B) An Engagement intent event, catalogued, with its Trust & Risk consumer.
-- **Engineering recommendation.** A: one hold decision per person, no new event; revisit if a hold could ever cover engagement records and not the account.
-- **Placeholder until decided (fails closed).** A: Engagement deletes a person's records only after Trust & Risk cleared the account's intent and its window passed; a veto wins; suppressions and audit rows are kept (OD-W7-14).
+- **Question.** When a person's account is erased, may Engagement delete the notices, delivery attempts and review requests about that person's jobs even while a claim or legal hold covers one of those jobs (a work order or a service request)?
+- **Why.** As built, Engagement follows the account's own erasure intent and Trust & Risk's answer to it. Trust & Risk checks holds only on the subject `{ type: 'user' }` (`domains/trust-risk/src/application/commands/deletion-protocol.ts`, the hold read in `recordDeletionRequest`), so a hold on the person stops the erasure, but **a hold on a work order or a service request does not**: the Engagement pass would delete that job's notices, attempts and review requests. (The first filing of this entry said a hold on the person would stop Engagement's erasure "so one hold decision per person" was enough; that reasoning missed holds on related records and is withdrawn.) ADR-0017's participant contract reads "one intent table, one intent publisher" per deleting domain.
+- **Blocks.** Scheduling the Engagement erasure pass (runbook gate, `docs/runbooks/account-erasure.md`). Not the build: the pass exists and nothing schedules it.
+- **Options.** (A) Follow the account's intent as built, accepting that holds on related records do not preserve Engagement rows. (B) Engagement publishes its own intent under ADR-0017's participant contract (a catalogued `ENGAGEMENT_ERASURE_REQUESTED` and a Trust & Risk consumer), so Trust & Risk can veto it on any subject it knows. (C) Before deleting, the pass checks holds on each related record (work order, service request) and keeps the rows a hold covers.
+- **Engineering recommendation.** B or C if any claim or legal hold could rest on a job's communications; A only if counsel says job communications are never evidence a hold must preserve. Engineering does not choose: it is a legal-preservation question.
+- **Placeholder until decided (fails closed).** The pass is not scheduled; nothing of Engagement is erased. When scheduled after the decision, it runs together with Identity's pass.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

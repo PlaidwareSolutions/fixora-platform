@@ -19,18 +19,21 @@ import type { Outbox } from '@fixora/platform-outbox';
  * one module reaches one domain's application entry, ARCH_ROUTE_SINGLE_APPLICATION). Each read is
  * one transaction at depth 1 (P2); a rejection propagates, so the delivery retries (S6).
  *
- * The settings are engineering constants of this deployable, like `FULFILLMENT_RETRY_SETTINGS`: no
- * worker variable, and **none is a founder, legal or commercial value** (FIX-ENG-002 D-16). The
- * retry budget and backoff are the same engineering values as Fulfillment's (three attempts; one
- * minute doubling to fifteen); an attempt still open after fifteen minutes is stale (the in-app
- * channel answers within the same job run, so fifteen minutes means it never will).
+ * The settings are engineering constants of this deployable (no worker variable), and **none is a
+ * founder, legal or commercial value** (FIX-ENG-002 D-16; review m-5). They are the retry settings
+ * of the IN-APP channel, which records its own answer right after the send and does not fail in
+ * practice: three attempts, one minute doubling to fifteen; an attempt still open after fifteen
+ * minutes is stale (the in-app answer lands within the same job run, so it never will). They are
+ * not a contact cadence: how often a person may be re-contacted on EMAIL is a product question the
+ * founder owns (recorded for FIX-ENG-006), never these constants. Version 1 of these settings.
  */
 const MINUTE_MS = 60_000;
 
 export const ENGAGEMENT_DELIVERY_SETTINGS = validateDeliverySettings(
   { intervalMs: MINUTE_MS, runBoundMs: 45_000, pageSize: 100 },
   {
-    retryPolicy: { policyName: 'engagement.delivery-retry', policyVersion: 1, maxAttempts: 3 },
+    maxAttempts: 3,
+    settingsVersion: 1,
     backoffBaseMs: MINUTE_MS,
     backoffMaxMs: 15 * MINUTE_MS,
     staleSentAfterMs: 15 * MINUTE_MS,

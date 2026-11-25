@@ -232,6 +232,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         // FIX-ENG-004 D-8, D-12 (the engagement-events-and-erasure migration)
         'notifications.withheld_at',
         'notifications.withheld_reason',
+        'notifications.stale_flagged_at',
         'erasure_intents.user_id',
         'erasure_intents.account_intent_id',
         'delivery_attempts.provider_reference',
@@ -276,6 +277,8 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         // FIX-ENG-004 D-8: the withheld mark
         'withheld_at',
         'withheld_reason',
+        // FIX-ENG-004 review m-1: the stale mark
+        'stale_flagged_at',
         'version',
         'created_at',
         'updated_at',

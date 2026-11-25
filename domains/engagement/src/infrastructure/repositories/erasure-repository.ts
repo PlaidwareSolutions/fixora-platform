@@ -82,10 +82,16 @@ const LOCK_SQL = `SELECT ${COLUMNS} FROM engagement.erasure_intents WHERE id = $
 const ERASABLE_SQL = `SELECT ${COLUMNS} FROM engagement.erasure_intents
   WHERE phase = 'CLEARED' AND erasable_from <= $1 ORDER BY erasable_from, id LIMIT $2`;
 
+const UNDERWAY_SQL = `SELECT 1 AS found FROM engagement.erasure_intents
+  WHERE user_id = $1 AND phase IN ('CLEARED', 'DELETED') LIMIT 1`;
+const RECENTLY_ERASED_SQL = `SELECT ${COLUMNS} FROM engagement.erasure_intents
+  WHERE phase = 'DELETED' AND deleted_at >= $1 ORDER BY deleted_at DESC, id LIMIT $2`;
+
 const iso = (value: unknown): string | null => (value instanceof Date ? value.toISOString() : null);
 
 const EXPORT_NOTIFICATIONS_SQL = `SELECT id, notification_type, channel, state, related_record_type,
-    related_record_id, template_version_id, created_at, state_changed_at, read_at, withheld_at
+    related_record_id, template_version_id, created_at, state_changed_at, read_at, withheld_at,
+    withheld_reason
   FROM engagement.notifications WHERE recipient_user_id = $1 ORDER BY created_at, id`;
 const EXPORT_ATTEMPTS_SQL = `SELECT a.id, a.notification_id, a.attempt_number, a.attempted_at,
     a.outcome_code, a.outcome_recorded_at
@@ -212,6 +218,26 @@ export function createErasureRepository(): ErasureRepository {
       assertThat(isUuid(id), 'lockIntent', 'id', 'a lowercase uuid');
       const row = (await tx.query<IntentRow>(LOCK_SQL, [id])).rows[0];
       return row === undefined ? undefined : toIntent(row);
+    },
+
+    async isErasureUnderway(tx: Transaction, userId) {
+      assertTransaction(tx, 'isErasureUnderway');
+      assertThat(isUuid(userId), 'isErasureUnderway', 'userId', 'a lowercase uuid');
+      return (await tx.query(UNDERWAY_SQL, [userId])).rows.length > 0;
+    },
+
+    async listRecentlyErased(tx: Transaction, since, limit) {
+      const operation = 'listRecentlyErased';
+      assertTransaction(tx, operation);
+      assertThat(isDate(since), operation, 'since', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(limit) && limit >= 1 && limit <= 500,
+        operation,
+        'limit',
+        'an integer from 1 to 500',
+      );
+      const { rows } = await tx.query<IntentRow>(RECENTLY_ERASED_SQL, [since, limit]);
+      return Object.freeze(rows.map(toIntent));
     },
 
     async listErasable(tx: Transaction, asOf, limit) {

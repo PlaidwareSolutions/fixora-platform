@@ -28,7 +28,7 @@ import {
   newWorld,
   runJob,
 } from './engagement-app.test-support.js';
-import { ERASURE_CONSUMERS } from './erasure.js';
+import { ERASURE_CONSUMERS, resweepHorizonMs } from './erasure.js';
 import { PRIVACY_EXPORT_SECTION_FILE } from './privacy-export-section.js';
 import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from './retention.js';
 
@@ -190,14 +190,14 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
     expect(await deliver(db, erasure('erasureRequested'), requested(user, intent))).toMatchObject({
       result: 'applied',
     });
-    expect(await pass()).toEqual({ erased: 0, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 0, retained: 0 });
     expect(await recordsOf(user)).toEqual(before);
     // cleared, but the window has not ended
     const future = new Date(Date.now() + 3_600_000);
     expect(await deliver(db, erasure('cleared'), cleared(intent, future))).toMatchObject({
       result: 'applied',
     });
-    expect(await pass()).toEqual({ erased: 0, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 0, retained: 0 });
     expect(await recordsOf(user)).toEqual(before);
     // the database refuses the delete as well, by its own guard
     const refused = await rejection(
@@ -217,7 +217,7 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
       result: 'skipped',
     });
     await deliver(db, erasure('cleared'), cleared(intent, PAST));
-    expect(await pass()).toEqual({ erased: 1, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 1, retained: 0 });
     expect(await recordsOf(user)).toEqual({
       notifications: 0,
       attempts: 0,
@@ -236,7 +236,7 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
       ),
     );
     expect(phase.rows).toEqual([{ phase: 'DELETED' }]);
-    expect(await pass()).toEqual({ erased: 0, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 0, retained: 0 });
   });
 
   test("D-12: a veto wins; a re-open on the next generation clears again; another domain's decision is skipped; a decision ahead of its request is retried", async () => {
@@ -256,7 +256,7 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
     expect(await deliver(db, erasure('cleared'), cleared(intent, PAST))).toMatchObject({
       result: 'skipped',
     });
-    expect(await pass()).toEqual({ erased: 0, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 0, retained: 0 });
     expect(await recordsOf(user)).toEqual(before);
     // the next generation's decision before its request: retried
     await expect(deliver(db, erasure('cleared'), cleared(intent, PAST, 2))).rejects.toMatchObject({
@@ -264,8 +264,126 @@ describe('FIX-ENG-004: the export section, the erasure participant and the key r
     });
     await deliver(db, erasure('erasureRequested'), requested(user, intent, 2));
     await deliver(db, erasure('cleared'), cleared(intent, PAST, 2));
-    expect(await pass()).toEqual({ erased: 1, retained: 0 });
+    expect(await pass()).toMatchObject({ erased: 1, retained: 0 });
     expect((await recordsOf(user)).notifications).toBe(0);
+  });
+
+  test('review M-1, M-2: a tombstone cannot be inserted cleared or deleted, and a CLEARED window and decision are write-once', async () => {
+    for (const [phase, extra] of [
+      [
+        'CLEARED',
+        ", erasable_from, decided_at) VALUES ($1, $2, 'CLEARED', now(), now() - interval '1 day', now())",
+      ],
+      [
+        'REQUESTED',
+        ", erasable_from) VALUES ($1, $2, 'REQUESTED', now(), now() - interval '1 day')",
+      ],
+      ['DELETED', ", deleted_at) VALUES ($1, $2, 'DELETED', now(), now())"],
+    ] as const) {
+      const refused = await rejection(
+        uow((tx) =>
+          tx.query(
+            `INSERT INTO engagement.erasure_intents (id, user_id, phase, requested_at${extra}`,
+            [newId(), newId()],
+          ),
+        ),
+      );
+      expect(constraintOf(refused), phase).toBe('erasure_intents_insert_requested');
+    }
+    const { user } = await seedUser();
+    const intent = newId();
+    await deliver(db, erasure('erasureRequested'), requested(user, intent));
+    await deliver(db, erasure('cleared'), cleared(intent, new Date(Date.now() + 3_600_000)));
+    for (const column of ['erasable_from', 'decided_at']) {
+      const moved = await rejection(
+        uow((tx) =>
+          tx.query(
+            `UPDATE engagement.erasure_intents SET ${column} = now() - interval '2 days' WHERE user_id = $1`,
+            [user],
+          ),
+        ),
+      );
+      expect(constraintOf(moved), column).toBe('erasure_intents_fields_fixed');
+    }
+    // the deletes stay refused: the window has not ended
+    expect(
+      constraintOf(
+        await rejection(
+          uow((tx) =>
+            tx.query('DELETE FROM engagement.reviews WHERE requested_of_user_id = $1', [user]),
+          ),
+        ),
+      ),
+    ).toBe('reviews_no_delete');
+  });
+
+  test('review M-3: after the pass nothing personal comes back, and a row that slipped in is removed by the next pass', async () => {
+    const { user } = await seedUser();
+    const intent = newId();
+    await deliver(db, erasure('erasureRequested'), requested(user, intent));
+    await deliver(db, erasure('cleared'), cleared(intent, PAST));
+    expect(await pass()).toMatchObject({ erased: 1 });
+    // a late preference event and a late notice event write nothing
+    const prefer = consumerNamed(world().worker.consumers, 'engagement.preference-changed');
+    expect(
+      await deliver(
+        db,
+        prefer,
+        envelope(
+          CONSUMED_EVENT_TYPES.COMMUNICATION_PREFERENCE_CHANGED,
+          { user_id: user, channel: 'in_app', topic: 'service_updates', enabled: true },
+          { occurred_at: new Date().toISOString() },
+        ),
+      ),
+    ).toMatchObject({ result: 'skipped' });
+    const notice = consumerNamed(world().worker.consumers, 'engagement.privacy-export-ready');
+    expect(
+      await deliver(
+        db,
+        notice,
+        envelope(CONSUMED_EVENT_TYPES.PRIVACY_EXPORT_READY, {
+          export_id: newId(),
+          user_id: user,
+          ready_at: '2026-11-25T12:00:00.000Z',
+        }),
+      ),
+    ).toMatchObject({ result: 'skipped' });
+    expect((await recordsOf(user)).preferences + (await recordsOf(user)).notifications).toBe(0);
+    // a delivery that was already running commits after the pass: the next pass removes it
+    await uow((tx) =>
+      tx.query(
+        `INSERT INTO engagement.preference_projections (user_id, channel, topic, enabled, source_occurred_at)
+         VALUES ($1, 'IN_APP', 'service_updates', true, now())`,
+        [user],
+      ),
+    );
+    expect(await pass()).toMatchObject({ swept: 1 });
+    expect((await recordsOf(user)).preferences).toBe(0);
+    expect(resweepHorizonMs()).toBe(30 * 86_400_000);
+  });
+
+  test("review m-2: the pass leaves a bystander's rows intact, and a bystander's delete is refused while another user is erasable", async () => {
+    const erased = await seedUser();
+    const bystander = await seedUser();
+    const before = await recordsOf(bystander.user);
+    const intent = newId();
+    await deliver(db, erasure('erasureRequested'), requested(erased.user, intent));
+    await deliver(db, erasure('cleared'), cleared(intent, PAST));
+    // while erased.user is erasable, the bystander's rows are still refused
+    expect(
+      constraintOf(
+        await rejection(
+          uow((tx) =>
+            tx.query('DELETE FROM engagement.preference_projections WHERE user_id = $1', [
+              bystander.user,
+            ]),
+          ),
+        ),
+      ),
+    ).toBe('preference_projections_no_delete');
+    expect(await pass()).toMatchObject({ erased: 1 });
+    expect(await recordsOf(bystander.user)).toEqual(before);
+    expect((await recordsOf(erased.user)).notifications).toBe(0);
   });
 
   test('D-13: the key class expires keys at or before its cutoff, under the retention actor only', async () => {

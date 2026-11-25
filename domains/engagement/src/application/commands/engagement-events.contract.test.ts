@@ -66,6 +66,7 @@ const notification: Notification = {
   readAt: null,
   withheldAt: null,
   withheldReason: null,
+  staleFlaggedAt: null,
   version: 3,
   createdAt: T,
   updatedAt: T2,
@@ -252,6 +253,29 @@ describe('FIX-ENG-004: the six Engagement events', () => {
             /^([0-9a-f-]{36}|\d{4}-\d\d-\d\dT[\d:.]+Z|[A-Z][A-Z0-9_]*)$/.test(value));
         expect(scalar, `${name}.${key}`).toBe(true);
       }
+    }
+  });
+
+  test('NOTIFICATION_FAILED: the schema holds the pairing of a final and an attempt failure (review note)', () => {
+    const final = BUILT.find(([name]) => name === 'NOTIFICATION_FAILED (final)')?.[1];
+    const attempt = BUILT.find(([name]) => name === 'NOTIFICATION_FAILED (attempt)')?.[1];
+    if (final === undefined || attempt === undefined) throw new Error('no failure builders');
+    for (const bad of [
+      { escalate: false },
+      { final_reason: null },
+      { outcome_code: 'FAILED_TRANSIENT' },
+    ]) {
+      expect(validateEvent(contracts, envelopeOf(final, bad)).ok, JSON.stringify(bad)).toBe(false);
+    }
+    for (const bad of [
+      { escalate: true },
+      { final_reason: 'FAILURE_PERMANENT' },
+      { outcome_code: null },
+      { delivery_attempt_id: null },
+    ]) {
+      expect(validateEvent(contracts, envelopeOf(attempt, bad)).ok, JSON.stringify(bad)).toBe(
+        false,
+      );
     }
   });
 

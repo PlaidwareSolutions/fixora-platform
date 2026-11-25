@@ -43,7 +43,8 @@ export const STAFF = Object.freeze({ type: 'user' as const, userId: newId() });
 export const SETTINGS = validateDeliverySettings(
   { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
   {
-    retryPolicy: { policyName: 'engagement.delivery-retry', policyVersion: 1, maxAttempts: 3 },
+    maxAttempts: 3,
+    settingsVersion: 1,
     backoffBaseMs: 60_000,
     backoffMaxMs: 900_000,
     staleSentAfterMs: 900_000,
@@ -68,7 +69,7 @@ export interface World {
 
 export function newWorld(
   database: () => Database,
-  options: { readonly outbox?: Outbox } = {},
+  options: { readonly outbox?: Outbox; readonly pageSize?: number } = {},
 ): World {
   const answers = new Map<string, ContactFactsAnswer | Error>();
   const owners = new Map<string, string | Error>();
@@ -106,7 +107,10 @@ export function newWorld(
     worker: createEngagementWorker({
       ...deps,
       database: database(),
-      jobs: SETTINGS.jobs,
+      jobs:
+        options.pageSize === undefined
+          ? SETTINGS.jobs
+          : { ...SETTINGS.jobs, pageSize: options.pageSize },
       retry: SETTINGS.retry,
     }),
   });

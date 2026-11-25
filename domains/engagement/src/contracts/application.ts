@@ -129,9 +129,11 @@ export {
   ACCOUNT_SOURCE_DOMAIN,
   ERASURE_CONSUMERS,
   ERASURE_HARD_DELETE_ACTOR,
+  resweepHorizonMs,
   type ErasurePassResult,
 } from '../application/commands/erasure.js';
 export {
+  ENGINEERING_RETRY_SETTINGS_NAME,
   MAX_RETRY_ATTEMPTS,
   RETRY_DELIVERY_JOB,
   RETRY_DELIVERY_JOB_NAME,
@@ -140,6 +142,7 @@ export {
   STALE_SENT_ACTION,
   backoffMs,
   validateDeliverySettings,
+  type DeliveryRetryInput,
   type DeliveryRetrySettings,
   type EngagementJobSettings,
 } from '../application/commands/jobs.js';

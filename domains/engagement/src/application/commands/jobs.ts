@@ -26,8 +26,8 @@ import type { EngagementRuntime } from './runtime.js';
  * - `SendNotification` (`engagement.send-notification`): the first in-app send of every `QUEUED`
  *   notice never withheld (D-8: a withheld notice is marked once and never retried, OD-ENG-003-01
  *   placeholder C), then the stale-`SENT` check: a notice whose latest attempt is still open after
- *   `staleSentAfterMs` is recorded once for a person (`engagement.notification.stale-sent`) and never
- *   completed or resent (FIX-ENG-003 hand-off).
+ *   `staleSentAfterMs` is marked (`stale_flagged_at`, write-once) and recorded once for a person
+ *   (`engagement.notification.stale-sent`), never completed or resent (FIX-ENG-003 hand-off).
  * - `RetryDelivery` (`engagement.retry-delivery`): `FAILED` -> the rule's one step (retry or final
  *   failure); `RETRYING` whose backoff has passed -> resend after the recheck, or abandon.
  *
@@ -57,8 +57,28 @@ export interface EngagementJobSettings {
   readonly pageSize: number;
 }
 
+/**
+ * Review m-5: the name the FIX-ENG-003 retry rule records for these settings. They are engineering
+ * settings of the in-app delivery (which does not fail in practice), NOT a governed policy: no
+ * version of them exists in Trust & Risk, and the `engineering.` prefix says so. The rule's input
+ * shape (`policyName`, `policyVersion`) is FIX-ENG-003's and is filled here, never by configuration.
+ */
+export const ENGINEERING_RETRY_SETTINGS_NAME = 'engineering.in-app-delivery-retry';
+
+/** What `fixora-worker` configures: engineering values only, never a founder or product count. */
+export interface DeliveryRetryInput {
+  /** Every attempt counts, the first included. */
+  readonly maxAttempts: number;
+  /** Raised when the engineering values change, so a recorded retry names the values it used. */
+  readonly settingsVersion: number;
+  readonly backoffBaseMs: number;
+  readonly backoffMaxMs: number;
+  /** How long an attempt may stay open before its notice is surfaced for a person. */
+  readonly staleSentAfterMs: number;
+}
+
 export interface DeliveryRetrySettings {
-  /** The `RetryPolicy` input of FIX-ENG-003 (`maxAttempts` counts every attempt). */
+  /** The `RetryPolicy` input of FIX-ENG-003, filled from the engineering settings. */
   readonly retryPolicy: {
     readonly policyName: string;
     readonly policyVersion: number;
@@ -66,7 +86,6 @@ export interface DeliveryRetrySettings {
   };
   readonly backoffBaseMs: number;
   readonly backoffMaxMs: number;
-  /** How long an attempt may stay open before its notice is recorded for a person. */
   readonly staleSentAfterMs: number;
 }
 
@@ -86,9 +105,14 @@ export function validateDeliverySettings(
   if (!wholeIn(j.intervalMs, 1_000, 3_600_000)) fail('intervalMs');
   if (!wholeIn(j.runBoundMs, 1_000, 600_000)) fail('runBoundMs');
   if (!wholeIn(j.pageSize, 1, 500)) fail('pageSize');
-  const policy = readRetryPolicy(r.retryPolicy);
-  if (policy === null) fail('retryPolicy');
-  if (policy !== null && policy.maxAttempts > MAX_RETRY_ATTEMPTS) fail('retryPolicy.maxAttempts');
+  if (!wholeIn(r.settingsVersion, 1, 1_000_000)) fail('settingsVersion');
+  const policy = readRetryPolicy({
+    policyName: ENGINEERING_RETRY_SETTINGS_NAME,
+    policyVersion: r.settingsVersion,
+    maxAttempts: r.maxAttempts,
+  });
+  if (policy === null) fail('maxAttempts');
+  if (policy !== null && policy.maxAttempts > MAX_RETRY_ATTEMPTS) fail('maxAttempts');
   if (!wholeIn(r.backoffBaseMs, 1_000, 86_400_000)) fail('backoffBaseMs');
   if (!wholeIn(r.backoffMaxMs, 1_000, 86_400_000)) fail('backoffMaxMs');
   if ((r.backoffMaxMs as number) < (r.backoffBaseMs as number)) fail('backoffMaxMs');
@@ -219,11 +243,13 @@ export function createSendNotificationJob(deps: EngagementJobDeps): ScheduledJob
         if (stopped(context)) return result(counts, true);
         try {
           const first = await deps.database.transaction(async (tx) => {
-            const { recorded } = await runtime.operations.recordOperation(
+            // review m-1: a durable write-once mark, so it is surfaced exactly once and the next
+            // page reaches newer stale notices
+            const recorded = await runtime.notifications.markStaleFlagged(
               tx,
-              { type: 'Notification', id: notification.id },
-              derivedOperationId('stale-sent', attempt.id),
-              'RecordStaleSent',
+              notification.id,
+              sent,
+              runtime.clock(),
             );
             if (recorded) {
               await runtime.audit(tx, {

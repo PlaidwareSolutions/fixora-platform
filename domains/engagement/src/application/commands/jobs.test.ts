@@ -9,7 +9,8 @@ import { MAX_RETRY_ATTEMPTS, backoffMs, validateDeliverySettings } from './jobs.
  */
 const jobs = { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 };
 const retry = {
-  retryPolicy: { policyName: 'engagement.delivery-retry', policyVersion: 1, maxAttempts: 3 },
+  maxAttempts: 3,
+  settingsVersion: 1,
   backoffBaseMs: 60_000,
   backoffMaxMs: 900_000,
   staleSentAfterMs: 900_000,
@@ -18,28 +19,29 @@ const retry = {
 describe('FIX-ENG-004 D-10: the delivery settings', () => {
   test('a valid configuration passes, frozen, as given', () => {
     const settings = validateDeliverySettings(jobs, retry);
-    expect(settings.retry).toEqual(retry);
+    expect(settings.retry).toEqual({
+      retryPolicy: {
+        policyName: 'engineering.in-app-delivery-retry',
+        policyVersion: 1,
+        maxAttempts: 3,
+      },
+      backoffBaseMs: 60_000,
+      backoffMaxMs: 900_000,
+      staleSentAfterMs: 900_000,
+    });
     expect(settings.jobs).toEqual(jobs);
     expect(Object.isFrozen(settings.retry)).toBe(true);
   });
 
   test.each([
-    ['no retry policy', { ...retry, retryPolicy: undefined }, /retryPolicy/],
-    [
-      'a zero budget',
-      { ...retry, retryPolicy: { ...retry.retryPolicy, maxAttempts: 0 } },
-      /retryPolicy/,
-    ],
+    ['no retry budget', { ...retry, maxAttempts: undefined }, /maxAttempts/],
+    ['a zero budget', { ...retry, maxAttempts: 0 }, /maxAttempts/],
     [
       'a budget above the engineering cap',
-      { ...retry, retryPolicy: { ...retry.retryPolicy, maxAttempts: MAX_RETRY_ATTEMPTS + 1 } },
+      { ...retry, maxAttempts: MAX_RETRY_ATTEMPTS + 1 },
       /maxAttempts/,
     ],
-    [
-      'a malformed policy name',
-      { ...retry, retryPolicy: { ...retry.retryPolicy, policyName: 'X' } },
-      /retryPolicy/,
-    ],
+    ['no settings version', { ...retry, settingsVersion: 0 }, /settingsVersion/],
     ['a cap below the base', { ...retry, backoffMaxMs: 30_000 }, /backoffMaxMs/],
     ['a fractional base', { ...retry, backoffBaseMs: 1.5 }, /backoffBaseMs/],
     ['no stale age', { ...retry, staleSentAfterMs: undefined }, /staleSentAfterMs/],

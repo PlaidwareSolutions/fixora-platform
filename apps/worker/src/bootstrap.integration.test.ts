@@ -303,6 +303,13 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.deletion-vetoed',
       ]) as string[],
     });
+    // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
+    // runbook gate: only after OD-ENG-004-02, and together with Identity's pass)
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => /erasure|hard-delete/.test(name)),
+    ).toEqual([]);
     // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
     expect(
       (

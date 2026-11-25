@@ -72,7 +72,8 @@ describe('FIX-ENG-004: a notice through the worker, and a delivery failure that 
   const settings = validateDeliverySettings(
     { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
     {
-      retryPolicy: { policyName: 'engagement.delivery-retry', policyVersion: 1, maxAttempts: 1 },
+      maxAttempts: 1,
+      settingsVersion: 1,
       backoffBaseMs: 60_000,
       backoffMaxMs: 900_000,
       staleSentAfterMs: 900_000,

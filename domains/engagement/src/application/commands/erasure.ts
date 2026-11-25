@@ -7,6 +7,8 @@ import {
   defineEventConsumer,
 } from '@fixora/platform-idempotency';
 
+import { activeRetentionClass, windowParams } from '@fixora/platform-retention';
+
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import type { ErasureIntent } from '../../domain/aggregates/model.js';
 import { ENGAGEMENT_ERASURE_OUT_OF_ORDER } from '../../domain/errors/engagement-event-errors.js';
@@ -296,7 +298,24 @@ export function createErasureConsumers(runtime: EngagementRuntime): readonly Eve
 export interface ErasurePassResult {
   readonly erased: number;
   readonly retained: number;
+  /** Review M-3: DELETED tombstones whose user had a row again, which the re-sweep removed. */
+  readonly swept: number;
 }
+
+/**
+ * Review M-3: how long after an erasure the pass keeps re-sweeping its user. A consumer that writes
+ * a person's row skips once the erasure is cleared or done, but a delivery that was already running
+ * can commit after the pass; no delivery can arrive later than the platform's consumer redelivery
+ * horizon, which is the window of the consumer-dedupe-marker class (FD-14 statement 8: 30 days),
+ * read from the retention registry rather than written here (the Identity export cleanup's
+ * `EXPORT_CLEANUP_RESWEEP_MS` reads the same horizon).
+ */
+export function resweepHorizonMs(): number {
+  const window = activeRetentionClass(CONSUMER_MARKER_CLASS_ID).window;
+  const { years, days } = windowParams(window);
+  return (years * 366 + days) * 86_400_000; // a year read at its longest
+}
+const CONSUMER_MARKER_CLASS_ID = 'consumer-dedupe-marker';
 
 /**
  * Phase 3 (ADR-0017): for each tombstone CLEARED and past its window (oldest window first, at most
@@ -368,5 +387,31 @@ export async function runErasureHardDeletePass(
       }
     }
   }
-  return Object.freeze({ erased, retained });
+  // review M-3: a row that slipped in after an erasure (a delivery in flight) is removed; the guard
+  // admits the delete because the tombstone is DELETED
+  let swept = 0;
+  const since = new Date(asOf.getTime() - resweepHorizonMs());
+  const recent = await database.transaction((tx) =>
+    runtime.erasures.listRecentlyErased(tx, since, options.batchSize),
+  );
+  for (const intent of recent) {
+    try {
+      const counts = await database.transaction((tx) =>
+        runtime.erasures.deleteUserRecords(tx, intent.userId),
+      );
+      if (counts.notifications + counts.attempts + counts.preferences + counts.reviews > 0) {
+        swept += 1;
+      }
+    } catch (error) {
+      retained += 1;
+      try {
+        runtime.logger.warn('engagement erasure re-sweep failed', {
+          error_class: error instanceof Error ? error.name : 'unknown',
+        });
+      } catch {
+        // telemetry never fails the pass
+      }
+    }
+  }
+  return Object.freeze({ erased, retained, swept });
 }

@@ -45,7 +45,7 @@ import { assertTransaction, bumpRoot, insertOne, saveVersioned, write } from './
 
 const NOTIFICATION_COLUMNS = `id, recipient_user_id, notification_type, channel, template_version_id,
   related_record_type, related_record_id, source_event_id, state, state_changed_at, read_at,
-  withheld_at, withheld_reason, version, created_at, updated_at`;
+  withheld_at, withheld_reason, stale_flagged_at, version, created_at, updated_at`;
 const ATTEMPT_COLUMNS = `id, notification_id, attempt_number, attempted_at, provider_reference,
   outcome_code, outcome_recorded_at, created_at`;
 
@@ -63,6 +63,7 @@ interface NotificationRow extends QueryRow {
   readonly read_at: Date | null;
   readonly withheld_at: Date | null;
   readonly withheld_reason: string | null;
+  readonly stale_flagged_at: Date | null;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -99,6 +100,7 @@ const toNotification = (row: NotificationRow): Notification =>
     readAt: row.read_at,
     withheldAt: row.withheld_at,
     withheldReason: row.withheld_reason,
+    staleFlaggedAt: row.stale_flagged_at,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -189,8 +191,15 @@ const STALE_SQL = `SELECT ${NOTIFICATION_COLUMNS_OF_N}, ${ATTEMPT_COLUMNS_OF_A.r
   JOIN engagement.delivery_attempts a ON a.notification_id = n.id
    AND a.attempt_number = (SELECT max(b.attempt_number) FROM engagement.delivery_attempts b
                             WHERE b.notification_id = n.id)
-  WHERE n.state = $1 AND a.outcome_code IS NULL AND a.attempted_at <= $2
+  WHERE n.state = $1 AND n.stale_flagged_at IS NULL AND a.outcome_code IS NULL
+    AND a.attempted_at <= $2
   ORDER BY a.attempted_at, n.id LIMIT $3`;
+
+// review m-1: the stale mark, once, on a notice still in the state it was listed in (a read of
+// the state, never a write of it); the version moves with it
+const MARK_STALE_SQL = `UPDATE engagement.notifications SET stale_flagged_at = $3,
+  updated_at = now(), version = version + 1
+  WHERE id = $1 AND stale_flagged_at IS NULL AND state IS NOT DISTINCT FROM $2 RETURNING id`;
 
 const ATTEMPT_OF_SQL = `SELECT 1 AS found FROM engagement.delivery_attempts
   WHERE id = $1 AND notification_id = $2`;
@@ -483,6 +492,16 @@ export function createNotificationRepository(): NotificationRepository {
       );
       const { rows } = await tx.query<NotificationRow>(IN_STATE_SQL, [state, limit]);
       return Object.freeze(rows.map(toNotification));
+    },
+
+    async markStaleFlagged(tx: Transaction, id, state, flaggedAt) {
+      const operation = 'markStaleFlagged';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isNotificationState(state), operation, 'state', 'a notification state');
+      assertThat(isDate(flaggedAt), operation, 'flaggedAt', 'a valid Date');
+      const { rows } = await write(tx, MARK_STALE_SQL, [id, state, flaggedAt]);
+      return rows.length === 1;
     },
 
     async listStaleOpenAttempts(tx: Transaction, state, before, limit) {

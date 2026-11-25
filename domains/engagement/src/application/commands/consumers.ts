@@ -203,6 +203,11 @@ async function onNoticeEvent(
   if (recipient === null)
     return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
   if (!isUuid(recipient)) throw new TypeError(`${name}: the recipient port answered no uuid`);
+  // review M-3: nothing personal is written for a person whose erasure is cleared or done
+  if (await runtime.erasures.isErasureUnderway(tx, recipient)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
   // D-6: only for a person who can read in-app notices now; the preference is the send's recheck
   if (
     !(await canReadInApp(runtime.contactFacts, recipient, entry.topic, {
@@ -268,6 +273,11 @@ async function onPreferenceChanged(
   const name = PREFERENCE_CHANGED_CONSUMER;
   const payload = payloadOf(name, event);
   const userId = uuidOf(name, payload, 'user_id');
+  // review M-3: a late preference event never brings back a projection the erasure removed
+  if (await runtime.erasures.isErasureUnderway(tx, userId)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
   const channel = CHANNEL_OF_KEY[typeof payload.channel === 'string' ? payload.channel : ''];
   if (channel === undefined || !isDeliveryChannel(channel)) {
     logged(runtime, name, 'skipped', { reason: 'CHANNEL_NOT_DELIVERED' });

@@ -26,8 +26,9 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     ]);
     // FIX-ENG-002 adds listInbox, countUnread and markNotificationRead (23 -> 26); FIX-ENG-004 adds
     // markNotificationWithheld, listNotificationsInState, listStaleOpenAttempts, loadSuppression,
-    // expireOperations, oldestOverdueOperation and the eight of the erasure repository (26 -> 40)
-    expect(entries).toHaveLength(40);
+    // expireOperations, oldestOverdueOperation and the eight of the erasure repository (26 -> 40);
+    // its review adds markStaleFlagged, isErasureUnderway and listRecentlyErased (40 -> 43)
+    expect(entries).toHaveLength(43);
   });
 
   test.each(entries)('$name', async ({ call }) => {

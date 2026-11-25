@@ -44,6 +44,7 @@ export function notification(
     readAt: null,
     withheldAt: null,
     withheldReason: null,
+    staleFlaggedAt: null,
     version: 4,
     createdAt: T0,
     updatedAt: T0,

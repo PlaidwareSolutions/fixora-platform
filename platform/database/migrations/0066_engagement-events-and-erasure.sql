@@ -1,3 +1,26 @@
+-- 2. Account erasure (D-12; ADR-0017; FD-14 statements 2 and 3). engagement.erasure_intents is the
+-- Engagement tombstone of a user's account erasure. It follows the account's own intent
+-- (identity.deletion_intents, by bare id: no cross-schema reference) and Trust & Risk's answer to it.
+-- What the guards hold: a new tombstone is REQUESTED, with no window, decision or deletion instant
+-- (erasure_intents_insert_guard); phase moves only REQUESTED -> CLEARED | VETOED, CLEARED -> DELETED |
+-- VETOED and VETOED -> REQUESTED on a higher generation; DELETED is final; the identity columns, and
+-- the account intent once set, are fixed; erasable_from (the end of the veto window as Trust & Risk
+-- computed it from its decided policy value, never a literal here) is written only by the move into
+-- CLEARED and cleared only by a re-open, and decided_at only by a decision or a re-open, so neither
+-- moves while the tombstone stays CLEARED (FIX-ENG-004 review M-1, M-2). No intent row is ever
+-- deleted. At most one open intent per user. The column is named phase (not state): it is not a
+-- section 5 machine.
+--
+-- The notifications, their delivery attempts, the preference projections and the review requests of
+-- a user may be deleted only while an erasure intent of that user is CLEARED and past its window, or
+-- DELETED (a row that slipped in after the erasure is removed by the pass's re-sweep, review M-3):
+-- the guard below checks it in the deleting transaction, so no other code path, and no hand edit, can
+-- delete a row of anyone else. TRUNCATE stays refused. Suppressions, message templates and template
+-- versions keep their guards (whether a suppression outlives the account is OD-W7-14).
+--
+-- 3. The stale mark (review m-1). stale_flagged_at records, once, that a SENT notice's open attempt
+-- was surfaced for a person, so it is surfaced exactly once and never starves newer ones.
+
 -- 0066_engagement-events-and-erasure.sql (FIX-ENG-004)
 -- owner: engagement
 --
@@ -64,6 +87,36 @@ $$;
 CREATE TRIGGER notifications_withheld_guard_update
   BEFORE UPDATE ON engagement.notifications
   FOR EACH ROW EXECUTE FUNCTION engagement.notifications_withheld_guard();
+
+-- 3. The stale mark (review m-1): written once, on a SENT notice only
+ALTER TABLE engagement.notifications
+  ADD COLUMN stale_flagged_at timestamptz
+    CONSTRAINT notifications_stale_flagged_at_check
+      CHECK (stale_flagged_at IS NULL OR isfinite(stale_flagged_at));
+
+CREATE FUNCTION engagement.notifications_stale_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF OLD.stale_flagged_at IS NOT NULL AND NEW.stale_flagged_at IS DISTINCT FROM OLD.stale_flagged_at THEN
+    RAISE EXCEPTION 'engagement.notifications the stale mark is written once'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'notifications_stale_fixed';
+  END IF;
+  IF OLD.stale_flagged_at IS NULL AND NEW.stale_flagged_at IS NOT NULL
+    AND (OLD.state <> 'SENT' OR NEW.state <> 'SENT') THEN
+    RAISE EXCEPTION 'engagement.notifications only a SENT notice is marked stale'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'notifications_stale_sent';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER notifications_stale_guard_update
+  BEFORE UPDATE ON engagement.notifications
+  FOR EACH ROW EXECUTE FUNCTION engagement.notifications_stale_guard();
+
+COMMENT ON COLUMN engagement.notifications.stale_flagged_at IS 'INTERNAL: when a SENT notice whose attempt stayed open was surfaced for a person; written once (FIX-ENG-004 review m-1); never logged.';
+COMMENT ON FUNCTION engagement.notifications_stale_guard() IS 'FIX-ENG-004 review m-1: the stale mark is written once, on a SENT notice only.';
 
 -- the send job reads queued notices that were never withheld
 CREATE INDEX notifications_sendable_idx
@@ -135,6 +188,21 @@ BEGIN
     RAISE EXCEPTION 'engagement.erasure_intents generation only grows'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'erasure_intents_generation_order';
   END IF;
+  -- review M-2: the window is written by the clearance alone and cleared by a re-open alone; the
+  -- decision instant by a decision or a re-open alone
+  IF NEW.erasable_from IS DISTINCT FROM OLD.erasable_from
+    AND NOT ((OLD.phase = 'REQUESTED' AND NEW.phase = 'CLEARED')
+             OR (OLD.phase = 'VETOED' AND NEW.phase = 'REQUESTED')) THEN
+    RAISE EXCEPTION 'engagement.erasure_intents erasable_from moves only on a clearance or a re-open'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'erasure_intents_fields_fixed';
+  END IF;
+  IF NEW.decided_at IS DISTINCT FROM OLD.decided_at
+    AND NOT ((OLD.phase = 'REQUESTED' AND NEW.phase IN ('CLEARED', 'VETOED'))
+             OR (OLD.phase = 'CLEARED' AND NEW.phase = 'VETOED')
+             OR (OLD.phase = 'VETOED' AND NEW.phase = 'REQUESTED')) THEN
+    RAISE EXCEPTION 'engagement.erasure_intents decided_at moves only on a decision or a re-open'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'erasure_intents_fields_fixed';
+  END IF;
   IF NEW.phase = 'REQUESTED' AND (NEW.erasable_from IS NOT NULL OR NEW.decided_at IS NOT NULL) THEN
     RAISE EXCEPTION 'engagement.erasure_intents a REQUESTED intent carries no window and no decision'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'erasure_intents_fields_fixed';
@@ -143,6 +211,23 @@ BEGIN
 END;
 $$;
 
+-- review M-1: a tombstone is born REQUESTED; nothing can be inserted already cleared or deleted
+CREATE FUNCTION engagement.erasure_intents_insert_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.phase <> 'REQUESTED' OR NEW.erasable_from IS NOT NULL OR NEW.decided_at IS NOT NULL
+    OR NEW.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'engagement.erasure_intents a new intent is REQUESTED with no window, decision or deletion'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'erasure_intents_insert_requested';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER erasure_intents_guard_insert
+  BEFORE INSERT ON engagement.erasure_intents
+  FOR EACH ROW EXECUTE FUNCTION engagement.erasure_intents_insert_guard();
 CREATE TRIGGER erasure_intents_guard_update
   BEFORE UPDATE ON engagement.erasure_intents
   FOR EACH ROW EXECUTE FUNCTION engagement.erasure_intents_guard();
@@ -165,7 +250,8 @@ LANGUAGE sql STABLE
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM engagement.erasure_intents i
-     WHERE i.user_id = subject AND i.phase = 'CLEARED' AND i.erasable_from <= now()
+     WHERE i.user_id = subject
+       AND ((i.phase = 'CLEARED' AND i.erasable_from <= now()) OR i.phase = 'DELETED')
   );
 $$;
 
@@ -213,5 +299,6 @@ CREATE TRIGGER reviews_no_delete
   BEFORE DELETE ON engagement.reviews
   FOR EACH ROW EXECUTE FUNCTION engagement.reject_delete_unless_erased();
 
-COMMENT ON FUNCTION engagement.is_erasable_user(uuid) IS 'FIX-ENG-004 D-12: whether the user has a CLEARED erasure intent past its veto window (ADR-0017).';
+COMMENT ON FUNCTION engagement.is_erasable_user(uuid) IS 'FIX-ENG-004 D-12: whether the user has a CLEARED erasure intent past its veto window, or a DELETED one (ADR-0017; review M-3).';
+COMMENT ON FUNCTION engagement.erasure_intents_insert_guard() IS 'FIX-ENG-004 review M-1: a new erasure intent is REQUESTED with no window, decision or deletion instant.';
 COMMENT ON FUNCTION engagement.reject_delete_unless_erased() IS 'FIX-ENG-004 D-12: a row is deleted only on the ADR-0017 erasure path (reuses the _no_delete constraint names).';

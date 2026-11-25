@@ -106,6 +106,8 @@ export interface Notification {
   /** FIX-ENG-004 D-8: when and why the first send was withheld (written once, while QUEUED). */
   readonly withheldAt: Date | null;
   readonly withheldReason: string | null;
+  /** Review m-1: when a stale SENT notice was surfaced for a person (written once). */
+  readonly staleFlaggedAt: Date | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -255,7 +257,20 @@ export interface NotificationRepository {
     state: NotificationState,
     limit: number,
   ): Promise<readonly Notification[]>;
-  /** FIX-ENG-004 D-9: notices in `state` whose latest attempt is open and was made at or before `before`. */
+  /**
+   * Review m-1: marks a stale notice surfaced, once (compare-and-bump on the mark itself);
+   * `false` when it was already marked or is no longer in `state`.
+   */
+  markStaleFlagged(
+    tx: Transaction,
+    id: string,
+    state: NotificationState,
+    flaggedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * FIX-ENG-004 D-9: notices in `state` never marked stale whose latest attempt is open and was made
+   * at or before `before`.
+   */
   listStaleOpenAttempts(
     tx: Transaction,
     state: NotificationState,
@@ -456,6 +471,14 @@ export interface ErasureRepository {
   ): Promise<ErasureIntent>;
   /** Locks and re-reads one intent (`FOR UPDATE`). */
   lockIntent(tx: Transaction, id: string): Promise<ErasureIntent | undefined>;
+  /** Review M-3: whether the user's erasure is cleared or done, so nothing personal may be written. */
+  isErasureUnderway(tx: Transaction, userId: string): Promise<boolean>;
+  /** Review M-3: DELETED intents erased at or after `since` (the re-sweep horizon), newest first. */
+  listRecentlyErased(
+    tx: Transaction,
+    since: Date,
+    limit: number,
+  ): Promise<readonly ErasureIntent[]>;
   /** Up to `limit` cleared intents whose window ended at or before `asOf`, oldest window first. */
   listErasable(tx: Transaction, asOf: Date, limit: number): Promise<readonly ErasureIntent[]>;
   /** Every engagement record of the user the export section names. */

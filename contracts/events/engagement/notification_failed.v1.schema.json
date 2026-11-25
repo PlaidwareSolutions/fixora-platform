@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:fixora:events:engagement:notification_failed:v1",
   "title": "fixora.engagement.notification_failed payload, version 1",
-  "description": "A delivery failed. final false: an attempt failed (outcome_code FAILED_TRANSIENT or FAILED_PERMANENT) and the retry rule decides next. final true: the notification ended FAILED_FINAL with final_reason, escalated for a person (invariant 6; OD-W7-19 option A); the business fact that triggered it is untouched (invariant 3). Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "description": "A delivery failed. final false: an attempt failed (outcome_code FAILED_TRANSIENT or FAILED_PERMANENT) and the retry rule decides next. final true: the notification ended FAILED_FINAL with final_reason, escalated for a person (invariant 6; OD-W7-19 option A); the business fact that triggered it is untouched (invariant 3). The pairing is held by the schema: a final failure has a final_reason, no outcome_code and escalate true; an attempt's failure has an outcome_code, a delivery_attempt_id, no final_reason and escalate false. Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -52,5 +52,54 @@
       "type": "string",
       "format": "date-time"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "final": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outcome_code": {
+            "type": "null"
+          },
+          "final_reason": {
+            "type": "string"
+          },
+          "escalate": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "final": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "outcome_code": {
+            "type": "string"
+          },
+          "final_reason": {
+            "type": "null"
+          },
+          "escalate": {
+            "const": false
+          },
+          "delivery_attempt_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
 }
