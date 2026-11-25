@@ -19,8 +19,9 @@ After the homeowner rejects a scope change, the work order waits in `CUSTOMER_RE
 | F3 | `service.rejection_path_choices`: one row per rejected change (`UNIQUE (scope_change_id)`); `choice`, `chosen_at`, `scope_change_id` and the work order are fixed after insert by a trigger; the confirmation is written once. Index `(work_order_id, chosen_at)` | migration `0057` | A keyset on `(chosen_at, scope_change_id)` is stable: neither column can change |
 | F4 | `GetRejectionPath` reads one work order by its id; nothing lists | `queries.ts` | The gap |
 | F5 | The staff script `scripts/staff/staff-call.mjs` has **no per-operation allowlist for `/manage/` reads**: every operation under `/api/v1/manage/` and every non-streaming GET of the committed `contracts/generated/api/operations.json` is callable; only mutations outside `/manage/` are named (`EXTRA_MUTATIONS`) | `staff-call.mjs` `isAllowed` | The new list is callable through the script once the generated contract holds it, with no change to the script |
-| F6 | No runbook documents `listPendingScopeChanges` for staff: `docs/runbooks/` names neither the pending list nor the rejection path; `staff-script.md` documents the script in general | `docs/runbooks/` | Per the lane brief, the staff note lives in this plan (section 6), and no runbook file is created |
-| F7 | A `RESUME` path whose assignment has ended cannot be confirmed (`requireLiveAssignment` refuses), and the recorded choice cannot be changed (the trigger), so such a work order stays in `CUSTOMER_REJECTED` with no command that resolves it | `staff-commands.ts`, migration `0057` | Listed with liveness `FROZEN_ASSIGNMENT_ENDED`, never dropped; what resolves it is the open OD-W4-10 cancellation question (section 5) |
+| F6 | No runbook documents `listPendingScopeChanges` for staff; `docs/runbooks/staff-script.md` is the runbook of the staff script itself, with a section per staff leg (review m3: the first round read it as general and kept the steps in this plan only) | `docs/runbooks/staff-script.md` | The steps are added to `staff-script.md` ("Rejection paths awaiting a person") and summarised in section 6; no new runbook file |
+| F7 | A `RESUME` path whose assignment has ended cannot be confirmed (`requireLiveAssignment` refuses), and the recorded choice cannot be changed (the guard trigger of migration `0057`). No other command takes the work order out of `CUSTOMER_REJECTED`: OD-SVC-003-01 is decided option N (founder round 17, addendum of 2026-11-24: no general cancel; supersession only before `IN_PROGRESS`, and `SUPERSEDABLE_STATES` in `transitions.ts` holds no `CUSTOMER_REJECTED`). An existing server dead end, made visible here, not created here (review m1) | `staff-commands.ts`, migration `0057`, `transitions.ts` | Listed with liveness `FROZEN_ASSIGNMENT_ENDED`, never dropped; section 5 |
+| F8 | **Whether an assignment can end while the work order waits in `CUSTOMER_REJECTED` (review m2).** Read from Marketplace Fulfillment: (a) **reachable today:** the homeowner's `CancelServiceRequest` is allowed from `ASSIGNED` and `SCHEDULED` (`CANCELLABLE_REQUEST`, `marketplace-fulfillment/src/domain/state-machines/transitions.ts` lines 82 to 89), the request stays `SCHEDULED` through the visit (no request state follows arrival), and the command ends the live assignment with `REQUEST_CANCELLED` whatever the appointment's state (`request-commands.ts`; it cancels only appointments not yet under way, but ends the assignment regardless); (b) the GAP-2 takeover is refused while a visit is `EN_ROUTE` or `ARRIVED` (`takeover-commands.ts`, `VISIT_UNDER_WAY`; OD-FUL-008-01, open), so it ends the assignment mid-visit only after the appointment left those states (`markNoShow` is the only exit from `ARRIVED`); (c) the `WORK_COMPLETED` consumer ends it only after completion, never in `CUSTOMER_REJECTED`; (d) a suspension or block does not end an assignment (the consumer withdraws candidacy and flags the assigned request), but a non-`ACTIVE` assignee is refused by every technician command | `transitions.ts`, `request-commands.ts`, `takeover-commands.ts`, `consumers.ts` | The frozen `RESUME` of F7 and the unrecorded case of section 5 are **reachable** (by a homeowner cancellation mid-visit), not only defensive |
 
 ## 2. Decisions
 
@@ -72,14 +73,16 @@ Unchanged: permission census, declared policies, retention classes, events (182 
 No founder decision is opened. What remains under G-TECH-009-1 (the lead decides the gate after review):
 
 - **No Operations screen.** OD-W5-02 option B (before invited users) is not built; the list is reachable through the staff route and the staff script only. **Nothing prompts a person to look**: no reminder, alert or time limit exists (none is decided; OD-W5-06 sets none).
-- **A frozen `RESUME` path (F7).** When the assignment ends after the technician chose `RESUME`, nobody can confirm it and no command changes the choice; the work order stays in `CUSTOMER_REJECTED`, listed as `FROZEN_ASSIGNMENT_ENDED`. What happens to it belongs with the open OD-W4-10 cancellation question; nothing is invented here.
+- **A frozen `RESUME` path (F7, F8).** When the assignment ends after the technician chose `RESUME` (reachable: the homeowner cancels the request mid-visit, F8 (a)), nobody can confirm it and no command changes the choice; the work order stays in `CUSTOMER_REJECTED`, listed as `FROZEN_ASSIGNMENT_ENDED`. The dead end is the decided OD-SVC-003-01 option N (no general cancel) together with the immutable choice of migration `0057`; OD-W4-10 is cited only for how an assignment can end mid-visit. **Owner: the lead**, to put to the founder as a question (whether such a work order may be closed, and by whom). Cross-reference: the staff list of work orders frozen because their assignment ended, in the OD-W5-02 note of 2026-11-25 (option B), in the Wave 5 register.
+- **A stuck work order with no recorded path is on no list (review m2).** If the assignment ends (F8 (a)), or the technician row stops being `ACTIVE` (F8 (d)), while the work order is `CUSTOMER_REJECTED` and before a path is recorded, `RecordRejectionPathChoice` refuses the technician (`asAssignedTechnician`: `technicianActorFor` and `requireLiveAssignment`, `context.ts`), so no path can ever be recorded; neither this list nor the pending list shows the work order. It belongs to the same frozen-work-order list of the OD-W5-02 note (option B); nothing is built here.
+- **No index for this read (review note).** No index serves `confirmed_at IS NULL` or the global `(chosen_at, scope_change_id)` order (migration `0057` has `(work_order_id, chosen_at)` and the unique `scope_change_id` only, which serves the cursor's own lookup). Acceptable at pilot scale (one row per rejected change); when the table grows, a partial index on `(chosen_at, scope_change_id) WHERE confirmed_at IS NULL` is the remedy. No migration now.
 
-## 6. Staff procedure (no runbook documents the sibling list, so the note lives here; F6)
+## 6. Staff procedure (review m3: now also in `docs/runbooks/staff-script.md`, "Rejection paths awaiting a person")
 
-Through the audited staff script (`docs/runbooks/staff-script.md`), signed in as a staff member who is **not** the work order's technician:
+In short, through the audited staff script, signed in as a staff member who is **not** the work order's technician; a named engineer polls the list during a controlled run, because nothing prompts a person (OD-W5-02 option A):
 
 1. `node scripts/staff/staff-call.mjs call listUnconfirmedRejectionPaths --environment <development|staging>`; while `next_after` is not `null`, repeat with `--query after=<next_after>`. Rows are oldest first.
-2. For a row with `liveness` `AWAITING_PERSON`, read it with `getRejectionPath --param workOrderId=<work_order_id>` if needed, then `call confirmRejectionPath --param workOrderId=<work_order_id> --body '{"expected_version": <work_order_version>}'`. A `409 VERSION_CONFLICT` means the work order changed: list again. A `403` means the caller is the work order's technician (or Supply does not know the row): another person confirms.
+2. For a row with `liveness` `AWAITING_PERSON`, read it with `getRejectionPath --param workOrderId=<work_order_id>` if needed, then `call confirmRejectionPath --param workOrderId=<work_order_id> --body '{"expected_version": <work_order_version>}'`. A `409 VERSION_CONFLICT` means the work order changed: list again. A `403` (`AUTH_FORBIDDEN`, the one non-participant answer) means one of three things: the caller is the work order's technician (another person confirms), Marketplace Supply does not know the technician row (nobody can confirm), or the path is a `RESUME` whose assignment ended (nobody can confirm; section 5).
 3. `FROZEN_ASSIGNMENT_ENDED`: do not confirm; it cannot succeed (section 5). `UNKNOWN`: a fact could not be read; list again later.
 4. A confirmed row leaves the list.
 
@@ -97,7 +100,7 @@ Built on `fix/service-rejection-paths-awaiting-confirmation` from `87775b10`, no
 
 ### Break-by-hand (committed tree first; each restored with `git checkout -- <the one file>`; the tree was clean after each)
 
-**14 of 14 caught.** B14 was first not caught (no reachable state tells the shared rule from the raw choice); the test of the out-of-band confirmation was added and B14 re-run on the new commit, caught.
+**14 of 14 caught.** B14 was first not caught (no reachable state tells the shared rule from the raw choice); the test of the out-of-band confirmation was added and B14 re-run on the new commit, caught. That test binds the command's behaviour on a confirmed choice, not every clause of the rule (review m4); the structural test of the review round (B15, section 8) binds the call itself.
 
 | # | Rule broken | Test that failed |
 | ---: | --- | --- |
@@ -114,7 +117,7 @@ Built on `fix/service-rejection-paths-awaiting-confirmation` from `87775b10`, no
 | B11 | The list reachable by the household key | `service-matrix.integration`: the row and the inventory |
 | B12 | The list made a power action | `service-matrix.integration`: ADR-0014 decision 2 |
 | B13 | A row names the technician row | `service-matrix.integration`: the leak scan and the journey |
-| B14 | The confirm command skips the shared rule | `rejection-paths.integration`: the out-of-band confirmation |
+| B14 | The confirm command skips the shared rule | `rejection-paths.integration`: the out-of-band confirmation (binds the command's behaviour on a confirmed choice) |
 
 ### Validation (head of this branch; local PostgreSQL 16 `fixora_rejpaths`, Redis database 6)
 
@@ -135,3 +138,26 @@ Built on `fix/service-rejection-paths-awaiting-confirmation` from `87775b10`, no
 Not run: the repository-wide `test:integration` and `test:e2e` (the brief forbids them); browser specs (no client change); PostgreSQL 18; `platform/database` integration (not touched); `apps/worker` integration (no worker change); `db:validate` (no migration); `bundles:check` (no client touched).
 
 DONE only by the reconciliation after merge to `main`.
+
+## 8. Review record (tier HIGH, one independent reviewer, 2026-11-25; draft pull request #434 at `b104e8d4`)
+
+No Blocker, no Major, four Minors (documentation and test precision) and two notes; each checked against the code and the documents before the change.
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| m1 | The frozen `RESUME` tied to OD-W4-10 | Confirmed. F7, section 5 and the register now cite the decided OD-SVC-003-01 option N with the immutable choice (an existing dead end made visible); OD-W4-10 only for how an assignment ends mid-visit; owner the lead, as a question for the founder; cross-reference to the frozen-work-order list of the OD-W5-02 note |
+| m2 | A rejected work order with no recorded path, once its assignment ended, is on no list; reachability unstated | Confirmed. F8 states from the code that an assignment can end mid-visit today (the homeowner's cancellation from `SCHEDULED`), what the takeover and suspension do; section 5 and the register's "Still open" name the unlisted case |
+| m3 | The staff procedure lived only in the plan; the 403 reading incomplete | `docs/runbooks/staff-script.md` gains "Rejection paths awaiting a person" (operations and the script's flags, the polling engineer, OD-W5-02 option A); the OD-W5-02 note of the register points to it; the 403 names its three causes |
+| m4 | The B14 claim overstated | Reworded ("binds the command's behaviour on a confirmed choice"); a structural source test (`shared-rules.test.ts`) asserts the confirm command and the list call `rejectionPathAwaitingConfirmation`, and the list and `requireLiveAssignment` call `isLiveAssignmentOf`; B15 |
+| Note | No index for the read | Recorded in section 5; no migration |
+| Note | The DTO `choice` typed `string` | Narrowed to `RejectionPath` (`'RESUME' \| 'CANCEL'`); no contract change (the schema's enum already said so) |
+
+### 8.1 Break-by-hand of the review (committed tree first; restored with `git checkout -- <the one file>`)
+
+| # | Rule broken | Test that failed |
+| ---: | --- | --- |
+| B15 | `ConfirmRejectionPath` no longer calls `rejectionPathAwaitingConfirmation` (the raw choice passed through) | `shared-rules.test`: the confirm command |
+
+### 8.2 Evidence of the review round
+
+Filled below from real runs.

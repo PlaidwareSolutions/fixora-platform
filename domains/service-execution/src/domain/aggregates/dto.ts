@@ -15,6 +15,7 @@ import type {
   EvidenceKind,
   EvidenceProcessingStatus,
   FindingSourceType,
+  RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
@@ -354,7 +355,7 @@ export interface UnconfirmedRejectionPathListDto {
     readonly work_order_id: string;
     readonly service_request_id: string;
     readonly scope_change_id: string;
-    readonly choice: string;
+    readonly choice: RejectionPath;
     readonly chosen_at: string;
     readonly work_order_version: number;
     /**
