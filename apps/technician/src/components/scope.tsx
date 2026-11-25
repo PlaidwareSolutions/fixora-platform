@@ -588,7 +588,8 @@ export function ScopeRegion({
         {!conflict && (busy || !view.canConfirm) ? <UnsavedText draft={draft} /> : null}
         {startPart}
         <History view={view} />
-        {changes === undefined ? null : (
+        {/* FIX-TECH-009 D-1: not offered while a send or re-read is in flight (the view is about to change) */}
+        {changes === undefined || busy ? null : (
           <p>
             <Link href={changes} data-testid="scope-change-link">
               Changes to this scope
