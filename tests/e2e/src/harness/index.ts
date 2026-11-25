@@ -73,12 +73,17 @@ export {
   ensureTrade,
   retireSchedulingFixture,
   fulfillmentRows,
+  runFulfillmentJob,
+  seedActiveTechnicians,
+  setFulfillmentConsumers,
   seedOffers,
   seedVisit,
   staffAssign,
 } from './fulfillment-fixtures.js';
 export type {
+  FulfillmentJob,
   FulfillmentRows,
+  JobRun,
   SeededOffer,
   SeededRequest,
   SeededVisit,
