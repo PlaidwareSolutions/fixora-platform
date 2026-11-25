@@ -544,13 +544,25 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     );
     expect(household.status).toBe(200);
     expect(household.body).toMatchObject({
-      data: { work_order_version: version, can_confirm_scope: false, can_start_work: false },
+      data: {
+        work_order_version: version,
+        can_confirm_scope: false,
+        can_start_work: false,
+        can_request_scope_change: false,
+        can_record_rejection_path: false,
+        rejection_path: null,
+      },
     });
     expect(workOrder(await step('startWork', `${base}/start`)).state).toBe('IN_PROGRESS');
     expect(await scopeRead()).toMatchObject({
       work_order_version: version,
       can_confirm_scope: false,
       can_start_work: false, // started: StartWork's move refuses
+      // FIX-TECH-009 D-3: in progress, but the scope is priced: a change WITHOUT a price (all the
+      // Wave 5 screen sends) would be PRICE_REQUIRED, so it is not offered (proved just below)
+      can_request_scope_change: false,
+      can_record_rejection_path: false,
+      rejection_path: null,
     });
     // D-4: after a priced version a proposal without a price is refused
     const unpriced = await call(
@@ -790,10 +802,54 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     await step('acceptWorkOrder', `${base}/accept`);
     await step('confirmScope', `${base}/scope/confirm`, { work_description: 'Clear the line.' });
     await step('startWork', `${base}/start`);
+    // FIX-TECH-009 D-3: the technician's scope read states what the two commands accept now
+    const changeRead = async () => {
+      const read = await call(
+        'getCurrentScopeAsTechnician',
+        'GET',
+        `${base}/scope`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            work_order_version: number;
+            can_request_scope_change: boolean;
+            can_record_rejection_path: boolean;
+            rejection_path: {
+              scope_change_id: string;
+              choice: string;
+              confirmed_at: string | null;
+            } | null;
+          };
+        }
+      ).data;
+    };
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: true, // in progress on an unpriced authorised scope
+      can_record_rejection_path: false,
+      rejection_path: null,
+    });
     const changed = await step('requestScopeChange', `${base}/scope-changes`, {
       work_description: 'And the trap.',
     });
     const change = (changed.body as { data: { scope_change: Change } }).data.scope_change;
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false, // OD-W5-06: one pending change per work order
+      can_record_rejection_path: false,
+    });
+    // FIX-TECH-009 AC-2 over HTTP: a second proposal at the current version is refused with its reason
+    const second = await call(
+      'requestScopeChange',
+      'POST',
+      `${base}/scope-changes`,
+      technician.principal,
+      { expected_version: version, work_description: 'And the valve.' },
+    );
+    expect([second.status, codeOf(second)]).toEqual([409, 'SERVICE_SCOPE_CHANGE_PENDING']);
     const rejected = await call(
       'rejectScopeChange',
       'POST',
@@ -806,6 +862,12 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     );
     expect(workOrder(rejected).state).toBe('CUSTOMER_REJECTED');
     version = workOrder(rejected).version;
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false,
+      can_record_rejection_path: true, // rejected, nothing recorded yet
+      rejection_path: null,
+    });
     // the homeowner and staff cannot record the technician's choice
     for (const who of [owner.principal, staff.principal]) {
       expect(
@@ -821,6 +883,27 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       choice: 'RESUME',
     });
     expect(recorded.status).toBe(201);
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false,
+      can_record_rejection_path: false, // once per rejected change
+      rejection_path: { scope_change_id: change.id, choice: 'RESUME', confirmed_at: null },
+    });
+    // review m6: after a rejection with a recorded path, the household is still told nothing of it
+    const householdRead = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${made.id}/scope`,
+      owner.principal,
+    );
+    expect(householdRead.status).toBe(200);
+    expect(householdRead.body).toMatchObject({
+      data: {
+        can_request_scope_change: false,
+        can_record_rejection_path: false,
+        rejection_path: null,
+      },
+    });
     const read = await call(
       'getRejectionPath',
       'GET',
@@ -850,6 +933,14 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       staff.principal,
     );
     expect(workOrder(confirmed).state).toBe('IN_PROGRESS');
+    const afterConfirm = await changeRead();
+    expect(afterConfirm).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: true, // work resumed on the last authorised scope
+      can_record_rejection_path: false,
+      rejection_path: { scope_change_id: change.id, choice: 'RESUME' },
+    });
+    expect(afterConfirm.rejection_path?.confirmed_at).toEqual(expect.any(String));
 
     // the sign-off: staff only, a power action (a sign-in within 15 minutes), a cited instruction
     const signoffPath = `/manage/work-orders/${workOrderId}/customer-signoff`;

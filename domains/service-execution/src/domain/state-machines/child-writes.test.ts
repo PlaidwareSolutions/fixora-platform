@@ -12,6 +12,7 @@ import {
   prepareScopeVersion,
   prepareServiceOutcome,
   prepareWorkTask,
+  scopeChangeOptions,
   scopeCommandOptions,
 } from './child-writes.js';
 import {
@@ -43,8 +44,9 @@ import {
   workOrder,
 } from './fixtures.test-support.js';
 import { scopePrice } from '../value-objects/price.js';
-import { type ScopeHistory, latestScopeVersion } from './scope.js';
-import { confirmScope, startWork } from './work-order-operations.js';
+import type { RejectionPathChoice } from '../aggregates/model.js';
+import { type ScopeHistory, authorisedScopeVersion, latestScopeVersion } from './scope.js';
+import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
 import { CHILD_WRITE_STATES, type ChildRecord } from './transitions.js';
 
 /**
@@ -522,6 +524,193 @@ describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork acce
     ).toThrow(TypeError);
     expect(() =>
       scopeCommandOptions({ ...workOrder('TECH_REVIEW'), technicianId: 'x' }, empty),
+    ).toThrow();
+  });
+});
+
+describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRejectionPathChoice accept, by their own steps', () => {
+  /** The command's own steps, run here exactly as `requestScopeChangeCommand` runs them (no price). */
+  const requestAccepted = (state: WorkOrderState, scope: ScopeHistory): boolean => {
+    try {
+      if (state === 'SCOPE_CHANGE_PENDING') return false;
+      prepareScopeVersion(workOrder(state), {
+        actor: TECH,
+        basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
+        workDescription: 'x',
+        price: null,
+        scope,
+      });
+      const latest = latestScopeVersion(scope.versions);
+      const appended = version(
+        V3,
+        (latest?.versionNumber ?? 0) + 1,
+        authorisedScopeVersion(scope)?.id ?? null,
+      );
+      requestScopeChange(workOrder(state), {
+        actor: TECH,
+        proposedScopeVersionId: V3,
+        scope: { ...scope, versions: [...scope.versions, appended] },
+        requestedAt: T1,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const recordAccepted = (
+    state: WorkOrderState,
+    scope: ScopeHistory,
+    existing: RejectionPathChoice | undefined,
+  ): boolean => {
+    try {
+      prepareRejectionPathChoice(workOrder(state), {
+        actor: TECH,
+        choice: 'CANCEL',
+        chosenAt: T2,
+        scope,
+        existing,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const recorded: RejectionPathChoice = Object.freeze({
+    id: '00000000-0000-4000-8000-000000000601',
+    workOrderId: WORK_ORDER_ID,
+    scopeChangeId: CHANGE_ID,
+    choice: 'RESUME',
+    chosenByTechnicianId: TECH_ID,
+    chosenAt: T2,
+    confirmedByUserId: null,
+    confirmedAt: null,
+    createdAt: T2,
+  });
+  const priced = (() => {
+    const outcome = scopePrice(
+      [{ kind: 'LABOR', amount: money(12550n, 'USD') }],
+      money(12550n, 'USD'),
+    );
+    if (!outcome.ok) throw new Error('fixture');
+    return outcome.price;
+  })();
+  const empty = history([]);
+  const histories = [
+    empty,
+    draftScope(),
+    confirmedScope(),
+    withChange('PENDING'),
+    withChange('APPROVED'),
+    withChange('REJECTED'),
+  ];
+
+  test('canRequestChange is exactly the states and histories in which the command steps accept an unpriced change', () => {
+    for (const scope of histories) {
+      for (const state of WORK_ORDER_STATES) {
+        expect(
+          scopeChangeOptions(workOrder(state), scope, undefined).canRequestChange,
+          `${state} ${String(scope.changes[0]?.status)}`,
+        ).toBe(requestAccepted(state, scope));
+      }
+    }
+    // only work in progress, on an authorised scope, with no change pending
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => scopeChangeOptions(workOrder(s), confirmedScope(), undefined).canRequestChange,
+      ),
+    ).toEqual(['IN_PROGRESS']);
+    expect(scopeChangeOptions(workOrder('IN_PROGRESS'), empty, undefined).canRequestChange).toBe(
+      false,
+    );
+  });
+
+  test('OD-W5-06: one pending change per work order: a pending change is never offered a second', () => {
+    // the pending history in the state the command would meet it (and, defensively, in progress)
+    for (const state of ['SCOPE_CHANGE_PENDING', 'IN_PROGRESS'] as const) {
+      expect(
+        scopeChangeOptions(workOrder(state), withChange('PENDING'), undefined).canRequestChange,
+        state,
+      ).toBe(false);
+    }
+    expect(
+      codeOf(() =>
+        requestScopeChange(workOrder('IN_PROGRESS'), {
+          actor: TECH,
+          proposedScopeVersionId: V3,
+          scope: {
+            ...withChange('PENDING'),
+            versions: [...withChange('PENDING').versions, version(V3, 3, V1)],
+          },
+          requestedAt: T1,
+        }),
+      ).code,
+    ).toBe('SERVICE_SCOPE_CHANGE_PENDING');
+  });
+
+  test('a priced history is never offered an unpriced change (PRICE_REQUIRED answers false)', () => {
+    const pricedScope = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
+    expect(
+      scopeChangeOptions(workOrder('IN_PROGRESS'), confirmedScope(), undefined).canRequestChange,
+    ).toBe(true);
+    expect(
+      scopeChangeOptions(workOrder('IN_PROGRESS'), pricedScope, undefined).canRequestChange,
+    ).toBe(false);
+    expect(
+      codeOf(() =>
+        prepareScopeVersion(workOrder('IN_PROGRESS'), {
+          actor: TECH,
+          basedOnScopeVersionId: V1,
+          workDescription: 'x',
+          price: null,
+          scope: pricedScope,
+        }),
+      ),
+    ).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'PRICE_REQUIRED' },
+    });
+  });
+
+  test('canRecordRejectionPath is exactly what prepareRejectionPathChoice accepts, once per rejection', () => {
+    for (const scope of histories) {
+      for (const existing of [undefined, recorded]) {
+        for (const state of WORK_ORDER_STATES) {
+          expect(
+            scopeChangeOptions(workOrder(state), scope, existing).canRecordRejectionPath,
+            `${state} ${String(scope.changes[0]?.status)} ${existing === undefined ? 'none' : 'recorded'}`,
+          ).toBe(recordAccepted(state, scope, existing));
+        }
+      }
+    }
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) =>
+          scopeChangeOptions(workOrder(s), withChange('REJECTED'), undefined)
+            .canRecordRejectionPath,
+      ),
+    ).toEqual(['CUSTOMER_REJECTED']);
+    expect(
+      scopeChangeOptions(workOrder('CUSTOMER_REJECTED'), withChange('REJECTED'), recorded)
+        .canRecordRejectionPath,
+    ).toBe(false);
+  });
+
+  test('rows of another work order, or a malformed work order, are a defect, not an answer', () => {
+    expect(() =>
+      scopeChangeOptions(
+        workOrder('IN_PROGRESS'),
+        history([{ ...version(V1, 1, null), workOrderId: OTHER_WORK_ORDER_ID }]),
+        undefined,
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      scopeChangeOptions(workOrder('CUSTOMER_REJECTED'), withChange('REJECTED'), {
+        ...recorded,
+        workOrderId: OTHER_WORK_ORDER_ID,
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      scopeChangeOptions({ ...workOrder('IN_PROGRESS'), technicianId: 'x' }, empty, undefined),
     ).toThrow();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { briefPath, findingsPath, scopePath, visitTimePath } from './routes';
+import { briefPath, findingsPath, scopeChangePath, scopePath, visitTimePath } from './routes';
 
 const ID = '99999999-9999-4999-8999-999999999999';
 
@@ -50,5 +50,15 @@ describe('scopePath (FIX-TECH-008 D-1): the same guard as the brief link', () =>
   it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
     expect(() => scopePath(value)).not.toThrow();
     expect(scopePath(value)).toBeUndefined();
+  });
+});
+
+describe('scopeChangePath (FIX-TECH-009 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(scopeChangePath(ID)).toBe(`/jobs/${ID}/scope-change`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => scopeChangePath(value)).not.toThrow();
+    expect(scopeChangePath(value)).toBeUndefined();
   });
 });

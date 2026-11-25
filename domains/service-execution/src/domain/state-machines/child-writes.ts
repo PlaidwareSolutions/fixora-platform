@@ -26,7 +26,7 @@ import {
   SERVICE_SCOPE_VERSION_STALE,
   SERVICE_WRITE_NOT_ALLOWED_IN_STATE,
 } from '../errors/service-rule-errors.js';
-import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
+import { SERVICE_SCOPE_CHANGE_PENDING, SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
 import { type ScopePrice, isScopePrice } from '../value-objects/price.js';
 import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
@@ -44,7 +44,7 @@ import {
   authorisedScopeVersion,
   latestScopeVersion,
 } from './scope.js';
-import { confirmScope, startWork } from './work-order-operations.js';
+import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
 
 /**
  * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
@@ -295,6 +295,91 @@ export function scopeCommandOptions(
     startWork(workOrder, { actor });
   });
   return Object.freeze({ canConfirm, canStart });
+}
+
+/** What `RequestScopeChange` and `RecordRejectionPathChoice` would accept now (FIX-TECH-009 D-3). */
+export interface ScopeChangeOptions {
+  /** `RequestScopeChange` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  readonly canRequestChange: boolean;
+  /** `RecordRejectionPathChoice` (either path) would be accepted now. */
+  readonly canRecordRejectionPath: boolean;
+}
+
+/** The refusals that mean "not now" to `scopeChangeOptions`; anything else is a defect. */
+const SCOPE_CHANGE_REFUSALS: readonly string[] = Object.freeze([
+  ...SCOPE_COMMAND_REFUSALS,
+  SERVICE_SCOPE_CHANGE_PENDING.code,
+  SERVICE_WRITE_CONFLICT.code,
+]);
+
+function changeAnswers(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && SCOPE_CHANGE_REFUSALS.includes(failure.code)) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-009 D-3: the read states what `RequestScopeChange` and `RecordRejectionPathChoice`
+ * accept, by running THEIR OWN pure steps (review lesson 7). `RequestScopeChange` runs
+ * `prepareScopeVersion` (based on the current authorised version, as the command computes it, with
+ * no price) and then `requestScopeChange` on the history with that would-be version appended, exactly
+ * as the command does inside its transaction (the would-be version is never written or returned);
+ * so a pending change (OD-W5-06: one per work order), a state outside work in progress, and a priced
+ * history (`PRICE_REQUIRED`: the Wave 5 screen sends no price, FIX-SVC-006 D-4) all answer false.
+ * `RecordRejectionPathChoice` runs `prepareRejectionPathChoice` with the choice already recorded for
+ * the latest rejection (`existing`, loaded by the caller as the command loads it): false outside
+ * `CUSTOMER_REJECTED`, with no rejection, and once a path is recorded. Any other failure is a defect
+ * and propagates. The actor checks stay the caller's, as for `scopeCommandOptions`.
+ */
+export function scopeChangeOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+  existing: RejectionPathChoice | undefined,
+): ScopeChangeOptions {
+  const operation = 'scopeChangeOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const canRequestChange = changeAnswers(() => {
+    const draft = prepareScopeVersion(workOrder, {
+      actor,
+      basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
+      workDescription: 'would-be',
+      price: null,
+      scope,
+    });
+    const latest = latestScopeVersion(scope.versions);
+    const appended: ScopeVersion = {
+      id: WOULD_BE_VERSION_ID,
+      workOrderId: workOrder.id,
+      versionNumber: (latest?.versionNumber ?? 0) + 1,
+      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+      workDescription: draft.input.workDescription,
+      authoredByTechnicianId: draft.input.authoredByTechnicianId,
+      createdAt: workOrder.stateChangedAt,
+      price: null,
+    };
+    requestScopeChange(workOrder, {
+      actor,
+      proposedScopeVersionId: appended.id,
+      scope: { ...scope, versions: [...scope.versions, appended] },
+      requestedAt: workOrder.stateChangedAt,
+    });
+  });
+  const canRecordRejectionPath = changeAnswers(() => {
+    prepareRejectionPathChoice(workOrder, {
+      actor,
+      choice: 'RESUME',
+      chosenAt: workOrder.stateChangedAt,
+      scope,
+      existing,
+    });
+  });
+  return Object.freeze({ canRequestChange, canRecordRejectionPath });
 }
 
 /**

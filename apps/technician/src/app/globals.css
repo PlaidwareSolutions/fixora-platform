@@ -191,3 +191,10 @@ blockquote {
 .finding-text {
   white-space: pre-wrap;
 }
+
+/* FIX-TECH-009 D-13: the server's scope words on the scope-change screen keep their line breaks and
+   never widen the page (a long unbroken word wraps) */
+.change-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

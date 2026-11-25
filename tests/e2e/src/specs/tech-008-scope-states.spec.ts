@@ -70,6 +70,10 @@ const scopeBody = (extra: Record<string, unknown> = {}) => ({
     work_order_version: 3,
     can_confirm_scope: true,
     can_start_work: false,
+    // FIX-TECH-009 D-3: required by the contract; this screen reads none of them
+    can_request_scope_change: false,
+    can_record_rejection_path: false,
+    rejection_path: null,
     ...extra,
   },
 });

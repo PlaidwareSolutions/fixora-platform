@@ -28,6 +28,7 @@ import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors
 import {
   findingWriteOptions,
   rejectedChange,
+  scopeChangeOptions,
   scopeCommandOptions,
 } from '../../domain/state-machines/child-writes.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
@@ -105,11 +106,22 @@ export async function getCurrentScope(
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const current = authorisedScopeVersion(scope);
   const pending = pendingScopeChange(scope);
+  const technicianViewer = viewer.kind === 'TECHNICIAN';
   // FIX-TECH-008 D-3: the commands' own steps, for the technician the read has just admitted
-  const options =
-    viewer.kind === 'TECHNICIAN'
-      ? scopeCommandOptions(workOrder, scope)
-      : { canConfirm: false, canStart: false };
+  const options = technicianViewer
+    ? scopeCommandOptions(workOrder, scope)
+    : { canConfirm: false, canStart: false };
+  // FIX-TECH-009 D-3: the path recorded after the latest rejection, loaded exactly as
+  // `RecordRejectionPathChoice` loads it (same transaction, same domain; no call elsewhere), and
+  // what that command and `RequestScopeChange` accept now, by their own steps. Technician only.
+  const rejected = technicianViewer ? rejectedChange(scope) : undefined;
+  const recordedPath =
+    rejected === undefined
+      ? undefined
+      : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
+  const changeOptions = technicianViewer
+    ? scopeChangeOptions(workOrder, scope, recordedPath)
+    : { canRequestChange: false, canRecordRejectionPath: false };
   return Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
@@ -118,6 +130,9 @@ export async function getCurrentScope(
     work_order_version: workOrder.version,
     can_confirm_scope: options.canConfirm,
     can_start_work: options.canStart,
+    can_request_scope_change: changeOptions.canRequestChange,
+    can_record_rejection_path: changeOptions.canRecordRejectionPath,
+    rejection_path: recordedPath === undefined ? null : toRejectionPathChoiceDto(recordedPath),
   });
 }
 
