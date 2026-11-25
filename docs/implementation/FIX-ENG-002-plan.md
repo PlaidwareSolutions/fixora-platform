@@ -263,3 +263,56 @@ Each rule was broken once by a scripted one-edit mutation, the named suites run,
 Not broken by hand: the two-transaction order of `deliverInApp` (a crash between the commits is not observable in a test without a fault hook; FIX-ENG-004's stale-`SENT` check is its guard) and the concurrency race (the compare-and-set is FIX-ENG-001's, broken there).
 
 DONE only by the reconciliation after merge to `main`. After merge: the two migrations apply on Development and Staging (reference rows and one nullable column); no Railway variable, no event, no provider.
+
+## Review record (tier HIGH, one independent reviewer, 2026-11-25)
+
+No Blocker; one Major (documentation) and nine minors; "mergeable after fixes". Lead rulings: **OD-ENG-002-01 lead-adopted** with the wording now in the register; OD-ENG-002-02 stays registered and unenforced (counsel's open M-1 question 4). Before the fixes `origin/main` was merged and the migrations took `0063` and `0064` (lead, commit `0ca96870`); after them the branch was stacked on `origin/req/FIX-SVC-005-service-proofs` (`7aae985a`).
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| M1 | Counsel was never asked the OD-ENG-002-01 question | Counsel annex M-1 item 5 added (plain language, nothing else changed); OD-ENG-002-01 cites it and carries the lead-adopted placeholder wording |
+| m1 | `GetContactFacts` answered `GRANTED` for a consent nobody gave | It answers `NOT_REQUIRED`; the fact builder maps it explicitly; `ConsentFact.basis` (`RECORDED_CONSENT` or `NOT_REQUIRED`, present exactly when granted, held by the rule) rides into the `SENT` transition record (`consentBasis`) and the sent audit row (`consent_basis`); pinned in both domains; break-by-hand rows 32 to 35 |
+| m2 | The in-app basis applied to any topic | Only topics of `COMMUNICATION_TOPICS` other than `marketing`; anything else `UNDECIDED`; tested with `promotions`; row 36 |
+| m3 | `expected_version` optional on a template version | Required once the template exists (absent only for the first version); contract description; two concurrent appends: one wins (tested); row 38 |
+| m4 | A notice could be DELIVERED to someone who can never list it | The in-app basis also needs `notification.read` through the account's own role assignments (a permission key, never a role literal), else `UNDECIDED`; the Engagement amendment says what `DELIVERED` and `read_at` mean in-app; tested in Identity and over HTTP (an ACTIVE non-homeowner gets nothing delivered); row 37 |
+| m5 | Preference route text still said marketing only | `contracts/api/openapi.yaml` names the three topics and says the transactional ones need no marketing consent; artefacts regenerated |
+| m6 | Wrong test citations | Plan section 8, D-18 and the `dto.ts` comment corrected |
+| m7 | AC-3 lacked a caller without the key | A technician-only user's refusal is byte-identical to the foreign and unknown cases |
+| m8 | OD-W7-18 carve-out not noted | Dated note on OD-W7-18 in the register |
+| m9 | A port failure left no trace | One `warn` line with closed context (operation, error class, aggregate id; no person); the cause kept on the thrown error; tested; row 40 |
+| Hand-offs | Text rendering, the OD-W7-13 release gate, withheld notices | Recorded in section 11; the withheld audit row is now deduplicated per notice and reason (a deterministic `SendMessageWithheld` operation id), tested; row 39 |
+
+### Review round: pins on the stacked tree (measured)
+
+| Pin | `origin/main` + FIX-SVC-005 | This branch stacked |
+| --- | ---: | ---: |
+| API routes (bootstrap) | 215 | 221 |
+| Contract operations | 215 | 221 |
+| Published operations with a catalog | 212 | 218 |
+| Staff routes | 67 | 70 |
+| Power actions | 16 | 18 |
+| Declared manifest ports (domain-cycle pin) | 24 | 25 |
+| Permission keys; homeowner / platform_admin links | 134; 18 / 80 | 139; 20 / 83 |
+| Migrations | 62 | 64 (`0063`, `0064`) |
+
+The other pins of section 10 are unchanged by the review round.
+
+### Review round: validation (stacked tree; local PostgreSQL 16 `fixora_test_eng002`, Redis database 14)
+
+build 54/54; lint 90/90 (the pre-existing `homeowner-web` warning); format clean; typecheck 88/88; `test:architecture` 31 passed; `contracts:validate` OK, 221 operations; `test:contract` 47/47; `events:validate` 180 types, 103 contracts; `db:validate` OK, 64 migrations; planning docs OK (151 files); `workspace:test` 1445 passed; whole unit step 79/79 tasks, 7908 tests passed, 0 failed. Engagement unit 172 / integration 7 files 91; Customer & Identity unit 206 / integration 26 files 311; Service Execution integration 15 files 202; `platform/database` integration 6 files 57; `apps/api` integration, every file (the harness changed): 77 files, 731 passed, 1 todo, 0 failed. Not run: the repository-wide `test:integration` and `test:e2e`, PostgreSQL 18.
+
+### Review round: break-by-hand
+
+Rows 32 to 40 are new; rows 2, 3, 21 and 22 were re-pointed at the revised code and rerun. **13 of 13 caught** (row 2 did not apply on the first run, its target text having changed; re-pointed, caught).
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 32 | `GetContactFacts` answers `GRANTED` for the in-app basis (m1) | `consents.integration` |
+| 33 | The fact builder records the in-app basis as a recorded consent (m1) | `application`, `application.integration` |
+| 34 | A permitted fact without a basis accepted (m1) | `invariants` |
+| 35 | The `SENT` record drops the basis (m1) | `invariants`, `application.integration` |
+| 36 | The in-app basis for a topic outside the vocabulary (m2) | `consents.integration` |
+| 37 | The reader permission not checked (m4) | `consents.integration`, `engagement-routes.integration` |
+| 38 | `expected_version` optional once the template exists (m3) | `application.integration` |
+| 39 | The withheld audit row written on every retry | `application.integration` |
+| 40 | A port failure not logged (m9) | `application.integration` |

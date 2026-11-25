@@ -108,14 +108,20 @@ const signed = (
   store: EvidenceStore,
   evidence: CompletionEvidence,
 ): Readonly<Record<string, unknown>> => {
-  const link = withLifetime((expiresInSeconds) =>
-    store.signUpload({
-      key: evidence.objectKey,
-      contentType: evidence.contentType,
-      contentLength: evidence.sizeBytes,
-      ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
-    }),
-  );
+  let link;
+  try {
+    link = withLifetime((expiresInSeconds) =>
+      store.signUpload({
+        key: evidence.objectKey,
+        contentType: evidence.contentType,
+        contentLength: evidence.sizeBytes,
+        ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
+      }),
+    );
+  } catch (cause) {
+    // FIX-SVC-005 review m1: a store that cannot sign is the typed retryable 503, never a 500
+    throw new AppError(SERVICE_STORAGE_UNAVAILABLE, { cause });
+  }
   return Object.freeze({
     method: link.method,
     upload_url: link.url.reveal(),
@@ -265,11 +271,22 @@ export async function attachCompletionEvidence(
     // evidence counts toward completion: only while the work order may still take it (D-10)
     requireChildWriteState(c.workOrder, 'evidence');
     const store = storeOf(runtime);
-    const verification = await verifyUpload(
-      store,
-      { key: evidence.objectKey, contentType: evidence.contentType, sizeBytes: evidence.sizeBytes },
-      { correlationId, cancellation: input.cancellation ?? { aborted: false } },
-    );
+    let verification;
+    try {
+      verification = await verifyUpload(
+        store,
+        {
+          key: evidence.objectKey,
+          contentType: evidence.contentType,
+          sizeBytes: evidence.sizeBytes,
+        },
+        { correlationId, cancellation: input.cancellation ?? { aborted: false } },
+      );
+    } catch (cause) {
+      // FIX-SVC-005 review m1: the store could not say (a PROVIDER_* failure or anything else): the
+      // typed retryable 503 the route publishes, never read as verified and never a 500
+      throw new AppError(SERVICE_STORAGE_UNAVAILABLE, { cause });
+    }
     if (verification.outcome === 'missing') throw new AppError(SERVICE_EVIDENCE_NOT_UPLOADED);
     if (verification.outcome === 'mismatch') {
       throw new AppError(SERVICE_EVIDENCE_MISMATCH, {

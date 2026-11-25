@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
-import type { ScopeChange, ScopeChangeRepository } from '../../domain/aggregates/model.js';
+import type {
+  PendingScopeChange,
+  ScopeChange,
+  ScopeChangeRepository,
+} from '../../domain/aggregates/model.js';
 import { SERVICE_SCOPE_CHANGE_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import {
   assertThat,
   isDate,
+  isPositiveInteger,
   isRecord,
   isUuid,
   isVersionNumber,
@@ -16,6 +21,7 @@ import {
   isScopeChangeDecision,
 } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, insertOne, saveVersioned } from './sql.js';
+import { WORK_ORDER_COLUMNS, type WorkOrderRow, toWorkOrder } from './work-order-rows.js';
 
 /**
  * The ScopeChange repository (FIX-SVC-001 decisions D-1, D-8, D-17; invariants 3 and 4), saved by
@@ -68,6 +74,15 @@ const DECIDE_SQL = `UPDATE service.scope_changes SET
   status = $2, decided_by_user_id = $3, decided_at = $4, updated_at = now(), version = version + 1
   WHERE id = $1 AND version = $5 RETURNING version`;
 const SELECT_VERSION_SQL = 'SELECT version FROM service.scope_changes WHERE id = $1';
+// FIX-SVC-005 F-4: only PENDING rows are read (at most one per work order, the partial unique index)
+// (the status is a bind parameter: no source outside the state machines spells a state literal)
+// review m4: a keyset page after the change `$3` names (none: from the start; an unknown id: empty)
+const SELECT_PENDING_SQL = `SELECT ${COLUMNS} FROM service.scope_changes WHERE status = $2
+  AND ($3::uuid IS NULL OR (requested_at, id) >
+    (SELECT c.requested_at, c.id FROM service.scope_changes c WHERE c.id = $3::uuid))
+  ORDER BY requested_at, id LIMIT $1`;
+const SELECT_WORK_ORDERS_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
+  WHERE id = ANY($1::uuid[])`;
 
 export function createScopeChangeRepository(): ScopeChangeRepository {
   return Object.freeze<ScopeChangeRepository>({
@@ -154,6 +169,33 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
       const row = (await tx.query<ScopeChangeRow>(SELECT_SQL, [input.id])).rows[0];
       if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
       return toScopeChange(row);
+    },
+
+    async listPendingScopeChanges(tx: Transaction, limit, after) {
+      const operation = 'listPendingScopeChanges';
+      assertTransaction(tx, operation);
+      assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
+      const changes = (
+        await tx.query<ScopeChangeRow>(SELECT_PENDING_SQL, [limit, 'PENDING', after ?? null])
+      ).rows.map(toScopeChange);
+      if (changes.length === 0) return Object.freeze([]);
+      const workOrders = new Map(
+        (
+          await tx.query<WorkOrderRow>(SELECT_WORK_ORDERS_SQL, [
+            [...new Set(changes.map((c) => c.workOrderId))],
+          ])
+        ).rows.map((row) => [row.id, toWorkOrder(row)]),
+      );
+      return Object.freeze(
+        changes.map((change): PendingScopeChange => {
+          const workOrder = workOrders.get(change.workOrderId);
+          // the foreign key holds every change to its work order: a miss is a broken read
+          if (workOrder === undefined)
+            throw new Error(`${operation}: a change without its work order`);
+          return Object.freeze({ change, workOrder });
+        }),
+      );
     },
   });
 }

@@ -21,6 +21,7 @@ import {
   observed,
   readId,
   requestInvalid,
+  requireIndependentOf,
   requireLiveAssignment,
   requireRequestCreator,
   result,
@@ -66,6 +67,8 @@ async function decide(
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
     if (workOrder === undefined) throw notParticipant();
     await requireRequestCreator(runtime, actor.userId, workOrder);
+    // FIX-SVC-005 F-2 (OD-SVC-005-01, fail closed): not a decision on work the decider will do
+    await requireIndependentOf(runtime, actor.userId, workOrder);
     // review M1: an approval authorises work only while someone is assigned to do it
     await requireLiveAssignment(runtime, workOrder);
     const change = await runtime.scopeChanges.loadScopeChange(tx, scopeChangeId);

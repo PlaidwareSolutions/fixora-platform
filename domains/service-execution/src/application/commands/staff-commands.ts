@@ -57,6 +57,7 @@ import {
   requestInvalid,
   requestParties,
   requireExpectedVersion,
+  requireIndependentOf,
   requireLiveAssignment,
   result,
   unchanged,
@@ -249,6 +250,8 @@ async function asStaff(
   return observed(runtime, name, id, async () => {
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, id);
     if (workOrder === undefined) throw new AppError(SERVICE_WORK_ORDER_NOT_FOUND);
+    // FIX-SVC-005 F-1: the person is never the work order's own technician (read before any write)
+    await requireIndependentOf(runtime, actor.userId, workOrder);
     if (!(await claimOperation(runtime, tx, { type: 'WorkOrder', id }, input.operationId, name))) {
       return unchanged(workOrder);
     }
