@@ -176,8 +176,18 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
       ready(view({ canRequest: false, canRecordPath: true, changes: [change('rejected')] })),
       { pathMissing: true },
     );
-    expect(missing).toContain('aria-invalid="true"');
+    // review m7: the invalid state is on the radios (supported there), never on the fieldset
+    expect(
+      missing.match(/type="radio"[^>]*aria-invalid="true"|aria-invalid="true"[^>]*type="radio"/g),
+    ).toHaveLength(2);
+    expect(missing).not.toMatch(/<fieldset[^>]*aria-invalid/);
+    expect(missing).toContain('path-help path-once path-problem');
     expect(missing).toContain('Choose one before recording it.');
+    // review m4: recorded once, as the server behaves (a second is SERVICE_WRITE_CONFLICT)
+    expect(html).toContain('data-testid="path-once"');
+    expect(html).toContain('once it is recorded it cannot be changed here');
+    // review m5: the rejected reason implies no later change
+    expect(html).not.toContain('recorded and confirmed');
   });
 
   it('the recorded path: not yet confirmed (the company or Fixora), then confirmed by Fixora', () => {
@@ -199,6 +209,7 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
     expect(unconfirmed).toContain('A person at Fixora has not confirmed it yet');
     expect(unconfirmed).toContain('contact your company or Fixora');
     expect(unconfirmed).not.toContain('data-testid="path-form"');
+    expect(unconfirmed).toContain('data-testid="path-recorded-once"');
     const confirmed = render(
       ready(
         view({
@@ -249,7 +260,10 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
       'You chose: <strong data-testid="path-recorded-choice">Stop the job',
     );
     expect(cancelled).toContain('Fixora confirmed it');
-    expect(cancelled).toContain('data-reason="not-now"');
+    // review m5: a confirmed stop is said as such, and nothing implies a change becomes possible
+    expect(cancelled).toContain('data-reason="stopped"');
+    expect(cancelled).toContain('confirmed your choice to stop this job');
+    expect(cancelled).not.toMatch(/right now|until the path/);
   });
 
   it('the neutral refusal (completed, ended, suspended, foreign: one answer) offers a re-read', () => {
@@ -331,5 +345,50 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
     const html = render(ready(view({ canRecordPath: true })), { refreshing: true });
     expect(html).not.toContain('data-testid="change-form"');
     expect(html).not.toContain('data-testid="path-form"');
+  });
+});
+
+describe('FIX-TECH-009 review round', () => {
+  it('m3: the copy of the current scope is offered only while the form is empty', () => {
+    expect(render(ready(view()))).toContain('data-testid="change-copy-current"');
+    expect(render(ready(view()), { draft: { text: 'My words' } })).not.toContain(
+      'data-testid="change-copy-current"',
+    );
+  });
+
+  it('m1: a failed re-read keeps the last view and says so with its own selector', () => {
+    const html = renderToStaticMarkup(
+      <ChangeBody
+        screen={ready(waiting)}
+        draft={EMPTY}
+        choice={undefined}
+        outcome={undefined}
+        handlers={handlers}
+        requestId={REQUEST}
+        pollFailed
+      />,
+    );
+    expect(html).toContain('data-testid="change-poll-failed"');
+    expect(html).toContain('The latest check with Fixora failed');
+    expect(html).toContain(escaped(STATUS_TEXT.waiting));
+    expect(html).not.toMatch(/data-state=|role="status"/);
+    expect(render(ready(waiting))).not.toContain('change-poll-failed');
+  });
+
+  it('m2: a decision note is spoken in the live region', () => {
+    const html = renderToStaticMarkup(
+      <ChangeBody
+        screen={ready(view({ changes: [change('approved')] }))}
+        draft={EMPTY}
+        choice={undefined}
+        outcome={undefined}
+        handlers={handlers}
+        requestId={REQUEST}
+        liveNote="The homeowner approved the change to version 2."
+      />,
+    );
+    expect(html).toMatch(
+      /data-testid="change-live"[^>]*>The homeowner approved the change to version 2\.</,
+    );
   });
 });

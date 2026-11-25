@@ -2,12 +2,13 @@ import type { ApiFailure, ApiResult } from '@fixora/api-client';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POLL_INTERVAL_MS } from './offers';
 import {
   CHANGE_POLL_INTERVAL_MS,
   SCOPE_CHANGE_OPERATIONS,
+  decisionNews,
   isRequestRefusal,
   loadScopeChange,
   parseScopeChange,
@@ -16,6 +17,7 @@ import {
   sendScopeChangeIntent,
   settlePath,
   settleRequest,
+  startChangePoll,
 } from './scope-change';
 import { type ScopeChangeIntent, createScopeChangeIntentStore } from './scope-change-intents';
 
@@ -484,5 +486,103 @@ describe('the sends (D-8, D-10)', () => {
         },
       });
     }
+  });
+});
+
+describe('review m2: a decision between two reads is news', () => {
+  const viewOf = (status: string) => {
+    const answer = parseScopeChange(current(), history([change(status)]), WORK_ORDER);
+    if (answer.kind !== 'changes') throw new Error('fixture');
+    return answer.view;
+  };
+  it('waiting then approved or rejected is announced with the version; nothing else is', () => {
+    expect(decisionNews(viewOf('PENDING'), viewOf('APPROVED'))).toBe(
+      'The homeowner approved the change to version 2.',
+    );
+    expect(decisionNews(viewOf('PENDING'), viewOf('REJECTED'))).toBe(
+      'The homeowner rejected the change to version 2.',
+    );
+    expect(decisionNews(viewOf('PENDING'), viewOf('PENDING'))).toBeUndefined();
+    expect(decisionNews(viewOf('APPROVED'), viewOf('APPROVED'))).toBeUndefined();
+    expect(decisionNews(undefined, viewOf('APPROVED'))).toBeUndefined();
+  });
+});
+
+describe('review m8: the poll driver (fake clock)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  };
+
+  it('two calls per 30 s tick; none while hidden; none once a decision ends the wait or a send is unresolved; none after stop', async () => {
+    vi.useFakeTimers();
+    const { api, seen } = scripted(
+      ...Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? ok(current()) : ok(history()))),
+    );
+    let visible = true;
+    let waiting = true;
+    const applied: unknown[] = [];
+    const stop = startChangePoll({
+      intervalMs: CHANGE_POLL_INTERVAL_MS,
+      isVisible: () => visible,
+      shouldPoll: () => waiting,
+      load: () => loadScopeChange(api, WORK_ORDER, 'corr'),
+      apply: (answer) => applied.push(answer),
+    });
+    // nothing at start: the screen has just read
+    await flush();
+    expect(seen).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_INTERVAL_MS - 1);
+    expect(seen).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(seen.map((s) => s.operation)).toEqual([
+      'getCurrentScopeAsTechnician',
+      'getScopeHistoryAsTechnician',
+    ]);
+    expect(applied).toHaveLength(1);
+    visible = false;
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_INTERVAL_MS * 2);
+    expect(seen).toHaveLength(2);
+    visible = true;
+    waiting = false; // a decision was read, or a send is unresolved
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_INTERVAL_MS * 2);
+    expect(seen).toHaveLength(2);
+    waiting = true;
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_INTERVAL_MS);
+    await flush();
+    expect(seen).toHaveLength(4);
+    stop();
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_INTERVAL_MS * 3);
+    expect(seen).toHaveLength(4);
+  });
+
+  it('one tick at a time, and no answer is applied after stop', async () => {
+    vi.useFakeTimers();
+    let release: (() => void) | undefined;
+    let loads = 0;
+    const applied: unknown[] = [];
+    const stop = startChangePoll({
+      intervalMs: 1000,
+      isVisible: () => true,
+      shouldPoll: () => true,
+      load: () => {
+        loads += 1;
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(ok({ kind: 'refused' as const }));
+          };
+        });
+      },
+      apply: (answer) => applied.push(answer),
+    });
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(loads).toBe(1);
+    stop();
+    release?.();
+    await flush();
+    expect(applied).toHaveLength(0);
   });
 });

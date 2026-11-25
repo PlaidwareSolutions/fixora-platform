@@ -768,13 +768,25 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     );
     expect(context.match(/clearScopeChangeIntentsOnSignOut\(session\)/g)).toHaveLength(1);
     const screen = code(join(SRC, 'components/scope-change.tsx'));
-    // the load applies through `apply` (gated), the poll only after `gate.isLatest(token)`, the reload sets loading
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(3);
+    // review m1/m2/m8: every read applies through `applyRead` (one setScreen) after its gate check:
+    // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen.match(/\bapplyRead\(/g)).toHaveLength(2);
     expect(screen).toMatch(
-      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
     );
-    expect(screen).toMatch(/if \(!gate\.isLatest\(token\)\) return;[\s\S]*?setScreen\(next\);/);
-    expect(screen).toMatch(/\}, CHANGE_POLL_INTERVAL_MS\);/);
+    expect(screen).toMatch(/token = gate\.begin\(\);/);
+    expect(screen).toMatch(
+      /if \(!gate\.isLatest\(token\) \|\| !mounted\.current\) return;[\s\S]*?applyRead\(screenOf\(read\.data\)\);/,
+    );
+    // a failed tick keeps the view, is reported, and the poll goes on (no error screen from the poll)
+    const pollEffect = /return startChangePoll\(\{[\s\S]*?\n {4}\}\);/.exec(screen)?.[0] ?? '';
+    expect(pollEffect).not.toBe('');
+    expect(pollEffect).toMatch(/reporter\.report\(\{\s*kind: 'error',\s*name: 'load_failed'/);
+    expect(pollEffect).toMatch(/setPollFailed\(true\);/);
+    expect(pollEffect).not.toMatch(/phase: 'error'/);
+    expect(pollEffect).toMatch(/intervalMs: CHANGE_POLL_INTERVAL_MS,/);
+    expect(screen).not.toMatch(/setInterval\(/);
     expect(screen).toMatch(/const polling = pollsNow\(view, busy\);/);
     for (const span of callSpans(screen, 'store.get')) {
       expect(span).toBe('store.get(requestId, owner)');

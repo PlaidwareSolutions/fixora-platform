@@ -20,6 +20,7 @@ import {
   type ScopeChangeSettled,
   type ScopeChangeView,
   CHANGE_POLL_INTERVAL_MS,
+  decisionNews,
   isRequestRefusal,
   loadScopeChange,
   pollsNow,
@@ -27,6 +28,7 @@ import {
   sendScopeChangeIntent,
   settlePath,
   settleRequest,
+  startChangePoll,
 } from '../lib/scope-change';
 import {
   type PathBody,
@@ -376,6 +378,12 @@ function RecordedPath({ path }: { readonly path: RecordedPathView }) {
           Fixora confirmed it <When at={path.confirmedAt} />.
         </p>
       )}
+      {path.confirmedAt !== null ? null : (
+        <p className="notice" data-testid="path-recorded-once">
+          Fixora records one choice for this rejection, so it cannot be changed here. To change it,
+          contact your company or Fixora.
+        </p>
+      )}
     </div>
   );
 }
@@ -454,7 +462,8 @@ function RequestForm({
         requested only while Fixora can check it: it is never kept to send later. Up to{' '}
         {String(MAX_WORK_DESCRIPTION)} characters.
       </p>
-      {base === null ? null : (
+      {/* review m3: offered only while the form is empty, so it never replaces typed words */}
+      {base === null || draft.text.trim() !== '' ? null : (
         <p>
           <button type="button" onClick={handlers.copyCurrent} data-testid="change-copy-current">
             Copy the current scope into the form
@@ -521,16 +530,19 @@ function PathForm({
         next. Fixora records your choice, and nothing changes on the job until a person at Fixora
         confirms it.
       </p>
-      <fieldset
-        aria-describedby={missing ? 'path-help path-problem' : 'path-help'}
-        aria-invalid={missing ? true : undefined}
-      >
+      <p id="path-once" className="notice" data-testid="path-once">
+        Fixora records one choice for this rejection: once it is recorded it cannot be changed here.
+        To change it, contact your company or Fixora.
+      </p>
+      <fieldset>
         <legend>Your choice</legend>
         <p>
           <input
             type="radio"
             id="path-resume"
             name="path-choice"
+            aria-describedby={missing ? 'path-help path-once path-problem' : 'path-help path-once'}
+            aria-invalid={missing ? true : undefined}
             data-testid="path-resume"
             checked={choice === 'RESUME'}
             ref={firstRef}
@@ -548,6 +560,8 @@ function PathForm({
             type="radio"
             id="path-cancel"
             name="path-choice"
+            aria-describedby={missing ? 'path-help path-once path-problem' : 'path-help path-once'}
+            aria-invalid={missing ? true : undefined}
             data-testid="path-cancel"
             checked={choice === 'CANCEL'}
             onChange={() => {
@@ -669,8 +683,8 @@ function ClosedRequest({
   if (view.canRecordPath) {
     return (
       <p data-testid="change-closed" data-reason="rejected">
-        A new change cannot be requested until the path after the rejection is recorded and
-        confirmed. Record it below.
+        The homeowner rejected the change, so no new change can be requested while the rejection
+        waits for your choice. Record it below.
       </p>
     );
   }
@@ -682,7 +696,16 @@ function ClosedRequest({
       </p>
     );
   }
-  // review m5's display narrowing, reused through the FIX-TECH-008 allowlist: never a gate
+  // review m5 (FIX-TECH-009): a confirmed stop, from the recorded path (display only, never a gate)
+  if (view.recordedPath?.choice === 'CANCEL' && view.recordedPath.confirmedAt !== null) {
+    return (
+      <p data-testid="change-closed" data-reason="stopped">
+        A person at Fixora confirmed your choice to stop this job, so no change can be requested on
+        it. If that is not what was agreed, contact your company or Fixora.
+      </p>
+    );
+  }
+  // FIX-TECH-008 review m5's display narrowing, reused through the allowlist: never a gate
   if (view.scope.workInProgress) {
     return (
       <p data-testid="change-closed" data-reason="not-here">
@@ -693,8 +716,8 @@ function ClosedRequest({
   }
   return (
     <p data-testid="change-closed" data-reason="not-now">
-      Fixora does not offer a scope change on this job right now: a change can be requested only
-      while work on the job is in progress. Where the job stands is on {toScope}.
+      Fixora does not offer a scope change on this job: a change can be requested only while work on
+      the job is in progress. Where the job stands is on {toScope}.
     </p>
   );
 }
@@ -793,6 +816,8 @@ export function ChangeBody({
   inputRef,
   choiceRef,
   refreshing = false,
+  liveNote = '',
+  pollFailed = false,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -806,6 +831,10 @@ export function ChangeBody({
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly choiceRef?: Ref<HTMLInputElement>;
   readonly refreshing?: boolean;
+  /** Review m2: a decision the latest read brought, announced once in the live region. */
+  readonly liveNote?: string;
+  /** Review m1: the latest re-read on the interval failed; the view shown is the last one read. */
+  readonly pollFailed?: boolean;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
@@ -871,6 +900,13 @@ export function ChangeBody({
       content = (
         <>
           {result}
+          {pollFailed ? (
+            <p className="notice" data-testid="change-poll-failed">
+              The latest check with Fixora failed, so what is shown may not be the newest answer.
+              This screen tries again in {String(CHANGE_POLL_INTERVAL_MS / 1000)} seconds, or read
+              the changes again below.
+            </p>
+          ) : null}
           <ChangeRegion
             view={screen.view}
             draft={draft}
@@ -893,7 +929,7 @@ export function ChangeBody({
   return (
     <>
       <div aria-live="polite" aria-atomic="true" data-testid="change-live" style={VISUALLY_HIDDEN}>
-        {announcementOf(outcome)}
+        {liveNote === '' ? announcementOf(outcome) : liveNote}
       </div>
       {content}
     </>
@@ -924,6 +960,8 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   const [attempt, setAttempt] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [liveNote, setLiveNote] = useState('');
+  const [pollFailed, setPollFailed] = useState(false);
   const [store] = useState<ScopeChangeIntentStore>(() => deviceScopeChangeIntentStore());
   const [gate] = useState<ReadGate>(() => createReadGate());
   const mounted = useRef(true);
@@ -952,8 +990,29 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
 
   const announce = useCallback((next: Outcome | undefined) => {
     if (!mounted.current) return;
+    setLiveNote('');
     setOutcome(next);
     setFocusTick((n) => n + 1);
+  }, []);
+
+  /**
+   * Every read that applies goes through here (the caller has checked the latest-read gate). Review
+   * m2: a decision the previous read did not show is announced, and the earlier "Change requested"
+   * result is cleared so it does not sit above the decision.
+   */
+  const applyRead = useCallback((next: Screen): void => {
+    if (next.phase === 'ready') {
+      const news = decisionNews(viewRef.current, next.view);
+      if (news !== undefined) {
+        setLiveNote(news);
+        setOutcome((current) =>
+          current?.kind === 'settled' && current.settled.kind === 'requested' ? undefined : current,
+        );
+      }
+      viewRef.current = next.view;
+    }
+    setPollFailed(false);
+    setScreen(next);
   }, []);
 
   /** After any answer: read again, offering no action until the new read has applied. */
@@ -1015,8 +1074,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     const { correlationId } = createCorrelation();
     const apply = (next: Screen): void => {
       if (!latest()) return;
-      if (next.phase === 'ready') viewRef.current = next.view;
-      setScreen(next);
+      applyRead(next);
       setRefreshing(false);
     };
     void (async () => {
@@ -1076,7 +1134,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       }
       apply(screenOf(read.data));
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, applyRead]);
 
   // D-6 (OD-W5-07 option A): while a change waits and nothing is being sent, read the two scope
   // reads again on the interval (two calls a tick), through the same latest-read gate
@@ -1084,31 +1142,45 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
   const polling = pollsNow(view, busy);
   const pollWorkOrder = view?.scope.workOrderId;
+  const pollingRef = useRef(false);
+  useEffect(() => {
+    pollingRef.current = polling;
+  }, [polling]);
   useEffect(() => {
     if (!polling || pollWorkOrder === undefined) return undefined;
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      const token = gate.begin();
-      const { correlationId } = createCorrelation();
-      void session
-        .withRenewal(() => loadScopeChange(api, pollWorkOrder, correlationId), isExpiredAnswer)
-        .then((read) => {
-          if (!gate.isLatest(token)) return;
-          const next: Screen = read.ok
-            ? screenOf(read.data)
-            : {
-                phase: 'error',
-                state: classifyFailure(read.failure),
-                reference: read.failure.correlationId,
-              };
-          if (next.phase === 'ready') viewRef.current = next.view;
-          setScreen(next);
-        });
-    }, CHANGE_POLL_INTERVAL_MS);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [polling, pollWorkOrder, api, session, gate]);
+    // the latest-read gate token of the tick in flight (the driver runs one tick at a time)
+    let token = 0;
+    return startChangePoll({
+      intervalMs: CHANGE_POLL_INTERVAL_MS,
+      isVisible: () => typeof document === 'undefined' || document.visibilityState === 'visible',
+      shouldPoll: () => pollingRef.current,
+      load: () => {
+        token = gate.begin();
+        const { correlationId } = createCorrelation();
+        return session.withRenewal(
+          () => loadScopeChange(api, pollWorkOrder, correlationId),
+          isExpiredAnswer,
+        );
+      },
+      apply: (read) => {
+        if (!gate.isLatest(token) || !mounted.current) return;
+        if (!read.ok) {
+          // review m1: keep the last view, say so, keep reading, report it as the load path does
+          const state = classifyFailure(read.failure);
+          reporter.report({
+            kind: 'error',
+            name: 'load_failed',
+            route,
+            state,
+            correlationId: read.failure.correlationId,
+          });
+          setPollFailed(true);
+          return;
+        }
+        applyRead(screenOf(read.data));
+      },
+    });
+  }, [polling, pollWorkOrder, api, session, gate, reporter, applyRead]);
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -1223,6 +1295,8 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
         inputRef={inputRef}
         choiceRef={choiceRef}
         refreshing={refreshing}
+        liveNote={liveNote}
+        pollFailed={pollFailed}
       />
       <p>
         <Link href={ROUTES.jobs} data-testid="back-to-jobs">

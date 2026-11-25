@@ -889,6 +889,21 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       can_record_rejection_path: false, // once per rejected change
       rejection_path: { scope_change_id: change.id, choice: 'RESUME', confirmed_at: null },
     });
+    // review m6: after a rejection with a recorded path, the household is still told nothing of it
+    const householdRead = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${made.id}/scope`,
+      owner.principal,
+    );
+    expect(householdRead.status).toBe(200);
+    expect(householdRead.body).toMatchObject({
+      data: {
+        can_request_scope_change: false,
+        can_record_rejection_path: false,
+        rejection_path: null,
+      },
+    });
     const read = await call(
       'getRejectionPath',
       'GET',

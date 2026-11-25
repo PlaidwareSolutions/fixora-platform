@@ -205,6 +205,61 @@ export async function loadScopeChange(
 export const pollsNow = (view: ScopeChangeView | undefined, busy: boolean): boolean =>
   (view?.scope.proposedId ?? null) !== null && !busy;
 
+/**
+ * Review m2: what the live region says when a read shows a decision the previous read did not (a
+ * change that was waiting is now approved or rejected, by the server's word). Display only.
+ */
+export function decisionNews(
+  previous: ScopeChangeView | undefined,
+  next: ScopeChangeView,
+): string | undefined {
+  if (previous === undefined) return undefined;
+  for (const change of next.changes) {
+    const before = previous.changes.find((c) => c.id === change.id);
+    if (before?.status !== 'waiting' || change.status === 'waiting') continue;
+    return change.status === 'approved'
+      ? `The homeowner approved the change to version ${String(change.proposed.number)}.`
+      : `The homeowner rejected the change to version ${String(change.proposed.number)}.`;
+  }
+  return undefined;
+}
+
+/** Review m8: the poll as plain code, so its timing is testable without a DOM. */
+export interface ChangePollOptions {
+  readonly intervalMs: number;
+  /** Whether the page is visible; a hidden page does not read again. */
+  readonly isVisible: () => boolean;
+  /** Re-asked at every tick: a change still waits and nothing of this person is being sent. */
+  readonly shouldPoll: () => boolean;
+  readonly load: () => Promise<ApiResult<ScopeChangeAnswer>>;
+  readonly apply: (answer: ApiResult<ScopeChangeAnswer>) => void;
+}
+
+/**
+ * D-6: one read every `intervalMs` while visible and while `shouldPoll` says so, one at a time; no
+ * answer is applied after the returned stop. It never reads at start (the screen has just read).
+ */
+export function startChangePoll(options: ChangePollOptions): () => void {
+  let live = true;
+  let inFlight = false;
+  const timer = setInterval(() => {
+    if (!live || inFlight || !options.isVisible() || !options.shouldPoll()) return;
+    inFlight = true;
+    void options
+      .load()
+      .then((answer) => {
+        if (live) options.apply(answer);
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  }, options.intervalMs);
+  return () => {
+    live = false;
+    clearInterval(timer);
+  };
+}
+
 const sessionExpired = (answer: ApiResult<unknown>): boolean =>
   !answer.ok && classifyFailure(answer.failure) === 'session_expired';
 
