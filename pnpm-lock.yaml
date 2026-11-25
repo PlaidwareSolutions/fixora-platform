@@ -1243,6 +1243,9 @@ importers:
       '@fixora/event-types':
         specifier: workspace:*
         version: link:../../packages/event-types
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit

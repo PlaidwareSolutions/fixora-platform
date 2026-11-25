@@ -14751,7 +14751,7 @@ paths:
     post:
       operationId: confirmScope
       summary: 'Confirm the scope'
-      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The optional price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version; once a version of the work order is priced every later one must be (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
       security:
         - bearerAuth: []
       parameters:
@@ -14847,7 +14847,7 @@ paths:
     post:
       operationId: requestScopeChange
       summary: 'Request a scope change'
-      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves; after a priced version a proposal without a price is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
       security:
         - bearerAuth: []
       parameters:
@@ -15546,7 +15546,7 @@ paths:
     get:
       operationId: getCurrentScope
       summary: 'Get the current scope'
-      description: 'GetCurrentScope: the current authorised scope and the pending proposal, if any. No amount (OD-W5-04). Permission work-order.read.'
+      description: 'GetCurrentScope: the current authorised scope and the pending proposal, if any, with the technician-confirmed price of the version (FIX-SVC-006; never the AI estimate). Permission work-order.read.'
       security:
         - bearerAuth: []
       parameters:
@@ -22417,14 +22417,55 @@ components:
         description: { type: string, minLength: 1, maxLength: 4000 }
         observed_at: { type: string, format: date-time }
         supersedes_finding_id: { type: [string, 'null'], format: uuid }
+    Money:
+      description: "An amount of money (ADR-0018 M-7): a whole number of the currency's minor units (cents for USD) and the ISO 4217 code; never a fraction. The server refuses a currency it does not support (MONEY_CURRENCY_UNSUPPORTED, read as a field error)."
+      type: object
+      required: [amount_minor, currency]
+      additionalProperties: false
+      properties:
+        amount_minor: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    SignedMoney:
+      description: 'A signed difference of two amounts (ADR-0018 M-6, M-7), in minor units and the ISO 4217 code.'
+      type: object
+      required: [amount_minor, currency]
+      additionalProperties: false
+      properties:
+        amount_minor: { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    ScopePriceLine:
+      description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
+      type: object
+      required: [kind, amount]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [LABOR, MATERIALS] }
+        amount:
+          $ref: '#/components/schemas/Money'
+    ScopePriceRequest:
+      description: 'The technician-confirmed price of a scope version (FIX-SVC-006, OD-W6-04 option A): one or two lines of distinct kinds, each positive, all in one supported currency, and the total the technician saw, which must be their exact sum (never rounded). No fee, tax, minimum or default.'
+      type: object
+      required: [lines, total]
+      additionalProperties: false
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/ScopePriceLine'
+        total:
+          $ref: '#/components/schemas/Money'
     ScopeDescriptionRequest:
-      description: 'The work authorised, in words (OD-W5-04: never an amount); the server computes which version it is based on.'
+      description: 'The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on.'
       type: object
       required: [expected_version, work_description]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
         work_description: { type: string, minLength: 1, maxLength: 4000 }
+        price:
+          $ref: '#/components/schemas/ScopePriceRequest'
     WorkTaskRequest:
       description: 'A task performed under the current authorised scope version (invariant 3).'
       type: object
@@ -22597,10 +22638,18 @@ components:
         supersedes_finding_id: { type: [string, 'null'], format: uuid }
         recorded_at: { type: string, format: date-time }
     ScopeVersionResponse:
-      description: 'An immutable scope version (invariant 2): the work authorised, in words. No amount (OD-W5-04).'
+      description: 'An immutable scope version (invariant 2): the work authorised, in words, and its technician-confirmed price (FIX-SVC-006), immutable with it.'
       type: object
       required:
-        [id, work_order_id, version_number, based_on_scope_version_id, work_description, created_at]
+        [
+          id,
+          work_order_id,
+          version_number,
+          based_on_scope_version_id,
+          work_description,
+          created_at,
+          price,
+        ]
       additionalProperties: false
       properties:
         id: { type: string, format: uuid }
@@ -22609,6 +22658,20 @@ components:
         based_on_scope_version_id: { type: [string, 'null'], format: uuid }
         work_description: { type: string }
         created_at: { type: string, format: date-time }
+        price:
+          type: [object, 'null']
+          description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+          required: [total, lines]
+          additionalProperties: false
+          properties:
+            total:
+              $ref: '#/components/schemas/Money'
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 2
+              items:
+                $ref: '#/components/schemas/ScopePriceLine'
     ScopeChangeResponse:
       description: 'A scope change: the base and proposed versions, its status and its version (sent back with a decision).'
       type: object
@@ -22765,6 +22828,7 @@ components:
               based_on_scope_version_id,
               work_description,
               created_at,
+              price,
             ]
           additionalProperties: false
           properties:
@@ -22774,6 +22838,20 @@ components:
             based_on_scope_version_id: { type: [string, 'null'], format: uuid }
             work_description: { type: string }
             created_at: { type: string, format: date-time }
+            price:
+              type: [object, 'null']
+              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              required: [total, lines]
+              additionalProperties: false
+              properties:
+                total:
+                  $ref: '#/components/schemas/Money'
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items:
+                    $ref: '#/components/schemas/ScopePriceLine'
         pending_change:
           type: [object, 'null']
           required:
@@ -22854,7 +22932,7 @@ components:
             recorded_at: { type: string, format: date-time }
             supersedes_outcome_id: { type: [string, 'null'], format: uuid }
     CustomerApprovalStatusResponse:
-      description: 'What the homeowner is asked to decide, with the version to send back (invariant 4), or the latest decision. No amount (OD-W5-04).'
+      description: 'What the homeowner is asked to decide, with the version to send back (invariant 4) and the technician-confirmed prices of both versions with the signed change between their totals (FIX-SVC-006), or the latest decision.'
       type: object
       required: [work_order_id, work_order_state, pending, last_decision]
       additionalProperties: false
@@ -22872,6 +22950,9 @@ components:
               base_work_description,
               proposed_scope_version_id,
               proposed_work_description,
+              base_price,
+              proposed_price,
+              price_change,
             ]
           additionalProperties: false
           properties:
@@ -22882,6 +22963,43 @@ components:
             base_work_description: { type: string }
             proposed_scope_version_id: { type: string, format: uuid }
             proposed_work_description: { type: string }
+            base_price:
+              type: [object, 'null']
+              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              required: [total, lines]
+              additionalProperties: false
+              properties:
+                total:
+                  $ref: '#/components/schemas/Money'
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items:
+                    $ref: '#/components/schemas/ScopePriceLine'
+            proposed_price:
+              type: [object, 'null']
+              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              required: [total, lines]
+              additionalProperties: false
+              properties:
+                total:
+                  $ref: '#/components/schemas/Money'
+                lines:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items:
+                    $ref: '#/components/schemas/ScopePriceLine'
+            price_change:
+              type: [object, 'null']
+              description: 'The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced.'
+              required: [amount_minor, currency]
+              additionalProperties: false
+              properties:
+                amount_minor:
+                  { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
+                currency: { type: string, pattern: '^[A-Z]{3}$' }
         last_decision:
           type: [object, 'null']
           required: [scope_change_id, status, decided_at]

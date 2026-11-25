@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,6 +22,7 @@ import type {
   WorkOrder,
   WorkTask,
 } from '../../domain/aggregates/model.js';
+import { scopePrice } from '../../domain/value-objects/price.js';
 import { MACHINES } from '../../domain/state-machines/transitions.js';
 import { EVENT_OF_RECORD, NO_EVENT, createOutboxTransitionSink } from './outbox-sink.js';
 import {
@@ -75,6 +77,14 @@ const finding: TechnicianFinding = {
   supersedesFindingId: null,
   createdAt: T,
 };
+const NEEDLE_PRICE = (() => {
+  const outcome = scopePrice(
+    [{ kind: 'LABOR', amount: money(7_777_777n, 'USD') }],
+    money(7_777_777n, 'USD'),
+  );
+  if (!outcome.ok) throw new Error('fixture');
+  return outcome.price;
+})();
 const version: ScopeVersion = {
   id: id(50),
   workOrderId: id(30),
@@ -83,6 +93,8 @@ const version: ScopeVersion = {
   workDescription: 'NEEDLE scope text',
   authoredByTechnicianId: id(7),
   createdAt: T,
+  // FIX-SVC-006 D-9 (OD-SVC-006-01): the confirmed version is priced; no payload may carry it
+  price: NEEDLE_PRICE,
 };
 const confirmation: ScopeConfirmation = {
   id: id(55),
@@ -283,6 +295,9 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     for (const [name, input] of BUILT) {
       const serialized = JSON.stringify(input.payload);
       expect(serialized, name).not.toContain('NEEDLE');
+      // FIX-SVC-006 D-9: the technician-confirmed price stays out of every version 1 payload
+      expect(serialized, name).not.toContain('7777777');
+      expect(serialized, name).not.toMatch(/amount_minor|currency|"USD"/);
       for (const [key, value] of Object.entries(input.payload)) {
         expect(FORBIDDEN.test(key), `${name}.${key}`).toBe(false);
         // every value is an id, an instant, a closed code, a content type, a count, a flag or null

@@ -166,6 +166,22 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     await api?.close();
   });
 
+  // FIX-SVC-006: the technician-confirmed prices (ADR-0018 wire amounts)
+  const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+  const FIRST_PRICE = {
+    total: usd(12550),
+    lines: [
+      { kind: 'LABOR', amount: usd(8000) },
+      { kind: 'MATERIALS', amount: usd(4550) },
+    ],
+  };
+  const CHANGED_PRICE = {
+    total: usd(14550),
+    lines: [
+      { kind: 'LABOR', amount: usd(10000) },
+      { kind: 'MATERIALS', amount: usd(4550) },
+    ],
+  };
   const call = (
     operationId: string,
     method: 'GET' | 'POST',
@@ -381,18 +397,73 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       description: 'Blocked condensate line.',
       observed_at: new Date().toISOString(),
     });
+    // FIX-SVC-006: an invalid price is refused with its field paths, after the actor check passed
+    const badPrice = await call(
+      'confirmScope',
+      'POST',
+      `${base}/scope/confirm`,
+      technician.principal,
+      {
+        expected_version: version,
+        work_description: 'Clear the line.',
+        price: { lines: [{ kind: 'LABOR', amount: usd(8000) }], total: usd(8001) },
+      },
+    );
+    expect(answer(badPrice)).toMatchObject({
+      status: 400,
+      error: { code: 'SERVICE_REQUEST_INVALID', details: { fields: ['price.total'] } },
+    });
+    // D-12: the closed body refuses any other key, an estimate among them
+    const estimate = await call(
+      'confirmScope',
+      'POST',
+      `${base}/scope/confirm`,
+      technician.principal,
+      {
+        expected_version: version,
+        work_description: 'Clear the line.',
+        estimate: usd(8000),
+      },
+    );
+    expect(estimate.status).toBe(400);
+    const confirmed = await step('confirmScope', `${base}/scope/confirm`, {
+      work_description: 'Clear the line.',
+      price: FIRST_PRICE,
+    });
+    expect(workOrder(confirmed).state).toBe('ARRIVED');
     expect(
-      workOrder(
-        await step('confirmScope', `${base}/scope/confirm`, {
-          work_description: 'Clear the line.',
-        }),
-      ).state,
-    ).toBe('ARRIVED');
+      (confirmed.body as { data: { scope_version: { price: unknown } } }).data.scope_version.price,
+    ).toEqual(FIRST_PRICE);
     expect(workOrder(await step('startWork', `${base}/start`)).state).toBe('IN_PROGRESS');
+    // D-4: after a priced version a proposal without a price is refused
+    const unpriced = await call(
+      'requestScopeChange',
+      'POST',
+      `${base}/scope-changes`,
+      technician.principal,
+      {
+        expected_version: version,
+        work_description: 'Clear the line and replace the trap.',
+      },
+    );
+    expect(answer(unpriced)).toMatchObject({
+      status: 409,
+      error: { code: 'SERVICE_PRECONDITION_NOT_MET', details: { precondition: 'PRICE_REQUIRED' } },
+    });
     const changed = await step('requestScopeChange', `${base}/scope-changes`, {
       work_description: 'Clear the line and replace the trap.',
+      price: CHANGED_PRICE,
     });
     expect(changed.status).toBe(201);
+    const scope = await call(
+      'getCurrentScopeAsTechnician',
+      'GET',
+      `${base}/scope`,
+      technician.principal,
+    );
+    expect((scope.body as { data: { current: { price: unknown } } }).data.current.price).toEqual(
+      FIRST_PRICE,
+    );
     const named = await call('startWork', 'POST', `${base}/start`, technician.principal, {
       expected_version: version,
       actor: technician.userId,
@@ -420,10 +491,21 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     const pending = (
       status.body as {
         data: {
-          pending: { scope_change_id: string; version: number; proposed_scope_version_id: string };
+          pending: {
+            scope_change_id: string;
+            version: number;
+            proposed_scope_version_id: string;
+            base_price: unknown;
+            proposed_price: unknown;
+            price_change: unknown;
+          };
         };
       }
     ).data.pending;
+    // FIX-SVC-006 D-7: both prices and the signed change the homeowner approves
+    expect(pending.base_price).toEqual(FIRST_PRICE);
+    expect(pending.proposed_price).toEqual(CHANGED_PRICE);
+    expect(pending.price_change).toEqual(usd(2000));
     const decision = {
       expected_version: pending.version,
       proposed_scope_version_id: pending.proposed_scope_version_id,

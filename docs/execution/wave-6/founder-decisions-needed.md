@@ -22,7 +22,7 @@ Wave 6 differs from Waves 2 to 5: its central design facts (merchant of record, 
 7. **OD-W6-17**, the provider: its selection process starts now, the pick is needed only before W6-C3 Part 2 and FIX-VS-007 Part 2 (Staging in test mode). Lane A to the clients runs on the scripted fake.
 8. **OD-W6-15** and **OD-W6-16** (complaints, claims) before FIX-RISK-008 and 009 are planned for build; each has a staff-only placeholder.
 
-**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics), and OD-COM-003-01 to 03 (raised by FIX-COM-003: a full refund in one step, a scope change that does not raise the hold, the states without an exit). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
+**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics), and OD-COM-003-01 to 03 (raised by FIX-COM-003: a full refund in one step, a scope change that does not raise the hold, the states without an exit), and OD-SVC-006-01 and 02 (raised by FIX-SVC-006: a version 2 of the two scope events with the approved total, and whether a scope may be confirmed without a price). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
 
 **Suggested interview order (round 1, the questions that unblock the most):** (1) OD-W6-01 with OD-W6-09; (2) OD-W6-02; (3) OD-W6-03; (4) OD-W6-04; (5) OD-W6-08; (6) OD-W6-17 (start the evidence table); (7) send OD-W6-10 to 14 to counsel and a CPA as one package; (8) OD-W6-05 (fee shape only). Round 2 before FIX-COM-002 is planned: OD-W6-06, 07, 18 to 22, 25 (product mechanics auto-adoptable under the owner's standing rule where the recommendation is clear, except where money moves). Round 3 before any real money (Wave 11): every value, the counsel and CPA returns, the signed provider terms.
 
@@ -336,6 +336,24 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Options.** Per case, a dated amendment adding the arrow its decided rule needs (for example `CAPTURE_PENDING -> AUTHORIZED` after a declined capture, `FAILED -> RELEASE_PENDING` for a retry), or leaving the case to a person.
 - **Recommendation.** None: each depends on a provider behaviour to confirm (OD-W6-17) or on a money, dispute or recovery rule that is the founder's and counsel's.
 - **Placeholder until decided (fails closed).** Each case stays in its state with a stable refusal and reaches a person through a reconciliation item (OD-W6-08, OD-W6-25); nothing is force-set.
+
+### OD-SVC-006-01 May `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` gain a version 2 carrying the approved price (lead, with the owner for the catalog change; raised by the FIX-SVC-006 plan; links W6-C4, FIX-COM-004)
+
+- **Question.** Correction W6-C4 says the amount is carried on `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` as new event versions. May the canonical catalog gain version 2 of both, carrying the approved total as the ADR-0018 M-7 object; and if so: its classification (the version 1 payloads of `SCOPE_CHANGE_APPROVED` are CONFIDENTIAL, `SCOPE_CONFIRMED` INTERNAL), whether version 1 is still published beside it (Canonical Event Catalog section 26 rule 2: dual publishing only when explicitly planned), and which requirement consumes it (FIX-COM-004)?
+- **Why.** The canonical catalog (`docs/05-platform/canonical-event-catalog.md`, `canonical-event-registry.yaml`) lists both events at version 1 only; the FIX-SVC-004 amendment of the Service Execution specification says no payload carries a price; a first second-version entry needs a catalog registry entry and a change to `scripts/validate-workspace.mjs` (`contracts/events/README.md`). The lead's instruction for FIX-SVC-006: no price in an event without a catalog basis.
+- **Blocks.** FIX-SVC-006 acceptance criterion 3 only. Not FIX-COM-002: both events already name the scope version, and Commerce reads its price through the Service Execution lookup (FIX-SVC-006 D-8).
+- **Options.** (A) Add version 2 of both to the catalog, version 1 retired when no consumer reads it (no consumer exists today), payload = version 1 plus `approved_total`; FIX-COM-004 consumes version 2. (B) Keep version 1 only; consumers read the price by the scope version id (the lookup). (C) A new Commerce-facing event instead.
+- **Recommendation (engineering, labelled).** B until a consumer needs the amount in the event: the price is immutable with the version the event already names, so a copy in the event adds a second carrier of a CONFIDENTIAL amount without a reader. A if FIX-COM-004 shows a consumer that cannot call the lookup.
+- **Placeholder until decided (fails closed).** Both events stay version 1 with no price; nothing is dual-published.
+
+### OD-SVC-006-02 May a scope be confirmed without a price (founder, product mechanic; raised by the FIX-SVC-006 plan; links OD-W6-03, OD-W6-04)
+
+- **Question.** OD-W6-04 option A says the technician enters the price in the confirmed job scope. Must every confirmed scope carry a price, or may a technician confirm one without (for example an inspection-only visit), leaving nothing for the homeowner to pay?
+- **Why.** The published `confirmScope` and `requestScopeChange` operations had no price; making the field required is a breaking contract change (`OAS_BREAKING`), whose remedy is a new versioned operation. FIX-SVC-006 therefore accepts the price as an optional field and requires it only once a version of the work order is priced.
+- **Blocks.** Nothing in code; the technician app (FIX-TECH-013) and the hold at scope confirmation (OD-W6-03) depend on the answer.
+- **Options.** (A) Always required: a versioned confirm operation with a required price, the old one retired in place. (B) Optional (today's placeholder). (C) Required except for a founder-named kind of visit.
+- **Recommendation.** A once the technician app's price screen exists, because a hold at confirmation (OD-W6-03) needs an amount; B until then (no client sends a scope today).
+- **Placeholder until decided (fails closed).** The price is optional; a scope confirmed without one has no price, so Commerce has nothing to authorize or capture; after a priced version every later proposal must be priced (`SERVICE_PRECONDITION_NOT_MET`, `PRICE_REQUIRED`).
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

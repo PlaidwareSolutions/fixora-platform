@@ -81,6 +81,8 @@ export const PRECONDITIONS = Object.freeze([
   'NOT_REASSIGNED',
   'REQUEST_CLOSED',
   'NO_REJECTION_PATH_CHOICE',
+  // FIX-SVC-006 D-4: once a version of the work order is priced, every later one must be
+  'PRICE_REQUIRED',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

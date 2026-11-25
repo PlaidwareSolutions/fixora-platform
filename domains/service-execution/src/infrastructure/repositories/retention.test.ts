@@ -24,8 +24,8 @@ const tables = [...sql.matchAll(/^CREATE TABLE (service\.[a-z_]+) \(/gm)].map((m
 const service = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('service.'));
 
 describe('FIX-SVC-001 D-14: one retention class per service table', () => {
-  test('the migrations create the thirteen tables (the rejection-path migration adds the choices)', () => {
-    expect(tables).toHaveLength(13);
+  test('the migrations create the fifteen tables (the rejection-path migration adds the choices, the scope-price migration the price and its lines)', () => {
+    expect(tables).toHaveLength(15);
   });
 
   test('every table has exactly one class, and every service class names a table of the migration', () => {

@@ -73,6 +73,15 @@ export type EvidenceRetentionPolicy = (typeof EVIDENCE_RETENTION_POLICIES)[numbe
 export const REJECTION_PATHS = Object.freeze(['RESUME', 'CANCEL'] as const);
 export type RejectionPath = (typeof REJECTION_PATHS)[number];
 
+/**
+ * FIX-SVC-006 D-2 (OD-W6-04 option A): the kinds of a price line on a scope version, the two priced
+ * words of business plan section 8.10 ("materials/labor/price"); at most one line per kind. No fee,
+ * tax, discount, minimum or service-fee kind (FD-12, OD-W6-05, OD-W6-10). Held equal to
+ * `scope_version_price_lines_line_kind_check` of migration `_service-scope-price.sql`.
+ */
+export const PRICE_LINE_KINDS = Object.freeze(['LABOR', 'MATERIALS'] as const);
+export type PriceLineKind = (typeof PRICE_LINE_KINDS)[number];
+
 /** The aggregate roots an operation id is recorded against (decision D-16). */
 export const OPERATION_AGGREGATES = Object.freeze([
   'WorkOrder',
@@ -96,3 +105,4 @@ export const isEvidenceDeletionStatus = member(EVIDENCE_DELETION_STATUSES);
 export const isEvidenceRetentionPolicy = member(EVIDENCE_RETENTION_POLICIES);
 export const isOperationAggregate = member(OPERATION_AGGREGATES);
 export const isRejectionPath = member(REJECTION_PATHS);
+export const isPriceLineKind = member(PRICE_LINE_KINDS);

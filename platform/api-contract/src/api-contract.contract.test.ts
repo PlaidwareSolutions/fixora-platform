@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,5 +46,78 @@ describe('the repository API contract', () => {
         errorCodes: [],
       },
     );
+  });
+});
+
+/**
+ * ADR-0018 M-7 (Verification, "Contract"; FIX-SVC-006 D-14): every money object in the API document
+ * and in every event payload schema equals the canonical `Money` or `SignedMoney`; a nullable copy
+ * differs only by its `null` type and its description. A field that carries `amount_minor` in any
+ * other shape (a string, a float, a missing currency, an extra key) fails here.
+ */
+describe('ADR-0018 M-7: one money shape in every contract', () => {
+  const read = (path: string): unknown =>
+    JSON.parse(readFileSync(resolve(repositoryRoot, path), 'utf8')) as unknown;
+  const normalise = (node: Record<string, unknown>): unknown => {
+    const rest = Object.fromEntries(Object.entries(node).filter(([key]) => key !== 'description'));
+    const type = rest.type;
+    return {
+      ...rest,
+      type: Array.isArray(type) ? type.filter((t) => t !== 'null').join() : type,
+    };
+  };
+  const moneyObjects = (root: unknown): { readonly at: string; readonly node: unknown }[] => {
+    const found: { at: string; node: unknown }[] = [];
+    const walk = (value: unknown, at: string) => {
+      if (Array.isArray(value)) {
+        value.forEach((v, i) => {
+          walk(v, `${at}/${String(i)}`);
+        });
+      } else if (typeof value === 'object' && value !== null) {
+        const record = value as Record<string, unknown>;
+        const properties = record.properties as Record<string, unknown> | undefined;
+        if (properties !== undefined && 'amount_minor' in properties) {
+          found.push({ at, node: normalise(record) });
+        }
+        for (const [k, v] of Object.entries(record)) walk(v, `${at}/${k}`);
+      }
+    };
+    walk(root, '');
+    return found;
+  };
+
+  test('the API document defines Money and SignedMoney once, and every money object equals one of them', () => {
+    const document = read('contracts/generated/api/openapi.json') as {
+      components: { schemas: Record<string, Record<string, unknown>> };
+    };
+    const { Money, SignedMoney } = document.components.schemas;
+    expect(Money).toBeDefined();
+    expect(SignedMoney).toBeDefined();
+    const canonical = [normalise(Money ?? {}), normalise(SignedMoney ?? {})].map((c) =>
+      JSON.stringify(c),
+    );
+    const objects = moneyObjects(document);
+    expect(objects.length).toBeGreaterThanOrEqual(3);
+    for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
+  });
+
+  test('every event payload schema that carries an amount carries it in the canonical shape', () => {
+    const document = read('contracts/generated/api/openapi.json') as {
+      components: { schemas: Record<string, Record<string, unknown>> };
+    };
+    const { Money, SignedMoney } = document.components.schemas;
+    const canonical = [normalise(Money ?? {}), normalise(SignedMoney ?? {})].map((c) =>
+      JSON.stringify(c),
+    );
+    const events = resolve(repositoryRoot, 'contracts/events');
+    for (const owner of readdirSync(events, { withFileTypes: true })) {
+      if (!owner.isDirectory()) continue;
+      for (const file of readdirSync(resolve(events, owner.name))) {
+        if (!file.endsWith('.schema.json')) continue;
+        for (const { at, node } of moneyObjects(read(`contracts/events/${owner.name}/${file}`))) {
+          expect(canonical, `${owner.name}/${file}${at}`).toContain(JSON.stringify(node));
+        }
+      }
+    }
   });
 });

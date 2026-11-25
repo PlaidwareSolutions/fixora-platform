@@ -4,6 +4,7 @@ import type { WorkOrder, WorkOrderChange } from '../../domain/aggregates/model.j
 import type { ServiceActor } from '../../domain/state-machines/common.js';
 import type { ScopeHistory } from '../../domain/state-machines/scope.js';
 import { isDate, isText } from '../../domain/value-objects/checks.js';
+import { type ScopePrice, scopePriceFromWire } from '../../domain/value-objects/price.js';
 import type { AssignmentContext } from '../ports/fulfillment.js';
 import {
   type CommandResult,
@@ -111,6 +112,18 @@ export async function scopeHistoryOf(
 export function text(value: unknown, field: string, max?: number): string {
   if (!isText(value, max)) throw requestInvalid([field]);
   return value;
+}
+
+/**
+ * FIX-SVC-006 D-3, D-4: the optional `price` of a scope command, read from the wire (ADR-0018 M-8);
+ * absent or null is no price; anything else must satisfy every rule, or the request is invalid
+ * with the field paths at fault. Never rounded, never defaulted.
+ */
+export function priceInput(value: unknown): ScopePrice | null {
+  if (value === undefined || value === null) return null;
+  const outcome = scopePriceFromWire(value);
+  if (!outcome.ok) throw requestInvalid(outcome.fields);
+  return outcome.price;
 }
 
 export function optionalText(value: unknown, field: string, max?: number): string | null {

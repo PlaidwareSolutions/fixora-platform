@@ -1,3 +1,4 @@
+import { moneyFromMinorText } from '@fixora/money';
 import type { QueryRow } from '@fixora/platform-database';
 
 import type {
@@ -12,6 +13,7 @@ import type {
   WorkOrder,
   WorkTask,
 } from '../../domain/aggregates/model.js';
+import { type ScopePrice, scopePrice } from '../../domain/value-objects/price.js';
 import type {
   FindingSourceType,
   RejectionPath,
@@ -80,6 +82,19 @@ export const toFinding = (row: FindingRow): TechnicianFinding =>
 export const SCOPE_VERSION_COLUMNS = `id, work_order_id, version_number, based_on_scope_version_id,
   work_description, authored_by_technician_id, created_at`;
 
+/**
+ * FIX-SVC-006 D-1: the price of the version read with it in one statement (no per-row query,
+ * lesson 8), amounts as text (ADR-0018 M-8: `::text`, built with `BigInt` by `moneyFromMinorText`,
+ * never a driver-wide parser). Used only in a SELECT over `service.scope_versions`.
+ */
+export const SCOPE_VERSION_PRICE_COLUMN = `(SELECT json_build_object(
+    'total_minor', p.total_minor::text, 'currency', p.currency,
+    'lines', (SELECT json_agg(json_build_object('kind', l.line_kind,
+                'amount_minor', l.amount_minor::text, 'currency', l.currency) ORDER BY l.line_kind)
+              FROM service.scope_version_price_lines l
+              WHERE l.scope_version_id = p.scope_version_id))
+  FROM service.scope_version_prices p WHERE p.scope_version_id = scope_versions.id) AS price`;
+
 export interface ScopeVersionRow extends QueryRow {
   readonly id: string;
   readonly work_order_id: string;
@@ -88,6 +103,31 @@ export interface ScopeVersionRow extends QueryRow {
   readonly work_description: string;
   readonly authored_by_technician_id: string;
   readonly created_at: Date;
+  /** The `SCOPE_VERSION_PRICE_COLUMN` object, or null; absent from an INSERT's RETURNING. */
+  readonly price?: unknown;
+}
+
+/** The stored price, rebuilt through the same rules it was written under; a mismatch is a fault. */
+function storedPrice(value: unknown): ScopePrice | null {
+  if (value === null || value === undefined) return null;
+  const record = value as {
+    readonly total_minor: string;
+    readonly currency: string;
+    readonly lines: readonly {
+      readonly kind: string;
+      readonly amount_minor: string;
+      readonly currency: string;
+    }[];
+  };
+  const outcome = scopePrice(
+    record.lines.map((line) => ({
+      kind: line.kind,
+      amount: moneyFromMinorText(line.amount_minor, line.currency),
+    })),
+    moneyFromMinorText(record.total_minor, record.currency),
+  );
+  if (!outcome.ok) throw new Error('a stored scope version price does not satisfy its rules');
+  return outcome.price;
 }
 
 export const toScopeVersion = (row: ScopeVersionRow): ScopeVersion =>
@@ -99,6 +139,7 @@ export const toScopeVersion = (row: ScopeVersionRow): ScopeVersion =>
     workDescription: row.work_description,
     authoredByTechnicianId: row.authored_by_technician_id,
     createdAt: row.created_at,
+    price: storedPrice(row.price),
   });
 
 export const CONFIRMATION_COLUMNS = `id, work_order_id, scope_version_id, confirmed_by_technician_id,
