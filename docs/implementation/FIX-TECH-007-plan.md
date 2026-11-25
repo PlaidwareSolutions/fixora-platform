@@ -42,10 +42,13 @@ The assigned technician records what they find on site as their own finding (Ser
 | D-6 | Idempotency and the persisted intent | New store `lib/finding-intents.ts` (`fixora.technician.finding-intents.v1`, `localStorage`), one unresolved intent per work order: the key, the correlation id and the **exact body** (`expected_version`, `description`, `observed_at`, `supersedes_finding_id`), written before the send and resent unchanged on every retry, reload and in a second tab (read-merge-write). `observed_at` is the tap's instant, fixed in the intent. A stored intent found on load is shown as not confirmed and never resent by itself (FIX-TECH-004 D7); "Check with Fixora" resends it. A different finding while one is unresolved is refused locally ("blocked"). Cleared: on a definitive answer, at sign-out (OD-W5-12), at 30 days (FD-14 statement 8), or by "Forget it on this device" (undoes nothing on the server) | Reusing `action-intents.ts` (its contract is "no answer text"; free text needs the sign-out clear); a new key per tap |
 | D-7 | Drafts | The text being written lives in the page's memory only and is kept on every refusal and unknown outcome (the form is shown again with it); the page says plainly that unsaved text is lost if the page is left. No draft is persisted before the tap (offline drafts and the queue are FIX-TECH-016) | Persisting every keystroke (device retention beyond need; FIX-TECH-016's) |
 | D-8 | Refusals and unknown outcomes | Section 3. "Not saved" only where the server's answer proves nothing was written; "may or may not have been saved" for every unknown outcome; after a save the findings are read again (allowed: FIX-SVC-004 H-8 concerns the work order after completion). Focus moves to the result heading; the form's text area is marked `aria-invalid` and focused for an empty finding | Copy keyed on message text |
-| D-9 | Accepting the work order | **Not built; registered (G-TECH-007-1).** When the server says no finding can be recorded now the screen says so in neutral words ("Findings cannot be recorded on this job right now") without naming a state. Who builds the technician's `AcceptWorkOrder` entry is the lead's call (FIX-TECH-008 is the next Service Execution screen) | Building an accept button here (a second command outside the requirement's API list) |
+| D-9 | Accepting the work order | **Superseded by D-11 (lead ruling before review, 2026-11-25).** First round: not built; registered (G-TECH-007-1). When the server says no finding can be recorded now the screen says so in neutral words ("Findings cannot be recorded on this job right now") without naming a state. Who builds the technician's `AcceptWorkOrder` entry is the lead's call (FIX-TECH-008 is the next Service Execution screen) | Building an accept button here (a second command outside the requirement's API list) |
 | D-10 | Accessibility and selectors | One polite live region of its own (`findings-live`, no `role="status"`, no `.state` reuse for always-present UI, lesson 11); labelled text area with a description; headings per region; focus to the result on every replaced state; axe on the empty screen, with findings, the form and the refused state | |
 
-None of D-1 to D-10 is a Constitution section 31 trigger: D-3 is an additive read field stating an enforced rule, with contract, tests and pins.
+| D-11 | Accepting the work order on the screen (lead ruling on G-TECH-007-1) | `TechnicianFindingsResponse` gains a fourth required field, `can_accept_work_order`, computed by `mayAcceptWorkOrder` (`work-order-operations.ts`), which runs `AcceptWorkOrder`'s own pure steps (`acceptWorkOrder`, then `beginTechnicianReview` on its result) and answers false only on `SERVICE_INVALID_STATE_TRANSITION`. Standing (round 17 GAP-1) and the live assignment are not re-asked: the read applies the command's own checks first (`technicianActorFor`: an `ACTIVE` own row; `requireLiveAssignment`), so no extra call to another domain is made, and a caller who fails them gets the read's 403. The screen offers "Accept this job and start your review" only on it (accepting also begins the review, FIX-SVC-002 D-5), under the same intent store (one unresolved intent per job, action `accept`, body `{expected_version}` from the read). Outcomes: started (the findings are read again and the form appears without a reload), not accepted (403/404, state or version conflict, invalid; no reason claimed), "Fixora could not take your request" (503, rate limited, signed out: not accepted, the key kept), "may or may not have been accepted" (no answer). No state word is restated | A client rule on `CREATED` (restates the server); a separate accept screen |
+| D-12 | A re-read during a send (found by the double-tap proof) | The second click of a double tap could land on "Read the findings again" (the form hides while sending), and the re-read applied its stale copy of the stored send over the newer answer ("may or may not" after a confirmed save). Now the re-read reads the store again at the moment it applies, never while a send is in flight, and the re-read button is not offered while sending | |
+
+None of D-1 to D-12 is a Constitution section 31 trigger: D-3 is an additive read field stating an enforced rule, with contract, tests and pins.
 
 ## 3. The settle table (`lib/findings.ts` `settleFinding`)
 
@@ -76,7 +79,7 @@ None of D-1 to D-10 is a Constitution section 31 trigger: D-3 is an additive rea
 
 None blocking. Registered in `docs/execution/wave-5/founder-decisions-needed.md` section 2 (engineering gaps, block no build):
 
-- **G-TECH-007-1:** no technician screen calls `AcceptWorkOrder`, so a work order created by the `TECHNICIAN_ASSIGNED` consumer stays `CREATED` and no finding can be recorded through the app until one does.
+- **G-TECH-007-1 (closed 2026-11-25 by D-11):** no technician screen called `AcceptWorkOrder`, so a work order created by the `TECHNICIAN_ASSIGNED` consumer stayed `CREATED` and no finding could be recorded through the app.
 - **G-TECH-007-2:** OD-W5-12 says local job data clears "when the server says the assignment ended"; no technician response says that (every refusal is the one neutral 403). Interim: the sign-out clear, the 30-day key expiry and the person's own "Forget it on this device".
 
 Carried, unchanged: OD-W4-10 (the rest), OD-W4-15, OD-W4-16.
@@ -85,7 +88,7 @@ Carried, unchanged: OD-W4-10 (the rest), OD-W4-15, OD-W4-16.
 
 | ID | Hand-off | To |
 | --- | --- | --- |
-| H-1 | G-TECH-007-1: the technician's accept entry for a `CREATED` work order (the findings screen shows "cannot be recorded right now" until then) | Lead / FIX-TECH-008 |
+| H-1 | **Closed by D-11** (the accept entry is on the findings screen) | - |
 | H-2 | `listMyWorkOrders` has no cursor (50 newest per company); a technician with more than 50 work orders in one company would not find an old one here | Service Execution contract owners |
 | H-3 | FIX-TECH-016 (offline queue) can queue the "draft finding updates" type over this store's intent (same key and body) | FIX-TECH-016 |
 | H-4 | FIX-VS-005 can drive the screen with the test ids of `tech-007-findings.spec.ts`: `job-findings`, `finding-input`, `save-finding`, `finding-result`, `findings-list`, `finding-text`, `correct-finding`, `ai-hypothesis` | FIX-VS-005 |
@@ -142,3 +145,39 @@ B1 and B2 were broken in one build (different code paths), and each named browse
 The first whole-project run (149 passed, 1 failed) found `tech-006-brief.spec.ts` "ready: ... no link" expecting only `/schedule`: the findings link is deliberate (D-1), so that assertion now lists both links (9 passed). The final whole-project run: 151 passed, 0 failed.
 
 Not run: the repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium project (no homeowner file changed); `platform/database` integration (no migration); the other apps/api integration suites (the shared harness is unchanged); anything deployed. `apps/api/dist/e2e` was rebuilt by hand (`tsc -p tsconfig.e2e.json`).
+
+## 8. Second round: the lead ruling on G-TECH-007-1 (2026-11-25)
+
+**Ruling.** A findings screen on which no finding can ever be recorded is not a completable journey; `AcceptWorkOrder` exists, so the accept is added in this lane as minimum supporting work, offered only on a server-stated boolean computed by the accept command's own rule. Built as D-11 and D-12 (section 2). G-TECH-007-1 is closed in the register; G-TECH-007-2 and H-2 stay open.
+
+**Can the read evaluate the accept rule without a new cross-domain call?** Yes. `AcceptWorkOrder` checks, in order: an `ACTIVE` own technician row (`technicianActorFor`, the Supply port), a live assignment (`requireLiveAssignment`, the Fulfillment port), the expected version, then the pure state steps. The findings read already runs the first two (`visibleWorkOrder`, the same functions) and refuses with the same 403 otherwise; the field adds only the pure steps (`mayAcceptWorkOrder`). No call is added.
+
+**Files.** `domains/service-execution/src/domain/state-machines/work-order-operations.ts` (`mayAcceptWorkOrder`) and its test; `application/queries/queries.ts`, `domain/aggregates/dto.ts`; `contracts/api/openapi.yaml` (fourth required field) and the regenerated `contracts/generated/api/openapi.json`, `packages/api-client/src/generated/types.ts`; `apps/api/src/service-routes.integration.test.ts`; technician `lib/finding-intents.ts` (an `action` per intent), `lib/findings.ts` (`sendAccept`, `settleAccept`, `resolvesAccept`, `canAccept`), `components/findings.tsx`, their tests, `lib/source-scan.test.ts`; `tests/e2e/src/specs/tech-007-findings.spec.ts` (accepts on the screen), `tech-007-findings-states.spec.ts` (accept states, in-flight re-read); the register, both specification amendments.
+
+**Pins.** Published operations 221 (unchanged); no route, permission, policy or matrix count moved. The technician app's operation allowlist gains `acceptWorkOrder`; the source scan's `store.begin` allowlist is two exact calls (`'record'` and `'accept'`).
+
+### 8.1 Evidence
+
+| Suite | Result |
+| --- | --- |
+| Battery (install, build, lint, format:check, typecheck, test:architecture, contracts:validate 221, test:contract, events:validate, bundles:check, check-planning-docs 152, workspace:test 1445 passed) | all exit 0 |
+| Whole unit step `turbo run test --concurrency=1` | 79 of 79 tasks |
+| Service Execution unit / integration | 23 files, 274 passed / 15 files, 202 passed |
+| API integration `service-routes.integration.test.ts` | 8 passed |
+| Technician app unit | 36 files, 589 passed, 1 todo |
+| Browser: `tech-007-findings.spec.ts` (3, unmocked: the accept on the screen, one request, then the form and the finding; the already-accepted refusal case; the stranger) and `tech-007-findings-states.spec.ts` (16, mocked, contract-guarded) | 19 passed in each of three consecutive runs |
+| Browser, whole technician project (`--no-deps`) | 154 passed, 0 failed |
+
+### 8.2 Break-by-hand (each reverted to the committed tree)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S4 | `mayAcceptWorkOrder` true in every state | unit "mayAcceptWorkOrder is exactly the states in which accept then review both move"; API integration "the technician path through the routes ..." |
+| C11 | a truthy non-boolean offers the accept | unit "only the exact boolean true (with a usable version) offers the accept" |
+| C12 | an accept retry gets a new key | unit "sends acceptWorkOrder with the stored version and key on every retry" |
+| C13 | the accept offered whatever the server says | component "offered only when the server says so ..." and "can_record_finding false: no form ..." |
+| C14 | an unknown accept resolves the key | unit "a 200 (first answer or replay) is started; only a definitive answer resolves the key" |
+| B4 | a stored accept resent by itself on load | browser mocked "accept ...: a lost answer is 'may or may not' ..." (the reload sent it) |
+| B5 | D-12 reverted (stale stored send applied; re-read offered while sending) | browser mocked "while a save is in flight no re-read is offered ..."; unmocked "from My jobs ..." (the double tap showed "may or may not" after a confirmed save) |
+
+B4 and B5 were broken in one build (different code paths).
