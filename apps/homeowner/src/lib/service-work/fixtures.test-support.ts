@@ -39,6 +39,9 @@ export const currentScope = (
   work_order_version: 3,
   can_confirm_scope: false,
   can_start_work: false,
+  can_request_scope_change: false,
+  can_record_rejection_path: false,
+  rejection_path: null,
 });
 export const history = (versions: unknown[], current: string | null) => ({
   work_order_id: WO,
