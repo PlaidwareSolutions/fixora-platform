@@ -25,7 +25,11 @@ import {
 import type { PendingScopeChange, ScopeVersion, WorkOrder } from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
-import { findingWriteOptions, rejectedChange } from '../../domain/state-machines/child-writes.js';
+import {
+  findingWriteOptions,
+  rejectedChange,
+  scopeCommandOptions,
+} from '../../domain/state-machines/child-writes.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
@@ -101,11 +105,19 @@ export async function getCurrentScope(
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const current = authorisedScopeVersion(scope);
   const pending = pendingScopeChange(scope);
+  // FIX-TECH-008 D-3: the commands' own steps, for the technician the read has just admitted
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? scopeCommandOptions(workOrder, scope)
+      : { canConfirm: false, canStart: false };
   return Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
     current: current === undefined ? null : toScopeVersionDto(current),
     pending_change: pending === undefined ? null : toScopeChangeDto(pending),
+    work_order_version: workOrder.version,
+    can_confirm_scope: options.canConfirm,
+    can_start_work: options.canStart,
   });
 }
 

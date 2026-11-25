@@ -428,7 +428,44 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       colleague.principal,
     );
     expect(colleagueRead.status).toBe(403);
+    // FIX-TECH-008 D-3: the scope read states what ConfirmScope and StartWork accept, by their own steps
+    const scopeRead = async () => {
+      const read = await call(
+        'getCurrentScopeAsTechnician',
+        'GET',
+        `${base}/scope`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            current: { id: string } | null;
+            work_order_version: number;
+            can_confirm_scope: boolean;
+            can_start_work: boolean;
+          };
+        }
+      ).data;
+    };
+    expect(await scopeRead()).toMatchObject({
+      current: null,
+      work_order_version: version,
+      can_confirm_scope: false, // CREATED: ConfirmScope's move refuses
+      can_start_work: false,
+    });
     expect(workOrder(await step('acceptWorkOrder', `${base}/accept`)).state).toBe('TECH_REVIEW');
+    expect(await scopeRead()).toMatchObject({
+      current: null,
+      work_order_version: version,
+      can_confirm_scope: true, // the review has begun: a scope may be confirmed
+      can_start_work: false, // no valid scope: work cannot start
+    });
+    // FIX-TECH-008 AC-2 over HTTP: the server refuses to start work while no scope is confirmed
+    const early = await call('startWork', 'POST', `${base}/start`, technician.principal, {
+      expected_version: version,
+    });
+    expect([early.status, codeOf(early)]).toEqual([409, 'SERVICE_INVALID_STATE_TRANSITION']);
     expect(await findingsRead()).toMatchObject({
       work_order_version: version,
       can_record_finding: true,
@@ -490,7 +527,31 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(
       (confirmed.body as { data: { scope_version: { price: unknown } } }).data.scope_version.price,
     ).toEqual(FIRST_PRICE);
+    const confirmedId = (confirmed.body as { data: { scope_version: { id: string } } }).data
+      .scope_version.id;
+    expect(await scopeRead()).toMatchObject({
+      current: { id: confirmedId },
+      work_order_version: version,
+      can_confirm_scope: false, // confirmed: ConfirmScope's move refuses a second confirmation
+      can_start_work: true, // caught up to the visit: StartWork would accept
+    });
+    // the household reads the same scope and is never offered a technician command
+    const household = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${workOrderId}/scope`,
+      owner.principal,
+    );
+    expect(household.status).toBe(200);
+    expect(household.body).toMatchObject({
+      data: { work_order_version: version, can_confirm_scope: false, can_start_work: false },
+    });
     expect(workOrder(await step('startWork', `${base}/start`)).state).toBe('IN_PROGRESS');
+    expect(await scopeRead()).toMatchObject({
+      work_order_version: version,
+      can_confirm_scope: false,
+      can_start_work: false, // started: StartWork's move refuses
+    });
     // D-4: after a priced version a proposal without a price is refused
     const unpriced = await call(
       'requestScopeChange',

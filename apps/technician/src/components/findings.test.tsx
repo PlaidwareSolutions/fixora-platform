@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { BriefAnswer } from '../lib/brief';
 import type { FindingIntent } from '../lib/finding-intents';
 import type { FindingSettled, FindingsView } from '../lib/findings';
+import type { TextProblem } from '../lib/text-bound';
 import {
   AiHypothesis,
   type Draft,
@@ -52,7 +53,7 @@ const view = (over: Partial<FindingsView> = {}): FindingsView => ({
   ...over,
 });
 const EMPTY: Draft = { text: '', correcting: null };
-const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem = false) =>
+const render = (screen: Screen, draft: Draft = EMPTY, outcome?: Outcome, problem?: TextProblem) =>
   renderToStaticMarkup(
     <FindingsBody
       screen={screen}
@@ -148,10 +149,18 @@ describe('the form is offered exactly when the server says (D-3)', () => {
   });
 
   it('an empty finding is not sent: the problem is tied to the text area', () => {
-    const html = render({ phase: 'ready', view: view() }, EMPTY, undefined, true);
+    const html = render({ phase: 'ready', view: view() }, EMPTY, undefined, 'empty');
     expect(html).toContain('aria-invalid="true"');
     expect(html).toContain('aria-describedby="finding-input-help finding-problem"');
     expect(html).toContain('Write what you found before saving.');
+  });
+
+  it('FIX-TECH-008 review m2: a finding over the bound by the server count is not sent, and the problem says so', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, undefined, 'too_long');
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('The finding is longer than 4000 characters.');
+    // the text area no longer counts UTF-16 units: the bound is the server count, checked on save
+    expect(html).not.toContain('maxLength');
   });
 
   it('correcting a finding says so and offers a way back to a new finding', () => {
@@ -377,7 +386,7 @@ describe('review M2, m2, m3, m4', () => {
     }
   });
 
-  it('m3: a 400 names the fields in plain words; the text area carries the contract limit', () => {
+  it('m3: a 400 names the fields in plain words; the help states the contract limit', () => {
     const html = render(
       { phase: 'ready', view: view() },
       { text: 'x', correcting: null },
@@ -389,7 +398,7 @@ describe('review M2, m2, m3, m4', () => {
     expect(html).toContain(
       'Fixora named what it did not accept: what you found (the text), the time it was observed.',
     );
-    expect(html).toContain('maxLength="4000"');
+    expect(html).toContain('Up to 4000 characters.');
     const none = render({ phase: 'ready', view: view() }, EMPTY, {
       kind: 'settled',
       settled: { kind: 'invalid', fields: [] },
