@@ -1,6 +1,6 @@
 # FIX-HO-018 - PWA install/update behavior
 
-**Status:** IN PROGRESS (plan and build on `req/FIX-HO-018-pwa-install-update`: `docs/implementation/FIX-HO-018-plan.md`)
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 08 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). No domain dependency: may start as soon as the wave opens, beside Wave 5 if OD-W7-02 allows.
 **Priority:** P1
