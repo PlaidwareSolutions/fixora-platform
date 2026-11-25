@@ -104,7 +104,7 @@ Every number in the `fulfillment.scheduling`, `fulfillment.matching` and `fulfil
 | Source of the values | OD-W4-04 A (2-hour arrival window, 1 to 14 days ahead, two reschedules per side); the trade list a fixture |
 | Author / approver | Staff A / Staff B |
 
-**`fulfillment.booking-blocks`: starting values (OD-W4-17), not decided; the owner confirms them before activation** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`). Staff B activates this version only after the owner has confirmed the hours and days.
+**`fulfillment.booking-blocks`: the owner's confirmed values (OD-W4-17, confirmed 2026-11-24: 8 am to 12 pm and 12 pm to 5 pm, Monday to Saturday)** (FIX-FUL-006; owner `marketplace-fulfillment`; with no active version no booking offer is shown and every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`). The owner confirmed the hours and days on 2026-11-24; the version is still created, approved by a second person and activated through the staff calls below.
 
 | Field | Value |
 | --- | --- |
