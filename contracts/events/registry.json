@@ -1070,6 +1070,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "SCOPE_CONFIRMED",
+      "event_type": "fixora.service_execution.scope_confirmed",
+      "owner": "service-execution",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "service-execution/scope_confirmed.v2.schema.json",
+      "examples": "service-execution/scope_confirmed.v2.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "SCOPE_CHANGE_REQUESTED",
       "event_type": "fixora.service_execution.scope_change_requested",
       "owner": "service-execution",
@@ -1090,6 +1102,18 @@
       "status": "registered",
       "payload_schema": "service-execution/scope_change_approved.v1.schema.json",
       "examples": "service-execution/scope_change_approved.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
+      "constant": "SCOPE_CHANGE_APPROVED",
+      "event_type": "fixora.service_execution.scope_change_approved",
+      "owner": "service-execution",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "service-execution/scope_change_approved.v2.schema.json",
+      "examples": "service-execution/scope_change_approved.v2.examples.json",
       "pii_classification": "CONFIDENTIAL",
       "retention_class": "delivered-outbox-event"
     },

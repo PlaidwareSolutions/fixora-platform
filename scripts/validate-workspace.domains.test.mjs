@@ -562,6 +562,30 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
     assert.deepEqual(codes(unreadable), ['REPO_DOMAIN_EVENT_REGISTRY']);
   });
 
+  // FIX-SVC-006: the first second-version entry; a constant appears once per version, one owner
+  test('a constant may appear once per version with one owner; a repeated version or a second owner fails closed', () => {
+    const registryOf = (root) => readFileSync(join(root, EVENT_REGISTRY_PATH), 'utf8');
+    /** The registry's first entry again, at another version and optionally another owner. */
+    const again = (text, version, owner) => {
+      const first = /- constant: [^\n]+\n(?: {2}[^\n]+\n)+/.exec(text)?.[0] ?? '';
+      let copy = first.replace(/version: \d+/, `version: ${String(version)}`);
+      if (owner !== undefined) copy = copy.replace(/owner: [^\n]+/, `owner: ${owner}`);
+      return text + copy;
+    };
+    const twice = validateWorkspace(
+      fixture((root) => write(root, EVENT_REGISTRY_PATH, again(again(registryOf(root), 2), 2))),
+    );
+    assert.deepEqual(codes(twice), ['REPO_DOMAIN_EVENT_REGISTRY']);
+    const secondVersion = validateWorkspace(
+      fixture((root) => write(root, EVENT_REGISTRY_PATH, again(registryOf(root), 2))),
+    );
+    assert.deepEqual(codes(secondVersion), []);
+    const otherOwner = validateWorkspace(
+      fixture((root) => write(root, EVENT_REGISTRY_PATH, again(registryOf(root), 3, 'commerce'))),
+    );
+    assert.deepEqual(codes(otherOwner), ['REPO_DOMAIN_EVENT_REGISTRY']);
+  });
+
   test('the command line exits 1 and names the code for a domain violation', () => {
     const root = fixture((base) =>
       editJson(base, 'domains/commerce/package.json', (json) => {

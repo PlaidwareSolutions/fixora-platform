@@ -1,3 +1,5 @@
+import type { MoneyWire } from '@fixora/money';
+
 import type {
   CompletionEvidence,
   InstalledPart,
@@ -16,12 +18,15 @@ import type {
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
+import { type ScopePriceWire, scopePriceToWire } from '../value-objects/price.js';
 
 /**
  * The DTOs of `contracts/public.ts` (FIX-SVC-001; specification section 8: purpose-built, never
  * persistence entities). No assignment, technician, user or actor id, no bucket or object key of
  * an evidence object (RESTRICTED: a client reads through a signed link, never the key), and
- * nothing that names a price (OD-W5-04). Which DTO each query returns is FIX-SVC-002's.
+ * nothing that names a price (OD-W5-04) except the technician-confirmed price of a scope version
+ * (FIX-SVC-006, OD-W6-04 option A: lifted for technician-confirmed prices only, never for the AI
+ * estimate), as the ADR-0018 M-7 wire objects. Which DTO each query returns is FIX-SVC-002's.
  */
 
 export interface WorkOrderDto {
@@ -42,6 +47,9 @@ export interface TechnicianFindingDto {
   readonly recorded_at: string;
 }
 
+/** FIX-SVC-006 D-7: the price of a scope version, each amount the M-7 object; never formatted. */
+export type ScopePriceDto = ScopePriceWire;
+
 export interface ScopeVersionDto {
   readonly id: string;
   readonly work_order_id: string;
@@ -49,6 +57,8 @@ export interface ScopeVersionDto {
   readonly based_on_scope_version_id: string | null;
   readonly work_description: string;
   readonly created_at: string;
+  /** Null for a version recorded without a price. */
+  readonly price: ScopePriceDto | null;
 }
 
 export interface ScopeChangeDto {
@@ -103,6 +113,7 @@ export const toScopeVersionDto = (value: ScopeVersion): ScopeVersionDto =>
     based_on_scope_version_id: value.basedOnScopeVersionId,
     work_description: value.workDescription,
     created_at: value.createdAt.toISOString(),
+    price: value.price === null ? null : scopePriceToWire(value.price),
   });
 
 export const toScopeChangeDto = (value: ScopeChange): ScopeChangeDto =>
@@ -242,6 +253,11 @@ export interface CustomerApprovalStatusDto {
     readonly base_work_description: string;
     readonly proposed_scope_version_id: string;
     readonly proposed_work_description: string;
+    /** FIX-SVC-006 D-7: the prices of the two versions, and the change the homeowner approves. */
+    readonly base_price: ScopePriceDto | null;
+    readonly proposed_price: ScopePriceDto | null;
+    /** The proposed total minus the base total (signed, ADR-0018 M-6); null unless both priced. */
+    readonly price_change: MoneyWire | null;
   } | null;
   readonly last_decision: {
     readonly scope_change_id: string;

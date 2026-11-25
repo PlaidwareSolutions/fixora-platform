@@ -74,6 +74,13 @@ Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), acce
 - [ ] No scope yet shows an honest empty state.
 - [ ] Another homeowner's work order is unreachable.
 
+## Hand-off from FIX-SVC-006 (2026-11-25)
+
+Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
+
+- [ ] Show `price` of the scope version, and in the approval status `base_price`, `proposed_price` and `price_change`, formatted by the client from the M-7 object with the currency's exponent (ADR-0018 M-16); no server string is a formatted amount.
+- [ ] Wording around a price is marked not for release until counsel answers (OD-W6-12). Whether household members (not only owners) may see the price is open (OD-SVC-006-03, with FIX-SVC-002 H-7).
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,5 +46,91 @@ describe('the repository API contract', () => {
         errorCodes: [],
       },
     );
+  });
+});
+
+/**
+ * ADR-0018 M-7 (Verification, "Contract"; FIX-SVC-006 D-14, review m3): every money object in the
+ * API document and in every event payload schema equals one of the three canonical objects
+ * (`Money`, `SignedMoney`, `PositiveMoney`, each pinned exactly here); a nullable copy differs only
+ * by its `null` type and its description. A field that carries `amount_minor` in any other shape (a
+ * string, a float, other bounds, a missing currency, an extra key) fails here.
+ */
+describe('ADR-0018 M-7: one money shape in every contract', () => {
+  const read = (path: string): unknown =>
+    JSON.parse(readFileSync(resolve(repositoryRoot, path), 'utf8')) as unknown;
+  const normalise = (node: Record<string, unknown>): unknown => {
+    const rest = Object.fromEntries(Object.entries(node).filter(([key]) => key !== 'description'));
+    const type = rest.type;
+    return {
+      ...rest,
+      type: Array.isArray(type) ? type.filter((t) => t !== 'null').join() : type,
+    };
+  };
+  const shape = (minimum: number) => ({
+    type: 'object',
+    required: ['amount_minor', 'currency'],
+    additionalProperties: false,
+    properties: {
+      amount_minor: { type: 'integer', minimum, maximum: 9007199254740991 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+    },
+  });
+  const PINNED = {
+    Money: shape(0),
+    SignedMoney: shape(-9007199254740991),
+    PositiveMoney: shape(1),
+  };
+  const canonical = Object.values(PINNED).map((c) => JSON.stringify(normalise(c)));
+  const moneyObjects = (root: unknown): { readonly at: string; readonly node: unknown }[] => {
+    const found: { at: string; node: unknown }[] = [];
+    const walk = (value: unknown, at: string) => {
+      if (Array.isArray(value)) {
+        value.forEach((v, i) => {
+          walk(v, `${at}/${String(i)}`);
+        });
+      } else if (typeof value === 'object' && value !== null) {
+        const record = value as Record<string, unknown>;
+        const properties = record.properties as Record<string, unknown> | undefined;
+        if (properties !== undefined && 'amount_minor' in properties) {
+          found.push({ at, node: normalise(record) });
+        }
+        for (const [k, v] of Object.entries(record)) walk(v, `${at}/${k}`);
+      }
+    };
+    walk(root, '');
+    return found;
+  };
+
+  test('the API document defines Money, SignedMoney and PositiveMoney exactly, and every money object equals one of them', () => {
+    const document = read('contracts/generated/api/openapi.json') as {
+      components: { schemas: Record<string, Record<string, unknown>> };
+    };
+    for (const [name, pinned] of Object.entries(PINNED)) {
+      const defined = document.components.schemas[name];
+      expect(defined, name).toBeDefined();
+      expect(normalise(defined ?? {}), name).toEqual(normalise(pinned));
+    }
+    const objects = moneyObjects(document);
+    // the three components and the inline signed price change of the approval status
+    expect(objects.length).toBe(4);
+    for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
+  });
+
+  test('every event payload schema that carries an amount carries it in a canonical shape', () => {
+    const events = resolve(repositoryRoot, 'contracts/events');
+    let seen = 0;
+    for (const owner of readdirSync(events, { withFileTypes: true })) {
+      if (!owner.isDirectory()) continue;
+      for (const file of readdirSync(resolve(events, owner.name))) {
+        if (!file.endsWith('.schema.json')) continue;
+        for (const { at, node } of moneyObjects(read(`contracts/events/${owner.name}/${file}`))) {
+          seen += 1;
+          expect(canonical, `${owner.name}/${file}${at}`).toContain(JSON.stringify(node));
+        }
+      }
+    }
+    // FIX-SVC-006: the approved totals of SCOPE_CONFIRMED and SCOPE_CHANGE_APPROVED version 2
+    expect(seen).toBe(2);
   });
 });

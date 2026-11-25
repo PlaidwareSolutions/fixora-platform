@@ -12,6 +12,7 @@ import type {
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
+import type { ScopePrice } from '../value-objects/price.js';
 
 /**
  * The aggregates and repository interfaces of Service Execution (FIX-SVC-001 decisions D-1 to D-17).
@@ -87,15 +88,25 @@ export interface ScopeVersion {
   readonly workDescription: string;
   readonly authoredByTechnicianId: string;
   readonly createdAt: Date;
+  /**
+   * FIX-SVC-006 (OD-W6-04 option A): the technician-confirmed price, immutable with the version;
+   * `null` for a version recorded without one (before FIX-SVC-006, or OD-SVC-006-02's placeholder).
+   */
+  readonly price: ScopePrice | null;
 }
 
 /** Numbered by the repository as the next version of the work order (decision D-7). */
 export interface NewScopeVersion {
   /** Null exactly for the first version; otherwise an earlier version of the same work order. */
   readonly basedOnScopeVersionId: string | null;
-  /** The work authorised (OD-W5-04: never an amount). */
+  /** The work authorised, in words. */
   readonly workDescription: string;
   readonly authoredByTechnicianId: string;
+  /**
+   * FIX-SVC-006 D-1: the price written with the version in the same call, or none. Built by
+   * `scopePrice`/`scopePriceFromWire` only (the repository refuses any other value).
+   */
+  readonly price?: ScopePrice | null;
 }
 
 export interface ScopeConfirmation {

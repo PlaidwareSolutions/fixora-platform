@@ -52,6 +52,7 @@ const scopeVersion: ScopeVersion = {
   workDescription: 'Clear the condensate line.',
   authoredByTechnicianId: id(4),
   createdAt: at,
+  price: null,
 };
 
 const scopeChange: ScopeChange = {
@@ -122,7 +123,10 @@ describe('the DTOs (FIX-SVC-001; specification section 8)', () => {
     for (const dto of all()) {
       const text = JSON.stringify(dto);
       for (const value of forbidden) expect(text).not.toContain(value);
-      expect(Object.keys(dto).some((key) => /price|amount|payment|cost|fee/.test(key))).toBe(false);
+      // FIX-SVC-006 (OD-W6-04 option A): the scope version's technician-confirmed price is the one
+      // money key a DTO may carry; no other amount, payment, cost or fee
+      const keys = Object.keys(dto).filter((key) => key !== 'price' || !('version_number' in dto));
+      expect(keys.some((key) => /price|amount|payment|cost|fee/.test(key))).toBe(false);
     }
   });
 });

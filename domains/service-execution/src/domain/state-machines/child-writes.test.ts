@@ -53,6 +53,7 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       actor: TECH,
       basedOnScopeVersionId: V1,
       workDescription: 'x',
+      price: null,
       scope: scopeFor(s),
     }),
   workTask: (s) =>

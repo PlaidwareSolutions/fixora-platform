@@ -1,4 +1,4 @@
--- 00XX_engagement-events-and-erasure.sql (FIX-ENG-004)
+-- 0066_engagement-events-and-erasure.sql (FIX-ENG-004)
 -- owner: engagement
 --
 -- Two additions for FIX-ENG-004 (plan decisions D-8 and D-12). Expand only: two nullable columns

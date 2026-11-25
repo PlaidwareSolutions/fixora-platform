@@ -102,6 +102,74 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
     };
   }
 
+  // FIX-SVC-006 (W6-C4; review m5, ADR-0018 M-8): through the outbox, exactly
+  test('version 2 of SCOPE_CONFIRMED and SCOPE_CHANGE_APPROVED carries the approved total through the outbox, the largest amount exactly; the lines never', async () => {
+    fresh();
+    const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+    const id = (await create(party)).aggregateId;
+    await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+    const MAX = { amount_minor: 9007199254740991, currency: 'USD' };
+    await inTx((tx) =>
+      app.commands.confirmScope(
+        tx,
+        asTech(party, id, {
+          workDescription: 'Largest.',
+          price: { lines: [{ kind: 'LABOR', amount: MAX }], total: MAX },
+        }),
+      ),
+    );
+    await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+    const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+    const requested = await inTx((tx) =>
+      app.commands.requestScopeChange(
+        tx,
+        asTech(party, id, {
+          workDescription: 'Smaller.',
+          price: {
+            lines: [
+              { kind: 'LABOR', amount: usd(1234567) },
+              { kind: 'MATERIALS', amount: usd(7654321) },
+            ],
+            total: usd(8888888),
+          },
+        }),
+      ),
+    );
+    const change = requested.data.scope_change as {
+      id: string;
+      version: number;
+      proposed_scope_version_id: string;
+    };
+    await inTx((tx) =>
+      app.commands.approveScopeChange(tx, {
+        actor: user(party.homeownerUserId),
+        operationId: op(),
+        workOrderId: id,
+        scopeChangeId: change.id,
+        expectedChangeVersion: change.version,
+        proposedScopeVersionId: change.proposed_scope_version_id,
+      }),
+    );
+    const all = await eventsOf(id, change.id);
+    const confirmed = all.find((r) => r.event_type.endsWith('.scope_confirmed'));
+    const approved = all.find((r) => r.event_type.endsWith('.scope_change_approved'));
+    expect(confirmed?.event_version).toBe(2);
+    expect(approved?.event_version).toBe(2);
+    expect((confirmed?.payload_json as { approved_total: unknown }).approved_total).toEqual(MAX);
+    expect((approved?.payload_json as { approved_total: unknown }).approved_total).toEqual(
+      usd(8888888),
+    );
+    // the price lines never leave; no other payload carries an amount
+    const text = JSON.stringify(all.map((r) => r.payload_json));
+    expect(text).not.toMatch(/1234567|7654321|LABOR|MATERIALS/);
+    for (const row of all) {
+      if (row === confirmed || row === approved) continue;
+      expect(JSON.stringify(row.payload_json), row.event_type).not.toMatch(
+        /amount_minor|approved_total/,
+      );
+    }
+  });
+
   test('the whole lifecycle: every event of section 9 once, in the transaction of its command, validated by the outbox', async () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
@@ -281,7 +349,14 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
       version_number: 1,
       previous_scope_version_id: null,
       confirmed_by_technician_id: party.technicianId,
+      // FIX-SVC-006: version 2 for an unpriced version carries a null total
+      approved_total: null,
     });
+    const versionOf = (fact: string) =>
+      all.find((r) => r.event_type === `fixora.service_execution.${fact}`)?.event_version;
+    expect(versionOf('scope_confirmed')).toBe(2);
+    expect(versionOf('scope_change_approved')).toBe(2);
+    expect(versionOf('scope_change_requested')).toBe(1);
     const completion = await inTx((tx) => workOrderRepository.loadTechnicianCompletion(tx, id));
     expect(payload(all, 'work_completed')).toEqual({
       work_order_id: id,

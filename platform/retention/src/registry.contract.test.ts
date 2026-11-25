@@ -186,6 +186,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.rejection_path_choices',
         'INTERNAL',
       ],
+      // FIX-SVC-006 D-13: the scope version price and its lines (OD-W6-04 option A)
+      [
+        'service-scope-version-price',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_version_prices',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-scope-version-price-line',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_version_price_lines',
+        'CONFIDENTIAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -432,6 +447,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-customer-signoff',
         'service-outcome',
         'service-rejection-path-choice',
+        'service-scope-version-price',
+        'service-scope-version-price-line',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[

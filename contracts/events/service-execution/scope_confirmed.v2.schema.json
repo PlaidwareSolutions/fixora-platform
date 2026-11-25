@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:scope_confirmed:v2",
+  "title": "fixora.service_execution.scope_confirmed payload, version 2",
+  "description": "The technician confirmed an immutable scope version (invariant 2); the version it was based on is named when there is one, with the total of the version's technician-confirmed price (founder round 18, correction W6-C4; OD-W6-04 option A). Version 2, registered by FIX-SVC-006: version 1 plus approved_total; version 1 is no longer published. Identifiers, closed codes, counts, instants and that one total only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price line or address (Service Execution specification sections 9 and 18 with the amendments of 2026-11-24 and 2026-11-25).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "work_order_id",
+    "service_request_id",
+    "scope_version_id",
+    "previous_scope_version_id",
+    "version_number",
+    "confirmed_by_technician_id",
+    "confirmed_at",
+    "approved_total"
+  ],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_scope_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "version_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "confirmed_by_technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "confirmed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approved_total": {
+      "type": ["object", "null"],
+      "description": "The total of the technician-confirmed price of the scope version this event names (FIX-SVC-006; ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored; null when the version was recorded without a price. The total only: never the lines.",
+      "required": ["amount_minor", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    }
+  }
+}

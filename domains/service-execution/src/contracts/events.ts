@@ -20,9 +20,11 @@ export type {
   CustomerSignedOffPayloadV1,
   PartInstalledPayloadV1,
   ScopeChangeApprovedPayloadV1,
+  ScopeChangeApprovedPayloadV2,
   ScopeChangeRejectedPayloadV1,
   ScopeChangeRequestedPayloadV1,
   ScopeConfirmedPayloadV1,
+  ScopeConfirmedPayloadV2,
   ServiceOutcomeRecordedPayloadV1,
   TechnicianFindingRecordedPayloadV1,
   WorkCompletedPayloadV1,
@@ -40,19 +42,26 @@ export interface ServiceEventIdentity {
   readonly version: number;
 }
 
-const identity = (constant: string): ServiceEventIdentity =>
+const identity = (constant: string, version = 1): ServiceEventIdentity =>
   Object.freeze({
     constant,
     eventType: `fixora.service_execution.${constant.toLowerCase()}`,
-    version: 1,
+    version,
   });
 
 export const WORK_ORDER_CREATED = identity('WORK_ORDER_CREATED');
 export const WORK_ORDER_ACCEPTED = identity('WORK_ORDER_ACCEPTED');
 export const TECHNICIAN_FINDING_RECORDED = identity('TECHNICIAN_FINDING_RECORDED');
-export const SCOPE_CONFIRMED = identity('SCOPE_CONFIRMED');
+/**
+ * FIX-SVC-006 (founder round 18, correction W6-C4): `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED`
+ * are published at version 2, which adds the approved price total (null for a version without a
+ * price). Version 1 of both stays registered, so events already delivered still validate, and is no
+ * longer published (`RETIRED_SERVICE_EVENTS`): nothing consumed it (Canonical Event Catalog section
+ * 26: no dual publishing was planned).
+ */
+export const SCOPE_CONFIRMED = identity('SCOPE_CONFIRMED', 2);
 export const SCOPE_CHANGE_REQUESTED = identity('SCOPE_CHANGE_REQUESTED');
-export const SCOPE_CHANGE_APPROVED = identity('SCOPE_CHANGE_APPROVED');
+export const SCOPE_CHANGE_APPROVED = identity('SCOPE_CHANGE_APPROVED', 2);
 export const SCOPE_CHANGE_REJECTED = identity('SCOPE_CHANGE_REJECTED');
 export const WORK_STARTED = identity('WORK_STARTED');
 export const WORK_TASK_COMPLETED = identity('WORK_TASK_COMPLETED');
@@ -63,7 +72,7 @@ export const CUSTOMER_SIGNED_OFF = identity('CUSTOMER_SIGNED_OFF');
 export const SERVICE_OUTCOME_RECORDED = identity('SERVICE_OUTCOME_RECORDED');
 export const WORK_ORDER_CLOSED = identity('WORK_ORDER_CLOSED');
 
-/** The events of specification section 9, in its order. */
+/** The events of specification section 9, in its order, at the version each is published. */
 export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   WORK_ORDER_CREATED,
   WORK_ORDER_ACCEPTED,
@@ -80,6 +89,12 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   CUSTOMER_SIGNED_OFF,
   SERVICE_OUTCOME_RECORDED,
   WORK_ORDER_CLOSED,
+]);
+
+/** FIX-SVC-006: the versions registered but no longer published (superseded by version 2). */
+export const RETIRED_SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
+  identity('SCOPE_CONFIRMED', 1),
+  identity('SCOPE_CHANGE_APPROVED', 1),
 ]);
 
 /** The `producer` and registry owner of every Service Execution event. */
