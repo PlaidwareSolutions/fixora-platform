@@ -195,6 +195,14 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         details: { missing_kinds: ['AFTER'] },
       },
     });
+    // FIX-SVC-005 review m7 (specification section 15, policy-driven blocks): the deny is recorded
+    // as a Trust & Risk decision, which the refused command's rollback does not remove; the refusal
+    // with no active version above left no decision (and no audit row) anywhere
+    const decisions = await world.sql<{ outcome: string; reason_codes: string[] }>(
+      "SELECT outcome, reason_codes FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1 ORDER BY evaluated_at",
+      [id],
+    );
+    expect(decisions).toEqual([{ outcome: 'deny', reason_codes: ['AFTER_EVIDENCE_SHORT'] }]);
     const asked = await call(
       'requestCompletionEvidenceUpload',
       `/technician/work-orders/${id}/evidence`,

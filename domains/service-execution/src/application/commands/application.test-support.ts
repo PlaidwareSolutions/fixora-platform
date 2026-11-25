@@ -12,6 +12,7 @@ import {
   type ServiceApplication,
   type ServiceFulfillmentPort,
   type ServiceOutcomeCodes,
+  type ServicePolicyPort,
   type ServiceWorker,
   type TechnicianRow,
   type TransitionContext,
@@ -54,6 +55,8 @@ export interface World {
   outcomeCodes: ServiceOutcomeCodes | null;
   failFulfillment: boolean;
   failTechnicians: boolean;
+  /** FIX-SVC-005 review M1: technician rows Supply knows that no user has claimed. */
+  readonly unclaimedTechnicians: Set<string>;
   /** A hook run before every Fulfillment read: the race suites hold racers here (a barrier). */
   beforeFulfillmentRead: (() => Promise<void>) | undefined;
 }
@@ -96,6 +99,7 @@ export function newWorld(store: TestStore): World {
     outcomeCodes: null,
     failFulfillment: false,
     failTechnicians: false,
+    unclaimedTechnicians: new Set(),
     beforeFulfillmentRead: undefined,
   };
 }
@@ -135,6 +139,8 @@ export function composeFor(
     readonly limits?: boolean;
     /** FIX-SVC-004: the real outbox sink instead of the recording one (`world.recorded` stays empty). */
     readonly outbox?: Outbox;
+    /** FIX-SVC-005: a policy port of the suite's own (the policy-version shapes) instead of the world's. */
+    readonly policy?: ServicePolicyPort;
   } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
@@ -157,8 +163,18 @@ export function composeFor(
         world.failTechnicians
           ? Promise.reject(new Error('supply down'))
           : Promise.resolve(world.technicians.get(userId) ?? []),
+      // FIX-SVC-005 review M1: the owner of a row whatever its status, as Supply's affiliation
+      ownerOfTechnician: (technicianId) => {
+        if (world.failTechnicians) return Promise.reject(new Error('supply down'));
+        for (const [userId, rows] of world.technicians) {
+          if (rows.some((r) => r.technicianId === technicianId)) return Promise.resolve({ userId });
+        }
+        return Promise.resolve(
+          world.unclaimedTechnicians.has(technicianId) ? { userId: null } : null,
+        );
+      },
     },
-    policy: {
+    policy: options.policy ?? {
       evaluate: (request) => {
         if (request.policyName !== completionEvidencePolicy.name) {
           return Promise.reject(new Error('unknown policy'));

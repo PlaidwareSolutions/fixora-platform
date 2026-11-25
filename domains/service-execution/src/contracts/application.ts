@@ -87,13 +87,16 @@ import {
   getTechnicianFindings,
   getWorkOrder,
   listMyWorkOrders,
+  listPendingScopeChanges,
   listWorkOrdersForServiceRequest,
+  withLiveness,
 } from '../application/queries/queries.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { scopeChangeRepository } from '../infrastructure/repositories/scope-change-repository.js';
 import { workOrderRepository } from '../infrastructure/repositories/work-order-repository.js';
 import { isUuid } from '../domain/value-objects/checks.js';
+import type { PendingScopeChangeListDto } from '../domain/aggregates/dto.js';
 
 export {
   SERVICE_PERMISSIONS,
@@ -278,6 +281,8 @@ export interface ServiceApplication {
     readonly listWorkOrdersForServiceRequest: (
       serviceRequestId: string,
     ) => ReturnType<typeof listWorkOrdersForServiceRequest>;
+    /** FIX-SVC-005 F-4 (OD-W5-06 option A): the pending changes, for the person (staff). */
+    readonly listPendingScopeChanges: (after?: string) => Promise<PendingScopeChangeListDto>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -382,6 +387,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getRejectionPath: (viewer, id) => read((tx) => getRejectionPath(runtime, tx, viewer, id)),
     listWorkOrdersForServiceRequest: (serviceRequestId) =>
       read((tx) => listWorkOrdersForServiceRequest(runtime, tx, serviceRequestId)),
+    // review m4: the page in the transaction, each row's liveness after it closed
+    listPendingScopeChanges: async (after) =>
+      withLiveness(runtime, await read((tx) => listPendingScopeChanges(runtime, tx, after))),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
     workOrderFacts: async (id: string) => {

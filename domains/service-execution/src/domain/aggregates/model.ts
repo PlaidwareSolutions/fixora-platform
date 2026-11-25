@@ -418,6 +418,12 @@ export interface ScopeChangeDecisionInput {
   readonly version: number;
 }
 
+/** A pending scope change with its work order (FIX-SVC-005 F-4; OD-W5-06 option A). */
+export interface PendingScopeChange {
+  readonly change: ScopeChange;
+  readonly workOrder: WorkOrder;
+}
+
 export interface ScopeChangeRepository {
   /** A second pending change of the work order is `SERVICE_SCOPE_CHANGE_PENDING` (OD-W5-06). */
   createScopeChange(tx: Transaction, input: NewScopeChange): Promise<ScopeChange>;
@@ -426,6 +432,16 @@ export interface ScopeChangeRepository {
   listScopeChanges(tx: Transaction, workOrderId: string): Promise<readonly ScopeChange[]>;
   /** A stale version is `VERSION_CONFLICT` and writes nothing (invariant 4). */
   decideScopeChange(tx: Transaction, input: ScopeChangeDecisionInput): Promise<ScopeChange>;
+  /**
+   * FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change "surfaces to a person"): every PENDING
+   * change, oldest request first, at most `limit`, each with its work order; two set reads.
+   */
+  listPendingScopeChanges(
+    tx: Transaction,
+    limit: number,
+    /** Review m4: the keyset cursor, the id of the last change of the previous page. */
+    after?: string,
+  ): Promise<readonly PendingScopeChange[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

@@ -111,6 +111,11 @@ ports:
     provider: marketplace-supply
     operation: GetMyTechnician
     kind: query
+  # FIX-SVC-005 review M1: the owner of the work order's own technician row (independence)
+  - port: TechnicianAffiliation
+    provider: marketplace-supply
+    operation: GetTechnician
+    kind: query
   - port: CompletionEvidencePolicy
     provider: trust-risk
     operation: EvaluatePolicy

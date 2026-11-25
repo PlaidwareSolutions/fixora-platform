@@ -14,4 +14,10 @@ export interface TechnicianRow {
 
 export interface ServiceTechnicianPort {
   techniciansOfUser(userId: string): Promise<readonly TechnicianRow[]>;
+  /**
+   * FIX-SVC-005 review M1: the user a technician row belongs to, whatever the row's status (the
+   * Supply facade's `technicianAffiliation`); `null` when Supply knows no such row. `userId` is
+   * `null` for a row no user has claimed. The independence rule reads it.
+   */
+  ownerOfTechnician(technicianId: string): Promise<{ readonly userId: string | null } | null>;
 }
