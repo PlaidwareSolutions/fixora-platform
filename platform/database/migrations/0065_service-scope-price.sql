@@ -1,4 +1,4 @@
--- 00XX_service-scope-price.sql (FIX-SVC-006)
+-- 0065_service-scope-price.sql (FIX-SVC-006)
 -- owner: service-execution
 --
 -- Expand only, in the service schema; nothing is altered, dropped, rewritten or deleted. Only SQL
