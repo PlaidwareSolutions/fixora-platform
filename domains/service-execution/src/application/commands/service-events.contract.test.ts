@@ -8,7 +8,12 @@ import { findRepositoryRoot, loadEventContracts, validateEvent } from '@fixora/p
 import type { OutboxEventInput } from '@fixora/platform-outbox';
 import { describe, expect, test } from 'vitest';
 
-import { SERVICE_EVENTS, SERVICE_PRODUCER, WORK_COMPLETED } from '../../contracts/events.js';
+import {
+  RETIRED_SERVICE_EVENTS,
+  SERVICE_EVENTS,
+  SERVICE_PRODUCER,
+  WORK_COMPLETED,
+} from '../../contracts/events.js';
 import type {
   CompletionEvidence,
   CustomerSignoff,
@@ -77,14 +82,21 @@ const finding: TechnicianFinding = {
   supersedesFindingId: null,
   createdAt: T,
 };
+/** FIX-SVC-006: a priced version; the lines' amounts must never leave in an event, the total only on the two version 2 payloads. */
 const NEEDLE_PRICE = (() => {
   const outcome = scopePrice(
-    [{ kind: 'LABOR', amount: money(7_777_777n, 'USD') }],
+    [
+      { kind: 'LABOR', amount: money(7_000_001n, 'USD') },
+      { kind: 'MATERIALS', amount: money(777_776n, 'USD') },
+    ],
     money(7_777_777n, 'USD'),
   );
   if (!outcome.ok) throw new Error('fixture');
   return outcome.price;
 })();
+const NEEDLE_TOTAL = { amount_minor: 7_777_777, currency: 'USD' };
+/** The payloads allowed to carry the approved price total (W6-C4), and nothing else may. */
+const PRICED_EVENTS = ['SCOPE_CONFIRMED', 'SCOPE_CHANGE_APPROVED'];
 const version: ScopeVersion = {
   id: id(50),
   workOrderId: id(30),
@@ -93,9 +105,17 @@ const version: ScopeVersion = {
   workDescription: 'NEEDLE scope text',
   authoredByTechnicianId: id(7),
   createdAt: T,
-  // FIX-SVC-006 D-9 (OD-SVC-006-01): the confirmed version is priced; no payload may carry it
+  // FIX-SVC-006: the confirmed version is priced; only its total may leave, on version 2
   price: NEEDLE_PRICE,
 };
+/** The version a change proposes (id 51), priced like the confirmed one. */
+const proposedVersion = (overrides: Partial<ScopeVersion> = {}): ScopeVersion => ({
+  ...version,
+  id: id(51),
+  versionNumber: 2,
+  basedOnScopeVersionId: id(50),
+  ...overrides,
+});
 const confirmation: ScopeConfirmation = {
   id: id(55),
   workOrderId: id(30),
@@ -200,7 +220,10 @@ const BUILT: readonly (readonly [string, OutboxEventInput])[] = [
     scopeConfirmedEvent(context, workOrder('SCOPE_CONFIRMED'), confirmation, version),
   ],
   ['SCOPE_CHANGE_REQUESTED', scopeChangeRequestedEvent(context, change('PENDING'))],
-  ['SCOPE_CHANGE_APPROVED', scopeChangeDecidedEvent(context, change('APPROVED'))],
+  [
+    'SCOPE_CHANGE_APPROVED',
+    scopeChangeDecidedEvent(context, change('APPROVED'), proposedVersion()),
+  ],
   ['SCOPE_CHANGE_REJECTED', scopeChangeDecidedEvent(context, change('REJECTED'))],
   ['WORK_STARTED', workStartedEvent(context, workOrder('IN_PROGRESS'))],
   ['WORK_TASK_COMPLETED', workTaskCompletedEvent(context, task)],
@@ -236,11 +259,18 @@ const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = 
   },
 });
 
-/** D-3 and Catalog section 17: the three events naming a homeowner by reference are CONFIDENTIAL. */
+/**
+ * D-3 and Catalog section 17: the three events naming a homeowner by reference are CONFIDENTIAL;
+ * FIX-SVC-006: version 2 of `SCOPE_CONFIRMED` carries a price total and is CONFIDENTIAL too.
+ */
 const CONFIDENTIAL = ['SCOPE_CHANGE_APPROVED', 'SCOPE_CHANGE_REJECTED', 'CUSTOMER_SIGNED_OFF'];
+const classificationOf = (constant: string, version: number) =>
+  CONFIDENTIAL.includes(constant) || (constant === 'SCOPE_CONFIRMED' && version === 2)
+    ? 'CONFIDENTIAL'
+    : 'INTERNAL';
 
 describe('FIX-SVC-004: the fifteen Service Execution events', () => {
-  test('all fifteen are registered at version 1, owned by Service Execution, with the class and classification of the plan', () => {
+  test('all fifteen are registered, owned by Service Execution, with the class and classification of the plan; two also at version 2 (FIX-SVC-006)', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         owner: string;
@@ -253,14 +283,21 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
       }[];
     };
     const registered = raw.events.filter((e) => e.owner === SERVICE_PRODUCER);
-    expect(registered.map((e) => e.constant)).toEqual(SERVICE_EVENTS.map((e) => e.constant));
-    expect(registered).toHaveLength(15);
+    const key = (e: { constant: string; version: number }) => `${e.constant}@${String(e.version)}`;
+    // every published identity and every retired one is registered, and nothing else
+    expect(registered.map(key).sort()).toEqual(
+      [...SERVICE_EVENTS, ...RETIRED_SERVICE_EVENTS].map(key).sort(),
+    );
+    expect(registered).toHaveLength(17);
+    expect(SERVICE_EVENTS.filter((e) => e.version === 2).map((e) => e.constant)).toEqual(
+      PRICED_EVENTS,
+    );
     for (const event of registered) {
       expect(event.status, event.constant).toBe('registered');
-      expect(event.version, event.constant).toBe(1);
+      expect([1, 2], event.constant).toContain(event.version);
       expect(event.retention_class, event.constant).toBe('delivered-outbox-event');
-      expect(event.pii_classification, event.constant).toBe(
-        CONFIDENTIAL.includes(event.constant) ? 'CONFIDENTIAL' : 'INTERNAL',
+      expect(event.pii_classification, key(event)).toBe(
+        classificationOf(event.constant, event.version),
       );
       expect(contracts.byType.get(event.event_type), event.constant).toBeDefined();
     }
@@ -274,6 +311,7 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     '%s: the builder output is a valid envelope of the registered contract',
     (name, input) => {
       expect(input.event_type).toBe(`fixora.service_execution.${name.toLowerCase()}`);
+      expect(input.event_version, name).toBe(PRICED_EVENTS.includes(name) ? 2 : 1);
       expect(input.producer).toBe(SERVICE_PRODUCER);
       expect(input.market_id).toBeNull();
       expect(validateEvent(contracts, envelopeOf(input)).ok, name).toBe(true);
@@ -295,10 +333,15 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     for (const [name, input] of BUILT) {
       const serialized = JSON.stringify(input.payload);
       expect(serialized, name).not.toContain('NEEDLE');
-      // FIX-SVC-006 D-9: the technician-confirmed price stays out of every version 1 payload
-      expect(serialized, name).not.toContain('7777777');
-      expect(serialized, name).not.toMatch(/amount_minor|currency|"USD"/);
-      for (const [key, value] of Object.entries(input.payload)) {
+      // FIX-SVC-006 (W6-C4): the price lines never leave; the total only on the two v2 payloads
+      expect(serialized, name).not.toContain('7000001');
+      expect(serialized, name).not.toContain('777776');
+      const { approved_total: total, ...rest } = input.payload as Record<string, unknown>;
+      if (PRICED_EVENTS.includes(name)) expect(total, name).toEqual(NEEDLE_TOTAL);
+      else expect('approved_total' in input.payload, name).toBe(false);
+      expect(JSON.stringify(rest), name).not.toContain('7777777');
+      expect(JSON.stringify(rest), name).not.toMatch(/amount_minor|currency|"USD"/);
+      for (const [key, value] of Object.entries(rest)) {
         expect(FORBIDDEN.test(key), `${name}.${key}`).toBe(false);
         // every value is an id, an instant, a closed code, a content type, a count, a flag or null
         const scalar = (v: unknown): boolean =>
@@ -349,6 +392,61 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     }
   });
 
+  // FIX-SVC-006 (founder round 18, correction W6-C4; ADR-0018 M-7, M-8)
+  test('version 2 carries the approved total exactly as stored, null for an unpriced version, and the largest amount round-trips', () => {
+    const MAX = 9_007_199_254_740_991n;
+    const maxPrice = (() => {
+      const outcome = scopePrice([{ kind: 'LABOR', amount: money(MAX, 'USD') }], money(MAX, 'USD'));
+      if (!outcome.ok) throw new Error('fixture');
+      return outcome.price;
+    })();
+    const cases: readonly (readonly [string, ScopeVersion['price'], unknown])[] = [
+      ['unpriced', null, null],
+      ['largest', maxPrice, { amount_minor: 9_007_199_254_740_991, currency: 'USD' }],
+    ];
+    for (const [label, price, expected] of cases) {
+      const confirmed = scopeConfirmedEvent(context, workOrder('SCOPE_CONFIRMED'), confirmation, {
+        ...version,
+        price,
+      });
+      const approved = scopeChangeDecidedEvent(
+        context,
+        change('APPROVED'),
+        proposedVersion({ price }),
+      );
+      for (const input of [confirmed, approved]) {
+        expect(input.event_version, label).toBe(2);
+        expect(input.payload.approved_total, label).toEqual(expected);
+        expect(validateEvent(contracts, envelopeOf(input)).ok, label).toBe(true);
+        // through JSON and back, exactly (M-8)
+        const back = JSON.parse(JSON.stringify(input.payload)) as { approved_total: unknown };
+        expect(back.approved_total, label).toEqual(expected);
+      }
+    }
+    // a rejection carries no amount (version 1)
+    const rejected = scopeChangeDecidedEvent(context, change('REJECTED'));
+    expect(rejected.event_version).toBe(1);
+    expect('approved_total' in rejected.payload).toBe(false);
+  });
+
+  test('version 2 refuses a non-canonical total: a string, a float, zero, an extra key, a missing currency', () => {
+    const [, built] = BUILT.find(([name]) => name === 'SCOPE_CONFIRMED') ?? [];
+    if (built === undefined) throw new Error('fixture');
+    for (const bad of [
+      { amount_minor: '7777777', currency: 'USD' },
+      { amount_minor: 77.5, currency: 'USD' },
+      { amount_minor: 0, currency: 'USD' },
+      { amount_minor: 1, currency: 'usd' },
+      { amount_minor: 1 },
+      { amount_minor: 1, currency: 'USD', lines: [] },
+    ]) {
+      expect(
+        validateEvent(contracts, envelopeOf(built, { approved_total: bad })).ok,
+        JSON.stringify(bad),
+      ).toBe(false);
+    }
+  });
+
   test('a builder refuses a row that does not show the fact its event announces', () => {
     expect(() => workOrderCreatedEvent(context, workOrder('ACCEPTED'))).toThrow(TypeError);
     expect(() => workCompletedEvent(context, workOrder('IN_PROGRESS'), completion, [])).toThrow(
@@ -365,6 +463,11 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     expect(() => workOrderClosedEvent(context, workOrder('CUSTOMER_REVIEW'))).toThrow(TypeError);
     expect(() => scopeChangeRequestedEvent(context, change('APPROVED'))).toThrow(TypeError);
     expect(() => scopeChangeDecidedEvent(context, change('PENDING'))).toThrow(TypeError);
+    // FIX-SVC-006: an approval names the version it approves; another one, or none, is refused
+    expect(() => scopeChangeDecidedEvent(context, change('APPROVED'))).toThrow(TypeError);
+    expect(() =>
+      scopeChangeDecidedEvent(context, change('APPROVED'), proposedVersion({ id: id(52) })),
+    ).toThrow(TypeError);
     expect(() =>
       completionEvidenceAttachedEvent(context, { ...evidence, processingStatus: 'PENDING_UPLOAD' }),
     ).toThrow(TypeError);

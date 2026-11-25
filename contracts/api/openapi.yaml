@@ -22433,6 +22433,14 @@ components:
       properties:
         amount_minor: { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
+    PositiveMoney:
+      description: "A positive amount of money (ADR-0018 M-6, M-7): at least one minor unit, a whole number of the currency's minor units and the ISO 4217 code. A price line and a price total are positive."
+      type: object
+      required: [amount_minor, currency]
+      additionalProperties: false
+      properties:
+        amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object
@@ -22441,7 +22449,7 @@ components:
       properties:
         kind: { type: string, enum: [LABOR, MATERIALS] }
         amount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/PositiveMoney'
     ScopePriceRequest:
       description: 'The technician-confirmed price of a scope version (FIX-SVC-006, OD-W6-04 option A): one or two lines of distinct kinds, each positive, all in one supported currency, and the total the technician saw, which must be their exact sum (never rounded). No fee, tax, minimum or default.'
       type: object
@@ -22455,7 +22463,7 @@ components:
           items:
             $ref: '#/components/schemas/ScopePriceLine'
         total:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/PositiveMoney'
     ScopeDescriptionRequest:
       description: 'The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on.'
       type: object
@@ -22665,7 +22673,7 @@ components:
           additionalProperties: false
           properties:
             total:
-              $ref: '#/components/schemas/Money'
+              $ref: '#/components/schemas/PositiveMoney'
             lines:
               type: array
               minItems: 1
@@ -22845,7 +22853,7 @@ components:
               additionalProperties: false
               properties:
                 total:
-                  $ref: '#/components/schemas/Money'
+                  $ref: '#/components/schemas/PositiveMoney'
                 lines:
                   type: array
                   minItems: 1
@@ -22970,7 +22978,7 @@ components:
               additionalProperties: false
               properties:
                 total:
-                  $ref: '#/components/schemas/Money'
+                  $ref: '#/components/schemas/PositiveMoney'
                 lines:
                   type: array
                   minItems: 1
@@ -22984,7 +22992,7 @@ components:
               additionalProperties: false
               properties:
                 total:
-                  $ref: '#/components/schemas/Money'
+                  $ref: '#/components/schemas/PositiveMoney'
                 lines:
                   type: array
                   minItems: 1

@@ -31584,6 +31584,26 @@
           }
         }
       },
+      "PositiveMoney": {
+        "description": "A positive amount of money (ADR-0018 M-6, M-7): at least one minor unit, a whole number of the currency's minor units and the ISO 4217 code. A price line and a price total are positive.",
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        }
+      },
       "ScopePriceLine": {
         "description": "One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.",
         "type": "object",
@@ -31601,7 +31621,7 @@
             ]
           },
           "amount": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/PositiveMoney"
           }
         }
       },
@@ -31623,7 +31643,7 @@
             }
           },
           "total": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/PositiveMoney"
           }
         }
       },
@@ -32160,7 +32180,7 @@
             "additionalProperties": false,
             "properties": {
               "total": {
-                "$ref": "#/components/schemas/Money"
+                "$ref": "#/components/schemas/PositiveMoney"
               },
               "lines": {
                 "type": "array",
@@ -32565,7 +32585,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "total": {
-                    "$ref": "#/components/schemas/Money"
+                    "$ref": "#/components/schemas/PositiveMoney"
                   },
                   "lines": {
                     "type": "array",
@@ -32848,7 +32868,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "total": {
-                    "$ref": "#/components/schemas/Money"
+                    "$ref": "#/components/schemas/PositiveMoney"
                   },
                   "lines": {
                     "type": "array",
@@ -32873,7 +32893,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "total": {
-                    "$ref": "#/components/schemas/Money"
+                    "$ref": "#/components/schemas/PositiveMoney"
                   },
                   "lines": {
                     "type": "array",

@@ -96,6 +96,16 @@ Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-0
 - [ ] At most one live payment per work order holds under concurrency: migration `0055` has only the non-unique `payments_work_order_idx`, so a partial unique index on `payments (work_order_id) WHERE state <> 'AUTH_FAILED'` or a work-order lock, with a racing-creation test (FIX-COM-003 D-2, D-13).
 - [ ] The payout release rule (OD-W6-07) is read as a versioned governed configuration and passed to the eligibility rule; with none, nothing is eligible; each eligibility fact the command cannot read is passed as unknown (`null`).
 
+## Hand-off from FIX-SVC-006 (2026-11-25)
+
+Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
+
+- [ ] Declare a port in Commerce's own vocabulary over Service Execution's facade read `GetApprovedScopeVersion` (`createServiceExecutionFacade(...).getApprovedScopeVersion(workOrderId)`, exported from `@fixora/domain-service-execution`; manifest port on `service-execution GetApprovedScopeVersion`, kind `query`), composed in `apps/api` on the decision pool (ADR-0011 S2, P1).
+- [ ] Pass `approvedPrice = { scopeVersionId: current.scopeVersionId, amount: current.price.total }` (the `Money` as returned, never re-parsed) to `requestAuthorization`, `confirmAuthorization`, the adjustment operations and `requestCapture`.
+- [ ] Refuse with a stable code, and never read as zero: an unknown work order, `current: null` (no confirmed scope), `current.price: null` (a version recorded without a price, OD-SVC-006-02) and `changePending: true` (a proposal's price is not approved).
+- [ ] Never call the read inside a Commerce transaction: it opens its own (ADR-0011 T2; review lesson 8).
+- [ ] The payment authorization is the homeowner's approval of the FIRST price: only the request's creator may give it, with a recent sign-in (founder round 18, OD-W6-18 option A), and it is bound to the scope version id it was given for; Service Execution has no separate approval of the first confirmed scope (FIX-SVC-006 D-6).
+
 ## Tests
 
 Set by the plan, against the scripted fake of the payments port. Each key rule is broken by hand once and the named test must fail.

@@ -579,10 +579,21 @@ function readEventRegistry(root, fail) {
     const registry = parseYamlSubset(readFileSync(path, 'utf8'));
     if (!Array.isArray(registry?.events)) throw new Error('top-level "events" list is missing');
     const owners = new Map();
+    // FIX-SVC-006 (the first second-version entry, contracts/events/README.md): a constant may
+    // appear once per version; every version of a constant has the same owner
+    const versions = new Set();
     for (const event of registry.events) {
       if (typeof event?.constant !== 'string' || typeof event.owner !== 'string')
         throw new Error('every registry entry needs "constant" and "owner"');
-      if (owners.has(event.constant)) throw new Error(`duplicate constant ${event.constant}`);
+      const version = Number(event.version ?? 1);
+      if (!Number.isInteger(version) || version < 1)
+        throw new Error(`constant ${event.constant} has no valid version`);
+      const key = `${event.constant}@${String(version)}`;
+      if (versions.has(key))
+        throw new Error(`duplicate constant ${event.constant} version ${String(version)}`);
+      versions.add(key);
+      if (owners.has(event.constant) && owners.get(event.constant) !== event.owner)
+        throw new Error(`constant ${event.constant} has versions with different owners`);
       owners.set(event.constant, event.owner);
     }
     return { owners };

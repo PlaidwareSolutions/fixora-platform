@@ -1969,16 +1969,22 @@ export type SignedMoney = {
   readonly currency: string;
 };
 
+/** A positive amount of money (ADR-0018 M-6, M-7): at least one minor unit, a whole number of the currency's minor units and the ISO 4217 code. A price line and a price total are positive. */
+export type PositiveMoney = {
+  readonly amount_minor: number;
+  readonly currency: string;
+};
+
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
 export type ScopePriceLine = {
   readonly kind: "LABOR" | "MATERIALS";
-  readonly amount: Money;
+  readonly amount: PositiveMoney;
 };
 
 /** The technician-confirmed price of a scope version (FIX-SVC-006, OD-W6-04 option A): one or two lines of distinct kinds, each positive, all in one supported currency, and the total the technician saw, which must be their exact sum (never rounded). No fee, tax, minimum or default. */
 export type ScopePriceRequest = {
   readonly lines: readonly ScopePriceLine[];
-  readonly total: Money;
+  readonly total: PositiveMoney;
 };
 
 /** The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. */
@@ -2108,7 +2114,7 @@ export type ScopeVersionResponse = {
   readonly work_description: string;
   readonly created_at: string;
   readonly price: {
-    readonly total: Money;
+    readonly total: PositiveMoney;
     readonly lines: readonly ScopePriceLine[];
   } | null;
 };
@@ -2204,7 +2210,7 @@ export type CurrentScopeResponse = {
     readonly work_description: string;
     readonly created_at: string;
     readonly price: {
-      readonly total: Money;
+      readonly total: PositiveMoney;
       readonly lines: readonly ScopePriceLine[];
     } | null;
   } | null;
@@ -2266,11 +2272,11 @@ export type CustomerApprovalStatusResponse = {
     readonly proposed_scope_version_id: string;
     readonly proposed_work_description: string;
     readonly base_price: {
-      readonly total: Money;
+      readonly total: PositiveMoney;
       readonly lines: readonly ScopePriceLine[];
     } | null;
     readonly proposed_price: {
-      readonly total: Money;
+      readonly total: PositiveMoney;
       readonly lines: readonly ScopePriceLine[];
     } | null;
     readonly price_change: {

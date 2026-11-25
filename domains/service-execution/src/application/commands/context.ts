@@ -116,11 +116,13 @@ export function text(value: unknown, field: string, max?: number): string {
 
 /**
  * FIX-SVC-006 D-3, D-4: the optional `price` of a scope command, read from the wire (ADR-0018 M-8);
- * absent or null is no price; anything else must satisfy every rule, or the request is invalid
+ * absent is no price, `null` is refused (review m4); anything else must satisfy every rule, or the request is invalid
  * with the field paths at fault. Never rounded, never defaulted.
  */
 export function priceInput(value: unknown): ScopePrice | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined) return null;
+  // review m4: the contract field is optional, not nullable
+  if (value === null) throw requestInvalid(['price']);
   const outcome = scopePriceFromWire(value);
   if (!outcome.ok) throw requestInvalid(outcome.fields);
   return outcome.price;

@@ -55,8 +55,10 @@ section 16 runs in Wave 5 (`deferred.ts`). The operation keys expire after 30 da
 `ConfirmScope` and `RequestScopeChange` accept an optional price (`LABOR` and `MATERIALS` lines,
 each a positive `@fixora/money` amount, and their exact total), stored immutably with the version
 by migration `_service-scope-price.sql`; the scope reads return it and the approval status shows
-both prices and their signed change. `lookups.approvedScopeVersion` gives Commerce the current
-authorised version's price as `Money`. The events stay at version 1 with no price (OD-SVC-006-01).
+both prices and their signed change. The cross-domain facade `createServiceExecutionFacade`
+(`contracts/public.ts`; ADR-0011 S2) answers `GetApprovedScopeVersion`, the current authorised
+version and its price as `Money`, for Commerce. `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` are
+published at version 2 with the approved price total (correction W6-C4); version 1 is retired.
 
 ## The schema
 

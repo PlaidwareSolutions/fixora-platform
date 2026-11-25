@@ -9,6 +9,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import type { ServiceApplication } from '../../contracts/application.js';
+import { createServiceExecutionFacade } from '../../contracts/public.js';
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import {
   type Party,
@@ -25,7 +26,7 @@ import {
  * option A): the technician enters a price with the confirmed scope and with each scope change; it
  * is read back unchanged by every scope query; the homeowner sees both prices and the change between
  * them; approving the version approves exactly its price; a stale approval conflicts and writes
- * nothing; a proposal after a priced version must carry a price; Commerce's lookup returns the
+ * nothing; a proposal after a priced version must carry a price; Commerce's facade read returns the
  * current authorised version's price as `Money`.
  */
 const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
@@ -62,6 +63,8 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
       handle.inTx(work),
     );
+  // review m2: Commerce reads through the cross-domain facade (contracts/public.ts), on its own transaction
+  const facade = () => createServiceExecutionFacade({ database: db() });
   let world: World;
   let app: ServiceApplication;
   const fresh = () => {
@@ -129,8 +132,8 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
     const id = await reviewing(party);
-    // Commerce's lookup before confirmation: no authorised version yet
-    expect(await app.lookups.approvedScopeVersion(id)).toMatchObject({ current: null });
+    // Commerce's facade read before confirmation: no authorised version yet
+    expect(await facade().getApprovedScopeVersion(id)).toMatchObject({ current: null });
     const confirmed = await inTx((tx) =>
       app.commands.confirmScope(
         tx,
@@ -145,7 +148,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       const history = await app.queries.getScopeHistory(viewer, id);
       expect(history.versions.map((v) => v.price)).toEqual([expected]);
     }
-    const lookup = await app.lookups.approvedScopeVersion(id);
+    const lookup = await facade().getApprovedScopeVersion(id);
     expect(lookup).toMatchObject({
       workOrderId: id,
       serviceRequestId: party.requestId,
@@ -157,8 +160,8 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       ['LABOR', 8000n],
       ['MATERIALS', 4550n],
     ]);
-    expect(await app.lookups.approvedScopeVersion(randomUUID())).toBeUndefined();
-    expect(await app.lookups.approvedScopeVersion('not-a-uuid')).toBeUndefined();
+    expect(await facade().getApprovedScopeVersion(randomUUID())).toBeUndefined();
+    expect(await facade().getApprovedScopeVersion('not-a-uuid')).toBeUndefined();
   });
 
   test('the audit rows say whether a price was entered and in which currency, never the amount (D-11)', async () => {
@@ -207,7 +210,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       price_change: usd(2000),
     });
     // the pending proposal's price is not approved: Commerce still reads the confirmed price
-    const pending = await app.lookups.approvedScopeVersion(id);
+    const pending = await facade().getApprovedScopeVersion(id);
     expect(pending?.changePending).toBe(true);
     expect(pending?.current?.price?.total).toEqual(money(12550n, 'USD'));
     // approving the version approves exactly its price
@@ -221,7 +224,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
         proposedScopeVersionId: change.proposed_scope_version_id,
       }),
     );
-    const approved = await app.lookups.approvedScopeVersion(id);
+    const approved = await facade().getApprovedScopeVersion(id);
     expect(approved).toMatchObject({
       changePending: false,
       current: { scopeVersionId: change.proposed_scope_version_id, versionNumber: 2 },
@@ -293,7 +296,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     );
     expect(['VERSION_CONFLICT', 'SERVICE_SCOPE_VERSION_STALE']).toContain(staleVersion.code);
     expect(await scopeFingerprint(party, id)).toBe(before);
-    expect((await app.lookups.approvedScopeVersion(id))?.current?.price?.total).toEqual(
+    expect((await facade().getApprovedScopeVersion(id))?.current?.price?.total).toEqual(
       money(12550n, 'USD'),
     );
   });
@@ -324,7 +327,7 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Inspect only.' })),
     );
     expect((await app.queries.getCurrentScope(homeowner(party), id)).current?.price).toBeNull();
-    expect((await app.lookups.approvedScopeVersion(id))?.current?.price).toBeNull();
+    expect((await facade().getApprovedScopeVersion(id))?.current?.price).toBeNull();
   });
 
   test('an invalid price is SERVICE_REQUEST_INVALID naming the fields, and writes nothing (D-3)', async () => {
@@ -351,6 +354,8 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
         ['price.lines[0].amount'],
       ],
       [{ total: usd(100) }, ['price']],
+      // review m4: the contract field is not nullable
+      [null, ['price']],
       ['125.50', ['price']],
     ];
     for (const [price, fields] of cases) {

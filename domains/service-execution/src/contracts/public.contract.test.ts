@@ -19,6 +19,8 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       'FINDING_SOURCE_TYPES',
       'SCOPE_CHANGE_STATUSES',
       'WORK_ORDER_STATES',
+      // FIX-SVC-006 (review m2): the cross-domain facade
+      'createServiceExecutionFacade',
     ]);
   });
 
@@ -28,8 +30,14 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     );
   });
 
-  test('the source exports no price, payment, object key or bucket name', () => {
-    expect(strip('./public.ts')).not.toMatch(/Price|Payment|Amount|ObjectKey|Bucket/);
+  // FIX-SVC-006 (OD-W6-04 option A): the technician-confirmed price is the one money type the
+  // facade exports, as the opaque ScopePrice; no payment, amount, object key or bucket
+  test('the source exports no payment, amount, object key or bucket name; the price only as ScopePrice', () => {
+    expect(strip('./public.ts')).not.toMatch(/Payment|Amount|ObjectKey|Bucket/);
+    expect([...strip('./public.ts').matchAll(/\w*Price\w*/g)].map((m) => m[0]).sort()).toEqual([
+      'ScopePrice',
+      'ScopePriceLine',
+    ]);
   });
 
   test('FIX-SVC-002 publishes the DTOs as types only: no runtime mapper leaves the package', () => {
@@ -58,14 +66,21 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       'SERVICE_OUTCOME_RECORDED',
       'WORK_ORDER_CLOSED',
     ]);
+    // FIX-SVC-006 (W6-C4): the two scope events are published at version 2, version 1 retired
+    const priced = ['SCOPE_CONFIRMED', 'SCOPE_CHANGE_APPROVED'];
     for (const e of events.SERVICE_EVENTS) {
       expect(e.eventType).toBe(`fixora.service_execution.${e.constant.toLowerCase()}`);
-      expect(e.version).toBe(1);
+      expect(e.version, e.constant).toBe(priced.includes(e.constant) ? 2 : 1);
     }
+    expect(events.RETIRED_SERVICE_EVENTS.map((e) => [e.constant, e.version])).toEqual([
+      ['SCOPE_CONFIRMED', 1],
+      ['SCOPE_CHANGE_APPROVED', 1],
+    ]);
     expect(Object.keys(events).sort()).toEqual(
       [
         ...events.SERVICE_EVENTS.map((e) => e.constant),
         'SERVICE_EVENTS',
+        'RETIRED_SERVICE_EVENTS',
         'SERVICE_PRODUCER',
         'SERVICE_AGGREGATES',
         'TECHNICIAN_ASSIGNED_EVENT_TYPE',

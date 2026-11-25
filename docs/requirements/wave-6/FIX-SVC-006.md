@@ -91,7 +91,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W6-23; the counsel wording of an approval with a price (OD-W6-12).
+OD-W6-23 (accepted 2026-11-24, ADR-0018); the counsel wording of an approval with a price (OD-W6-12); OD-SVC-006-02 (owner: must every confirmed scope carry a price; placeholder: optional, as built); OD-SVC-006-03 (owner: whether household members see the price). OD-SVC-006-01 (the event versions) was raised by the plan and withdrawn on 2026-11-25 as decided by correction W6-C4 (founder round 18).
 
 Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is invented.
 

@@ -97,12 +97,6 @@ import { scopeChangeRepository } from '../infrastructure/repositories/scope-chan
 import { workOrderRepository } from '../infrastructure/repositories/work-order-repository.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import type { PendingScopeChangeListDto } from '../domain/aggregates/dto.js';
-import { scopeHistoryOf } from '../application/commands/context.js';
-import { authorisedScopeVersion, pendingScopeChange } from '../domain/state-machines/scope.js';
-import type { ScopePrice } from '../domain/value-objects/price.js';
-import type { WorkOrderState } from '../domain/value-objects/vocabulary.js';
-
-export type { ScopePrice, ScopePriceLine } from '../domain/value-objects/price.js';
 
 export {
   SERVICE_PERMISSIONS,
@@ -292,17 +286,6 @@ export interface ServiceApplication {
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
-    /**
-     * FIX-SVC-006 D-8 (Initial Deployment Specification section 7 `getApprovedScopeVersion()`):
-     * `GetCurrentScope` for another domain's composition (Commerce, FIX-COM-002), in its own
-     * transaction: the current authorised scope version and its technician-confirmed price as
-     * `Money`, never re-parsed. `undefined` for an unknown work order; `current: null` before the
-     * scope is confirmed; `price: null` for a version without one. Never call it inside another
-     * domain's transaction (lesson 8).
-     */
-    readonly approvedScopeVersion: (
-      workOrderId: string,
-    ) => Promise<ApprovedScopeVersion | undefined>;
     /** The request and the technician row of a work order; `undefined` when unknown. */
     readonly workOrderFacts: (
       id: string,
@@ -409,29 +392,6 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       withLiveness(runtime, await read((tx) => listPendingScopeChanges(runtime, tx, after))),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
-    approvedScopeVersion: async (workOrderId: string) => {
-      if (deps.database === undefined || !isUuid(workOrderId)) return undefined;
-      return deps.database.transaction(async (tx) => {
-        const found = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
-        if (found === undefined) return undefined;
-        const scope = await scopeHistoryOf(runtime, tx, found.id);
-        const current = authorisedScopeVersion(scope);
-        return Object.freeze({
-          workOrderId: found.id,
-          serviceRequestId: found.serviceRequestId,
-          workOrderState: found.state,
-          current:
-            current === undefined
-              ? null
-              : Object.freeze({
-                  scopeVersionId: current.id,
-                  versionNumber: current.versionNumber,
-                  price: current.price,
-                }),
-          changePending: pendingScopeChange(scope) !== undefined,
-        });
-      });
-    },
     workOrderFacts: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(async (tx) => {
@@ -446,22 +406,6 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     },
   });
   return Object.freeze({ commands, queries, lookups, transitionSink: sink });
-}
-
-/** FIX-SVC-006 D-8: what Commerce reads to authorize and capture exactly the approved price. */
-export interface ApprovedScopeVersion {
-  readonly workOrderId: string;
-  readonly serviceRequestId: string;
-  readonly workOrderState: WorkOrderState;
-  /** The confirmed version or the latest approved proposal; null before confirmation. */
-  readonly current: {
-    readonly scopeVersionId: string;
-    readonly versionNumber: number;
-    /** Null for a version recorded without a price (OD-SVC-006-02): nothing to authorize. */
-    readonly price: ScopePrice | null;
-  } | null;
-  /** A proposal waits for the homeowner (its price is not approved). */
-  readonly changePending: boolean;
 }
 
 /**

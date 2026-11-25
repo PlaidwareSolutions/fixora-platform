@@ -471,6 +471,79 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(named.status).toBe(400);
   });
 
+  // FIX-SVC-006 review m5 (ADR-0018 M-8, Verification): the largest amount round-trips exactly
+  test('the largest representable amount (9007199254740991 minor units) round-trips through the API exactly; price null is refused', async () => {
+    const made = await create((await seedAssigned(technicianId)).assignmentId);
+    const base = `/technician/work-orders/${made.id}`;
+    const accepted = await call('acceptWorkOrder', 'POST', `${base}/accept`, technician.principal, {
+      expected_version: made.version,
+    });
+    expect(accepted.status).toBe(200);
+    const at = workOrder(accepted).version;
+    const nulled = await call(
+      'confirmScope',
+      'POST',
+      `${base}/scope/confirm`,
+      technician.principal,
+      {
+        expected_version: at,
+        work_description: 'Largest amount.',
+        price: null,
+      },
+    );
+    expect(answer(nulled)).toMatchObject({
+      status: 400,
+      error: { code: 'SERVICE_REQUEST_INVALID', details: { fields: ['price'] } },
+    });
+    const MAX = usd(9007199254740991);
+    const largest = { lines: [{ kind: 'LABOR', amount: MAX }], total: MAX };
+    const confirmed = await call(
+      'confirmScope',
+      'POST',
+      `${base}/scope/confirm`,
+      technician.principal,
+      {
+        expected_version: at,
+        work_description: 'Largest amount.',
+        price: largest,
+      },
+    );
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    expect(
+      (confirmed.body as { data: { scope_version: { price: unknown } } }).data.scope_version.price,
+    ).toEqual({ total: MAX, lines: [{ kind: 'LABOR', amount: MAX }] });
+    const read = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${made.id}/scope`,
+      owner.principal,
+    );
+    expect((read.body as { data: { current: { price: unknown } } }).data.current.price).toEqual({
+      total: MAX,
+      lines: [{ kind: 'LABOR', amount: MAX }],
+    });
+    // one more minor unit is beyond the representation (M-6): refused, never rounded
+    const beyond = { amount_minor: 9007199254740992, currency: 'USD' };
+    const refused = await call(
+      'requestScopeChange',
+      'POST',
+      `${base}/scope-changes`,
+      technician.principal,
+      {
+        expected_version: workOrder(confirmed).version,
+        work_description: 'Beyond.',
+        price: { lines: [{ kind: 'LABOR', amount: beyond }], total: beyond },
+      },
+    );
+    expect(answer(refused)).toMatchObject({
+      status: 400,
+      error: {
+        code: 'SERVICE_REQUEST_INVALID',
+        details: { fields: ['price.lines[0].amount', 'price.total'] },
+      },
+    });
+  });
+
   test('homeowner routes: owner, co-owner and member read; only the creator decides, after a recent sign-in; every other caller answers exactly like the Authorizer deny', async () => {
     const path = `/work-orders/${workOrderId}`;
     for (const who of [owner.principal, coOwner.principal, member.principal]) {

@@ -50,10 +50,11 @@ describe('the repository API contract', () => {
 });
 
 /**
- * ADR-0018 M-7 (Verification, "Contract"; FIX-SVC-006 D-14): every money object in the API document
- * and in every event payload schema equals the canonical `Money` or `SignedMoney`; a nullable copy
- * differs only by its `null` type and its description. A field that carries `amount_minor` in any
- * other shape (a string, a float, a missing currency, an extra key) fails here.
+ * ADR-0018 M-7 (Verification, "Contract"; FIX-SVC-006 D-14, review m3): every money object in the
+ * API document and in every event payload schema equals one of the three canonical objects
+ * (`Money`, `SignedMoney`, `PositiveMoney`, each pinned exactly here); a nullable copy differs only
+ * by its `null` type and its description. A field that carries `amount_minor` in any other shape (a
+ * string, a float, other bounds, a missing currency, an extra key) fails here.
  */
 describe('ADR-0018 M-7: one money shape in every contract', () => {
   const read = (path: string): unknown =>
@@ -66,6 +67,21 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
       type: Array.isArray(type) ? type.filter((t) => t !== 'null').join() : type,
     };
   };
+  const shape = (minimum: number) => ({
+    type: 'object',
+    required: ['amount_minor', 'currency'],
+    additionalProperties: false,
+    properties: {
+      amount_minor: { type: 'integer', minimum, maximum: 9007199254740991 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+    },
+  });
+  const PINNED = {
+    Money: shape(0),
+    SignedMoney: shape(-9007199254740991),
+    PositiveMoney: shape(1),
+  };
+  const canonical = Object.values(PINNED).map((c) => JSON.stringify(normalise(c)));
   const moneyObjects = (root: unknown): { readonly at: string; readonly node: unknown }[] => {
     const found: { at: string; node: unknown }[] = [];
     const walk = (value: unknown, at: string) => {
@@ -86,38 +102,35 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
     return found;
   };
 
-  test('the API document defines Money and SignedMoney once, and every money object equals one of them', () => {
+  test('the API document defines Money, SignedMoney and PositiveMoney exactly, and every money object equals one of them', () => {
     const document = read('contracts/generated/api/openapi.json') as {
       components: { schemas: Record<string, Record<string, unknown>> };
     };
-    const { Money, SignedMoney } = document.components.schemas;
-    expect(Money).toBeDefined();
-    expect(SignedMoney).toBeDefined();
-    const canonical = [normalise(Money ?? {}), normalise(SignedMoney ?? {})].map((c) =>
-      JSON.stringify(c),
-    );
+    for (const [name, pinned] of Object.entries(PINNED)) {
+      const defined = document.components.schemas[name];
+      expect(defined, name).toBeDefined();
+      expect(normalise(defined ?? {}), name).toEqual(normalise(pinned));
+    }
     const objects = moneyObjects(document);
-    expect(objects.length).toBeGreaterThanOrEqual(3);
+    // the three components and the inline signed price change of the approval status
+    expect(objects.length).toBe(4);
     for (const { at, node } of objects) expect(canonical, at).toContain(JSON.stringify(node));
   });
 
-  test('every event payload schema that carries an amount carries it in the canonical shape', () => {
-    const document = read('contracts/generated/api/openapi.json') as {
-      components: { schemas: Record<string, Record<string, unknown>> };
-    };
-    const { Money, SignedMoney } = document.components.schemas;
-    const canonical = [normalise(Money ?? {}), normalise(SignedMoney ?? {})].map((c) =>
-      JSON.stringify(c),
-    );
+  test('every event payload schema that carries an amount carries it in a canonical shape', () => {
     const events = resolve(repositoryRoot, 'contracts/events');
+    let seen = 0;
     for (const owner of readdirSync(events, { withFileTypes: true })) {
       if (!owner.isDirectory()) continue;
       for (const file of readdirSync(resolve(events, owner.name))) {
         if (!file.endsWith('.schema.json')) continue;
         for (const { at, node } of moneyObjects(read(`contracts/events/${owner.name}/${file}`))) {
+          seen += 1;
           expect(canonical, `${owner.name}/${file}${at}`).toContain(JSON.stringify(node));
         }
       }
     }
+    // FIX-SVC-006: the approved totals of SCOPE_CONFIRMED and SCOPE_CHANGE_APPROVED version 2
+    expect(seen).toBe(2);
   });
 });
