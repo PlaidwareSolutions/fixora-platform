@@ -66,6 +66,7 @@ const findingsBody = (extra: Record<string, unknown> = {}) => ({
     work_order_version: 3,
     can_record_finding: true,
     correctable_finding_ids: [],
+    can_accept_work_order: false,
     ...extra,
   },
 });
@@ -84,6 +85,7 @@ type Handler = (route: Route) => Promise<void>;
 interface Mocks {
   readonly findings?: Handler;
   readonly record?: Handler;
+  readonly accept?: Handler;
 }
 
 /** One dispatcher over the API origin: the self reads, the work-order list, the findings, the brief. */
@@ -130,6 +132,11 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
       return answer(route, 409, error('DIAGNOSIS_RESULT_NOT_READY'));
+    }
+    if (path === `/technician/work-orders/${WORK_ORDER}/accept` && method === 'POST') {
+      return (mocks.accept ?? ((r) => answer(r, 200, { data: { work_order: workOrder(5) } })))(
+        route,
+      );
     }
     if (path === `/technician/work-orders/${WORK_ORDER}/findings`) {
       if (method === 'GET') {
@@ -416,6 +423,119 @@ test.describe('Findings (mocked states)', () => {
     });
     await expect(page.getByTestId('finding-result')).toContainText('Finding saved.');
     expect(posts).toHaveLength(1);
+  });
+
+  test('accept (lead ruling G-TECH-007-1): a lost answer is "may or may not"; the check sends the SAME key and version; then the form appears without a reload', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const accepts: Posted[] = [];
+    page.on('request', (request: Request) => {
+      if (
+        request.method() === 'POST' &&
+        request.url().endsWith(`/work-orders/${WORK_ORDER}/accept`)
+      ) {
+        accepts.push({ key: request.headers()['idempotency-key'], body: request.postData() });
+      }
+    });
+    let accepted = false;
+    let lost = true;
+    await mock(page, {
+      findings: (route) =>
+        answer(
+          route,
+          200,
+          accepted
+            ? findingsBody({ work_order_version: 5 })
+            : findingsBody({ can_record_finding: false, can_accept_work_order: true }),
+        ),
+      accept: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        accepted = true;
+        await answer(route, 200, { data: { work_order: workOrder(5) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.getByTestId('accept-work-order')).toHaveText(
+      'Accept this job and start your review',
+    );
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    await checkAccessibility();
+    await page.getByTestId('accept-work-order').click();
+    const result = page.getByTestId('finding-result');
+    await expect(result).toContainText('It may or may not have been accepted.');
+    await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
+    // a reload sends nothing by itself
+    const sentBefore = accepts.length;
+    await page.reload();
+    await expect(page.getByTestId('accept-sent')).toBeVisible();
+    expect(accepts.length).toBe(sentBefore);
+    lost = false;
+    await page.getByTestId('finding-check').click();
+    await expect(result).toContainText(
+      'Job accepted and your review started. Fixora confirmed it.',
+    );
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    expect(new Set(accepts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(accepts.map((p) => p.body))).toEqual(new Set(['{"expected_version":3}']));
+    await checkAccessibility();
+  });
+
+  test('accept refused because the job changed: "not accepted", the job read again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      findings: (route) => {
+        reads += 1;
+        return answer(
+          route,
+          200,
+          findingsBody({ can_record_finding: false, can_accept_work_order: reads === 1 }),
+        );
+      },
+      accept: (route) => answer(route, 409, error('SERVICE_INVALID_STATE_TRANSITION')),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('accept-work-order').click();
+    const result = page.getByTestId('finding-result');
+    await expect(result).toContainText('The job changed before it could be accepted');
+    await expect(result).toContainText('The job was not accepted.');
+    await expect(page.getByTestId('findings-closed')).toBeVisible();
+    await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
+    expect(reads).toBe(2);
+  });
+
+  test('while a save is in flight no re-read is offered; the answer, not a stale "may or may not", is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mock(page, {
+      record: async (route) => {
+        await held;
+        await answer(route, 200, recorded);
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('Saving your finding');
+    await expect(page.getByTestId('findings-refresh')).toHaveCount(0);
+    release();
+    await expect(page.getByTestId('finding-result')).toContainText('Finding saved.');
+    await expect(page.getByTestId('findings-refresh')).toBeVisible();
+    await expect(page.getByTestId('finding-result')).not.toContainText('may or may not');
   });
 
   test('an empty finding is not sent: the problem is said and the text area takes focus', async ({

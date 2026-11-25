@@ -223,6 +223,12 @@ export interface TechnicianFindingsDto {
   readonly work_order_version: number;
   readonly can_record_finding: boolean;
   readonly correctable_finding_ids: readonly string[];
+  /**
+   * FIX-TECH-007 (lead ruling, G-TECH-007-1): true only for the work order's technician while
+   * `AcceptWorkOrder` would accept it now (and so begin the technician's review), by the command's
+   * own steps (`mayAcceptWorkOrder`).
+   */
+  readonly can_accept_work_order: boolean;
 }
 
 export interface CompletionEvidenceListDto {

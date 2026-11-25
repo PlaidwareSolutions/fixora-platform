@@ -451,9 +451,14 @@ describe('FIX-TECH-007 findings source scans', () => {
   it('the brief is never written into a finding or the store, and reports carry no text', () => {
     const screen = code(join(SRC, 'components/findings.tsx'));
     // the store is fed only the draft's text and the server's ids and version
+    // (and, for the accept of the lead ruling on G-TECH-007-1, the server's version alone)
     for (const span of callSpans(screen, 'store.begin')) {
-      expect(span).toBe('store.begin(requestId, view.workOrderId, body)');
+      expect([
+        "store.begin(requestId, view.workOrderId, 'record', body)",
+        "store.begin(requestId, view.workOrderId, 'accept', body)",
+      ]).toContain(span);
     }
+    expect(screen).toMatch(/const body: AcceptBody = \{ expected_version: view\.version \};/);
     const body = /const body: FindingBody = \{[\s\S]*?\n {6}\};/.exec(screen)?.[0] ?? '';
     expect(body).not.toBe('');
     expect(body).not.toMatch(/brief|answer|presentation|recommendation/i);

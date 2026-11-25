@@ -2202,6 +2202,7 @@ export type TechnicianFindingsResponse = {
   readonly work_order_version: number;
   readonly can_record_finding: boolean;
   readonly correctable_finding_ids: readonly string[];
+  readonly can_accept_work_order: boolean;
 };
 
 /** The evidence metadata of a work order. */

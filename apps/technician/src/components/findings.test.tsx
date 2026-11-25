@@ -22,6 +22,7 @@ const F2 = '22222222-2222-4222-8222-222222222222';
 const handlers = {
   edit: () => undefined,
   save: () => undefined,
+  accept: () => undefined,
   check: () => undefined,
   forget: () => undefined,
   reload: () => undefined,
@@ -47,6 +48,7 @@ const view = (over: Partial<FindingsView> = {}): FindingsView => ({
   version: 5,
   canRecord: true,
   correctable: [F2],
+  canAccept: false,
   ...over,
 });
 const EMPTY: Draft = { text: '', correcting: null };
@@ -208,6 +210,7 @@ describe('unknown outcomes are told apart from "not saved"', () => {
   const intent: FindingIntent = {
     subjectId: REQUEST,
     workOrderId: WORK_ORDER,
+    action: 'record',
     idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
     correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     body: {
@@ -262,4 +265,63 @@ describe('unknown outcomes are told apart from "not saved"', () => {
     });
     expect(html).toContain('Finding saved. Fixora confirmed it.');
   });
+});
+
+describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
+  const closed = view({ canRecord: false, correctable: [], findings: [] });
+  it('offered only when the server says so; the words say what accepting does', () => {
+    const html = render({ phase: 'ready', view: { ...closed, canAccept: true } });
+    expect(html).toContain('data-testid="accept-work-order"');
+    expect(html).toContain('Accept this job and start your review');
+    expect(html).toContain('starts your review');
+    expect(html).not.toContain('data-testid="finding-form"');
+    expect(html).not.toMatch(/CREATED|ACCEPTED|TECH_REVIEW/);
+    const no = render({ phase: 'ready', view: closed });
+    expect(no).not.toContain('accept-work-order');
+    expect(no).toContain('Findings cannot be recorded on this job right now.');
+  });
+
+  it('the form wins when a finding may already be recorded', () => {
+    const html = render({ phase: 'ready', view: view({ canAccept: true }) });
+    expect(html).toContain('data-testid="finding-form"');
+    expect(html).not.toContain('accept-work-order');
+  });
+
+  it('an unknown accept says "may or may not have been accepted"; not taken says "not accepted"', () => {
+    const intent: FindingIntent = {
+      subjectId: REQUEST,
+      workOrderId: WORK_ORDER,
+      action: 'accept',
+      idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+      correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+      body: { expected_version: 1 },
+      createdAt: 1,
+    };
+    const unknown = render({ phase: 'ready', view: closed }, EMPTY, { kind: 'pending', intent });
+    expect(unknown).toContain('It may or may not have been accepted.');
+    expect(unknown).toContain('data-testid="accept-sent"');
+    expect(unknown).not.toContain('finding-sent-text');
+    const notTaken = render({ phase: 'ready', view: closed }, EMPTY, {
+      kind: 'pending',
+      intent,
+      notTaken: true,
+    });
+    expect(notTaken).toContain('The job was not accepted.');
+    expect(notTaken).not.toContain('may or may not');
+    expect(announcementOf({ kind: 'sending', action: 'accept' })).toBe(
+      'Accepting the job. It is not accepted yet.',
+    );
+  });
+
+  it.each(['accept_forbidden', 'accept_changed', 'accept_invalid'] as const)(
+    '%s says the job was not accepted and claims no reason',
+    (kind) => {
+      const html = render({ phase: 'ready', view: closed }, EMPTY, {
+        kind: 'settled',
+        settled: { kind },
+      });
+      expect(html).toContain('The job was not accepted.');
+      expect(html).not.toMatch(/suspend|ended|status/i);
+    },
+  );
 });

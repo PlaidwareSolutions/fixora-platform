@@ -21,9 +21,10 @@ import type { TestPrincipal } from '../harness/index.js';
  * no stub of the API origin anywhere in this file (founder round 20). The control server seeds only
  * what no route creates yet (the request, the technician's Supply facts and the offer: FIX-TECH-003's
  * fixture). The E2E composition runs no `TECHNICIAN_ASSIGNED` consumer (FIX-SVC-004 H-9), so the work
- * order is created through the REAL staff route `POST /manage/work-orders` and accepted through the
- * REAL technician route `POST /technician/work-orders/{id}/accept` (no screen accepts a work order
- * yet: gap G-TECH-007-1). Everything else is the screen against the real Service Execution routes.
+ * order is created through the REAL staff route `POST /manage/work-orders`. The first journey accepts
+ * it on the SCREEN (the lead ruling on G-TECH-007-1); the refusal and stranger cases start from a work
+ * order already accepted through the REAL technician route `POST /technician/work-orders/{id}/accept`.
+ * Everything else is the screen against the real Service Execution routes.
  */
 
 interface WorkOrder {
@@ -36,6 +37,7 @@ interface Findings {
   readonly work_order_version: number;
   readonly can_record_finding: boolean;
   readonly correctable_finding_ids: string[];
+  readonly can_accept_work_order: boolean;
 }
 
 /** This tab signed in through the fixture adapter's session key (as `signInAs` does). */
@@ -130,7 +132,7 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
     await activateFulfillmentPolicies();
   });
 
-  test('from My jobs: no form while the server refuses findings; once accepted a double tap records ONE finding, shown apart from the AI hypothesis; a correction marks the first', async ({
+  test('from My jobs: no form before the job is accepted; accepted on the SCREEN (one request), the form appears; a double tap records ONE finding, shown apart from the AI hypothesis; a correction marks the first', async ({
     page,
     checkAccessibility,
   }) => {
@@ -144,18 +146,29 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
     await page.getByTestId('job-findings').click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${job.requestId}/findings$`));
     await expect(page.getByRole('heading', { name: 'Findings', level: 1 })).toBeVisible();
-    // CREATED: the real server says no finding may be recorded, so no form is offered
-    expect((await serverFindings(job)).can_record_finding).toBe(false);
-    await expect(page.getByTestId('findings-closed')).toBeVisible();
+    // CREATED: the real server says no finding may be recorded yet, and that the job may be accepted
+    const before = await serverFindings(job);
+    expect([before.can_record_finding, before.can_accept_work_order]).toEqual([false, true]);
+    await expect(page.getByTestId('accept-offer')).toBeVisible();
     await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    await expect(page.getByTestId('findings-closed')).toHaveCount(0);
     await expect(page.getByTestId('ai-hypothesis')).toContainText('AI hypothesis: not a finding');
     await checkAccessibility();
 
-    // the work order accepted through the real technician route (no screen does this yet)
-    await acceptWorkOrder(job);
-    await page.getByTestId('findings-refresh').click();
+    // accepted through the SCREEN (lead ruling on G-TECH-007-1): one request, then the form without a reload
+    await page.getByTestId('accept-work-order').dblclick();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Job accepted and your review started. Fixora confirmed it.',
+    );
+    await expect(page.getByTestId('finding-result')).toBeFocused();
     await expect(page.getByTestId('finding-form')).toBeVisible();
     await expect(page.getByTestId('findings-empty')).toBeVisible();
+    await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
+    const accepts = sent.filter((p) => p.path.endsWith('/accept'));
+    expect(accepts).toHaveLength(1);
+    const after = await serverFindings(job);
+    expect([after.can_record_finding, after.can_accept_work_order]).toEqual([true, false]);
+    expect(after.work_order_version).toBeGreaterThan(job.workOrder.version);
     await checkAccessibility();
 
     // a double tap sends ONE request with one key; the server records one finding
@@ -212,7 +225,9 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
     await acceptWorkOrder(job);
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/findings`);
+    // already accepted (through the real route): the form at once, no accept offered
     await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('accept-work-order')).toHaveCount(0);
     const words = `Water damage behind the heater ${String(Date.now())}`;
     await page.getByTestId('finding-input').fill(words);
 

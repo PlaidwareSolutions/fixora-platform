@@ -11,7 +11,7 @@ import {
 import type { SessionController } from '@fixora/auth-client';
 
 import { loadTechnicianContext } from './context';
-import type { FindingIntent } from './finding-intents';
+import type { FindingBody, FindingIntent } from './finding-intents';
 
 /**
  * "Findings" (FIX-TECH-007): the technician's own findings of a job and the one write that records
@@ -25,6 +25,8 @@ export const FINDINGS_OPERATIONS = Object.freeze([
   'listMyWorkOrders',
   'getTechnicianFindings',
   'recordTechnicianFinding',
+  // the lead ruling on G-TECH-007-1: accepting the work order (which begins the technician's review)
+  'acceptWorkOrder',
 ] as const);
 
 type Caller = Pick<ApiClient, 'call'>;
@@ -75,6 +77,8 @@ export interface FindingsView {
   readonly canRecord: boolean;
   /** The findings the server says a correction may name (empty when none may be recorded). */
   readonly correctable: readonly string[];
+  /** The server's answer: the work order may be accepted now (which begins the review). Exact true only. */
+  readonly canAccept: boolean;
 }
 
 export type FindingsAnswer =
@@ -139,6 +143,7 @@ export function parseFindings(raw: unknown, workOrderId: string): FindingsAnswer
       version: usableVersion ? version : 0,
       canRecord,
       correctable: Object.freeze(correctable),
+      canAccept: usableVersion && own(raw, 'can_accept_work_order') === true,
     }),
   };
 }
@@ -215,6 +220,7 @@ export function sendFinding(
     idempotencyKey: intent.idempotencyKey,
     correlationId: intent.correlationId,
   };
+  const body = intent.body as FindingBody;
   return runCommand<WorkOrderCommandResponse>(
     (next) =>
       session.withRenewal(
@@ -222,10 +228,10 @@ export function sendFinding(
           api.call('recordTechnicianFinding', {
             params: { workOrderId: intent.workOrderId },
             body: {
-              expected_version: intent.body.expected_version,
-              description: intent.body.description,
-              observed_at: intent.body.observed_at,
-              supersedes_finding_id: intent.body.supersedes_finding_id,
+              expected_version: body.expected_version,
+              description: body.description,
+              observed_at: body.observed_at,
+              supersedes_finding_id: body.supersedes_finding_id,
             },
             idempotencyKey: next.idempotencyKey,
             correlationId: next.correlationId,
@@ -301,3 +307,66 @@ export const resolvesFinding = (settled: FindingSettled): boolean =>
 /** Every definitive refusal: nothing was saved and the text is kept for the person. */
 export const isRefusal = (settled: FindingSettled): boolean =>
   settled.kind !== 'saved' && resolvesFinding(settled);
+
+/**
+ * The send of a stored accept intent (the lead ruling on G-TECH-007-1): `acceptWorkOrder` with the
+ * stored `expected_version` and key on every retry. Accepting also begins the technician's review
+ * (FIX-SVC-002 D-5: the review begins in the same transaction).
+ */
+export function sendAccept(
+  api: Caller,
+  session: Renewal,
+  intent: FindingIntent,
+  options: RunCommandOptions = {},
+): Promise<CommandOutcome<WorkOrderCommandResponse>> {
+  const key: Intent = {
+    idempotencyKey: intent.idempotencyKey,
+    correlationId: intent.correlationId,
+  };
+  const body = intent.body;
+  return runCommand<WorkOrderCommandResponse>(
+    (next) =>
+      session.withRenewal(
+        () =>
+          api.call('acceptWorkOrder', {
+            params: { workOrderId: intent.workOrderId },
+            body: { expected_version: body.expected_version },
+            idempotencyKey: next.idempotencyKey,
+            correlationId: next.correlationId,
+          }),
+        sessionExpired,
+      ),
+    { ...options, intent: key },
+  );
+}
+
+/** What the screen shows once the server has answered an accept (or could not be reached). */
+export type AcceptSettled =
+  | { readonly kind: 'accept_started' }
+  /** 403 or 404: not this caller's (one answer, no reason claimed). Not accepted. */
+  | { readonly kind: 'accept_forbidden' }
+  /** A state or version conflict: the job changed. Not accepted. */
+  | { readonly kind: 'accept_changed' }
+  | { readonly kind: 'accept_invalid' }
+  /** Fixora answered that it could not take the request now: NOT accepted, the key is kept. */
+  | { readonly kind: 'accept_not_delivered' }
+  /** No answer could be had: it may or may not have been accepted, the key is kept. */
+  | { readonly kind: 'accept_unconfirmed' }
+  | { readonly kind: 'accept_failed'; readonly state: string; readonly reference: string };
+
+export function settleAccept(outcome: CommandOutcome<WorkOrderCommandResponse>): AcceptSettled {
+  if (outcome.ok) return { kind: 'accept_started' };
+  const { failure, state } = outcome;
+  const code = failure.kind === 'api' ? failure.code : '';
+  if (code === 'DATABASE_COMMIT_UNKNOWN' || UNKNOWN.has(state))
+    return { kind: 'accept_unconfirmed' };
+  if (state === 'forbidden' || state === 'not_found') return { kind: 'accept_forbidden' };
+  if (state === 'conflict' || state === 'key_reused') return { kind: 'accept_changed' };
+  if (state === 'validation') return { kind: 'accept_invalid' };
+  if (NOT_TAKEN.has(state)) return { kind: 'accept_not_delivered' };
+  return { kind: 'accept_failed', state, reference: failure.correlationId };
+}
+
+/** Only a definitive answer resolves the accept intent. */
+export const resolvesAccept = (settled: AcceptSettled): boolean =>
+  settled.kind !== 'accept_unconfirmed' && settled.kind !== 'accept_not_delivered';

@@ -3,7 +3,8 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 import { canonical } from './action-intents';
 
 /**
- * The unresolved send of a technician finding (FIX-TECH-007 D-6; Client Experience Standard sections
+ * The unresolved send of a technician finding, or of accepting the work order (the lead ruling on
+ * G-TECH-007-1, `acceptWorkOrder`, same discipline) (FIX-TECH-007 D-6; Client Experience Standard sections
  * 14 and 20): the one `Idempotency-Key` of `recordTechnicianFinding` and the EXACT body it was made
  * for, written BEFORE the request is sent and reused on every retry, after a reload and in a second
  * tab (the server replays a key only for the same body, so the finding cannot be recorded twice).
@@ -22,6 +23,17 @@ export const FINDING_INTENTS_STORAGE_KEY = 'fixora.technician.finding-intents.v1
 /** FD-14 statement 8: after 30 days the server forgets an idempotency key, so a stored one is useless. */
 export const FINDING_INTENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * What the intent sends: recording a finding, or accepting the work order (FIX-TECH-007 lead ruling,
+ * G-TECH-007-1). One unresolved intent per job, whichever it is.
+ */
+export type FindingAction = 'record' | 'accept';
+
+/** The request body of `acceptWorkOrder`, exactly as sent. */
+export interface AcceptBody {
+  readonly expected_version: number;
+}
+
 /** The request body of `recordTechnicianFinding`, exactly as sent. */
 export interface FindingBody {
   readonly expected_version: number;
@@ -35,9 +47,11 @@ export interface FindingIntent {
   readonly subjectId: string;
   /** The work order the body is for. */
   readonly workOrderId: string;
+  readonly action: FindingAction;
   readonly idempotencyKey: string;
   readonly correlationId: string;
-  readonly body: FindingBody;
+  /** A `FindingBody` for `record`; an `AcceptBody` for `accept`. */
+  readonly body: FindingBody | AcceptBody;
   /** Epoch milliseconds, device clock: only to drop an entry the server has forgotten. */
   readonly createdAt: number;
 }
@@ -56,7 +70,12 @@ export type FindingBegun =
 export interface FindingIntentStore {
   get(subjectId: string): FindingIntent | undefined;
   /** The stored intent when it is the same work order and body; a new one (persisted at once) when none; else blocked. */
-  begin(subjectId: string, workOrderId: string, body: FindingBody): FindingBegun;
+  begin(
+    subjectId: string,
+    workOrderId: string,
+    action: FindingAction,
+    body: FindingBody | AcceptBody,
+  ): FindingBegun;
   /** Removes the intent: the server answered definitively, or the person forgot it on this device. */
   resolve(subjectId: string): void;
 }
@@ -64,8 +83,15 @@ export interface FindingIntentStore {
 const isPlain = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function bodyOf(value: unknown): FindingBody | undefined {
+function bodyOf(value: unknown, action: unknown): FindingBody | AcceptBody | undefined {
   if (!isPlain(value)) return undefined;
+  if (action === 'accept') {
+    const version = value.expected_version;
+    return typeof version === 'number' && Number.isSafeInteger(version)
+      ? Object.freeze({ expected_version: version })
+      : undefined;
+  }
+  if (action !== 'record') return undefined;
   const { expected_version, description, observed_at, supersedes_finding_id } = value;
   if (typeof expected_version !== 'number' || !Number.isSafeInteger(expected_version))
     return undefined;
@@ -88,7 +114,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): FindingIntent
   const kept: FindingIntent[] = [];
   for (const item of parsed.intents as unknown[]) {
     if (!isPlain(item)) continue;
-    const body = bodyOf(item.body);
+    const body = bodyOf(item.body, item.action);
     if (
       body !== undefined &&
       isUuid(item.subjectId) &&
@@ -103,6 +129,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): FindingIntent
         Object.freeze({
           subjectId: item.subjectId,
           workOrderId: item.workOrderId,
+          action: item.action as FindingAction,
           idempotencyKey: item.idempotencyKey,
           correlationId: item.correlationId,
           body,
@@ -142,10 +169,17 @@ export function createFindingIntentStore(
   };
   return Object.freeze({
     get: find,
-    begin(subjectId: string, workOrderId: string, body: FindingBody): FindingBegun {
+    begin(
+      subjectId: string,
+      workOrderId: string,
+      action: FindingAction,
+      body: FindingBody | AcceptBody,
+    ): FindingBegun {
       const existing = find(subjectId);
       if (existing !== undefined) {
-        return existing.workOrderId === workOrderId && canonical(existing.body) === canonical(body)
+        return existing.workOrderId === workOrderId &&
+          existing.action === action &&
+          canonical(existing.body) === canonical(body)
           ? { kind: 'intent', intent: existing }
           : { kind: 'blocked' };
       }
@@ -153,6 +187,7 @@ export function createFindingIntentStore(
       const intent: FindingIntent = Object.freeze({
         subjectId,
         workOrderId,
+        action,
         idempotencyKey: made.idempotencyKey,
         correlationId: made.correlationId,
         body: Object.freeze({ ...body }),

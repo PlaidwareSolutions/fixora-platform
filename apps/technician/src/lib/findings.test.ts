@@ -11,7 +11,10 @@ import {
   loadFindings,
   parseFindings,
   resolvesFinding,
+  resolvesAccept,
+  sendAccept,
   sendFinding,
+  settleAccept,
   settleFinding,
 } from './findings';
 
@@ -74,6 +77,7 @@ const body = (extra: Record<string, unknown> = {}) => ({
   work_order_version: 5,
   can_record_finding: true,
   correctable_finding_ids: [F2],
+  can_accept_work_order: false,
   ...extra,
 });
 
@@ -102,6 +106,7 @@ describe('the read (D-3, D-4): an allowlist that decides nothing', () => {
       version: 5,
       canRecord: true,
       correctable: [F2],
+      canAccept: false,
     });
     expect([...correctedIds(answer.view.findings)]).toEqual([F1]);
   });
@@ -356,7 +361,7 @@ describe('the settle table (plan section 3)', () => {
 
 describe('the send (D-6): one key per intent, the stored body unchanged on every retry', () => {
   const store = createFindingIntentStore(undefined);
-  const begun = store.begin(REQUEST, WORK_ORDER, {
+  const begun = store.begin(REQUEST, WORK_ORDER, 'record', {
     expected_version: 5,
     description: 'Corroded valve',
     observed_at: '2030-01-05T15:00:00.000Z',
@@ -375,6 +380,7 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
       'listMyWorkOrders',
       'getTechnicianFindings',
       'recordTechnicianFinding',
+      'acceptWorkOrder',
     ]);
     expect(seen.map((s) => s.operation)).toEqual([
       'recordTechnicianFinding',
@@ -393,5 +399,74 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
         correlationId: intent.correlationId,
       });
     }
+  });
+});
+
+describe('accepting the work order (lead ruling on G-TECH-007-1)', () => {
+  it('only the exact boolean true (with a usable version) offers the accept', () => {
+    const yes = parseFindings(body({ can_accept_work_order: true }), WORK_ORDER);
+    expect(yes.kind === 'findings' && yes.view.canAccept).toBe(true);
+    for (const extra of [
+      { can_accept_work_order: 'true' },
+      { can_accept_work_order: 1 },
+      { can_accept_work_order: true, work_order_version: 0 },
+      {},
+    ]) {
+      const answer = parseFindings(body(extra), WORK_ORDER);
+      expect(answer.kind === 'findings' && answer.view.canAccept, JSON.stringify(extra)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('sends acceptWorkOrder with the stored version and key on every retry', async () => {
+    const store = createFindingIntentStore(undefined);
+    const begun = store.begin(REQUEST, WORK_ORDER, 'accept', { expected_version: 2 });
+    const intent = (begun as { intent: FindingIntent }).intent;
+    const { api, seen } = scripted(
+      { ok: false, failure: { kind: 'timeout', correlationId: 'x' } },
+      ok({ work_order: { id: WORK_ORDER } }),
+    );
+    const outcome = await sendAccept(api, session, intent, { sleep: () => Promise.resolve() });
+    expect(outcome.ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    for (const call of seen) {
+      expect(call.operation).toBe('acceptWorkOrder');
+      expect(call.input).toEqual({
+        params: { workOrderId: WORK_ORDER },
+        body: { expected_version: 2 },
+        idempotencyKey: intent.idempotencyKey,
+        correlationId: intent.correlationId,
+      });
+    }
+  });
+
+  it.each([
+    ['forbidden', 'AUTH_FORBIDDEN', 'accept_forbidden'],
+    ['not_found', 'SERVICE_WORK_ORDER_NOT_FOUND', 'accept_forbidden'],
+    ['conflict', 'VERSION_CONFLICT', 'accept_changed'],
+    ['conflict', 'SERVICE_INVALID_STATE_TRANSITION', 'accept_changed'],
+    ['validation', 'SERVICE_REQUEST_INVALID', 'accept_invalid'],
+    ['unavailable', 'SERVICE_PORT_UNAVAILABLE', 'accept_not_delivered'],
+    ['session_expired', 'AUTH_REQUIRED', 'accept_not_delivered'],
+    ['unavailable', 'DATABASE_COMMIT_UNKNOWN', 'accept_unconfirmed'],
+    ['timeout', 'API_REQUEST_TIMEOUT', 'accept_unconfirmed'],
+    ['in_progress', 'IDEMPOTENCY_REQUEST_IN_PROGRESS', 'accept_unconfirmed'],
+  ])('%s %s -> %s', (state, code, kind) => {
+    expect(settleAccept(answerOf(state, code)).kind).toBe(kind);
+  });
+
+  it('a 200 (first answer or replay) is started; only a definitive answer resolves the key', () => {
+    expect(
+      settleAccept({
+        ok: true,
+        data: { work_order: {} } as WorkOrderCommandResponse,
+        replayed: true,
+        intent: { idempotencyKey: 'k', correlationId: 'c' },
+      }).kind,
+    ).toBe('accept_started');
+    expect(resolvesAccept({ kind: 'accept_unconfirmed' })).toBe(false);
+    expect(resolvesAccept({ kind: 'accept_not_delivered' })).toBe(false);
+    expect(resolvesAccept({ kind: 'accept_changed' })).toBe(true);
   });
 });

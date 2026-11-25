@@ -41,42 +41,67 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
   it('writes the key and the EXACT body before anything is sent, and reuses them on a retry', () => {
     const storage = memoryStorage();
     const store = createFindingIntentStore(storage, { now: () => 1000, generateId: ids() });
-    const begun = store.begin(REQUEST, WORK_ORDER, BODY);
+    const begun = store.begin(REQUEST, WORK_ORDER, 'record', BODY);
     if (begun.kind !== 'intent') throw new Error('expected an intent');
     expect(JSON.parse(storage.raw() ?? '{}')).toEqual({ version: 1, intents: [begun.intent] });
     expect(begun.intent.body).toEqual(BODY);
-    const again = store.begin(REQUEST, WORK_ORDER, { ...BODY });
+    const again = store.begin(REQUEST, WORK_ORDER, 'record', { ...BODY });
     expect(again).toEqual({ kind: 'intent', intent: begun.intent });
   });
 
   it('a reload and a second tab find the same key (one storage, two stores)', () => {
     const storage = memoryStorage();
     const first = createFindingIntentStore(storage, { now: () => 1000, generateId: ids() });
-    const begun = first.begin(REQUEST, WORK_ORDER, BODY);
+    const begun = first.begin(REQUEST, WORK_ORDER, 'record', BODY);
     if (begun.kind !== 'intent') throw new Error('expected an intent');
     const second = createFindingIntentStore(storage, { now: () => 2000, generateId: ids() });
     expect(second.get(REQUEST)?.idempotencyKey).toBe(begun.intent.idempotencyKey);
-    expect(second.begin(REQUEST, WORK_ORDER, BODY)).toEqual({
+    expect(second.begin(REQUEST, WORK_ORDER, 'record', BODY)).toEqual({
       kind: 'intent',
       intent: begun.intent,
     });
   });
 
+  it('lead ruling G-TECH-007-1: an accept is stored the same way; a finding while it is unresolved is blocked', () => {
+    const storage = memoryStorage();
+    const store = createFindingIntentStore(storage, { generateId: ids() });
+    const begun = store.begin(REQUEST, WORK_ORDER, 'accept', { expected_version: 1 });
+    if (begun.kind !== 'intent') throw new Error('expected an intent');
+    expect(begun.intent).toMatchObject({ action: 'accept', body: { expected_version: 1 } });
+    const reloaded = createFindingIntentStore(storage);
+    expect(reloaded.get(REQUEST)?.idempotencyKey).toBe(begun.intent.idempotencyKey);
+    expect(reloaded.begin(REQUEST, WORK_ORDER, 'accept', { expected_version: 1 })).toEqual({
+      kind: 'intent',
+      intent: begun.intent,
+    });
+    expect(store.begin(REQUEST, WORK_ORDER, 'record', BODY)).toEqual({ kind: 'blocked' });
+    // a stored entry whose action is unknown, or whose accept body is malformed, is never sent
+    for (const bad of [
+      { ...begun.intent, action: 'delete' },
+      { ...begun.intent, body: { expected_version: '1' } },
+    ]) {
+      const odd = memoryStorage(JSON.stringify({ version: 1, intents: [bad] }));
+      expect(createFindingIntentStore(odd).get(REQUEST)).toBeUndefined();
+    }
+  });
+
   it('a different finding (or another work order) while one is unresolved is blocked', () => {
     const store = createFindingIntentStore(memoryStorage(), { generateId: ids() });
-    store.begin(REQUEST, WORK_ORDER, BODY);
-    expect(store.begin(REQUEST, WORK_ORDER, { ...BODY, description: 'Other text' })).toEqual({
+    store.begin(REQUEST, WORK_ORDER, 'record', BODY);
+    expect(
+      store.begin(REQUEST, WORK_ORDER, 'record', { ...BODY, description: 'Other text' }),
+    ).toEqual({
       kind: 'blocked',
     });
-    expect(store.begin(REQUEST, OTHER_REQUEST, BODY)).toEqual({ kind: 'blocked' });
+    expect(store.begin(REQUEST, OTHER_REQUEST, 'record', BODY)).toEqual({ kind: 'blocked' });
   });
 
   it('another job of another tab survives a write (read-merge-write); resolve removes only its own', () => {
     const storage = memoryStorage();
     const a = createFindingIntentStore(storage, { generateId: ids() });
     const b = createFindingIntentStore(storage, { generateId: ids() });
-    a.begin(REQUEST, WORK_ORDER, BODY);
-    b.begin(OTHER_REQUEST, WORK_ORDER, BODY);
+    a.begin(REQUEST, WORK_ORDER, 'record', BODY);
+    b.begin(OTHER_REQUEST, WORK_ORDER, 'record', BODY);
     expect(a.get(OTHER_REQUEST)).toBeDefined();
     a.resolve(REQUEST);
     expect(b.get(REQUEST)).toBeUndefined();
@@ -87,7 +112,7 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
     const storage = memoryStorage();
     let now = 0;
     const store = createFindingIntentStore(storage, { now: () => now, generateId: ids() });
-    store.begin(REQUEST, WORK_ORDER, BODY);
+    store.begin(REQUEST, WORK_ORDER, 'record', BODY);
     now = FINDING_INTENT_MAX_AGE_MS + 1;
     expect(createFindingIntentStore(storage, { now: () => now }).get(REQUEST)).toBeUndefined();
   });
@@ -132,14 +157,19 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
       },
     };
     const store = createFindingIntentStore(throwing, { generateId: ids() });
-    const begun = store.begin(REQUEST, WORK_ORDER, BODY);
+    const begun = store.begin(REQUEST, WORK_ORDER, 'record', BODY);
     expect(begun.kind).toBe('intent');
     expect(store.get(REQUEST)).toBeDefined();
   });
 
   it('OD-W5-12 option A: sign-out clears every finding of this device, its text included', () => {
     const storage = memoryStorage();
-    createFindingIntentStore(storage, { generateId: ids() }).begin(REQUEST, WORK_ORDER, BODY);
+    createFindingIntentStore(storage, { generateId: ids() }).begin(
+      REQUEST,
+      WORK_ORDER,
+      'record',
+      BODY,
+    );
     expect(storage.raw()).toContain('Corroded');
     clearFindingIntents(storage);
     expect(storage.raw()).toBeNull();

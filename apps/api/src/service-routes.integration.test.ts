@@ -392,6 +392,7 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
             work_order_version: number;
             can_record_finding: boolean;
             correctable_finding_ids: string[];
+            can_accept_work_order: boolean;
           };
         }
       ).data;
@@ -401,11 +402,21 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       work_order_version: version,
       can_record_finding: false, // CREATED: the state rule refuses a finding
       correctable_finding_ids: [],
+      can_accept_work_order: true, // CREATED: AcceptWorkOrder would accept it
     });
+    // another technician of the same company reads nothing (the non-participant answer)
+    const colleagueRead = await call(
+      'getTechnicianFindings',
+      'GET',
+      `${base}/findings`,
+      colleague.principal,
+    );
+    expect(colleagueRead.status).toBe(403);
     expect(workOrder(await step('acceptWorkOrder', `${base}/accept`)).state).toBe('TECH_REVIEW');
     expect(await findingsRead()).toMatchObject({
       work_order_version: version,
       can_record_finding: true,
+      can_accept_work_order: false, // accepted: the review has begun
     });
     const recorded = await step('recordTechnicianFinding', `${base}/findings`, {
       description: 'Blocked condensate line.',

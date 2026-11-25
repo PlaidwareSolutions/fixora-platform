@@ -22817,7 +22817,14 @@ components:
       description: "The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules)."
       type: object
       required:
-        [work_order_id, findings, work_order_version, can_record_finding, correctable_finding_ids]
+        [
+          work_order_id,
+          findings,
+          work_order_version,
+          can_record_finding,
+          correctable_finding_ids,
+          can_accept_work_order,
+        ]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -22836,6 +22843,9 @@ components:
           description: 'The findings a correction may name as supersedes_finding_id (none is corrected yet); empty when can_record_finding is false.'
           type: array
           items: { type: string, format: uuid }
+        can_accept_work_order:
+          description: "True only for the work order's technician while AcceptWorkOrder would accept it now (accepting also begins the technician's review), by the command's own steps; the command's answer stays final."
+          type: boolean
     CompletionEvidenceListResponse:
       description: 'The evidence metadata of a work order.'
       type: object
