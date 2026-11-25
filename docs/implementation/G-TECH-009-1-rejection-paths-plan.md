@@ -39,14 +39,28 @@ After the homeowner rejects a scope change, the work order waits in `CUSTOMER_RE
 
 ## 3. Pinned inventories moved (old -> new, measured on this branch)
 
-Filled in section 7 from real runs.
+| Pin | Where | Old | New |
+| --- | --- | ---: | ---: |
+| API routes | `apps/api/src/bootstrap.integration.test.ts` | 222 | 223 |
+| Published operations (`x-fixora` published set) | `apps/api/src/api.contract.test.ts` | 219 | 220 |
+| Contract operations | `contracts:validate`, `operations.json` | 222 | 223 |
+| Staff routes under `/manage` | `apps/api/src/staff-routes.test.ts` | 70 | 71 |
+| Service Execution routes / of them under `/manage` | `apps/api/src/routes/service-execution.test.ts` | 33 / 7 | 34 / 8 |
+| HTTP matrix rows (FIX-SVC-005) | `apps/api/src/service-matrix.integration.test.ts` | 33 | 34 |
+| Application queries / command-level matrix queries | `application.contract.test.ts`, `authorization-matrix.integration.test.ts` | 12 | 13 |
+| Repository methods | `transaction-required.test.ts` | 39 | 40 |
+| Manifest queries (Service Execution) | `manifest.yaml` | 9 | 10 |
+
+Unchanged: permission census, declared policies, retention classes, events (182 catalogued, 105 registered), system actors, technician routes (18), migrations, recent-sign-in routes (three). The task brief's starting figure of 222 published operations was the contract-operation count; the published-set pin measured 219 on the base.
 
 ## 4. Test matrix
 
 | What | Test |
 | --- | --- |
 | The pure rule: awaiting only in `CUSTOMER_REJECTED`, only for the latest decided change when it is a rejection, never for a confirmed, foreign or missing choice, never when a later change was approved | `domains/service-execution/src/domain/state-machines/child-writes.test.ts` |
-| The assignment test the confirm and the list share | `domains/service-execution/src/application/commands/runtime.test.ts` if present, else covered by the domain integration below and the matrix's displaced cases |
+| The assignment test the confirm and the list share | `domains/service-execution/src/application/commands/live-assignment.test.ts` (new) |
+| The command applies the shared rule: a choice confirmed out of band while the work order still waits is neither listed nor confirmed again | `rejection-paths.integration.test.ts` |
+| The staff script can call the list and the confirm with no script change | `scripts/staff/staff-call.test.mjs` |
 | Appears after the technician records; gone after confirmation (both paths); never for a pending, approved or merely rejected (no choice) change; ordering; paging across the bound; cursor stable when its row is confirmed; liveness (`AWAITING_PERSON`, `FROZEN_ASSIGNMENT_ENDED` for `RESUME` only, `UNKNOWN` on a port failure); no per-row SQL (statement count) | `domains/service-execution/src/application/commands/rejection-paths.integration.test.ts` (new) |
 | The application inventory and the command-level matrix list the new query | `application.contract.test.ts`, `authorization-matrix.integration.test.ts` |
 | HTTP: the matrix row (14 caller kinds, identical refusals byte for byte, staff only), the inventory, the ADR-0014 routine-staff check (a stale staff session reads it), the leak scan | `apps/api/src/service-matrix.integration.test.ts` |
@@ -71,4 +85,53 @@ Through the audited staff script (`docs/runbooks/staff-script.md`), signed in as
 
 ## 7. Completion record
 
-Filled in after the build.
+Built on `fix/service-rejection-paths-awaiting-confirmation` from `87775b10`, not pushed. Review tier HIGH is next; the reviewer reads D-4, D-6, D-7 and D-8.
+
+### What changed
+
+- **Domain** (`domains/service-execution`): `rejectionPathAwaitingConfirmation` (pure, `child-writes.ts`; `rejectedChange` now takes the changes only), called by `ConfirmRejectionPath` and by the list; `isLiveAssignmentOf` (`runtime.ts`), now the test inside `requireLiveAssignment`; `ScopeChangeRepository.listUnconfirmedRejectionPaths` (three set reads, keyset); the queries `listUnconfirmedRejectionPaths` (in the transaction) and `withRejectionPathLiveness` (after it); `UnconfirmedRejectionPathListDto` and `RejectionPathLiveness` (published types); the application entry; the manifest query `ListUnconfirmedRejectionPaths`.
+- **API**: the route `GET /api/v1/manage/unconfirmed-rejection-paths` (`work-order.staff-read`, staff session rules, not a power action).
+- **Contract**: one operation and one schema (`UnconfirmedRejectionPathListResponse`); generated artefacts and `@fixora/api-client` types regenerated.
+- **Docs**: this record; the Service Execution specification amendment of 2026-11-25 (G-TECH-009-1); the Wave 5 register note under G-TECH-009-1 (the gate stays open for the lead).
+- No migration, permission, policy, event, consumer, job, retention class or client change.
+
+### Break-by-hand (committed tree first; each restored with `git checkout -- <the one file>`; the tree was clean after each)
+
+**14 of 14 caught.** B14 was first not caught (no reachable state tells the shared rule from the raw choice); the test of the out-of-band confirmation was added and B14 re-run on the new commit, caught.
+
+| # | Rule broken | Test that failed |
+| ---: | --- | --- |
+| B1 | A confirmed choice still awaits | `child-writes.test`: "no choice, a confirmed choice..." |
+| B2 | The state is not checked | `child-writes.test`: "in every other state nothing awaits" |
+| B3 | A choice for another change awaits | `child-writes.test`: "no choice, a confirmed choice, a choice for another change..." |
+| B4 | The list never offers a next page | `rejection-paths.integration`: the paging test |
+| B5 | The keyset cursor ignored | `rejection-paths.integration`: the cursor test and the paging test |
+| B6 | Liveness ignores a `RESUME`'s assignment | `rejection-paths.integration`: the liveness test |
+| B7 | Liveness freezes a `CANCEL` whose assignment ended | `rejection-paths.integration`: the liveness test |
+| B8 | One statement per row (scope changes per work order) | `rejection-paths.integration`: the three-statement pin |
+| B9 | Newest first | `rejection-paths.integration`: ordering |
+| B10 | The live-assignment test ignores an ended assignment | `live-assignment.test` |
+| B11 | The list reachable by the household key | `service-matrix.integration`: the row and the inventory |
+| B12 | The list made a power action | `service-matrix.integration`: ADR-0014 decision 2 |
+| B13 | A row names the technician row | `service-matrix.integration`: the leak scan and the journey |
+| B14 | The confirm command skips the shared rule | `rejection-paths.integration`: the out-of-band confirmation |
+
+### Validation (head of this branch; local PostgreSQL 16 `fixora_rejpaths`, Redis database 6)
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` / `pnpm build` | up to date / 54 of 54 tasks |
+| `pnpm lint` / `format:check` / `typecheck` | 90 of 90 (no error) / clean / 88 of 88 |
+| `pnpm test:architecture` | 31 passed |
+| `pnpm run contracts:validate` | OK, 223 operations, artefacts current, baseline compared |
+| `pnpm run test:contract` / `events:validate` | 47 of 47 tasks / OK, 182 catalogued, 105 registered (unchanged) |
+| planning docs / `workspace:test` | OK (157 files) / 1447 passed |
+| Unit | Service Execution 315 (25 files), `apps/api` 1032 (51 files), `api-client` 35, staff script 38 (`node --test scripts/staff/staff-call.test.mjs`) |
+| Service Execution integration | 18 files, 228 tests (the new `rejection-paths` 6) |
+| `apps/api` integration | `service-matrix`, `service-routes`, `service-completion-policy`, `bootstrap`, `staff-routes`: 5 files, 73 tests |
+
+### Not run
+
+Not run: the repository-wide `test:integration` and `test:e2e` (the brief forbids them); browser specs (no client change); PostgreSQL 18; `platform/database` integration (not touched); `apps/worker` integration (no worker change); `db:validate` (no migration); `bundles:check` (no client touched).
+
+DONE only by the reconciliation after merge to `main`.
