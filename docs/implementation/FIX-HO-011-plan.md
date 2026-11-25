@@ -107,4 +107,44 @@ None of D-1 to D-12 is a Constitution section 31 trigger: no contract, route, pe
 
 ## 8. Completion record
 
-(Filled in at the end of the build.)
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.
+
+**Server, contract, migration, permission, event:** none. No migration placeholder appears anywhere.
+
+**Client.** New: `lib/text-bound.ts` (D-9), `lib/service-work/work-status.ts` (D-3), `read.ts` (D-1, D-5, D-6), `load.ts` (D-10), `components/service-work/work-status.tsx`, `scope-view.tsx`, `scope-screen.tsx`, `app/service/[requestId]/scope/page.tsx`, with unit and component tests (`work-status.test.ts`, `read.test.ts`, `load.test.ts`, `source-scan.test.ts`, `text-bound.test.ts`, `scope-view.test.tsx`, `fixtures.test-support.ts`). Changed: `components/tracking/tracking-screens.tsx` (the work card and the arrived-card gating, D-2), `lib/routes.ts` (`serviceScope`) and its test, `lib/pwa/critical.ts` (the new page classified "read only"), `app/globals.css` (`.scope-words`, line breaks kept without an inline style), `README.md`. Browser: `ho-011-scope-live.spec.ts` (unmocked, technician project), `ho-011-scope-states.spec.ts` (mocked, contract-guarded, chromium); `ho-008`, `ho-009`, `ho-010` gain a contract-guarded empty work-order list; `playwright.config.ts` routes the live spec to the technician project. Docs: this plan; the Homeowner App Specification amendment of 2026-11-25; the Wave 5 register (OD-HO-011-01, G-HO-011-1, G-HO-011-2, the H-7 note); a pointer in the Wave 6 register (OD-SVC-006-03); the requirement (IN PROGRESS, the C-1 note).
+
+**Pins (measured on this branch; old -> new).** Published operations 221 -> 221; routes, staff routes, permission census, declared policies, retention classes: unchanged. Homeowner pages classified by `critical.test.ts`: 29 -> 30. Planning-docs check: 154 -> 155 files. Chromium browser project: 268 tests; technician project 170 -> 172.
+
+### 8.1 Test evidence
+
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build`, `lint` (one pre-existing warning in `diagnose-views.tsx`), `format:check`, `typecheck`, `test:architecture`, `contracts:validate`, `test:contract`, `events:validate`, `bundles:check`, `check-planning-docs` (155 files), `workspace:test` (1446 passed, 0 failed) | all exit 0 |
+| Homeowner app unit (whole package) | 80 files, 684 passed |
+| Browser, **unmocked** `ho-011-scope-live.spec.ts` (no `page.route`: a real visit, a real work order, the technician's arrival, accept, confirmation, start and scope change through the real routes; the homeowner's pages compared with the real reads; a member served; a stranger refused 403) | 2 passed |
+| Browser, mocked `ho-011-scope-states.spec.ts` (every 2xx held to the contract) | 9 passed |
+| Browser, whole `chromium` project (database `fixora_ho011_e2e`, API 5480, control 5481, storage 5482, IdP web 5483, technician web 5484, homeowner web 3101) | 268 passed, 0 failed |
+| Browser, whole `technician` project (`--no-deps`, fresh database, same ports) | 172 passed, 0 failed |
+
+### 8.2 Break-by-hand (each reverted; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | `workStarted` true for a confirmed scope | unit "OD-W5-10 A: work has started exactly from IN_PROGRESS on" |
+| B2 | the first work order taken instead of the newest | unit "is the newest the server lists ..." |
+| B3 | the 50-item cut read | unit "none listed is none; a full page ..." |
+| B4 | the version's price copied | unit "... copies no money and no status word"; source scans "writes no price ...", "reads no money field ..." |
+| B5 | a server state removed from the table | unit "places exactly the server vocabulary", "maps each server state", "OD-W5-10 A ..." |
+| B6 | the text counted in UTF-16 units | unit `text-bound` "a server-held text is accepted ...", `read` "reads the words by the server count" |
+| B7 | the scope read made while the request is inactive | unit "no scope read without a current work order, and none while the request has no technician on it" |
+| B8 | `role="status"` on the work card | component "never uses the app-wide status selectors ..." |
+| B9 | the support link dropped from the waiting change | component "no dead end ..." |
+| B10 | another request's work order accepted | unit "none listed is none; ... any malformed item is unreadable" |
+| B11 | a promise in the copy ("Work will start soon") | component "every outcome has a title and a line, with no money word and no promise" |
+| B12 | a state word compared outside the copy table | source scan "reads the work-order state only through the one copy table" |
+| B13 | a money word in the labels | source scan "writes no price ..." |
+| B14 | the arrived card shown after work started (homeowner rebuilt) | browser mocked "every work-order state ..." and **unmocked** "a technician confirms the scope through the real server ..." (each 1 failed; the other 8 mocked and 1 unmocked passed) |
+
+### 8.3 Not run
+
+The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); `platform/database` integration and `db:validate` (no migration); any Service Execution or apps/api suite (no server code or shared harness changed; the integration database `fixora_ho011` and Redis 14 and 15 were not needed); the `pwa` browser project (no worker or manifest change; the page classification is held by the unit test); anything deployed; no push, no pull request.

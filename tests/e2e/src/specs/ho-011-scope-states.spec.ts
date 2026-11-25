@@ -181,7 +181,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         window_ends_at: '2030-03-01T17:00:00.000Z',
         version: 2,
         allowed_actions: { reschedule: { windows: [] }, cancel: { reason_codes: [] } },
-        time_zone: 'America/Chicago',
+        time_zone: null,
       },
     }),
   );
