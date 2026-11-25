@@ -1,0 +1,440 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  FIXTURE_SESSION_KEY,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  mintPrincipal,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-TECH-007: the states of the findings screen that the real server cannot be driven to on demand
+ * (a lost response, each refusal of `recordTechnicianFinding`, an outage, a second tab). Every one
+ * runs against a MOCKED API origin, and every 2xx body served is held to the published contract by
+ * the E2E control server (FIX-FUL-007 review m4: `checkMockedAnswer`; the spec fails on any
+ * violation). The journey itself (My jobs, no form while the server refuses, one finding by a double
+ * tap, the correction, a suspended assignee refused, a stranger) runs UNMOCKED in
+ * `tech-007-findings.spec.ts`.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const F1 = '11111111-1111-4111-8111-111111111111';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.finding-intents.v1';
+const WORDS = 'Corroded shut-off valve under the sink.';
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string, details: Record<string, unknown> = {}) => ({
+  error: { code, message: 'x', retryable: false, details },
+});
+
+const finding = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  work_order_id: WORK_ORDER,
+  source_type: 'TECHNICIAN_CONFIRMED',
+  description: WORDS,
+  observed_at: '2030-01-05T15:00:00Z',
+  supersedes_finding_id: null,
+  recorded_at: '2030-01-05T15:01:00Z',
+  ...extra,
+});
+const findingsBody = (extra: Record<string, unknown> = {}) => ({
+  data: {
+    work_order_id: WORK_ORDER,
+    findings: [],
+    work_order_version: 3,
+    can_record_finding: true,
+    correctable_finding_ids: [],
+    ...extra,
+  },
+});
+const workOrder = (version: number) => ({
+  id: WORK_ORDER,
+  service_request_id: REQUEST,
+  state: 'TECH_REVIEW',
+  state_changed_at: '2030-01-05T14:00:00Z',
+  version,
+});
+const recorded = {
+  data: { work_order: workOrder(4), finding: finding(F1) },
+};
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly findings?: Handler;
+  readonly record?: Handler;
+}
+
+/** One dispatcher over the API origin: the self reads, the work-order list, the findings, the brief. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
+    }
+    if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
+      return answer(route, 409, error('DIAGNOSIS_RESULT_NOT_READY'));
+    }
+    if (path === `/technician/work-orders/${WORK_ORDER}/findings`) {
+      if (method === 'GET') {
+        return (mocks.findings ?? ((r) => answer(r, 200, findingsBody())))(route);
+      }
+      return (mocks.record ?? ((r) => answer(r, 200, recorded)))(route);
+    }
+    return answer(route, 500, error('INTERNAL_UNEXPECTED'));
+  });
+}
+
+interface Posted {
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+function findingPosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (
+      request.method() === 'POST' &&
+      request.url().endsWith(`/work-orders/${WORK_ORDER}/findings`)
+    ) {
+      posts.push({ key: request.headers()['idempotency-key'], body: request.postData() });
+    }
+  });
+  return posts;
+}
+
+async function openAndWrite(page: Page, words = WORDS): Promise<void> {
+  await page.goto(`/jobs/${REQUEST}/findings`);
+  await expect(page.getByTestId('finding-form')).toBeVisible();
+  await page.getByTestId('finding-input').fill(words);
+}
+
+/** A second tab of the same browser context (the same device storage), signed in as this person. */
+async function secondTab(page: Page, token: string): Promise<Page> {
+  const tab = await page.context().newPage();
+  await tab.goto(`${TECHNICIAN_WEB_ORIGIN}/health`);
+  await tab.evaluate(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [FIXTURE_SESSION_KEY, token] as const,
+  );
+  return tab;
+}
+
+test('signed-out access to the findings redirects to sign-in and calls no API', async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(`${API_ORIGIN}/api/`)) calls.push(request.url());
+  });
+  await page.goto(`/jobs/${REQUEST}/findings`);
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(calls).toEqual([]);
+});
+
+test.describe('Findings (mocked states)', () => {
+  test('a lost response is "may or may not"; the check resends the SAME key and body; then saved, and nothing stays on the device', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let lost = true;
+    await mock(page, {
+      record: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await answer(route, 200, recorded);
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    const result = page.getByTestId('finding-result');
+    await expect(result).toContainText('We could not confirm whether your finding was saved');
+    await expect(result).toContainText('It may or may not have been saved.');
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await expect(result).toBeFocused();
+    await checkAccessibility();
+    lost = false;
+    await page.getByTestId('finding-check').click();
+    await expect(result).toContainText('Finding saved. Fixora confirmed it.');
+    expect(posts.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toMatchObject({
+      expected_version: 3,
+      description: WORDS,
+      supersedes_finding_id: null,
+    });
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  test('a reload with an unresolved send shows it and sends nothing by itself; a second tab checks with the SAME key', async ({
+    page,
+    signInAs,
+  }) => {
+    const principal = await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    const sentBefore = posts.length;
+    const firstKey = posts[0]?.key;
+    await page.reload();
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    expect(posts.length).toBe(sentBefore);
+
+    const tab = await secondTab(page, principal.token);
+    const tabPosts = findingPosts(tab);
+    await mock(tab);
+    await tab.goto(`/jobs/${REQUEST}/findings`);
+    await expect(tab.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    expect(tabPosts).toHaveLength(0);
+    await tab.getByTestId('finding-check').click();
+    await expect(tab.getByTestId('finding-result')).toContainText('Finding saved.');
+    expect(tabPosts.map((p) => p.key)).toEqual([firstKey]);
+    await tab.close();
+  });
+
+  test('"Forget it on this device" removes the stored send and gives the text back to the form', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    await page.reload();
+    await page.getByTestId('finding-forget').click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+    const sent = posts.length;
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+    expect(posts.length).toBe(sent);
+  });
+
+  for (const [name, status, body, title] of [
+    [
+      'the state rule',
+      409,
+      error('SERVICE_WRITE_NOT_ALLOWED_IN_STATE', { record: 'finding', state: 'COMPLETED' }),
+      'Findings cannot be recorded on this job right now',
+    ],
+    [
+      'a stale version',
+      409,
+      error('VERSION_CONFLICT'),
+      'The job changed before your finding was saved',
+    ],
+    [
+      'the body',
+      400,
+      error('SERVICE_REQUEST_INVALID', { fields: ['description'] }),
+      'Fixora did not accept this finding as written',
+    ],
+    ['not permitted', 403, error('AUTH_FORBIDDEN'), 'Fixora did not let you record this finding'],
+  ] as const) {
+    test(`a refusal (${name}) says nothing was saved and keeps the text`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      let reads = 0;
+      await mock(page, {
+        record: (route) => answer(route, status, body),
+        findings: (route) => {
+          reads += 1;
+          // after the state refusal the server says no finding may be recorded now
+          return answer(
+            route,
+            200,
+            findingsBody(
+              reads > 1 && name === 'the state rule' ? { can_record_finding: false } : {},
+            ),
+          );
+        },
+      });
+      await openAndWrite(page);
+      await page.getByTestId('save-finding').click();
+      const result = page.getByTestId('finding-result');
+      await expect(result).toContainText(title);
+      await expect(result).toContainText('Nothing was saved.');
+      await expect(result).toBeFocused();
+      if (name === 'the state rule') {
+        await expect(page.getByTestId('finding-form')).toHaveCount(0);
+        await expect(page.getByTestId('finding-unsaved-text')).toHaveText(WORDS);
+      } else {
+        await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+      }
+      if (name === 'not permitted') {
+        await expect(result).not.toContainText(/suspend|ended|assign|status/i);
+      }
+      await checkAccessibility();
+      const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+      expect(stored?.includes(REQUEST) ?? false).toBe(false);
+    });
+  }
+
+  test('a correction refused because the finding was already corrected: said, text kept, the findings read again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      findings: (route) => {
+        reads += 1;
+        return answer(
+          route,
+          200,
+          reads === 1
+            ? findingsBody({ findings: [finding(F1)], correctable_finding_ids: [F1] })
+            : findingsBody({ findings: [finding(F1)], correctable_finding_ids: [] }),
+        );
+      },
+      record: (route) =>
+        answer(
+          route,
+          409,
+          error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'ROW_ALREADY_SUPERSEDED' }),
+        ),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await page.getByTestId('correct-finding').click();
+    await page.getByTestId('finding-input').fill(`${WORDS} Also a cracked trap.`);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'The finding you were correcting has already been corrected',
+    );
+    await expect(page.getByTestId('finding-input')).toHaveValue(`${WORDS} Also a cracked trap.`);
+    // the server no longer offers the correction: the form records a new finding, text kept
+    await expect(page.getByTestId('correct-finding')).toHaveCount(0);
+    await expect(page.getByTestId('finding-correcting')).toHaveCount(0);
+  });
+
+  test('an outage the server answered (503) is "not saved"; Try again sends the SAME key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let down = true;
+    await mock(page, {
+      record: (route) =>
+        down ? answer(route, 503, error('DATABASE_UNAVAILABLE')) : answer(route, 200, recorded),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Fixora could not take your finding right now',
+    );
+    await expect(page.getByTestId('finding-result')).toContainText('It was not saved.');
+    down = false;
+    await page.getByTestId('finding-check').click();
+    await expect(page.getByTestId('finding-result')).toContainText('Finding saved.');
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+  });
+
+  test('an empty finding is not sent: the problem is said and the text area takes focus', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page);
+    await openAndWrite(page, '   ');
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-problem')).toHaveText(
+      'Write what you found before saving.',
+    );
+    await expect(page.getByTestId('finding-input')).toBeFocused();
+    await expect(page.getByTestId('finding-input')).toHaveAttribute('aria-invalid', 'true');
+    expect(posts).toHaveLength(0);
+  });
+
+  test('sign-out clears the findings data of this device (OD-W5-12 option A)', async ({ page }) => {
+    const principal = await mintPrincipal('homeowner');
+    await page.goto('/health');
+    await page.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, principal.token] as const,
+    );
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toContainText('may or may not');
+    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toContain(WORDS);
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).not.toHaveURL(/findings/);
+    expect(await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY)).toBeNull();
+  });
+});

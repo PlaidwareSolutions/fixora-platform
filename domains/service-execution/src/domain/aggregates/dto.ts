@@ -213,6 +213,16 @@ export interface ScopeHistoryDto {
 export interface TechnicianFindingsDto {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingDto[];
+  /**
+   * FIX-TECH-007 D-3: what `RecordTechnicianFinding` accepts now, read in the same transaction as the
+   * findings and computed by the command's own rules (`findingWriteOptions`). The version is the one
+   * the command compares; `can_record_finding` is true only for the work order's technician while
+   * the state rule accepts a finding; `correctable_finding_ids` are the findings a correction may
+   * name (empty when no finding may be recorded).
+   */
+  readonly work_order_version: number;
+  readonly can_record_finding: boolean;
+  readonly correctable_finding_ids: readonly string[];
 }
 
 export interface CompletionEvidenceListDto {

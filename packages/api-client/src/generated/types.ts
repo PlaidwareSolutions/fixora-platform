@@ -2195,10 +2195,13 @@ export type ScopeHistoryResponse = {
   readonly changes: readonly ScopeChangeResponse[];
 };
 
-/** The technician's findings of a work order, superseded ones included. */
+/** The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules). */
 export type TechnicianFindingsResponse = {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingResponse[];
+  readonly work_order_version: number;
+  readonly can_record_finding: boolean;
+  readonly correctable_finding_ids: readonly string[];
 };
 
 /** The evidence metadata of a work order. */
