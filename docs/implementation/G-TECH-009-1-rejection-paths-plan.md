@@ -160,4 +160,4 @@ No Blocker, no Major, four Minors (documentation and test precision) and two not
 
 ### 8.2 Evidence of the review round
 
-Filled below from real runs.
+On `8decf289` (the review fixes), local PostgreSQL 16 `fixora_rejpaths`: `pnpm build` 54 of 54 tasks; `pnpm lint`, `format:check` and `typecheck` clean (every task successful); planning docs OK (157 files); `workspace:test` 1447 passed; `contracts:validate` OK, 223 operations, artefacts current (the narrowed DTO type changes no contract); Service Execution unit 318 (26 files, the new `shared-rules.test` 3); `rejection-paths.integration` 6 of 6. B15 caught; the tree was clean after the restore. Not re-run in this round (untouched by it): `apps/api` unit and integration, the other Service Execution integration files, `test:architecture`, `test:contract`, `events:validate`.
