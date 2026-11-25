@@ -30,6 +30,7 @@ import {
   type StartBody,
   deviceScopeIntentStore,
 } from '../lib/scope-intents';
+import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -73,6 +74,8 @@ export type Outcome =
       readonly kind: 'pending';
       readonly intent: ScopeIntent;
       readonly notTaken?: boolean;
+      /** Review m1: an answer this app could not read; its support reference, the key kept. */
+      readonly reference?: string;
       /** Found on load: it does not take focus. */
       readonly initial?: boolean;
     }
@@ -115,7 +118,8 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirm_key_reused: 'This request saved nothing',
   confirm_not_delivered: 'Fixora could not take your scope right now',
   confirm_unconfirmed: 'We could not confirm whether your scope was confirmed',
-  confirm_failed: 'Your scope could not be sent',
+  confirm_refused: 'Fixora did not take this confirmation',
+  confirm_failed: 'We could not confirm whether your scope was confirmed',
   confirm_offline: 'You are offline, so nothing was sent',
   started: 'Work started. Fixora confirmed it.',
   start_forbidden: 'Fixora did not let you start work on this job',
@@ -124,7 +128,8 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   start_key_reused: 'This request changed nothing',
   start_not_delivered: 'Fixora could not take your request right now',
   start_unconfirmed: 'We could not confirm whether work was started',
-  start_failed: 'Your request could not be sent',
+  start_refused: 'Fixora did not take this request',
+  start_failed: 'We could not confirm whether work was started',
   start_offline: 'You are offline, so nothing was sent',
 });
 
@@ -141,7 +146,10 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   confirm_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
-  confirm_failed: 'Your words are kept below.',
+  confirm_refused:
+    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  confirm_failed:
+    'This app could not read the answer from Fixora, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
   confirm_offline:
     'A scope is confirmed only while Fixora can check it, so it is never kept to send later. Your words are kept below; confirm again once you are connected.',
   started: 'Fixora now holds the work on this job as started.',
@@ -155,8 +163,10 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   start_not_delivered: 'Nothing was changed by this request. Try again in a moment.',
   start_unconfirmed:
     'It may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
+  start_refused:
+    'This request changed nothing. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   start_failed:
-    'This app does not know whether anything changed. The job is shown below as Fixora holds it.',
+    'This app could not read the answer from Fixora, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
   start_offline: 'Nothing was kept to send later. Start work again once you are connected.',
 });
 
@@ -236,14 +246,19 @@ function OutcomeView({
   if (outcome.kind === 'pending') {
     const notTaken = outcome.notTaken === true;
     const { intent } = outcome;
+    const unread = outcome.reference !== undefined;
     const kind: Settled['kind'] =
       intent.action === 'start'
         ? notTaken
           ? 'start_not_delivered'
-          : 'start_unconfirmed'
+          : unread
+            ? 'start_failed'
+            : 'start_unconfirmed'
         : notTaken
           ? 'confirm_not_delivered'
-          : 'confirm_unconfirmed';
+          : unread
+            ? 'confirm_failed'
+            : 'confirm_unconfirmed';
     return (
       <Result kind={kind} title={SETTLED_TITLES[kind]} focusRef={focusRef}>
         <p>{SETTLED_BODIES[kind]}</p>
@@ -265,6 +280,11 @@ function OutcomeView({
             Forget it on this device
           </button>
         </p>
+        {outcome.reference === undefined ? null : (
+          <p>
+            Support reference: <code data-testid="support-reference">{outcome.reference}</code>
+          </p>
+        )}
         <p className="notice">
           Forgetting it removes it from this device only. If Fixora already took it, it stays done.
         </p>
@@ -358,7 +378,7 @@ function ScopeForm({
 }: {
   readonly draft: Draft;
   readonly handlers: ScopeHandlers;
-  readonly problem: boolean;
+  readonly problem: TextProblem | undefined;
   readonly inputRef: Ref<HTMLTextAreaElement>;
 }) {
   return (
@@ -383,20 +403,23 @@ function ScopeForm({
         id="scope-input"
         data-testid="scope-input"
         rows={6}
-        maxLength={MAX_WORK_DESCRIPTION}
         value={draft.text}
-        aria-describedby={problem ? 'scope-input-help scope-problem' : 'scope-input-help'}
-        aria-invalid={problem ? true : undefined}
+        aria-describedby={
+          problem === undefined ? 'scope-input-help' : 'scope-input-help scope-problem'
+        }
+        aria-invalid={problem === undefined ? undefined : true}
         ref={inputRef}
         onChange={(event) => {
           handlers.edit({ text: event.target.value });
         }}
       />
-      {problem ? (
+      {problem === undefined ? null : (
         <p id="scope-problem" className="notice" data-testid="scope-problem">
-          Write the scope of work before confirming.
+          {problem === 'empty'
+            ? 'Write the scope of work before confirming.'
+            : `The scope is longer than ${String(MAX_WORK_DESCRIPTION)} characters. Shorten it before confirming.`}
         </p>
-      ) : null}
+      )}
       <p>
         <button type="submit" data-testid="confirm-scope">
           Confirm this scope
@@ -481,7 +504,7 @@ export function ScopeRegion({
   outcome,
   handlers,
   requestId,
-  problem = false,
+  problem,
   inputRef,
   refreshing = false,
 }: {
@@ -490,7 +513,7 @@ export function ScopeRegion({
   readonly outcome: Outcome | undefined;
   readonly handlers: ScopeHandlers;
   readonly requestId: string;
-  readonly problem?: boolean;
+  readonly problem?: TextProblem | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** A re-read after an answer is in flight; no action is offered from the old view. */
   readonly refreshing?: boolean;
@@ -508,7 +531,8 @@ export function ScopeRegion({
   } else if (!busy && view.current === null) {
     confirmPart = (
       <p data-testid="scope-closed">
-        The scope cannot be confirmed from this screen right now. Fixora decides when it can be.
+        The scope cannot be confirmed from this screen right now. Accepting the job and recording
+        your findings are on the findings screen.
       </p>
     );
   }
@@ -526,12 +550,26 @@ export function ScopeRegion({
       </section>
     );
   } else if (!busy) {
-    startPart = (
-      <p data-testid="start-closed">
-        {view.current === null
-          ? 'Work cannot be started yet: Fixora has no confirmed scope for this job.'
-          : 'Fixora does not offer the start of work on this job right now.'}
-      </p>
+    // review m5: the server's own word, shown as such (display only, D-3 stays the only gate)
+    startPart = view.workInProgress ? (
+      <p data-testid="start-done">Fixora holds the work on this job as in progress.</p>
+    ) : (
+      <>
+        <p data-testid="start-closed">
+          {view.current === null
+            ? 'Work cannot be started yet: Fixora has no confirmed scope for this job.'
+            : 'Fixora does not offer the start of work on this job right now.'}
+        </p>
+        {view.current === null ? null : (
+          <p>
+            The visit is on{' '}
+            <Link href={ROUTES.schedule} data-testid="scope-schedule-link">
+              your schedule
+            </Link>
+            .
+          </p>
+        )}
+      </>
     );
   }
   return (
@@ -568,7 +606,7 @@ export function ScopeBody({
   outcome,
   handlers,
   requestId,
-  problem = false,
+  problem,
   focusRef,
   inputRef,
   refreshing = false,
@@ -578,7 +616,7 @@ export function ScopeBody({
   readonly outcome: Outcome | undefined;
   readonly handlers: ScopeHandlers;
   readonly requestId: string;
-  readonly problem?: boolean;
+  readonly problem?: TextProblem | undefined;
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly refreshing?: boolean;
@@ -686,7 +724,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState<TextProblem | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -745,6 +783,10 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
           intent,
           ...(settled.kind === 'confirm_not_delivered' || settled.kind === 'start_not_delivered'
             ? { notTaken: true }
+            : {}),
+          // review m1: an answer this app could not read keeps its key and its support reference
+          ...(settled.kind === 'confirm_failed' || settled.kind === 'start_failed'
+            ? { reference: settled.reference }
             : {}),
         });
         return;
@@ -866,13 +908,17 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const handlers: ScopeHandlers = {
     edit: (next) => {
       setDraft(next);
-      if (next.text.trim() !== '') setProblem(false);
+      if (problem !== undefined && textProblem(next.text, MAX_WORK_DESCRIPTION) === undefined) {
+        setProblem(undefined);
+      }
     },
     confirm: () => {
       const view = viewRef.current;
       if (view === undefined || refreshing || !view.canConfirm || sendingRef.current) return;
-      if (draft.text.trim() === '') {
-        setProblem(true);
+      // review m2: the server's own count (code points), checked before anything is stored or sent
+      const issue = textProblem(draft.text, MAX_WORK_DESCRIPTION);
+      if (issue !== undefined) {
+        setProblem(issue);
         inputRef.current?.focus();
         return;
       }

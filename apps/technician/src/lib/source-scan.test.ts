@@ -518,8 +518,26 @@ describe('FIX-TECH-008 scope source scans', () => {
   });
 
   it('restates no rule of the server: no work-order state is named, no state word is read', () => {
+    // review m5 narrows this DELIBERATELY for one file: `lib/scope.ts` reads the server's
+    // `work_order_state` once and compares it with exactly 'IN_PROGRESS' once, for a DISPLAY line
+    // ("Fixora holds the work on this job as in progress"); the screen names the field once and in
+    // no handler, so no control is derived from it (can_confirm_scope and can_start_work stay the gates)
+    const lib = code(join(SRC, 'lib/scope.ts'));
+    expect(lib.match(/'work_order_state'/g), 'lib/scope.ts').toHaveLength(1);
+    expect(lib.match(/'IN_PROGRESS'/g), 'lib/scope.ts').toHaveLength(1);
+    expect(lib).toMatch(/workInProgress: own\(current, 'work_order_state'\) === 'IN_PROGRESS',/);
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    expect(screen.match(/\bworkInProgress\b/g), 'components/scope.tsx').toHaveLength(1);
+    expect(screen).toMatch(/startPart = view\.workInProgress \?/);
+    const handlers = /const handlers: ScopeHandlers = \{[\s\S]*?\n {2}\};/.exec(screen)?.[0] ?? '';
+    expect(handlers).not.toBe('');
+    expect(handlers).not.toMatch(/workInProgress/);
     for (const name of [...scopeFiles, 'lib/job-intents.ts']) {
-      const text = code(join(SRC, name));
+      const raw = code(join(SRC, name));
+      const text =
+        name === 'lib/scope.ts'
+          ? raw.replace("'work_order_state'", "''").replace("'IN_PROGRESS'", "''")
+          : raw;
       expect(text, name).not.toMatch(
         /\b(CREATED|ACCEPTED|TECH_REVIEW|SCOPE_CONFIRMED|SCHEDULED|EN_ROUTE|ARRIVED|IN_PROGRESS|COMPLETED|CUSTOMER_REVIEW|CLOSED|CANCELLED|SCOPE_CHANGE_PENDING|PENDING|APPROVED|REJECTED)\b/,
       );
@@ -579,6 +597,22 @@ describe('FIX-TECH-008 scope source scans', () => {
     }
   });
 
+  it('review m2: both forms check the text by the server count before any send, and no text area counts UTF-16 units', () => {
+    for (const [file, handler, max, send] of [
+      ['components/scope.tsx', 'confirm', 'MAX_WORK_DESCRIPTION', "begin('confirm'"],
+      ['components/findings.tsx', 'save', 'MAX_DESCRIPTION', 'store.begin('],
+    ] as const) {
+      const screen = code(join(SRC, file));
+      expect(screen, file).not.toMatch(/maxLength=/);
+      const body =
+        new RegExp(`\\n {4}${handler}: \\(\\) => \\{[\\s\\S]*?\\n {4}\\},`).exec(screen)?.[0] ?? '';
+      expect(body, file).not.toBe('');
+      const check = body.indexOf(`textProblem(draft.text, ${max})`);
+      expect(check, file).toBeGreaterThan(-1);
+      expect(check, file).toBeLessThan(body.indexOf(send));
+    }
+  });
+
   it("the sign-out clears the scope data of this device; every read is the owner's and through the latest-read gate", () => {
     const context = code(join(SRC, 'lib/app-context.tsx'));
     expect(context).toMatch(
@@ -597,7 +631,9 @@ describe('FIX-TECH-008 scope source scans', () => {
   it('links only to routes of this app: My jobs and the findings of the same job; the findings link to the scope', () => {
     const screen = code(join(SRC, 'components/scope.tsx'));
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
-      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.jobs|findings)$/);
+      expect(attribute[1] ?? '', attribute[0]).toMatch(
+        /^(ROUTES\.jobs|ROUTES\.schedule|findings)$/,
+      );
     }
     expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
     const findings = code(join(SRC, 'components/findings.tsx'));

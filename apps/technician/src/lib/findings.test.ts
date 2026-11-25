@@ -146,7 +146,8 @@ describe('the read (D-3, D-4): an allowlist that decides nothing', () => {
       { source_type: undefined },
       { work_order_id: OLD_WORK_ORDER },
       { description: '' },
-      { description: '‮' },
+      // FIX-TECH-008 review m2: a format character alone is text to the server (accepted); blank is not
+      { description: ' \n ' },
       { observed_at: 'yesterday' },
       { supersedes_finding_id: 'x' },
       { id: 'x' },
@@ -168,6 +169,23 @@ describe('the read (D-3, D-4): an allowlist that decides nothing', () => {
     expect(findingText('a‮b​c\u0007d')).toBe('abcd');
     expect(findingText('   ')).toBeUndefined();
     expect(findingText(42)).toBeUndefined();
+  });
+
+  it('FIX-TECH-008 review m2: a finding the server holds is read by its count (code points), never refused for format characters', () => {
+    const emoji = '\u{1F527}';
+    for (const words of [emoji.repeat(MAX_DESCRIPTION), '\u200b']) {
+      const answer = parseFindings(
+        body({ findings: [row(F1, { description: words })] }),
+        WORK_ORDER,
+      );
+      expect(answer.kind).toBe('findings');
+    }
+    expect(
+      parseFindings(
+        body({ findings: [row(F1, { description: emoji.repeat(MAX_DESCRIPTION + 1) })] }),
+        WORK_ORDER,
+      ),
+    ).toEqual({ kind: 'unreadable' });
   });
 
   it('a 403 or 404 is the neutral refusal; any other failure stays a failure', async () => {

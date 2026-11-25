@@ -13,6 +13,7 @@ import type { SessionController } from '@fixora/auth-client';
 
 import { loadTechnicianContext } from './context';
 import type { FindingBody, FindingIntent } from './finding-intents';
+import { serverHeldText } from './text-bound';
 
 /**
  * "Findings" (FIX-TECH-007): the technician's own findings of a job and the one write that records
@@ -44,17 +45,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export const MAX_DESCRIPTION = 4000;
 
-/** Control and format characters (bidirectional overrides, zero-width marks), except a line break or a tab. */
-const UNSAFE_CHARS = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
-
 /**
- * A finding's text as safe text: the person's own line breaks kept (it is shown as written), every
- * other control or format character removed; undefined if it is not a usable string.
+ * A finding's text as the server holds it (review m2: by the server's own count, in code points),
+ * shown with every control or format character other than a line break or a tab removed; undefined
+ * only for what the server could not have stored.
  */
 export function findingText(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > MAX_DESCRIPTION * 2) return undefined;
-  const text = value.replace(UNSAFE_CHARS, '');
-  return text.trim() === '' || text.length > MAX_DESCRIPTION ? undefined : text;
+  return serverHeldText(value, MAX_DESCRIPTION);
 }
 
 type Raw = Record<string, unknown>;

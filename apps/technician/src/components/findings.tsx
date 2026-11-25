@@ -33,6 +33,7 @@ import {
 } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
+import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -351,7 +352,7 @@ function FindingForm({
   readonly draft: Draft;
   readonly view: FindingsView;
   readonly handlers: FindingsHandlers;
-  readonly problem: boolean;
+  readonly problem: TextProblem | undefined;
   readonly inputRef: Ref<HTMLTextAreaElement>;
 }) {
   const correcting =
@@ -393,20 +394,23 @@ function FindingForm({
         id="finding-input"
         data-testid="finding-input"
         rows={6}
-        maxLength={MAX_DESCRIPTION}
         value={draft.text}
-        aria-describedby={problem ? 'finding-input-help finding-problem' : 'finding-input-help'}
-        aria-invalid={problem ? true : undefined}
+        aria-describedby={
+          problem === undefined ? 'finding-input-help' : 'finding-input-help finding-problem'
+        }
+        aria-invalid={problem === undefined ? undefined : true}
         ref={inputRef}
         onChange={(event) => {
           handlers.edit({ text: event.target.value, correcting: draft.correcting });
         }}
       />
-      {problem ? (
+      {problem === undefined ? null : (
         <p id="finding-problem" className="notice" data-testid="finding-problem">
-          Write what you found before saving.
+          {problem === 'empty'
+            ? 'Write what you found before saving.'
+            : `The finding is longer than ${String(MAX_DESCRIPTION)} characters. Shorten it before saving.`}
         </p>
-      ) : null}
+      )}
       <p>
         <button type="submit" data-testid="save-finding">
           {correcting === undefined ? 'Save finding' : 'Save the correction'}
@@ -422,7 +426,7 @@ export function FindingsRegion({
   draft,
   outcome,
   handlers,
-  problem = false,
+  problem,
   inputRef,
   refreshing = false,
 }: {
@@ -430,7 +434,7 @@ export function FindingsRegion({
   readonly draft: Draft;
   readonly outcome: Outcome | undefined;
   readonly handlers: FindingsHandlers;
-  readonly problem?: boolean;
+  readonly problem?: TextProblem | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** Review M2: the job is being read again after an answer; no action is offered from the old view. */
   readonly refreshing?: boolean;
@@ -584,7 +588,7 @@ export function FindingsBody({
   draft,
   outcome,
   handlers,
-  problem = false,
+  problem,
   focusRef,
   inputRef,
   refreshing = false,
@@ -593,7 +597,7 @@ export function FindingsBody({
   readonly draft: Draft;
   readonly outcome: Outcome | undefined;
   readonly handlers: FindingsHandlers;
-  readonly problem?: boolean;
+  readonly problem?: TextProblem | undefined;
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** Review M2: a re-read after an answer is in flight; no action control is offered meanwhile. */
@@ -707,7 +711,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState<TextProblem | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   /** Review M2: a re-read after an answer is in flight; no action is offered from the old view. */
@@ -911,15 +915,19 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const handlers: FindingsHandlers = {
     edit: (next) => {
       setDraft(next);
-      if (next.text.trim() !== '') setProblem(false);
+      if (problem !== undefined && textProblem(next.text, MAX_DESCRIPTION) === undefined) {
+        setProblem(undefined);
+      }
     },
     save: () => {
       const view = viewRef.current;
       const owner = ownerRef.current;
       if (view === undefined || owner === undefined || refreshing) return;
       if (!view.canRecord || sendingRef.current) return;
-      if (draft.text.trim() === '') {
-        setProblem(true);
+      // FIX-TECH-008 review m2: the server's own count (code points), checked before anything is sent
+      const issue = textProblem(draft.text, MAX_DESCRIPTION);
+      if (issue !== undefined) {
+        setProblem(issue);
         inputRef.current?.focus();
         return;
       }

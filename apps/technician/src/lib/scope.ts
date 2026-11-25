@@ -12,6 +12,7 @@ import {
 import type { SessionController } from '@fixora/auth-client';
 
 import type { ConfirmBody, ScopeIntent } from './scope-intents';
+import { serverHeldText } from './text-bound';
 
 /**
  * "Scope" (FIX-TECH-008): the job's current scope as Service Execution holds it, its version
@@ -41,14 +42,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export const MAX_WORK_DESCRIPTION = 4000;
 
-/** Control and format characters (bidirectional overrides, zero-width marks), except a line break or a tab. */
-const UNSAFE_CHARS = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
-
-/** Scope words as safe text: line breaks kept, every other control or format character removed. */
+/** Scope words as the server holds them (review m2: by the server's own count), shown without control or format characters. */
 export function scopeText(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > MAX_WORK_DESCRIPTION * 2) return undefined;
-  const text = value.replace(UNSAFE_CHARS, '');
-  return text.trim() === '' || text.length > MAX_WORK_DESCRIPTION ? undefined : text;
+  return serverHeldText(value, MAX_WORK_DESCRIPTION);
 }
 
 type Raw = Record<string, unknown>;
@@ -82,6 +78,12 @@ export interface ScopeView {
   readonly current: ScopeVersionView | null;
   /** The version a pending change proposes, as the server links it; null when none is pending. */
   readonly proposedId: string | null;
+  /**
+   * Review m5: DISPLAY ONLY, never a condition of any control. The server's own word says the work
+   * on this job is in progress (`work_order_state`, an existing field of the read, compared with
+   * exactly one word). No action is derived from it: what may be done is `canConfirm` and `canStart`.
+   */
+  readonly workInProgress: boolean;
   /** Every version, in the server's order (oldest first). */
   readonly history: readonly ScopeVersionView[];
 }
@@ -151,6 +153,7 @@ export function parseScope(current: unknown, history: unknown, workOrderId: stri
       canStart: usableVersion && own(current, 'can_start_work') === true,
       current: currentView,
       proposedId,
+      workInProgress: own(current, 'work_order_state') === 'IN_PROGRESS',
       history: Object.freeze(versions),
     }),
   };
@@ -259,6 +262,17 @@ export type ConfirmSettled =
   | { readonly kind: 'confirm_not_delivered' }
   /** No answer could be had: it may or may not have been confirmed, the key is kept. */
   | { readonly kind: 'confirm_unconfirmed' }
+  /**
+   * Review m1: the request pipeline refused it before any route ran (`API_ACTOR_NOT_REGISTERED`
+   * is thrown after authentication and before the operation claim and the handler): nothing was
+   * saved, the key is resolved. No reason is claimed.
+   */
+  | { readonly kind: 'confirm_refused' }
+  /**
+   * Review m1: an answer this table does not know (for example `IDENTITY_ACCOUNT_RESTRICTED`, which
+   * no scope route lists). Not proved to be before any write, so it is treated as unknown: the key
+   * is KEPT and the screen says it may or may not have been confirmed, with the support reference.
+   */
   | { readonly kind: 'confirm_failed'; readonly state: string; readonly reference: string };
 
 /** What the screen shows once the server has answered a start of work. */
@@ -271,6 +285,9 @@ export type StartSettled =
   | { readonly kind: 'start_key_reused' }
   | { readonly kind: 'start_not_delivered' }
   | { readonly kind: 'start_unconfirmed' }
+  /** Review m1: refused by the pipeline before any route ran; nothing changed, the key is resolved. */
+  | { readonly kind: 'start_refused' }
+  /** Review m1: an answer this table does not know: unknown, the key is kept. */
   | { readonly kind: 'start_failed'; readonly state: string; readonly reference: string };
 
 /** The request field a person can act on, in plain words; any other name is not shown. */
@@ -291,8 +308,19 @@ const UNKNOWN: ReadonlySet<string> = new Set([
   'unexpected',
   'aborted',
 ]);
-/** The server answered that it did not take the request (nothing was written). */
-const NOT_TAKEN: ReadonlySet<string> = new Set(['unavailable', 'rate_limited', 'session_expired']);
+/**
+ * The server answered that it did not take the request (nothing was written). Review m1:
+ * `provider_unavailable` (`AUTH_PROVIDER_UNAVAILABLE`, 503) is thrown by the authentication step,
+ * before the actor, the operation claim and the handler (`apps/api/src/http/pipeline.ts`).
+ */
+const NOT_TAKEN: ReadonlySet<string> = new Set([
+  'unavailable',
+  'rate_limited',
+  'session_expired',
+  'provider_unavailable',
+]);
+/** Review m1: refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`). */
+const REFUSED_BEFORE_ROUTE: ReadonlySet<string> = new Set(['not_registered']);
 
 const preconditionOf = (failure: ApiFailure): unknown =>
   failure.kind === 'api' && Object.hasOwn(failure.details, 'precondition')
@@ -317,6 +345,7 @@ export function settleConfirm(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (state === 'conflict') return { kind: 'confirm_conflict' };
   if (state === 'validation') return { kind: 'confirm_invalid', fields: namedFields(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'confirm_not_delivered' };
+  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'confirm_refused' };
   return { kind: 'confirm_failed', state, reference: failure.correlationId };
 }
 
@@ -334,17 +363,23 @@ export function settleStart(outcome: CommandOutcome<WorkOrderCommandResponse>): 
   if (state === 'conflict') return { kind: 'start_changed' };
   if (state === 'validation') return { kind: 'start_invalid' };
   if (NOT_TAKEN.has(state)) return { kind: 'start_not_delivered' };
+  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'start_refused' };
   return { kind: 'start_failed', state, reference: failure.correlationId };
 }
 
 export type ScopeSettled = ConfirmSettled | StartSettled;
 
-/** Only a definitive answer resolves the intent; "no answer" and "not taken" keep the key for another try. */
+/**
+ * Only a definitive answer resolves the intent; "no answer", "not taken" and an answer this table
+ * does not know (review m1) keep the key for another try.
+ */
 export const resolvesScope = (settled: ScopeSettled): boolean =>
   settled.kind !== 'confirm_unconfirmed' &&
   settled.kind !== 'confirm_not_delivered' &&
+  settled.kind !== 'confirm_failed' &&
   settled.kind !== 'start_unconfirmed' &&
-  settled.kind !== 'start_not_delivered';
+  settled.kind !== 'start_not_delivered' &&
+  settled.kind !== 'start_failed';
 
 /** A definitive refusal of a confirmation: nothing was saved and the words are kept for the person. */
 export const isConfirmRefusal = (settled: ScopeSettled): boolean =>

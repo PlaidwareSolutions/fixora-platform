@@ -108,9 +108,22 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
         canStart: true,
         current: { id: V1, number: 1, text: 'Scope 1', recordedAt: '2030-01-05T15:00:00Z' },
         proposedId: null,
+        workInProgress: false,
         history: [{ id: V1, number: 1, text: 'Scope 1', recordedAt: '2030-01-05T15:00:00Z' }],
       },
     });
+  });
+
+  it('review m5: the work-in-progress word is read exactly, for display only', () => {
+    for (const [word, expected] of [
+      ['IN_PROGRESS', true],
+      ['in_progress', false],
+      ['ARRIVED', false],
+      [undefined, false],
+    ] as const) {
+      const answer = parseScope(current({ work_order_state: word }), history(), WORK_ORDER);
+      expect(answer.kind === 'scope' && answer.view.workInProgress, String(word)).toBe(expected);
+    }
   });
 
   it('only the exact boolean true (with a usable version) offers a command', () => {
@@ -175,6 +188,25 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
     }
   });
 
+  it('review m2: a version the server holds is never refused for its length in UTF-16 units or its format characters', () => {
+    const emoji = '\u{1F527}';
+    for (const words of [emoji.repeat(4000), '\u200b']) {
+      const answer = parseScope(
+        current({ current: version(V1, 1, { work_description: words }) }),
+        history([version(V1, 1, { work_description: words })]),
+        WORK_ORDER,
+      );
+      expect(answer.kind, JSON.stringify(words.slice(0, 4))).toBe('scope');
+    }
+    expect(
+      parseScope(
+        current(),
+        history([version(V1, 1, { work_description: emoji.repeat(4001) })]),
+        WORK_ORDER,
+      ),
+    ).toEqual({ kind: 'unreadable' });
+  });
+
   it('scope words keep their line breaks and lose control and format characters', () => {
     expect(scopeText('Clear the line.\nReplace the trap.')).toBe(
       'Clear the line.\nReplace the trap.',
@@ -182,6 +214,7 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
     expect(scopeText('Clear‮ the line​')).toBe('Clear the line');
     expect(scopeText('   ')).toBeUndefined();
     expect(scopeText('x'.repeat(MAX_WORK_DESCRIPTION + 1))).toBeUndefined();
+    expect(scopeText('\u{1F527}'.repeat(MAX_WORK_DESCRIPTION))).toBeDefined();
   });
 
   it('the text limit EQUALS the request bound of the published contract, so it cannot drift', () => {
@@ -274,6 +307,10 @@ describe('the confirm settle table (plan section 3)', () => {
     ['offline', 'X', {}, 'confirm_unconfirmed'],
     ['in_progress', 'IDEMPOTENCY_REQUEST_IN_PROGRESS', {}, 'confirm_unconfirmed'],
     ['unexpected', 'X', {}, 'confirm_unconfirmed'],
+    // review m1: refused by the pipeline before any route ran (verified in apps/api pipeline.ts)
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', {}, 'confirm_refused'],
+    ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', {}, 'confirm_not_delivered'],
+    // an answer no scope route lists: not proved before a write, so unknown (the key kept)
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', {}, 'confirm_failed'],
   ])('%s %s %j -> %s', (state, code, details, kind) => {
     expect(settleConfirm(answerOf(state, code, details)).kind).toBe(kind);
@@ -297,9 +334,22 @@ describe('the confirm settle table (plan section 3)', () => {
     for (const kind of ['confirm_unconfirmed', 'confirm_not_delivered'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(false);
     }
-    for (const kind of ['confirmed', 'confirm_conflict', 'confirm_not_here'] as const) {
+    for (const kind of [
+      'confirmed',
+      'confirm_conflict',
+      'confirm_not_here',
+      'confirm_refused',
+    ] as const) {
       expect(resolvesScope({ kind }), kind).toBe(true);
     }
+    // review m1: an answer the table does not know keeps the key (not proved to be before a write)
+    expect(
+      resolvesScope({ kind: 'confirm_failed', state: 'account_restricted', reference: 'r' }),
+    ).toBe(false);
+    expect(
+      resolvesScope({ kind: 'start_failed', state: 'account_restricted', reference: 'r' }),
+    ).toBe(false);
+    expect(resolvesScope({ kind: 'start_refused' })).toBe(true);
     expect(isConfirmRefusal({ kind: 'confirm_conflict' })).toBe(true);
     expect(isConfirmRefusal({ kind: 'confirmed' })).toBe(false);
     expect(isConfirmRefusal({ kind: 'confirm_unconfirmed' })).toBe(false);
@@ -317,6 +367,8 @@ describe('the start settle table', () => {
     ['unavailable', 'SERVICE_PORT_UNAVAILABLE', 'start_not_delivered'],
     ['unavailable', 'DATABASE_COMMIT_UNKNOWN', 'start_unconfirmed'],
     ['timeout', 'API_REQUEST_TIMEOUT', 'start_unconfirmed'],
+    ['not_registered', 'API_ACTOR_NOT_REGISTERED', 'start_refused'],
+    ['provider_unavailable', 'AUTH_PROVIDER_UNAVAILABLE', 'start_not_delivered'],
     ['account_restricted', 'IDENTITY_ACCOUNT_RESTRICTED', 'start_failed'],
   ])('%s %s -> %s', (state, code, kind) => {
     expect(settleStart(answerOf(state, code)).kind).toBe(kind);

@@ -258,9 +258,15 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     expect((await serverWorkOrder(job)).state).toBe('IN_PROGRESS');
     expect((await serverScope(job)).can_start_work).toBe(false);
     await expect(page.getByTestId('start-work')).toHaveCount(0);
-    await expect(page.getByTestId('start-closed')).toHaveText(
-      'Fixora does not offer the start of work on this job right now.',
+    // review m5: the server's own word, shown as such, also after a reload
+    await expect(page.getByTestId('start-done')).toHaveText(
+      'Fixora holds the work on this job as in progress.',
     );
+    await page.reload();
+    await expect(page.getByTestId('start-done')).toHaveText(
+      'Fixora holds the work on this job as in progress.',
+    );
+    await expect(page.getByTestId('start-closed')).toHaveCount(0);
     await checkAccessibility();
   });
 
@@ -339,6 +345,24 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     await expect(page.getByTestId('start-closed')).toHaveText(
       'Fixora does not offer the start of work on this job right now.',
     );
+    await expect(page.getByTestId('scope-schedule-link')).toHaveAttribute('href', '/schedule');
+    await expect(page.getByTestId('start-done')).toHaveCount(0);
+  });
+
+  test('review m5: a job not yet accepted points to the findings screen, where the real server offers the accept', async ({
+    page,
+  }) => {
+    const job = await scheduledJob();
+    await signIn(page, job.technician.token);
+    await page.goto(`/jobs/${job.requestId}/scope`);
+    expect(await serverScope(job)).toMatchObject({ can_confirm_scope: false, current: null });
+    await expect(page.getByTestId('scope-closed')).toContainText(
+      'Accepting the job and recording your findings are on the findings screen.',
+    );
+    await expect(page.getByTestId('scope-form')).toHaveCount(0);
+    await page.getByTestId('scope-findings-link').click();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${job.requestId}/findings$`));
+    await expect(page.getByTestId('accept-work-order')).toBeVisible();
   });
 
   test('another technician sees no work order of the job and is refused by the server', async ({

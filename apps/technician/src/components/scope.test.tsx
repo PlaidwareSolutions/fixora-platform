@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ScopeView } from '../lib/scope';
 import type { ScopeIntent } from '../lib/scope-intents';
+import type { TextProblem } from '../lib/text-bound';
 import {
   type Draft,
   type Outcome,
@@ -44,6 +45,7 @@ const view = (over: Partial<ScopeView> = {}): ScopeView => ({
   canStart: false,
   current: null,
   proposedId: null,
+  workInProgress: false,
   history: [],
   ...over,
 });
@@ -53,7 +55,7 @@ const render = (
   screen: Screen,
   draft: Draft = EMPTY,
   outcome?: Outcome,
-  problem = false,
+  problem?: TextProblem,
   refreshing = false,
 ) =>
   renderToStaticMarkup(
@@ -87,7 +89,8 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     expect(html).toContain('data-testid="scope-none"');
     expect(html).toContain('data-testid="scope-form"');
     expect(html).toContain('data-testid="confirm-scope"');
-    expect(html).toContain(`maxLength="4000"`);
+    expect(html).toContain('Up to 4000 characters.');
+    expect(html).not.toContain('maxLength');
     expect(html).not.toContain('data-testid="start-work"');
     expect(html).toContain(
       'Work cannot be started yet: Fixora has no confirmed scope for this job.',
@@ -100,7 +103,7 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     expect(html).not.toContain('data-testid="scope-form"');
     expect(html).toContain('data-testid="scope-closed"');
     expect(html).toContain('The scope cannot be confirmed from this screen right now.');
-    expect(html).not.toMatch(/review|accept|arriv|progress/i);
+    expect(html).not.toMatch(/TECH_REVIEW|ARRIVED|IN_PROGRESS|CREATED|accepted|arriv/i);
   });
 
   it('a confirmed scope and can_start_work: the immutable version, the history, the start; no form', () => {
@@ -120,6 +123,35 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     expect(html).toContain('Fixora does not offer the start of work on this job right now.');
   });
 
+  it('review m5: work in progress (the server word, display only) says so; before it, the visit points to the schedule', () => {
+    const done = render(
+      ready({
+        canConfirm: false,
+        canStart: false,
+        current: v1,
+        workInProgress: true,
+        history: [v1],
+      }),
+    );
+    expect(done).toContain('data-testid="start-done"');
+    expect(done).toContain('Fixora holds the work on this job as in progress.');
+    expect(done).not.toContain('data-testid="start-closed"');
+    const waiting = render(
+      ready({ canConfirm: false, canStart: false, current: v1, history: [v1] }),
+    );
+    expect(waiting).toContain('data-testid="scope-schedule-link"');
+    // the display word never offers a control: can_start_work alone does
+    const offered = render(
+      ready({ canConfirm: false, canStart: true, current: v1, workInProgress: true }),
+    );
+    expect(offered).toContain('data-testid="start-work"');
+    const closed = render(ready({ canConfirm: false }));
+    expect(closed).toContain(
+      'Accepting the job and recording your findings are on the findings screen.',
+    );
+    expect(closed).toContain('data-testid="scope-findings-link"');
+  });
+
   it('a pending change is shown from the server link; the proposed version is marked, never decided here', () => {
     const html = render(
       ready({ canConfirm: false, current: v1, proposedId: V2, history: [v1, v2] }),
@@ -129,10 +161,18 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
   });
 
   it('an empty confirmation is marked aria-invalid with its problem described', () => {
-    const html = render(ready(), EMPTY, undefined, true);
+    const html = render(ready(), EMPTY, undefined, 'empty');
     expect(html).toContain('aria-invalid="true"');
     expect(html).toContain('aria-describedby="scope-input-help scope-problem"');
     expect(html).toContain('Write the scope of work before confirming.');
+  });
+
+  it('review m2: a scope over the bound by the server count is described on the field', () => {
+    const html = render(ready(), EMPTY, undefined, 'too_long');
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain(
+      'The scope is longer than 4000 characters. Shorten it before confirming.',
+    );
   });
 
   it('OD-W5-04: no money word is ever rendered', () => {
@@ -222,6 +262,34 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(start).not.toContain('data-testid="start-work"');
   });
 
+  it('review m1: an answer this app could not read is "may or may not" with the key kept and the support reference; a pipeline refusal says nothing was saved', () => {
+    const unread = render(ready(), EMPTY, {
+      kind: 'pending',
+      intent: intent('confirm'),
+      reference: 'ref-9',
+    });
+    expect(unread).toContain('may or may not have been confirmed');
+    expect(unread).toContain('ref-9');
+    expect(unread).toContain('data-testid="scope-check"');
+    expect(unread).not.toContain('could not be sent');
+    expect(unread).not.toContain('does not know whether');
+    const refused = render(
+      ready(),
+      { text: 'Words' },
+      {
+        kind: 'settled',
+        settled: { kind: 'confirm_refused' },
+      },
+    );
+    expect(refused).toContain('Fixora did not take this confirmation');
+    expect(refused).toContain('Nothing was saved.');
+    const start = render(ready({ canStart: true, current: v1 }), EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'start_refused' },
+    });
+    expect(start).toContain('This request changed nothing.');
+  });
+
   it('offline: nothing was sent and nothing was kept to send later; the words stay in the form', () => {
     const html = render(
       ready(),
@@ -239,7 +307,7 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
   it('while sending or reading again, no control is offered', () => {
     for (const html of [
       render(ready({ canStart: true, current: v1 }), EMPTY, { kind: 'sending', action: 'start' }),
-      render(ready({ canStart: true, current: v1 }), EMPTY, undefined, false, true),
+      render(ready({ canStart: true, current: v1 }), EMPTY, undefined, undefined, true),
     ]) {
       expect(html).not.toContain('data-testid="scope-form"');
       expect(html).not.toContain('data-testid="start-work"');

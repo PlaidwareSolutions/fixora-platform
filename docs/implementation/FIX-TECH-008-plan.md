@@ -89,7 +89,7 @@ None blocking; nothing is invented.
 
 | ID | Hand-off | To |
 | --- | --- | --- |
-| H-1 | Price entry: this screen sends no price and its confirmation flag is computed for a confirmation without one, so it is false once any version is priced; a price screen needs its own server statement computed by `ConfirmScope`'s own steps (as `scopeCommandOptions`), never a client rule. Written into `docs/requirements/wave-6/FIX-TECH-013.md` as a dated note (the requirement FIX-SVC-006 named; which requirement builds price entry stays the lead's call) | FIX-TECH-013 / the lead |
+| H-1 | Price entry: this screen sends no price and its confirmation flag is computed for a confirmation without one, so it is false once any version is priced; a price screen needs its own server statement computed by `ConfirmScope`'s own steps (as `scopeCommandOptions`), never a client rule. **Corrected in review (m3):** no Wave 6 requirement builds technician price entry (FIX-TECH-013 is the earnings screen), so the content is held by gap G-TECH-008-1 in `docs/execution/wave-6/founder-decisions-needed.md` (with FIX-SVC-006's items, which also need a home) for the lead or owner to assign; `FIX-TECH-013.md` keeps a one-paragraph pointer only | the lead / owner (G-TECH-008-1) |
 | H-2 | Scope change (`/jobs/:id/scope-change`) can reuse `scope-intents.ts` (add an action) and the conflict view; it needs its own server statement of what `RequestScopeChange` accepts (the D-3 pattern; `can_start_work` and `can_confirm_scope` say nothing about it) | FIX-TECH-009 |
 | H-3 | FIX-TECH-016 (offline queue) must keep scope confirmation and the start of work out of the queue (specification section 11; D-7) | FIX-TECH-016 |
 | H-4 | FIX-VS-005 can drive the screen with the test ids of `tech-008-scope.spec.ts`: `findings-scope-link`, `scope-input`, `confirm-scope`, `scope-result`, `scope-current-number`, `scope-version-text`, `start-work`, `start-closed`, `scope-conflict` | FIX-VS-005 |
@@ -149,3 +149,44 @@ B1, B2 and C6 were broken in one technician build (different code paths): 8 of 1
 ### 7.3 Not run
 
 The repository-wide `pnpm test:integration` and `pnpm test:e2e` (by instruction); the chromium and pwa projects (no homeowner file changed; the technician project ran with `--no-deps`); `platform/database` integration and `db:validate` (no migration); the other apps/api integration suites (the shared harness is unchanged); anything deployed; no push, no pull request. Redis database 12 was named for the integration runs (the suites run here use none of it); 13 was not needed. `apps/api/dist/e2e` was rebuilt by hand (`tsc -p tsconfig.e2e.json`) and the technician app rebuilt after each browser break.
+
+## 8. Review record (tier STANDARD, with a HIGH look at the server fields; one independent reviewer, 2026-11-25)
+
+Draft PR #429 at `9bb0aa36`. Verdict: no Blocker, no Major, five Minors and one optional note; all fixed on the branch. The server code was not changed in this round (only two field descriptions of the contract).
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| m1 | A refused start or confirmation was worded as unknown ("This app does not know whether anything changed", "Your scope could not be sent") although `resolvesScope` resolved the key | Verified on the server first: `AUTH_PROVIDER_UNAVAILABLE` is thrown by the authentication step and `API_ACTOR_NOT_REGISTERED` after the actor lookup, both in `apps/api/src/http/pipeline.ts` before `runRoute` (so before the operation claim and the handler, hence before any write). Now: `provider_unavailable` is "not taken" (`*_not_delivered`: not saved, the key kept for "Try again"); `not_registered` is its own refusal (`confirm_refused` / `start_refused`: "Fixora did not take this confirmation" / "this request"; "Nothing was saved" / "This request changed nothing"; no reason claimed; the key resolved; the words kept). `account_restricted` (`IDENTITY_ACCOUNT_RESTRICTED`) is not listed by either scope route and was not proved to be before a write, so it and any other answer the table does not know stay `*_failed` **with the key kept** and the unknown wording ("may or may not", "Check with Fixora", the support reference on the pending view). Section 3 reads accordingly |
+| m2 | The client counted the text bound in UTF-16 units and rejected format characters; the server counts code points and stores format characters | New `lib/text-bound.ts`: `serverHeldText` accepts every text the server's `isText` could accept (a non-whitespace character, 1 to `max` code points) and only strips control and format characters for display (a text of format characters alone is shown empty, never refused); `findingText` and `scopeText` use it (the findings read had the same defect). The forms no longer use `maxLength` (it counts code units); both the scope confirmation and the finding save check `textProblem` (empty, or over `max` code points) before anything is stored or sent, with its own described problem (`aria-invalid`) "longer than 4000 characters". D-12's `maxLength` is superseded by this check; the contract-equality unit tests of both bounds stand |
+| m3 | The FIX-TECH-013 hand-off misdirected (earnings screen) | The added checkboxes removed from `FIX-TECH-013.md` (one pointer paragraph left; FIX-SVC-006's items untouched); lead gap G-TECH-008-1 added to the Wave 6 register (no Wave 6 requirement builds technician price entry; OD-W6-03's hold at on-site confirmation depends on it; the FIX-SVC-006 and FIX-TECH-008 content held there; for the lead or owner to assign). The OD-SVC-006-02 fact no longer names FIX-TECH-013 |
+| m4 | The specification amendment did not say why nothing is pre-filled, nor how section 4's "customer confirmation" reads | Two sentences added: the Diagnosis preliminary scope is never served to a technician (FIX-TECH-006 ruling D5; `lib/brief.ts` refuses a brief holding one); OD-W5-03's recorded decision quoted verbatim ("Every change to a confirmed scope requires the homeowner's approval; technician confirmation is always required before work; nothing is auto-approved."), with the note that it names no homeowner approval of the first confirmed scope (FIX-SVC-006 D-6 records the same). The decision text says "every change to a confirmed scope", not "only changes"; the amendment says what it does say |
+| m5 | Two dead-end sentences (not accepted; after work started) | Not accepted: "Accepting the job and recording your findings are on the findings screen." beside the existing link to the findings (proved unmocked: the link reaches the real accept). After the start: the read's EXISTING field `work_order_state` is read once, compared with exactly `'IN_PROGRESS'`, into the display-only `workInProgress` ("Fixora holds the work on this job as in progress"), never a condition of a control (pinned by a source scan: one use in the screen, none in a handler; `can_start_work` alone offers the start). This deliberately narrows D-3's "no state word is read" for one display line. No contract field was added. A confirmed scope without the start allowed and not in progress also links to the schedule ("The visit is on your schedule") |
+| n2 | Field descriptions | "for a valid body at work_order_version" added to the `can_confirm_scope` and `can_start_work` descriptions (the version field's description already names the comparison); `contracts/generated/api/openapi.json` regenerated (the client types carry no field descriptions and are unchanged) |
+
+### 8.1 Break-by-hand of the review (each reverted to the committed tree)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | `provider_unavailable` not "not taken" | unit settle rows `provider_unavailable ... -> confirm_not_delivered` and `-> start_not_delivered` |
+| R2 | an unknown answer (`confirm_failed`) resolves the key | unit "only a definitive answer resolves the key ..." |
+| R3 | `not_registered` not its own refusal | unit settle row `not_registered ... -> confirm_refused` |
+| R4 | the pending view drops the support reference | component "review m1: an answer this app could not read ..." |
+| R5 | the bound counted in UTF-16 units | unit `text-bound.test.ts` (3), `scope.test.ts` (2), `findings.test.ts` (1) |
+| R6 | a text of format characters alone refused | unit `text-bound` "a server-held text is accepted ...", the scope and findings m2 read tests |
+| R7 | the scope form checks only emptiness | source scan "review m2: both forms check the text by the server count before any send ..." |
+| R8 | `maxLength` back on the finding text area | component "FIX-TECH-008 review m2: a finding over the bound ..."; the same source scan |
+| R9 | the in-progress word offers the start | source scan "restates no rule of the server ..." (the display narrowing); component "review m5: work in progress ..." |
+| R10 | the in-progress word read loosely | unit "reads the version ...", "review m5: the work-in-progress word is read exactly ..." |
+| R11 | the "Fixora decides" dead end back | component "review m5: work in progress ... findings screen" |
+
+### 8.2 Evidence of the review round
+
+| Suite | Result |
+| --- | --- |
+| lint, format:check, typecheck, test:architecture, contracts:validate (221 operations, generated artefacts current), test:contract, events:validate, bundles:check, check-planning-docs (154 files), workspace:test (1446 passed, 0 failed) | all exit 0 |
+| Technician app unit | 41 files, 700 passed, 1 todo (new `text-bound.test.ts`; extended `scope`, `findings`, `scope.test.tsx`, `findings.test.tsx`, `source-scan`) |
+| Browser: `tech-008-scope.spec.ts` (5, unmocked; new: a job not yet accepted points to the findings screen, where the real accept is offered; the in-progress line after the start, also after a reload; the schedule link before the arrival) and `tech-008-scope-states.spec.ts` (9, mocked, contract-guarded), three consecutive runs | 42 passed |
+| Browser, `tech-007` and `tech-008` specs together (the findings form changed) | 39 passed |
+| Browser, whole technician project (`--no-deps`) | 170 passed, 0 failed (169 before this round; one unmocked test added) |
+
+Not run in this round: the Service Execution and API suites (no server code changed; only two contract descriptions, checked by contracts:validate and test:contract), the chromium and pwa projects, anything deployed.

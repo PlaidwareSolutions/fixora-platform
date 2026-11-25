@@ -22897,10 +22897,10 @@ components:
           type: integer
           minimum: 1
         can_confirm_scope:
-          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
           type: boolean
         can_start_work:
-          description: "True only for the work order's technician while StartWork would be accepted now, by the command's own step; the command's answer stays final."
+          description: "True only for the work order's technician while StartWork would be accepted now for a valid body at work_order_version, by the command's own step; the command's answer stays final."
           type: boolean
     ScopeHistoryResponse:
       description: 'Every scope version and change of a work order, oldest first, and which version is current.'
