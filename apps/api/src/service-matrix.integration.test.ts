@@ -1369,10 +1369,11 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
         service_request_id: r.requestId,
         scope_change_id: r.changeId,
         choice: 'RESUME',
-        chosen_at: expect.any(String),
+        chosen_at: found?.chosen_at,
         work_order_version: workOrderOf(chose).version,
         liveness: 'AWAITING_PERSON',
       });
+      expect(Number.isNaN(Date.parse(String(found?.chosen_at)))).toBe(false);
       const confirmed = await post(
         'confirmRejectionPath',
         `/manage/work-orders/${String(found?.work_order_id)}/rejection-path/confirm`,
