@@ -78,11 +78,21 @@ describe('the Service Execution composition', () => {
               { technicianId: ID(2), contractorId: ID(3), status: 'SUSPENDED' } as never,
             ])
           : Promise.reject(new Error('supply down')),
+      technicianAffiliation: (technicianId) =>
+        technicianId === ID(2)
+          ? Promise.resolve({ contractorId: ID(3), userId: ID(1) })
+          : technicianId === ID(4)
+            ? Promise.resolve(null)
+            : Promise.reject(new Error('supply down')),
     });
     expect(await port.techniciansOfUser(ID(1))).toEqual([
       { technicianId: ID(2), contractorId: ID(3), status: 'SUSPENDED' },
     ]);
     await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
+    // FIX-SVC-005 review M1: the owner of a row (any status), null when unknown, a failure propagates
+    expect(await port.ownerOfTechnician(ID(2))).toEqual({ userId: ID(1) });
+    expect(await port.ownerOfTechnician(ID(4))).toBeNull();
+    await expect(port.ownerOfTechnician(ID(9))).rejects.toThrow('supply down');
   });
 
   test('FIX-SVC-004 D-4: the composed application writes its transitions through the outbox, and refuses to compose without one', () => {

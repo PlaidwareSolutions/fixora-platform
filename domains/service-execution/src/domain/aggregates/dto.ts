@@ -255,6 +255,31 @@ export interface WorkOrderListDto {
   readonly work_orders: readonly WorkOrderDto[];
 }
 
+/**
+ * FIX-SVC-005 F-4 (OD-W5-06 option A): the pending scope changes a person works through, oldest
+ * first. Ids, states, versions and instants only: no work text (the person reads the request and
+ * reaches the homeowner, OD-W5-07 option B). `truncated` says more are waiting past the bound.
+ */
+export interface PendingScopeChangeListDto {
+  readonly pending: readonly {
+    readonly work_order: WorkOrderDto;
+    readonly scope_change: ScopeChangeDto;
+    /**
+     * Review m4: whether the homeowner can decide it today. `AWAITING_HOMEOWNER`: the assignment is
+     * live and the creator is not the technician; `FROZEN_ASSIGNMENT_ENDED`: Fulfillment ended the
+     * assignment (nobody can decide it, FIX-SVC-002 review M1); `FROZEN_CREATOR_IS_TECHNICIAN`: the
+     * creator is the work order's technician (OD-SVC-005-01, refused); `UNKNOWN`: a fact could not
+     * be read now (never guessed).
+     */
+    readonly liveness: PendingLiveness;
+  }[];
+  /** Review m4: the id to pass as `after` for the next page; `null` on the last page. */
+  readonly next_after: string | null;
+}
+
+export type PendingLiveness =
+  'AWAITING_HOMEOWNER' | 'FROZEN_ASSIGNMENT_ENDED' | 'FROZEN_CREATOR_IS_TECHNICIAN' | 'UNKNOWN';
+
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {
   readonly id: string;
