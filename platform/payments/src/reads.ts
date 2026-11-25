@@ -160,7 +160,9 @@ export async function joinAsk(
   if (!isFixoraInitiatedSubject(subject)) return { ask: { kind: 'NONE' }, row: null };
   const operation = FIXORA_INITIATED_SUBJECT_OPERATION[subject];
   let row: CallRow | null = null;
+  let joinedBy: 'OPERATION_ID' | 'REFERENCE' = 'REFERENCE';
   if (operationId !== null) {
+    joinedBy = 'OPERATION_ID';
     const found = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
     row =
       found?.provider === provider &&
@@ -179,7 +181,10 @@ export async function joinAsk(
   if (row === null) return { ask: { kind: 'HELD' }, row: null };
   const asked = (await amountsOf(tx, row.operation_id)).asked;
   if (asked === null) return { ask: { kind: 'HELD' }, row: null };
-  return { ask: { kind: 'RECORDED', operationId: row.operation_id, amount: asked }, row };
+  return {
+    ask: { kind: 'RECORDED', operationId: row.operation_id, amount: asked, joinedBy },
+    row,
+  };
 }
 
 /** The echoed operation id a held webhook fact carried (kept beside it, not in its public shape). */
@@ -220,7 +225,7 @@ export async function rejoinPaymentFact(
     occurredAt: fact.occurredAt,
     origin: fact.origin,
     // third review Maj1: recomputed from the row it now joins, never copied from the held fact
-    needsConfirmation: needsConfirmationFor(joined.row),
+    needsConfirmation: needsConfirmationFor(joined.row, joined.ask.joinedBy === 'OPERATION_ID'),
   });
 }
 

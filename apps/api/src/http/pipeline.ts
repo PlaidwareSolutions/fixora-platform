@@ -164,6 +164,12 @@ export interface RequestListener {
   (request: IncomingMessage, response: ServerResponse): void;
   /** Ends every open status stream (FIX-API-006 D6), so a shutdown converges without waiting for them. */
   closeStreams(): void;
+  /**
+   * FIX-COM-006 final check m5: waits, at most `graceMs`, for the webhook after-commit steps still
+   * running, so a graceful shutdown does not close the database under them. What the bound cuts off
+   * is redone by the owner's sweep (ADR-0019 PC-7).
+   */
+  drainAfterCommit(graceMs: number): Promise<void>;
 }
 
 /**
@@ -397,6 +403,8 @@ function rateLimitUnavailable(cause: unknown): AppError {
  * itself never throws and never rejects.
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
+  // FIX-COM-006 final check m5: webhook after-commit steps still running, for the shutdown drain
+  const afterCommitInFlight = new Set<Promise<void>>();
   const { router, logger, provider, settings } = deps;
   const { database, actorResolver, accountVerifier } = deps;
   const wallClock = deps.wallClock ?? ((): Date => new Date());
@@ -831,7 +839,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // FIX-COM-006 third review Maj3: the hooks follow the COMMIT, not the answer, so a request
         // deadline that fires while the receipt is still committing never drops them; a rollback or a
         // duplicate runs none. A failure is logged and changes nothing (the owner's sweep redoes it).
-        void receiving.then(
+        const pending = receiving.then(
           async (received) => {
             if (received.outcome !== 'applied') return;
             for (const hook of webhookHooks) {
@@ -849,6 +857,8 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           },
           () => undefined,
         );
+        afterCommitInFlight.add(pending);
+        void pending.finally(() => afterCommitInFlight.delete(pending));
         const outcome = await underDeadline(receiving, controller.signal);
         // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
         // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
@@ -991,6 +1001,17 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
   return Object.assign(listener, {
     closeStreams(): void {
       streams.endAll('shutdown');
+    },
+    async drainAfterCommit(graceMs: number): Promise<void> {
+      if (afterCommitInFlight.size === 0) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...afterCommitInFlight]),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.max(0, graceMs));
+        }),
+      ]);
+      clearTimeout(timer);
     },
   });
 }

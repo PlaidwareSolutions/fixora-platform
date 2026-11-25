@@ -645,6 +645,8 @@ export function openDispute(
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE', {
       confirmer: input.confirmer,
       payment,
+      // a dispute is the provider's own initiative: there is no ask to name
+      askedUnder: undefined,
     });
     const reported = reportedAmount(fact);
     if (
@@ -700,6 +702,8 @@ export function resolveDispute(
     requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE', {
       confirmer: input.confirmer,
       payment,
+      // a dispute is the provider's own initiative: there is no ask to name
+      askedUnder: undefined,
     });
     const dispute = input.disputes.find((d) => d.id === input.disputeId);
     if (dispute?.status === 'RESOLVED') return ALREADY_APPLIED;

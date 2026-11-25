@@ -29,7 +29,7 @@ export interface CallRow {
   readonly failure_code: ProviderFailureCode | null;
   readonly provider_reference: string | null;
   readonly provider_occurred_at: Date | null;
-  readonly settled_by: 'ANSWER' | 'READ' | 'EVENT' | null;
+  readonly settled_by: 'ANSWER' | 'READ' | 'EVENT' | 'EARLY_EVENT' | null;
   readonly settled_event_source: string | null;
   readonly settled_event_id: string | null;
   readonly lease_lapsed: boolean;
@@ -231,13 +231,22 @@ export async function resultOf(
 }
 
 /**
- * Third review Maj1: whether a fact joined to `row` needs a person's confirmation (ADR-0019 PC-5a,
- * placeholder B): while the call is still open (its answer was lost), and whenever it was settled
- * other than by its own answer (by a read or a webhook). Recomputed from the row each time, never
- * copied from an earlier fact.
+ * Whether a fact joined to `row` needs a person's confirmation (ADR-0019 PC-5a, placeholder B; third
+ * review Maj1, final check). Recomputed from the row each time, never copied from an earlier fact:
+ *
+ * - the call's answer was lost (`UNKNOWN`): yes;
+ * - the call is in flight and the fact names its operation id: no, the provider's news simply beat
+ *   its own answer (the ordinary flow); the call record is settled from it (`EARLY_EVENT`);
+ * - the call is in flight past its lease and the fact was matched by reference only: yes, as lost;
+ * - the call was settled by a read or by a webhook after its answer was lost (`READ`, `EVENT`): yes;
+ * - the call was settled by its own answer or by an early webhook (`ANSWER`, `EARLY_EVENT`): no.
  */
-export const needsConfirmationFor = (row: CallRow | null): boolean =>
-  row !== null && (isOpen(row) || row.settled_by === 'READ' || row.settled_by === 'EVENT');
+export function needsConfirmationFor(row: CallRow | null, joinedByOperationId = false): boolean {
+  if (row === null) return false;
+  if (row.state === 'UNKNOWN') return true;
+  if (row.state === 'IN_FLIGHT') return !joinedByOperationId && row.lease_lapsed;
+  return row.settled_by === 'READ' || row.settled_by === 'EVENT';
+}
 
 /** True for a row an unknown outcome leaves open to settlement by a bound read or a joined webhook. */
 export const isOpen = (row: CallRow): boolean =>

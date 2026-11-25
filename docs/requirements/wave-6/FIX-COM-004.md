@@ -119,3 +119,6 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 - [ ] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
 - [ ] **Held captures and raises.** A held fact about a capture or a raised authorization whose webhook did not echo Fixora's operation id can never re-join (a reference alone is refused for these subjects); it always becomes a reconciliation item. Expected until criterion 13 (OD-W6-17) is confirmed for the chosen provider.
 
+## Hand-off from FIX-COM-006 (2026-11-25, final check)
+
+- [ ] **The reconciliation sweep before the webhook address (FIX-COM-006 final check m5).** The `ReconcilePayments` sweep (re-settling from recorded provider events, re-joining held facts, resolving unknown calls) is a hard dependency: FIX-COM-006 Part 2 does not switch on `/webhooks/payments/<provider>` until it is DONE, because an after-commit settlement cut off by a crash or a shutdown is redone only by it.

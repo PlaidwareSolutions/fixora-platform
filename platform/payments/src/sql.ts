@@ -51,10 +51,11 @@ export const COMPLETE_CALL_SQL =
   "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
 
 /**
- * The settlement of an unknown outcome (PC-5, PC-7): only a row `UNKNOWN`, or `IN_FLIGHT` past its
- * lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded one; third
- * review minor 7), `$4` the provider's own time, `$5` how (`READ` or
- * `EVENT`), `$6` and `$7` the webhook's source and event id when `EVENT`.
+ * The settlement of an unknown outcome (PC-5, PC-7): a row `UNKNOWN`, or `IN_FLIGHT` past its lease;
+ * with `$8` true (a webhook naming the row's operation id, final check), also an `IN_FLIGHT` row
+ * within its lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded
+ * one; third review minor 7), `$4` the provider's own time, `$5` how (`READ`, `EVENT` or
+ * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event.
  */
 export const SETTLE_OPEN_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()))";
+  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";

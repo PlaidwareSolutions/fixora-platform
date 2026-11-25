@@ -182,7 +182,9 @@ export async function readPaymentWebhook(
     occurredAt: parsed.occurredAt,
     origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },
     // third review Maj1: open, or settled other than by its own answer, needs a person
-    needsConfirmation: joined.ask.kind === 'RECORDED' && needsConfirmationFor(row),
+    needsConfirmation:
+      joined.ask.kind === 'RECORDED' &&
+      needsConfirmationFor(row, joined.ask.joinedBy === 'OPERATION_ID'),
   });
   if (joined.ask.kind === 'HELD' && parsed.operationId !== null) {
     HELD_OPERATION.set(fact, parsed.operationId);
@@ -223,7 +225,7 @@ export async function settleFromRecordedEvent(
   ) {
     return 'NONE';
   }
-  const { operationId } = fact.ask;
+  const { operationId, joinedBy } = fact.ask;
   const occurredAt = fact.occurredAt;
   return database.transaction(async (tx) => {
     const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
@@ -235,14 +237,20 @@ export async function settleFromRecordedEvent(
     ) {
       return 'NONE';
     }
+    // final check: a webhook naming the call's operation id that needed no person is the ordinary
+    // flow (its news beat the call's own answer): it settles the call even while in flight, as an
+    // early event; the answer arriving afterwards is compared with it (a difference is a conflict).
+    // Otherwise it settles only a call whose answer was lost, and a person confirms (PC-5a).
+    const early = joinedBy === 'OPERATION_ID' && !fact.needsConfirmation;
     const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
       operationId,
       fact.outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED',
       fact.providerReference,
       occurredAt,
-      'EVENT',
+      early ? 'EARLY_EVENT' : 'EVENT',
       origin.source,
       origin.eventId,
+      early,
     ]);
     if (settled.rowCount !== 1) return 'NOT_OPEN';
     if (fact.amount !== null) await recordAmount(tx, operationId, 'ANSWERED', fact.amount);

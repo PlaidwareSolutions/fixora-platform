@@ -437,6 +437,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       kind: 'RECORDED',
       operationId: call.input.operationId,
       amount: USD(400n),
+      joinedBy: 'REFERENCE',
     });
     // the ordinary flow: the answer was not lost, so this is not a correction (PC-5a)
     expect(fact.needsConfirmation).toBe(false);
@@ -815,5 +816,85 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     expect((await db().transaction((tx) => completeWithConflict(tx, dispatched))).conflict).toBe(
       false,
     );
+  });
+
+  /** A claimed capture whose answer is not in yet: the row stays in flight within its lease. */
+  async function inFlightCapture(fake: ScriptedPaymentProvider, amount: bigint) {
+    const call = capture(USD(amount));
+    const claimed = await claimInTx(fake, call);
+    if (claimed.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+    return { call, claim: claimed.claim };
+  }
+  const early = (
+    eventId: string,
+    operationId: string,
+    outcome: 'CONFIRMED' | 'DECLINED',
+    amount: bigint,
+  ) =>
+    receive(
+      eventId,
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome,
+        providerReference: `ch_${eventId}`,
+        amount: outcome === 'CONFIRMED' ? USD(amount) : null,
+        occurredAt: PROVIDER_TIME,
+        operationId,
+      }),
+    );
+
+  test('final check: a webhook during the call, then a timed-out answer: settled by the early event, no person, nothing open', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const { call, claim } = await inFlightCapture(fake, 1_100n);
+    const webhook = await early('evt_fc1', call.input.operationId, 'CONFIRMED', 1_100n);
+    expect(webhook.fact.needsConfirmation).toBe(false);
+    expect(webhook.settled).toBe('SETTLED');
+    const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+    const done = await db().transaction((tx) => completeWithConflict(tx, dispatched));
+    expect(done.conflict).toBe(false);
+    expect(await row(call.input.operationId)).toMatchObject({
+      state: 'SUCCEEDED',
+      settled_by: 'EARLY_EVENT',
+      settled_event_id: 'evt_fc1',
+    });
+    const back = await db().transaction((tx) => readPaymentCall(tx, call.input.operationId));
+    expect(back?.status === 'SUCCEEDED' ? back.fact?.needsConfirmation : undefined).toBe(false);
+  });
+
+  test('final check: a declining webhook during the call, then a succeeded answer, is a conflict', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_fc2_answer', 1_200n));
+    const { call, claim } = await inFlightCapture(fake, 1_200n);
+    expect((await early('evt_fc2', call.input.operationId, 'DECLINED', 1_200n)).settled).toBe(
+      'SETTLED',
+    );
+    const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+    expect((await db().transaction((tx) => completeWithConflict(tx, dispatched))).conflict).toBe(
+      true,
+    );
+  });
+
+  test('final check: a confirming webhook during the call, then the same answer, is no conflict', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_evt_fc3', 1_300n));
+    const { call, claim } = await inFlightCapture(fake, 1_300n);
+    expect((await early('evt_fc3', call.input.operationId, 'CONFIRMED', 1_300n)).settled).toBe(
+      'SETTLED',
+    );
+    const dispatched = await dispatchPaymentCall(fake.providers, claim, CONTEXT);
+    expect((await db().transaction((tx) => completeWithConflict(tx, dispatched))).conflict).toBe(
+      false,
+    );
+  });
+
+  test('final check: a webhook for a call whose answer was already lost still needs a person', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(USD(1_400n));
+    await run(fake, call);
+    const late = await early('evt_fc4', call.input.operationId, 'CONFIRMED', 1_400n);
+    expect(late.fact.needsConfirmation).toBe(true);
+    expect(await row(call.input.operationId)).toMatchObject({ settled_by: 'EVENT' });
   });
 });

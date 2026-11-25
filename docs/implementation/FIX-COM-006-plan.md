@@ -84,7 +84,7 @@
 - **FIX-COM-006 Part 2:** the adapter and verifier; the section with `PAYMENT_PROVIDER_SECRET` and `PAYMENT_WEBHOOK_SECRET`; live keys refused in Development and Staging; the adapter's deadline below the 120 s lease; the webhook operation in the contract; `webhook-receipt-marker` activated with the provider's horizon; the vendor SDK governed by `ARCH_VENDOR_SDK_SINGLE_MODULE`.
 - **FIX-HO-013:** the payment entry is `createPaymentEntry`'s hosted page or fields; no Fixora page reads card data.
 
-## 7. Validation (real numbers, 2026-11-25, after the third review round, on this worktree)
+## 7. Validation (real numbers, 2026-11-25, after the final check, on this worktree)
 
 Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `0063` and `0064`, six more API operations; one conflict in `apps/api/src/routes/index.ts`, both members kept). The migration was therefore validated locally under the uncommitted name `0065_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name; every database step with `0065`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only.
 
@@ -100,11 +100,11 @@ Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `
 | `pnpm run workspace:test` | 1,445 pass, 0 fail |
 | `node scripts/engineering-control/check-planning-docs.mjs` | OK |
 | Whole unit step `pnpm exec turbo run test --concurrency=1` | 81 of 81 tasks |
-| `@fixora/platform-payments` unit / integration | 64 / 24 |
+| `@fixora/platform-payments` unit / integration | 65 / 28 |
 | `@fixora/domain-commerce` unit / integration | 445 / 68 |
 | `@fixora/platform-webhooks`, `@fixora/platform-adapters` unit | 12, 27 |
 | `tests/architecture` library | 257 |
-| `apps/api` `routes/payments-webhook.test.ts` + `http/webhook.test.ts` | 15 |
+| `apps/api` `routes/payments-webhook.test.ts` + `http/webhook.test.ts` | 17 |
 | `apps/api` integration: `payments-webhook` (B1 saturation and the third-review after-commit suite), `webhook`, `bootstrap` | 14 |
 | `apps/worker` `bootstrap.integration.test.ts` | 7 |
 | `platform/database` `migrations-gate.integration.test.ts` | 10 |
@@ -146,6 +146,17 @@ Earlier rounds B1 to B13, P1 to P3, R1 to R15, P4, P5, S1 to S16 (all caught). T
 | T13 | only `@fixora` testing entries refused (minor 6) | `domain-testing-import.test.ts` |
 | T14 | a decline erases a recorded reference (minor 7) | `calls.integration.test.ts` |
 | T15 | `isInsideTransaction` never true (minor 5) | `calls.integration.test.ts` (2 tests) |
+
+Final check round:
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| F1 | a webhook naming the operation id during the call needs a person | `calls.integration.test.ts` (3 tests) |
+| F2 | an in-flight call not settled by the early event | `calls.integration.test.ts` (3 tests) |
+| F3 | the answer after an early event never compared | `calls.integration.test.ts` (2 tests) |
+| F4 | an already-unknown call settled without a person | `calls.integration.test.ts` (3 tests) |
+| F5 | `replayed` always false after a retried completion | `calls.test.ts` |
+| F6 | the shutdown does not drain the after-commit steps | `http/webhook.test.ts` |
 
 ## 10. Completion
 
@@ -226,3 +237,16 @@ Code:
 | minor 7 | A decline could erase a reference | `COALESCE($3, provider_reference)`, with a test |
 | Note | Held captures and raises without an echoed id | Recorded in FIX-COM-004 and ADR-0019 PC-7: they always become reconciliation items |
 | Registry | A `pnpm exec` supply-chain check read registry metadata | Stopped and reported; the coordinator permitted that check for this lane; the `@fixora/money` devDependency kept with a lockfile entry confirmed by `pnpm install --frozen-lockfile` |
+
+### Final check (tier HIGH, 2026-11-25)
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| Major | A webhook during the call left the record to go unknown after Commerce applied it | RULING applied: a verified webhook joined by the operation id while the call is in flight (lease lapsed or not) and agreeing with the ask, or declining, needs no person and settles the record as `EARLY_EVENT` (new value of `settled_by`, in the migration's CHECKs); the call's own answer then misses the compare-and-set and is compared (`conflict` on a difference, including decline then success); an already-`UNKNOWN` call keeps the lost-answer rule (`EVENT`, a person confirms); a reference-only join to an in-flight call is as before. `needsConfirmationFor(row, joinedByOperationId)` states the rule; facts carry `ask.joinedBy`. Four tests |
+| ADR | One sentence in PC-5a "Not a correction" | Added; nothing else changed |
+| m2 | `askedUnder` optional in the type | Required (`askedUnder: unknown`); disputes pass it as `undefined` explicitly |
+| m3 | Where a refund's `askedUnder` comes from | FIX-COM-002 dated acceptance item |
+| m4 | A retried completion's answer | `replayed: true` when the update missed (a retry after a commit that landed, or a row settled meanwhile); documented on the result type; unit test |
+| m5 | Lost hooks on shutdown | `RequestListener.drainAfterCommit(graceMs)`; `ApiServer.close` waits for running steps within the grace; two unit tests; the sweep as a hard dependency before Part 2 switches on the webhook address: dated items in FIX-COM-006.md and FIX-COM-004.md |
+| m1 | Decline then success | Covered by the Major; FIX-COM-002 item: the refused confirmation becomes a reconciliation item |
+| STATEMENT_FAILED | Deterministic, retried | Dropped from the completion's retry set |

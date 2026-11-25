@@ -128,3 +128,8 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 - [ ] `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, `UNRESOLVED`, `NOT_RESOLVABLE` and a `HELD` fact each map to a stable code and, where the provider may have acted, a reconciliation item; nothing is retried blindly.
 - [ ] **Who may confirm (ADR-0019 PC-5a placeholder B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are this requirement's (with FIX-COM-005's matrix). The persisted audit row and transition record store `confirmedByUserId`.
 
+## Hand-off from FIX-COM-006 (2026-11-25, final check)
+
+- [ ] **The ask of a refund.** `askedUnder` for a refund's completion comes from that refund's own `commerce.aggregate_operations` record (the operation id the `RefundPayment` command recorded before calling the provider); the rules do not tie a `refundId` to an operation id themselves.
+- [ ] **A confirmation refused after an applied decline.** When a declining webhook was applied and the provider's own answer then confirms (or the other way round), the call record reports `conflict: true` and the rules refuse the second fact; that refusal becomes a reconciliation item, never a retry.
+

@@ -36,7 +36,16 @@ export type PaymentFactOriginKind = PaymentFactOrigin['kind'];
  * about the provider's own initiative (a dispute) has no ask (`NONE`).
  */
 export type PaymentFactAsk =
-  | { readonly kind: 'RECORDED'; readonly operationId: string; readonly amount: Money }
+  | {
+      readonly kind: 'RECORDED';
+      readonly operationId: string;
+      readonly amount: Money;
+      /**
+       * How a webhook or a read was matched (final check): by the operation id the provider echoed,
+       * or by the provider reference the record holds. Absent on a fact rebuilt from the record.
+       */
+      readonly joinedBy?: 'OPERATION_ID' | 'REFERENCE';
+    }
   | { readonly kind: 'HELD' }
   | { readonly kind: 'NONE' };
 

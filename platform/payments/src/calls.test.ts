@@ -8,7 +8,12 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
-import { DATABASE_UNAVAILABLE, type Database, type Transaction } from '@fixora/platform-database';
+import {
+  DATABASE_COMMIT_UNKNOWN,
+  DATABASE_UNAVAILABLE,
+  type Database,
+  type Transaction,
+} from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 import type { ErrorDefinition } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
@@ -26,7 +31,7 @@ import {
 import { registerPaymentProviders } from './providers.js';
 import { observeProviderFact, readPayeeStatus } from './reads.js';
 import { MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
-import { INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
+import { COMPLETE_CALL_SQL, INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -374,7 +379,7 @@ describe('the orchestrator (second review m2, m4)', () => {
         return fn(tx);
       },
     } as unknown as Database;
-    return { database, completions: () => completions, transactions: () => calls };
+    return { database, completions: () => completions, transactions: () => calls, tx };
   }
 
   test('the idempotent completion is retried up to COMPLETION_ATTEMPTS times in-process', async () => {
@@ -404,6 +409,41 @@ describe('the orchestrator (second review m2, m4)', () => {
     expect(gone.completions()).toBe(COMPLETION_ATTEMPTS);
     // sent once each: a retried completion never re-sends
     expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+  });
+
+  test('final check m4: a completion retried after a commit that did land answers as replayed', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.createCustomerReference.script(
+      succeed({ customerReference: 'cus_1', occurredAt: AT }),
+    );
+    const base = flakyDatabase(0);
+    let completions = 0;
+    const database = {
+      transaction: async <T>(fn: (t: Transaction) => Promise<T>): Promise<T> => {
+        if (base.transactions() === 0) return base.database.transaction(fn);
+        completions += 1;
+        const tx = {
+          query: (sql: string, params: readonly unknown[] = []) =>
+            sql === COMPLETE_CALL_SQL
+              ? Promise.resolve({ rows: [], rowCount: completions === 1 ? 1 : 0 })
+              : base.tx.query(sql, params as never),
+        } as unknown as Transaction;
+        const value = await fn(tx);
+        // the first completion committed, but the driver could not tell
+        if (completions === 1) {
+          throw new AppError(DATABASE_COMMIT_UNKNOWN);
+        }
+        return value;
+      },
+    } as unknown as Database;
+    const outcome = await callPaymentProvider(
+      database,
+      fake.providers,
+      request('createCustomerReference'),
+      CONTEXT,
+    );
+    expect(outcome).toMatchObject({ kind: 'RESULT', replayed: true, result: { answer: null } });
+    expect(completions).toBe(2);
   });
 
   test('a programming error in the completion is not retried', async () => {

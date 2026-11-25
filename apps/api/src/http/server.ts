@@ -123,6 +123,8 @@ export function createApiServer(deps: PipelineDependencies): ApiServer {
       );
       try {
         await closed;
+        // FIX-COM-006 final check m5: the webhook after-commit steps still running, within the grace
+        await listener.drainAfterCommit(graceMs);
       } finally {
         clearTimeout(cutoff);
         server.removeAllListeners('error');

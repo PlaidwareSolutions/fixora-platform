@@ -71,7 +71,7 @@ export interface Confirmation {
    * Required, and compared with the fact's recorded ask, for every fact about an object Fixora asked
    * for, confirmations and declines alike, before any already-applied answer.
    */
-  readonly askedUnder?: unknown;
+  readonly askedUnder: unknown;
   /** The payment, when the move is the payment's: its payer may not confirm. */
   readonly payment?: Payment;
 }

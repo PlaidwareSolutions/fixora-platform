@@ -312,3 +312,57 @@ describe('webhook deliveries (AC-01)', () => {
     expect(h.seen).toEqual([]);
   });
 });
+
+describe('webhook after-commit steps (FIX-COM-006 final check m5)', () => {
+  async function serve(hook: () => Promise<void>) {
+    const store = fakeDatabase();
+    const server = createApiServer({
+      router: createRouter([
+        webhookRoute((request) => {
+          request.afterCommit?.(hook);
+          return Promise.resolve({ status: 202, data: { event_id: 'x', duplicate: false } });
+        }),
+      ]),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
+      database: store.database,
+    });
+    const address = await server.listen(0);
+    const post = (body: string) =>
+      fetch(`http://127.0.0.1:${String(address.port)}/webhooks/payments/acme`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [TEST_SIGNATURE_HEADER]: signTestWebhook(SECRET, body),
+        },
+        body,
+      });
+    return { server, post };
+  }
+
+  test('a graceful shutdown waits for a running step', async () => {
+    let finished = false;
+    const { server, post } = await serve(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(() => {
+            finished = true;
+            resolve();
+          }, 200);
+        }),
+    );
+    expect((await post(event('evt_drain'))).status).toBe(202);
+    await server.close(2000);
+    expect(finished).toBe(true);
+  });
+
+  test('the wait is bounded by the grace period', async () => {
+    const { server, post } = await serve(() => new Promise<void>(() => undefined));
+    expect((await post(event('evt_hang'))).status).toBe(202);
+    const started = Date.now();
+    await server.close(150);
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+});

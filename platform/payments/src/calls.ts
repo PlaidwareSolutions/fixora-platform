@@ -106,6 +106,11 @@ export type CallOutcome =
   | {
       readonly kind: 'RESULT';
       readonly result: PaymentCallResult;
+      /**
+       * True when the result was answered from the record rather than written now: a repeated call
+       * of an answered operation, a completion retried after a commit that did land, or a row
+       * settled meanwhile. `answer` is then `null`.
+       */
       readonly replayed: boolean;
       /** The answer disagrees with a settlement the record received meanwhile: to a person. */
       readonly conflict: boolean;
@@ -432,7 +437,9 @@ function answerConflicts(
   row: CallRow,
   answered: Money | null,
 ): boolean {
-  if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT') return false;
+  if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT' && row.settled_by !== 'EARLY_EVENT') {
+    return false;
+  }
   const settled = settledState(dispatched);
   // third review minor 2: an answer that itself is unknown cannot disagree with anything
   if (settled.state === 'UNKNOWN') return false;
@@ -445,7 +452,11 @@ function answerConflicts(
 export async function completeWithConflict(
   tx: Transaction,
   dispatched: DispatchedPaymentCall,
-): Promise<{ readonly result: PaymentCallResult; readonly conflict: boolean }> {
+): Promise<{
+  readonly result: PaymentCallResult;
+  readonly conflict: boolean;
+  readonly applied: boolean;
+}> {
   assertTransaction(tx, 'completePaymentCall');
   if (!DISPATCHED.has(dispatched)) {
     throw new TypeError('completePaymentCall: dispatched must be one dispatchPaymentCall returned');
@@ -469,7 +480,7 @@ export async function completeWithConflict(
   const conflict =
     updated.rowCount !== 1 &&
     answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
-  return { result: await resultOf(tx, row, answer), conflict };
+  return { result: await resultOf(tx, row, answer), conflict, applied: updated.rowCount === 1 };
 }
 
 /**
@@ -484,7 +495,7 @@ const RETRYABLE_COMPLETION_CODES: ReadonlySet<string> = new Set([
   'DATABASE_UNAVAILABLE',
   'DATABASE_COMMIT_UNKNOWN',
   'DATABASE_SERIALIZATION_FAILURE',
-  'DATABASE_STATEMENT_FAILED',
+  // final check: DATABASE_STATEMENT_FAILED is deterministic for the same statement: not retried
 ]);
 
 function isRetryableCompletionFailure(error: unknown): boolean {
@@ -539,10 +550,12 @@ export async function callPaymentProvider(
   let failure: unknown;
   for (let attempt = 1; attempt <= COMPLETION_ATTEMPTS; attempt += 1) {
     try {
-      const { result, conflict } = await database.transaction((tx) =>
+      const { result, conflict, applied } = await database.transaction((tx) =>
         completeWithConflict(tx, dispatched),
       );
-      return Object.freeze({ kind: 'RESULT', result, replayed: false, conflict });
+      // final check m4: a completion whose update missed (a retry after a commit that did land, or
+      // a row settled meanwhile) answers from the record, without the answer's unstored values
+      return Object.freeze({ kind: 'RESULT', result, replayed: !applied, conflict });
     } catch (error) {
       failure = error;
       // third review minor 4: only a database failure is worth another try; a defect is not
@@ -631,6 +644,7 @@ export async function resolvePaymentCall(
       'READ',
       null,
       null,
+      false,
     ]);
     if (settled.rowCount === 1 && answer.amount !== null) {
       await recordAmount(tx, operationId, 'ANSWERED', answer.amount);

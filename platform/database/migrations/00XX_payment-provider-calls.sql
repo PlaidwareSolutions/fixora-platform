@@ -39,9 +39,11 @@ CREATE TABLE platform.payment_provider_calls (
   answered_at timestamptz CONSTRAINT payment_provider_calls_answered_at_check
     CHECK (isfinite(answered_at)),
   -- how a settled row was settled: the answer to the call, a later provider status read bound to
-  -- this operation (PC-5), or a verified webhook joined to it (PC-7)
+  -- this operation (PC-5), a verified webhook joined to it after its answer was lost (EVENT, PC-5a),
+  -- or a verified webhook naming its operation id that arrived before its own answer (EARLY_EVENT,
+  -- the ordinary flow)
   settled_by text CONSTRAINT payment_provider_calls_settled_by_check
-    CHECK (settled_by IN ('ANSWER', 'READ', 'EVENT')),
+    CHECK (settled_by IN ('ANSWER', 'READ', 'EVENT', 'EARLY_EVENT')),
   -- the receipt source and the provider's event id of the webhook that settled the row
   settled_event_source text CONSTRAINT payment_provider_calls_settled_event_source_check
     CHECK (settled_event_source ~ '^payments\.[a-z0-9][a-z0-9-]{0,63}$'),
@@ -56,7 +58,7 @@ CREATE TABLE platform.payment_provider_calls (
   CONSTRAINT payment_provider_calls_reference_check
     CHECK (state NOT IN ('SUCCEEDED', 'PENDING') OR provider_reference IS NOT NULL),
   CONSTRAINT payment_provider_calls_settled_event_check
-    CHECK (COALESCE(settled_by = 'EVENT', false) = (settled_event_source IS NOT NULL)
+    CHECK (COALESCE(settled_by IN ('EVENT', 'EARLY_EVENT'), false) = (settled_event_source IS NOT NULL)
       AND (settled_event_source IS NULL) = (settled_event_id IS NULL)),
   CONSTRAINT payment_provider_calls_not_applied_code_check
     CHECK (state <> 'NOT_APPLIED' OR failure_code IN ('PROVIDER_UNAVAILABLE', 'PROVIDER_REJECTED')),
