@@ -1,6 +1,6 @@
 # FIX-DIAG-009 - Diagnosis & AI: case processing on Staging without an AI provider
 
-**Status:** IN PROGRESS  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 14 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
