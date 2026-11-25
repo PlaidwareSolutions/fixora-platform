@@ -1,6 +1,6 @@
 # FIX-SVC-002 - Service Execution: command/query application layer
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 03 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). May land in two parts (W5-C8): findings, scope and scope change; then work, parts, evidence, completion and sign-off.
 **Priority:** P0

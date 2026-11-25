@@ -1,6 +1,6 @@
 # FIX-SUP-006 - Marketplace Supply: operability for dispatch (trades and skills, staff skill change, the technician's own availability)
 
-**Status:** IN PROGRESS  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 15 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
