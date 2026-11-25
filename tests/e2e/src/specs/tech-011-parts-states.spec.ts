@@ -366,6 +366,9 @@ test.describe('Parts (mocked states)', () => {
     await page.getByTestId('record-part').click();
     await expect(page.getByTestId('part-result')).toContainText('may or may not have been saved');
     expect(JSON.parse(posts[0]?.body ?? '{}')).toMatchObject({ supersedes_installed_part_id: P1 });
+    // after a reload the form is empty: only the stored send can bring the words back
+    await page.reload();
+    await expect(page.getByTestId('part-sent-text')).toHaveText('My correction');
     await page.getByTestId('part-forget').click();
     await expect(page.getByTestId('part-form')).toBeVisible();
     await expect(page.getByTestId('part-correcting')).toBeVisible();
