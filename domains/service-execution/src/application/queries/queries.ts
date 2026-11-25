@@ -5,6 +5,7 @@ import {
   type CompletionEvidenceListDto,
   type CurrentScopeDto,
   type CustomerApprovalStatusDto,
+  type PendingScopeChangeListDto,
   type ScopeHistoryDto,
   type ServiceOutcomeViewDto,
   type TechnicianFindingsDto,
@@ -277,5 +278,31 @@ export async function listWorkOrdersForServiceRequest(
   const workOrders = await runtime.workOrders.listWorkOrdersForServiceRequest(tx, serviceRequestId);
   return Object.freeze({
     work_orders: Object.freeze(workOrders.slice(0, LIST_LIMIT).map(toWorkOrderDto)),
+  });
+}
+
+/**
+ * FIX-SVC-005 F-4 (the FIX-SVC-004 hand-off H-7; OD-W5-06 option A, "a pending change stays pending
+ * and surfaces to a person"; OD-W5-02 option A): every work order whose scope change is pending,
+ * oldest request first, for the person running the audited path, who reaches the homeowner
+ * (OD-W5-07 option B). Staff only (the route's `work-order.staff-read`). Bounded at `LIST_LIMIT`
+ * (input hygiene, the FIX-FUL-002 bound) with `truncated` when more wait, so nothing is hidden
+ * silently. No time limit, no reminder and no age is computed: none is decided.
+ */
+export async function listPendingScopeChanges(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+): Promise<PendingScopeChangeListDto> {
+  const rows = await runtime.scopeChanges.listPendingScopeChanges(tx, LIST_LIMIT + 1);
+  return Object.freeze({
+    pending: Object.freeze(
+      rows.slice(0, LIST_LIMIT).map((row) =>
+        Object.freeze({
+          work_order: toWorkOrderDto(row.workOrder),
+          scope_change: toScopeChangeDto(row.change),
+        }),
+      ),
+    ),
+    truncated: rows.length > LIST_LIMIT,
   });
 }

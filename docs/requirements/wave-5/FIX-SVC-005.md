@@ -1,6 +1,6 @@
 # FIX-SVC-005 - Service Execution: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 05 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P0

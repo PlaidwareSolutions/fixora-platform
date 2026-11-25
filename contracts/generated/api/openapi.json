@@ -22294,6 +22294,76 @@
         ]
       }
     },
+    "/api/v1/manage/pending-scope-changes": {
+      "get": {
+        "operationId": "listPendingScopeChanges",
+        "summary": "List the pending scope changes (staff)",
+        "description": "Every work order whose scope change is pending, oldest request first, so a person running the interim fallback can reach the homeowner (OD-W5-06 option A: a pending change stays pending and surfaces to a person; OD-W5-02; OD-W5-07 option B). Ids, states, versions and instants only, no work text. Bounded; truncated is true when more are waiting. No time limit or reminder applies. Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PendingScopeChangeListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/manage/work-orders/{workOrderId}/customer-signoff": {
       "post": {
         "operationId": "recordCustomerSignoff",
@@ -31222,6 +31292,39 @@
             "items": {
               "$ref": "#/components/schemas/WorkOrderResponse"
             }
+          }
+        }
+      },
+      "PendingScopeChangeListResponse": {
+        "description": "The pending scope changes a person works through, oldest request first (OD-W5-06 option A). No work text.",
+        "type": "object",
+        "required": [
+          "pending",
+          "truncated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pending": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order",
+                "scope_change"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order": {
+                  "$ref": "#/components/schemas/WorkOrderResponse"
+                },
+                "scope_change": {
+                  "$ref": "#/components/schemas/ScopeChangeResponse"
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },

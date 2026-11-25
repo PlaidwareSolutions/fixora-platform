@@ -542,6 +542,8 @@ async function completionGate(
     }
     throw portUnavailable();
   }
+  // FIX-SVC-005 F-3: an answer about another policy is no answer about this one (never a pass)
+  if (decision.policyName !== COMPLETION_EVIDENCE_POLICY_NAME) throw portUnavailable();
   if (decision.outcome === 'deny') {
     const missing = EVIDENCE_KINDS.filter((kind) =>
       decision.reasonCodes.some((reason) => SHORT_REASONS[reason] === kind),

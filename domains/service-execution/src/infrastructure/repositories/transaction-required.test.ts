@@ -22,7 +22,8 @@ describe('FIX-SVC-001: every repository method refuses a call outside a transact
       'workOrderRepository',
     ]);
     // FIX-SVC-004 D-12: + expireOperations and oldestOverdueOperation (36 -> 38)
-    expect(entries).toHaveLength(38);
+    // FIX-SVC-005 F-4: + listPendingScopeChanges (38 -> 39)
+    expect(entries).toHaveLength(39);
   });
 
   test.each(entries)('$name', async ({ call }) => {

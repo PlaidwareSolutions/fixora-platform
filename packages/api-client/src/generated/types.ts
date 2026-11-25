@@ -2053,6 +2053,15 @@ export type WorkOrderListResponse = {
   readonly work_orders: readonly WorkOrderResponse[];
 };
 
+/** The pending scope changes a person works through, oldest request first (OD-W5-06 option A). No work text. */
+export type PendingScopeChangeListResponse = {
+  readonly pending: ReadonlyArray<{
+    readonly work_order: WorkOrderResponse;
+    readonly scope_change: ScopeChangeResponse;
+  }>;
+  readonly truncated: boolean;
+};
+
 /** A technician-confirmed finding (invariant 1). */
 export type TechnicianFindingResponse = {
   readonly id: string;
@@ -2585,6 +2594,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: UpdateMarketRequest;
     readonly data: MarketResponse;
+  };
+  readonly listPendingScopeChanges: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PendingScopeChangeListResponse;
   };
   readonly listPolicies: {
     readonly params: undefined;

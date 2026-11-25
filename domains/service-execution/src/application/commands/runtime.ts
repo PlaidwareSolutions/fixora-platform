@@ -192,6 +192,30 @@ export async function requireRequestCreator(
 }
 
 /**
+ * FIX-SVC-005 F-1 and F-2 (FIX-SVC-002 hand-offs H-2, H-3; plan D-11): the second person a rule
+ * relies on may not be the work order's own technician. A user any of whose Supply rows is the work
+ * order's technician, whatever that row's status (a suspended or removed row is still the same
+ * person), is refused with the non-participant answer: as the person confirming the path after a
+ * rejection, recording the homeowner's sign-off, outcome or closure, and as the homeowner deciding a
+ * change to work they will do themselves (OD-SVC-005-01, fail closed). The Fulfillment self-dispatch
+ * rule is the precedent. A failed read is the retryable port error, never a pass (S6).
+ */
+export async function requireIndependentOf(
+  runtime: ServiceRuntime,
+  userId: string,
+  workOrder: WorkOrder,
+): Promise<void> {
+  if (runtime.technicians === undefined) throw portUnavailable();
+  let rows;
+  try {
+    rows = await runtime.technicians.techniciansOfUser(userId);
+  } catch {
+    throw portUnavailable();
+  }
+  if (rows.some((row) => row.technicianId === workOrder.technicianId)) throw notParticipant();
+}
+
+/**
  * Review M1: the work order's Fulfillment assignment must still be LIVE for anyone to act on the
  * work order as its technician or as the homeowner deciding a change. Once Fulfillment ended it (a
  * cancellation, or the GAP-2 takeover) the work order is frozen for both, with the one

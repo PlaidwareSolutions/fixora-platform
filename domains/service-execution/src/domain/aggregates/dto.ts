@@ -255,6 +255,19 @@ export interface WorkOrderListDto {
   readonly work_orders: readonly WorkOrderDto[];
 }
 
+/**
+ * FIX-SVC-005 F-4 (OD-W5-06 option A): the pending scope changes a person works through, oldest
+ * first. Ids, states, versions and instants only: no work text (the person reads the request and
+ * reaches the homeowner, OD-W5-07 option B). `truncated` says more are waiting past the bound.
+ */
+export interface PendingScopeChangeListDto {
+  readonly pending: readonly {
+    readonly work_order: WorkOrderDto;
+    readonly scope_change: ScopeChangeDto;
+  }[];
+  readonly truncated: boolean;
+}
+
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {
   readonly id: string;

@@ -12,6 +12,7 @@ import {
   type ServiceApplication,
   type ServiceFulfillmentPort,
   type ServiceOutcomeCodes,
+  type ServicePolicyPort,
   type ServiceWorker,
   type TechnicianRow,
   type TransitionContext,
@@ -135,6 +136,8 @@ export function composeFor(
     readonly limits?: boolean;
     /** FIX-SVC-004: the real outbox sink instead of the recording one (`world.recorded` stays empty). */
     readonly outbox?: Outbox;
+    /** FIX-SVC-005: a policy port of the suite's own (the policy-version shapes) instead of the world's. */
+    readonly policy?: ServicePolicyPort;
   } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
@@ -158,7 +161,7 @@ export function composeFor(
           ? Promise.reject(new Error('supply down'))
           : Promise.resolve(world.technicians.get(userId) ?? []),
     },
-    policy: {
+    policy: options.policy ?? {
       evaluate: (request) => {
         if (request.policyName !== completionEvidencePolicy.name) {
           return Promise.reject(new Error('unknown policy'));

@@ -52,13 +52,15 @@ describe('FIX-SVC-002 application entry', () => {
     expect(commands).toHaveLength(18);
   });
 
-  test('every section 8 query exists, plus the two A-3 list queries', () => {
+  test('every section 8 query exists, plus the two A-3 list queries, the rejection path and the pending list', () => {
     expect(Object.keys(app.queries).sort()).toEqual(
       [
         ...table(8).map(lower),
         'listMyWorkOrders',
         'listWorkOrdersForServiceRequest',
         'getRejectionPath',
+        // FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change surfaces to a person)
+        'listPendingScopeChanges',
       ].sort(),
     );
   });

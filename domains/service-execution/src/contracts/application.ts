@@ -87,6 +87,7 @@ import {
   getTechnicianFindings,
   getWorkOrder,
   listMyWorkOrders,
+  listPendingScopeChanges,
   listWorkOrdersForServiceRequest,
 } from '../application/queries/queries.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
@@ -278,6 +279,8 @@ export interface ServiceApplication {
     readonly listWorkOrdersForServiceRequest: (
       serviceRequestId: string,
     ) => ReturnType<typeof listWorkOrdersForServiceRequest>;
+    /** FIX-SVC-005 F-4 (OD-W5-06 option A): the pending changes, for the person (staff). */
+    readonly listPendingScopeChanges: () => ReturnType<typeof listPendingScopeChanges>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -382,6 +385,7 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getRejectionPath: (viewer, id) => read((tx) => getRejectionPath(runtime, tx, viewer, id)),
     listWorkOrdersForServiceRequest: (serviceRequestId) =>
       read((tx) => listWorkOrdersForServiceRequest(runtime, tx, serviceRequestId)),
+    listPendingScopeChanges: () => read((tx) => listPendingScopeChanges(runtime, tx)),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
     workOrderFacts: async (id: string) => {
