@@ -44,3 +44,10 @@ export const findingsPath = (requestId: string): string | undefined =>
  */
 export const scopePath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/scope` : undefined;
+
+/**
+ * "Changes to the scope" of a job (FIX-TECH-009 D-1). The id comes from the route and is
+ * UUID-validated as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const scopeChangePath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/scope-change` : undefined;

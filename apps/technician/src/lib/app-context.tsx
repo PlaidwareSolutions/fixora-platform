@@ -20,6 +20,7 @@ import {
 } from 'react';
 
 import { clearFindingIntentsOnSignOut } from './finding-intents';
+import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
@@ -67,6 +68,8 @@ function build(settings: ClientSettings): AppServices {
   clearFindingIntentsOnSignOut(session);
   // FIX-TECH-008 D-6 (OD-W5-12 option A): and so do its scope sends
   clearScopeIntentsOnSignOut(session);
+  // FIX-TECH-009 D-8 (OD-W5-12 option A): and so do its scope-change sends
+  clearScopeChangeIntentsOnSignOut(session);
   const api = createApiClient({
     baseUrl: settings.apiBaseUrl,
     client: settings.client,

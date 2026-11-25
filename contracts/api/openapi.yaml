@@ -22819,7 +22819,7 @@ components:
         rejection_path:
           $ref: '#/components/schemas/RejectionPathChoiceResponse'
     CurrentScopeResponse:
-      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price) and StartWork accept now (FIX-TECH-008 D-3: read in the same transaction and computed by the commands' own steps)."
+      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps)."
       type: object
       required:
         [
@@ -22830,6 +22830,9 @@ components:
           work_order_version,
           can_confirm_scope,
           can_start_work,
+          can_request_scope_change,
+          can_record_rejection_path,
+          rejection_path,
         ]
       additionalProperties: false
       properties:
@@ -22902,6 +22905,24 @@ components:
         can_start_work:
           description: "True only for the work order's technician while StartWork would be accepted now for a valid body at work_order_version, by the command's own step; the command's answer stays final."
           type: boolean
+        can_request_scope_change:
+          description: "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06, and once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          type: boolean
+        can_record_rejection_path:
+          description: "True only for the work order's technician while RecordRejectionPathChoice would be accepted now for a valid body at work_order_version, by the command's own steps (after a rejection, until a path is recorded); the command's answer stays final."
+          type: boolean
+        rejection_path:
+          description: "For the work order's technician: the path recorded after the latest rejected scope change, and whether a person confirmed it (OD-W5-06 option A); null when the latest decided change is not a rejection, when none is recorded yet, and for every other viewer."
+          type: [object, 'null']
+          required: [id, work_order_id, scope_change_id, choice, chosen_at, confirmed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            work_order_id: { type: string, format: uuid }
+            scope_change_id: { type: string, format: uuid }
+            choice: { type: string }
+            chosen_at: { type: string, format: date-time }
+            confirmed_at: { type: [string, 'null'], format: date-time }
     ScopeHistoryResponse:
       description: 'Every scope version and change of a work order, oldest first, and which version is current.'
       type: object

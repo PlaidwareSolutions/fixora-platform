@@ -177,6 +177,26 @@ export async function loadScope(
   workOrderId: string,
   correlationId: string,
 ): Promise<ApiResult<ScopeAnswer>> {
+  const read = await loadScopeBodies(api, workOrderId, correlationId);
+  if (!read.ok) return read;
+  if (read.data.kind === 'refused') return { ...read, data: { kind: 'refused' } };
+  return { ...read, data: parseScope(read.data.current, read.data.history, workOrderId) };
+}
+
+/** The two scope reads as the server answered them, before any allowlist (FIX-TECH-009 D-2). */
+export type ScopeBodies =
+  | { readonly kind: 'bodies'; readonly current: unknown; readonly history: unknown }
+  | { readonly kind: 'refused' };
+
+/**
+ * The two reads both scope screens make, in order: the current scope, then its history. Any 403 or
+ * 404 of either is the neutral refusal; every other failure stays a failure. Exactly two calls.
+ */
+export async function loadScopeBodies(
+  api: Caller,
+  workOrderId: string,
+  correlationId: string,
+): Promise<ApiResult<ScopeBodies>> {
   const params = { workOrderId };
   const current = await api.call('getCurrentScopeAsTechnician', { params, correlationId });
   if (!current.ok) {
@@ -192,7 +212,7 @@ export async function loadScope(
       ? ok(correlationId, { kind: 'refused' })
       : history;
   }
-  return { ...current, data: parseScope(current.data, history.data, workOrderId) };
+  return { ...current, data: { kind: 'bodies', current: current.data, history: history.data } };
 }
 
 const sessionExpired = (answer: ApiResult<unknown>): boolean =>

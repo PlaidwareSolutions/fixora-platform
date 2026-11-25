@@ -9,7 +9,7 @@ import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { ROUTES, findingsPath } from '../lib/routes';
+import { ROUTES, findingsPath, scopeChangePath } from '../lib/routes';
 import {
   type NamedField,
   type ScopeSettled,
@@ -523,6 +523,7 @@ export function ScopeRegion({
     outcome?.kind === 'settled' &&
     (outcome.settled.kind === 'confirm_conflict' || outcome.settled.kind === 'confirm_key_reused');
   const findings = findingsPath(requestId);
+  const changes = scopeChangePath(requestId);
   let confirmPart: ReactNode = null;
   if (!busy && view.canConfirm) {
     confirmPart = (
@@ -587,6 +588,13 @@ export function ScopeRegion({
         {!conflict && (busy || !view.canConfirm) ? <UnsavedText draft={draft} /> : null}
         {startPart}
         <History view={view} />
+        {changes === undefined ? null : (
+          <p>
+            <Link href={changes} data-testid="scope-change-link">
+              Changes to this scope
+            </Link>
+          </p>
+        )}
         {findings === undefined ? null : (
           <p>
             <Link href={findings} data-testid="scope-findings-link">

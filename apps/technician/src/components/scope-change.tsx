@@ -1,0 +1,1234 @@
+'use client';
+
+import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+
+import { useServices } from '../lib/app-context';
+import { isRequestId } from '../lib/brief';
+import { isOnline } from '../lib/connectivity';
+import { findWorkOrder } from '../lib/findings';
+import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { ROUTES, scopePath } from '../lib/routes';
+import { MAX_WORK_DESCRIPTION } from '../lib/scope';
+import {
+  type ChangeStatus,
+  type ChangeView,
+  type NamedField,
+  type RecordedPathView,
+  type ScopeChangeAnswer,
+  type ScopeChangeSettled,
+  type ScopeChangeView,
+  CHANGE_POLL_INTERVAL_MS,
+  isRequestRefusal,
+  loadScopeChange,
+  pollsNow,
+  resolvesChange,
+  sendScopeChangeIntent,
+  settlePath,
+  settleRequest,
+} from '../lib/scope-change';
+import {
+  type PathBody,
+  type PathChoice,
+  type RequestBody,
+  type ScopeChangeIntent,
+  type ScopeChangeIntentStore,
+  deviceScopeChangeIntentStore,
+} from '../lib/scope-change-intents';
+import { type TextProblem, textProblem } from '../lib/text-bound';
+import { whenUtc } from '../lib/time';
+import { isExpiredAnswer } from '../lib/use-load';
+import { StateView } from './state-view';
+
+/**
+ * The scope-change screen (FIX-TECH-009). The job's changes as Service Execution holds them, the
+ * homeowner's decision on each as the server's word says it, the form that requests a change
+ * (offered exactly when the server says `can_request_scope_change`), and after a rejection the form
+ * that records what happens next (offered exactly when the server says `can_record_rejection_path`),
+ * with the recorded path and whether a person at Fixora confirmed it. Every answer is the server's;
+ * the words being written are kept on every refusal and unknown outcome; a stale version shows what
+ * Fixora holds now beside the unsent words and is never resent by itself (D-9). Nothing is queued
+ * offline (D-7), and no money field is read or shown (OD-W5-04, D-10).
+ */
+
+/** The proposed scope words being written. In memory only (D-7: a proposal may be drafted offline). */
+export interface Draft {
+  readonly text: string;
+}
+const EMPTY_DRAFT: Draft = Object.freeze({ text: '' });
+
+export type Screen =
+  | { readonly phase: 'loading' }
+  | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
+  /** The person's own lists name no work order of this job (one answer for every reason). */
+  | { readonly phase: 'absent' }
+  /** The scope read was refused (403 or 404: one answer, no reason claimed). */
+  | { readonly phase: 'refused' }
+  /** The server answered with a body this app cannot show safely. */
+  | { readonly phase: 'unreadable' }
+  | { readonly phase: 'ready'; readonly view: ScopeChangeView };
+
+/** The device said it was offline at the tap: nothing was stored or sent (D-7: never queued). */
+export type LocalSettled = { readonly kind: 'request_offline' } | { readonly kind: 'path_offline' };
+export type Settled = ScopeChangeSettled | LocalSettled;
+
+export type Outcome =
+  | { readonly kind: 'sending'; readonly action: 'request' | 'path' }
+  /** A stored send whose answer is not known (or that Fixora said it could not take). */
+  | {
+      readonly kind: 'pending';
+      readonly intent: ScopeChangeIntent;
+      readonly notTaken?: boolean;
+      /** An answer this app could not read; its support reference, the key kept. */
+      readonly reference?: string;
+      /** Found on load: it does not take focus. */
+      readonly initial?: boolean;
+    }
+  | {
+      readonly kind: 'settled';
+      readonly settled: Settled;
+      /** The support reference of the answer, shown with a conflict (Client Standard section 26). */
+      readonly reference?: string;
+    };
+
+export interface ChangeHandlers {
+  readonly edit: (draft: Draft) => void;
+  readonly copyCurrent: () => void;
+  readonly choose: (choice: PathChoice) => void;
+  readonly request: () => void;
+  readonly record: () => void;
+  readonly check: () => void;
+  readonly forget: () => void;
+  readonly reload: () => void;
+}
+
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
+/** D-4: the server's word on each change, in plain words (display only; never a gate). */
+export const STATUS_TEXT: Readonly<Record<ChangeStatus, string>> = Object.freeze({
+  waiting: "Waiting for the homeowner's decision",
+  approved: 'Approved by the homeowner',
+  rejected: 'Rejected by the homeowner',
+});
+
+const CHOICE_TEXT: Readonly<Record<PathChoice, string>> = Object.freeze({
+  RESUME: 'Continue the work under the current approved scope',
+  CANCEL: 'Stop the job',
+});
+
+/**
+ * Every refusal says what THIS request did (nothing), never what the job's state is: another tab,
+ * device or person may have changed the job, which is read again and shown as Fixora holds it.
+ */
+export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.freeze({
+  requested: 'Change requested. Fixora recorded it.',
+  request_forbidden: 'Fixora did not let you request this change',
+  request_pending: 'Another change is already waiting for a decision',
+  request_not_here: 'This change cannot be requested from this screen',
+  request_conflict: 'The job changed, so this request saved nothing',
+  request_invalid: 'Fixora did not accept this change as written',
+  request_key_reused: 'This request saved nothing',
+  request_not_delivered: 'Fixora could not take your change right now',
+  request_unconfirmed: 'We could not confirm whether your change was saved',
+  request_refused: 'Fixora did not take this request',
+  request_failed: 'We could not confirm whether your change was saved',
+  request_offline: 'You are offline, so nothing was sent',
+  path_recorded: 'Your choice is recorded. Fixora recorded it.',
+  path_forbidden: 'Fixora did not let you record this choice',
+  path_changed: 'This request recorded nothing',
+  path_invalid: 'Fixora did not accept this choice',
+  path_key_reused: 'This request recorded nothing',
+  path_not_delivered: 'Fixora could not take your choice right now',
+  path_unconfirmed: 'We could not confirm whether your choice was recorded',
+  path_refused: 'Fixora did not take this request',
+  path_failed: 'We could not confirm whether your choice was recorded',
+  path_offline: 'You are offline, so nothing was sent',
+});
+
+const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze({
+  requested:
+    'The change is shown below as Fixora holds it. Work on the change may not start until the homeowner approves it; Fixora does not say when the homeowner will answer.',
+  request_forbidden:
+    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  request_pending:
+    'Nothing was saved: only one change can wait for a decision at a time. The waiting change is shown below; your words are kept.',
+  request_not_here:
+    'Nothing was saved. Your words are kept below. If the work needs to change, contact your company or Fixora.',
+  request_conflict:
+    'Nothing was saved by this request and nothing was merged. What Fixora holds now is shown below beside your words, which were not sent again.',
+  request_invalid: 'Nothing was saved. Your words are kept below.',
+  request_key_reused:
+    'Nothing was saved by this request. What Fixora holds now is shown below beside your words.',
+  request_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
+  request_unconfirmed:
+    'It may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
+  request_refused:
+    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  request_failed:
+    'This app could not read the answer from Fixora, so it may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
+  request_offline:
+    'A change is requested only while Fixora can check it, so it is never kept to send later. Your words are kept below; request it again once you are connected.',
+  path_recorded:
+    'Nothing changes on this job until a person at Fixora confirms your choice. Your choice is shown below as Fixora holds it.',
+  path_forbidden:
+    'Nothing was recorded. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  path_changed:
+    'Nothing was recorded by this request. The job is shown below as Fixora holds it now.',
+  path_invalid: 'Nothing was recorded by this request.',
+  path_key_reused:
+    'Nothing was recorded by this request. The job is shown below as Fixora holds it now.',
+  path_not_delivered: 'Nothing was recorded by this request. Try again in a moment.',
+  path_unconfirmed:
+    'It may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
+  path_refused:
+    'Nothing was recorded. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
+  path_failed:
+    'This app could not read the answer from Fixora, so it may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
+  path_offline: 'Nothing was kept to send later. Record your choice again once you are connected.',
+});
+
+const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
+  work_description: 'the changed scope of work (the text)',
+});
+
+/** What the persistent live region says; empty while nothing has changed yet. */
+export function announcementOf(outcome: Outcome | undefined): string {
+  if (outcome === undefined) return '';
+  if (outcome.kind === 'sending') {
+    return outcome.action === 'path'
+      ? 'Recording your choice. It is not recorded yet.'
+      : 'Requesting your change. It is not saved yet.';
+  }
+  if (outcome.kind === 'pending') {
+    if (outcome.initial === true) return '';
+    const path = outcome.intent.action === 'path';
+    if (outcome.notTaken === true) {
+      return path
+        ? 'Fixora could not take your choice right now. Nothing was recorded by this request.'
+        : 'Fixora could not take your change right now. It was not saved.';
+    }
+    return path
+      ? 'We could not confirm whether your choice was recorded. It may or may not have been recorded.'
+      : 'We could not confirm whether your change was saved. It may or may not have been saved.';
+  }
+  return SETTLED_TITLES[outcome.settled.kind];
+}
+
+function Result({
+  kind,
+  title,
+  children,
+  focusRef,
+}: {
+  readonly kind: string;
+  readonly title: string;
+  readonly children: ReactNode;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  return (
+    <section
+      className="profile"
+      data-change-state={kind}
+      data-testid="change-result"
+      aria-labelledby="change-result-heading"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <h2 id="change-result-heading">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function pendingKind(outcome: Extract<Outcome, { kind: 'pending' }>): Settled['kind'] {
+  const notTaken = outcome.notTaken === true;
+  const unread = outcome.reference !== undefined;
+  if (outcome.intent.action === 'path') {
+    return notTaken ? 'path_not_delivered' : unread ? 'path_failed' : 'path_unconfirmed';
+  }
+  return notTaken ? 'request_not_delivered' : unread ? 'request_failed' : 'request_unconfirmed';
+}
+
+function OutcomeView({
+  outcome,
+  handlers,
+  focusRef,
+}: {
+  readonly outcome: Outcome;
+  readonly handlers: ChangeHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  if (outcome.kind === 'sending') {
+    return outcome.action === 'path' ? (
+      <Result kind="path_sending" title="Recording your choice" focusRef={focusRef}>
+        <p>It is not recorded yet.</p>
+      </Result>
+    ) : (
+      <Result kind="request_sending" title="Requesting your change" focusRef={focusRef}>
+        <p>It is not saved yet.</p>
+      </Result>
+    );
+  }
+  if (outcome.kind === 'pending') {
+    const kind = pendingKind(outcome);
+    const { intent } = outcome;
+    return (
+      <Result kind={kind} title={SETTLED_TITLES[kind]} focusRef={focusRef}>
+        <p>{SETTLED_BODIES[kind]}</p>
+        {intent.action === 'path' ? (
+          <p data-testid="path-sent">You chose: {CHOICE_TEXT[(intent.body as PathBody).choice]}.</p>
+        ) : (
+          <>
+            <p>You sent:</p>
+            <blockquote className="change-text" data-testid="change-sent-text">
+              {(intent.body as RequestBody).work_description}
+            </blockquote>
+          </>
+        )}
+        <p>
+          <button type="button" onClick={handlers.check} data-testid="change-check">
+            {outcome.notTaken === true ? 'Try again' : 'Check with Fixora'}
+          </button>{' '}
+          <button type="button" onClick={handlers.forget} data-testid="change-forget">
+            Forget it on this device
+          </button>
+        </p>
+        {outcome.reference === undefined ? null : (
+          <p>
+            Support reference: <code data-testid="support-reference">{outcome.reference}</code>
+          </p>
+        )}
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+        </p>
+      </Result>
+    );
+  }
+  const { settled } = outcome;
+  return (
+    <Result kind={settled.kind} title={SETTLED_TITLES[settled.kind]} focusRef={focusRef}>
+      <p>{SETTLED_BODIES[settled.kind]}</p>
+      {settled.kind === 'request_invalid' && settled.fields.length > 0 ? (
+        <p data-testid="change-invalid-fields">
+          Fixora named what it did not accept:{' '}
+          {settled.fields.map((f) => FIELD_WORDS[f]).join(', ')}.
+        </p>
+      ) : null}
+      {settled.kind === 'request_failed' || settled.kind === 'path_failed' ? (
+        <p>
+          Support reference: <code data-testid="support-reference">{settled.reference}</code>
+        </p>
+      ) : null}
+    </Result>
+  );
+}
+
+function When({ at }: { readonly at: string }) {
+  return <time dateTime={at}>{whenUtc(at)}</time>;
+}
+
+/** The current authorised scope as Fixora holds it. */
+function CurrentScope({ view }: { readonly view: ScopeChangeView }) {
+  const { current } = view.scope;
+  if (current === null) {
+    return <p data-testid="change-scope-none">Fixora holds no confirmed scope for this job yet.</p>;
+  }
+  return (
+    <section aria-labelledby="change-current-heading" data-testid="change-current">
+      <h3 id="change-current-heading" data-testid="change-current-number">
+        Current scope: version {String(current.number)}
+      </h3>
+      <p className="change-text" data-testid="change-current-text">
+        {current.text}
+      </p>
+      <p className="notice">
+        Recorded <When at={current.recordedAt} />. Fixora keeps every version exactly as recorded.
+      </p>
+    </section>
+  );
+}
+
+/** The path recorded after a rejection, and whether a person at Fixora confirmed it (D-12). */
+function RecordedPath({ path }: { readonly path: RecordedPathView }) {
+  return (
+    <div data-testid="path-recorded" data-confirmed={path.confirmedAt === null ? 'no' : 'yes'}>
+      <p>
+        You chose: <strong data-testid="path-recorded-choice">{CHOICE_TEXT[path.choice]}</strong>{' '}
+        (recorded <When at={path.chosenAt} />
+        ).
+      </p>
+      {path.confirmedAt === null ? (
+        <p data-testid="path-unconfirmed">
+          A person at Fixora has not confirmed it yet; until they do, nothing changes on this job
+          and the rejected change may not be worked on. If you are waiting on site, contact your
+          company or Fixora.
+        </p>
+      ) : (
+        <p data-testid="path-confirmed">
+          Fixora confirmed it <When at={path.confirmedAt} />.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Every change, in the server's order, with the server's word on each (D-4). */
+function Changes({ view }: { readonly view: ScopeChangeView }) {
+  if (view.changes.length === 0) {
+    return <p data-testid="change-none">No change to the scope has been requested on this job.</p>;
+  }
+  return (
+    <section aria-labelledby="change-list-heading" data-testid="change-list">
+      <h3 id="change-list-heading">Changes requested</h3>
+      <ul className="plain">
+        {view.changes.map((change: ChangeView) => (
+          <li key={change.id} data-testid="change-row" data-change-status={change.status}>
+            <p>
+              <strong>
+                Version {String(change.proposed.number)}, based on version{' '}
+                {String(change.baseNumber)}
+              </strong>
+              : <span data-testid="change-status">{STATUS_TEXT[change.status]}</span>
+            </p>
+            <p className="change-text" data-testid="change-proposed-text">
+              {change.proposed.text}
+            </p>
+            <p className="notice">
+              Requested <When at={change.requestedAt} />
+              {change.decidedAt === null ? null : (
+                <>
+                  ; decided <When at={change.decidedAt} />
+                </>
+              )}
+              .
+            </p>
+            {view.recordedPath !== null && view.recordedPath.changeId === change.id ? (
+              <RecordedPath path={view.recordedPath} />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RequestForm({
+  view,
+  draft,
+  handlers,
+  problem,
+  inputRef,
+}: {
+  readonly view: ScopeChangeView;
+  readonly draft: Draft;
+  readonly handlers: ChangeHandlers;
+  readonly problem: TextProblem | undefined;
+  readonly inputRef: Ref<HTMLTextAreaElement>;
+}) {
+  const base = view.scope.current;
+  return (
+    <form
+      data-testid="change-form"
+      aria-labelledby="change-form-heading"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        handlers.request();
+      }}
+    >
+      <h3 id="change-form-heading">Request a change to the scope</h3>
+      <label htmlFor="change-input">The scope of work after the change</label>
+      <p id="change-input-help" className="notice">
+        Write the whole scope as it should be after the change, not only what is added. Fixora
+        records it as a new version based on the current scope
+        {base === null ? '' : ` (version ${String(base.number)})`}, and the homeowner approves or
+        rejects it. Work on the change may not start until the homeowner approves it. A change is
+        requested only while Fixora can check it: it is never kept to send later. Up to{' '}
+        {String(MAX_WORK_DESCRIPTION)} characters.
+      </p>
+      {base === null ? null : (
+        <p>
+          <button type="button" onClick={handlers.copyCurrent} data-testid="change-copy-current">
+            Copy the current scope into the form
+          </button>
+        </p>
+      )}
+      <textarea
+        id="change-input"
+        data-testid="change-input"
+        rows={6}
+        value={draft.text}
+        aria-describedby={
+          problem === undefined ? 'change-input-help' : 'change-input-help change-problem'
+        }
+        aria-invalid={problem === undefined ? undefined : true}
+        ref={inputRef}
+        onChange={(event) => {
+          handlers.edit({ text: event.target.value });
+        }}
+      />
+      {problem === undefined ? null : (
+        <p id="change-problem" className="notice" data-testid="change-problem">
+          {problem === 'empty'
+            ? 'Write the changed scope of work before requesting it.'
+            : `The scope is longer than ${String(MAX_WORK_DESCRIPTION)} characters. Shorten it before requesting it.`}
+        </p>
+      )}
+      <p>
+        <button type="submit" data-testid="request-change">
+          Request this change
+        </button>
+      </p>
+    </form>
+  );
+}
+
+function PathForm({
+  view,
+  choice,
+  handlers,
+  missing,
+  firstRef,
+}: {
+  readonly view: ScopeChangeView;
+  readonly choice: PathChoice | undefined;
+  readonly handlers: ChangeHandlers;
+  readonly missing: boolean;
+  readonly firstRef: Ref<HTMLInputElement>;
+}) {
+  const current = view.scope.current;
+  return (
+    <form
+      data-testid="path-form"
+      aria-labelledby="path-form-heading"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        handlers.record();
+      }}
+    >
+      <h3 id="path-form-heading">What happens now?</h3>
+      <p id="path-help" className="notice">
+        The homeowner rejected the change, so the changed work may not be done. Record what happens
+        next. Fixora records your choice, and nothing changes on the job until a person at Fixora
+        confirms it.
+      </p>
+      <fieldset
+        aria-describedby={missing ? 'path-help path-problem' : 'path-help'}
+        aria-invalid={missing ? true : undefined}
+      >
+        <legend>Your choice</legend>
+        <p>
+          <input
+            type="radio"
+            id="path-resume"
+            name="path-choice"
+            data-testid="path-resume"
+            checked={choice === 'RESUME'}
+            ref={firstRef}
+            onChange={() => {
+              handlers.choose('RESUME');
+            }}
+          />{' '}
+          <label htmlFor="path-resume">
+            {CHOICE_TEXT.RESUME}
+            {current === null ? '' : ` (version ${String(current.number)})`}
+          </label>
+        </p>
+        <p>
+          <input
+            type="radio"
+            id="path-cancel"
+            name="path-choice"
+            data-testid="path-cancel"
+            checked={choice === 'CANCEL'}
+            onChange={() => {
+              handlers.choose('CANCEL');
+            }}
+          />{' '}
+          <label htmlFor="path-cancel">{CHOICE_TEXT.CANCEL}</label>
+        </p>
+      </fieldset>
+      {missing ? (
+        <p id="path-problem" className="notice" data-testid="path-problem">
+          Choose one before recording it.
+        </p>
+      ) : null}
+      <p>
+        <button type="submit" data-testid="record-path">
+          Record my choice
+        </button>
+      </p>
+    </form>
+  );
+}
+
+/** Words the person wrote that were not saved, kept visible (a refusal loses no draft). */
+function UnsavedText({ draft }: { readonly draft: Draft }) {
+  if (draft.text.trim() === '') return null;
+  return (
+    <section aria-labelledby="change-unsaved-heading" data-testid="change-unsaved">
+      <h3 id="change-unsaved-heading">Your words that were not saved</h3>
+      <p className="notice">They are kept on this page only, so you can copy them.</p>
+      <blockquote className="change-text" data-testid="change-unsaved-text">
+        {draft.text}
+      </blockquote>
+    </section>
+  );
+}
+
+/** D-9: what Fixora holds now, beside the person's unsent words; nothing merged, nothing resent. */
+function ConflictView({
+  view,
+  draft,
+  reference,
+}: {
+  readonly view: ScopeChangeView;
+  readonly draft: Draft;
+  readonly reference: string | undefined;
+}) {
+  const waiting = view.changes.find((c) => c.proposed.id === view.scope.proposedId);
+  return (
+    <section
+      className="profile"
+      aria-labelledby="change-conflict-heading"
+      data-testid="change-conflict"
+    >
+      <h2 id="change-conflict-heading">What Fixora holds now</h2>
+      {view.scope.current === null ? (
+        <p>Fixora holds no confirmed scope for this job yet.</p>
+      ) : (
+        <p>The current scope is version {String(view.scope.current.number)}, shown below.</p>
+      )}
+      {waiting === undefined ? null : (
+        <p data-testid="change-conflict-waiting">
+          A change (version {String(waiting.proposed.number)}) is waiting for the homeowner&apos;s
+          decision. Only one change can wait for a decision at a time.
+        </p>
+      )}
+      <h3>Your words, not sent</h3>
+      {draft.text.trim() === '' ? (
+        <p>You had no words waiting.</p>
+      ) : (
+        <blockquote className="change-text" data-testid="change-conflict-unsent">
+          {draft.text}
+        </blockquote>
+      )}
+      <p>
+        {view.canRequest
+          ? 'Your words are kept in the form below. Compare them with what Fixora holds and request the change again only if it is still needed.'
+          : 'No change can be requested from this screen now. Copy your words if you need them.'}
+      </p>
+      <p className="notice">
+        If what Fixora holds is not what was agreed on site, contact your company or Fixora.
+        {reference === undefined ? null : (
+          <>
+            {' '}
+            Support reference: <code data-testid="change-conflict-reference">{reference}</code>
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
+
+/** D-11: why no change is offered, from the server's facts, with where to go next. */
+function ClosedRequest({
+  view,
+  requestId,
+}: {
+  readonly view: ScopeChangeView;
+  readonly requestId: string;
+}) {
+  const scope = scopePath(requestId);
+  const toScope =
+    scope === undefined ? null : (
+      <Link href={scope} data-testid="change-scope-link">
+        the scope screen
+      </Link>
+    );
+  if (view.scope.proposedId !== null) {
+    return (
+      <p data-testid="change-closed" data-reason="waiting">
+        Only one change can wait for a decision at a time, so another change cannot be requested
+        until the homeowner decides. This screen reads Fixora again every{' '}
+        {String(CHANGE_POLL_INTERVAL_MS / 1000)} seconds while it is open. Fixora does not say when
+        the homeowner will answer. Work on the change may not start until it is approved; if you
+        need an answer on site, contact your company or Fixora.
+      </p>
+    );
+  }
+  if (view.canRecordPath) {
+    return (
+      <p data-testid="change-closed" data-reason="rejected">
+        A new change cannot be requested until the path after the rejection is recorded and
+        confirmed. Record it below.
+      </p>
+    );
+  }
+  if (view.scope.current === null) {
+    return (
+      <p data-testid="change-closed" data-reason="no-scope">
+        No change can be requested before Fixora holds a confirmed scope. The scope is confirmed and
+        work is started on {toScope}.
+      </p>
+    );
+  }
+  // review m5's display narrowing, reused through the FIX-TECH-008 allowlist: never a gate
+  if (view.scope.workInProgress) {
+    return (
+      <p data-testid="change-closed" data-reason="not-here">
+        A change to this scope cannot be requested from this screen. If the work needs to change,
+        contact your company or Fixora.
+      </p>
+    );
+  }
+  return (
+    <p data-testid="change-closed" data-reason="not-now">
+      Fixora does not offer a scope change on this job right now: a change can be requested only
+      while work on the job is in progress. Where the job stands is on {toScope}.
+    </p>
+  );
+}
+
+/** The changes, the request form and the path form, from the server's read. */
+export function ChangeRegion({
+  view,
+  draft,
+  choice,
+  outcome,
+  handlers,
+  requestId,
+  problem,
+  pathMissing = false,
+  inputRef,
+  choiceRef,
+  refreshing = false,
+}: {
+  readonly view: ScopeChangeView;
+  readonly draft: Draft;
+  readonly choice: PathChoice | undefined;
+  readonly outcome: Outcome | undefined;
+  readonly handlers: ChangeHandlers;
+  readonly requestId: string;
+  readonly problem?: TextProblem | undefined;
+  readonly pathMissing?: boolean;
+  readonly inputRef?: Ref<HTMLTextAreaElement>;
+  readonly choiceRef?: Ref<HTMLInputElement>;
+  /** A re-read after an answer is in flight; no action is offered from the old view. */
+  readonly refreshing?: boolean;
+}) {
+  const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
+  const conflict =
+    outcome?.kind === 'settled' &&
+    (outcome.settled.kind === 'request_conflict' ||
+      outcome.settled.kind === 'request_key_reused' ||
+      outcome.settled.kind === 'request_pending');
+  let requestPart: ReactNode = null;
+  if (!busy && view.canRequest) {
+    requestPart = (
+      <RequestForm
+        view={view}
+        draft={draft}
+        handlers={handlers}
+        problem={problem}
+        inputRef={inputRef ?? null}
+      />
+    );
+  } else if (!busy) {
+    requestPart = <ClosedRequest view={view} requestId={requestId} />;
+  }
+  const pathPart =
+    !busy && view.canRecordPath ? (
+      <PathForm
+        view={view}
+        choice={choice}
+        handlers={handlers}
+        missing={pathMissing}
+        firstRef={choiceRef ?? null}
+      />
+    ) : null;
+  const scope = scopePath(requestId);
+  return (
+    <>
+      {conflict ? <ConflictView view={view} draft={draft} reference={outcome.reference} /> : null}
+      <section className="profile" aria-labelledby="change-heading" data-testid="scope-change">
+        <h2 id="change-heading">Changes to the scope of work</h2>
+        <CurrentScope view={view} />
+        <Changes view={view} />
+        {requestPart}
+        {pathPart}
+        {!conflict && (busy || !view.canRequest) ? <UnsavedText draft={draft} /> : null}
+        {scope === undefined ? null : (
+          <p>
+            <Link href={scope} data-testid="change-back-to-scope">
+              The scope of this job
+            </Link>
+          </p>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** The presentational body (static-markup testable). */
+export function ChangeBody({
+  screen,
+  draft,
+  choice,
+  outcome,
+  handlers,
+  requestId,
+  problem,
+  pathMissing = false,
+  focusRef,
+  inputRef,
+  choiceRef,
+  refreshing = false,
+}: {
+  readonly screen: Screen;
+  readonly draft: Draft;
+  readonly choice: PathChoice | undefined;
+  readonly outcome: Outcome | undefined;
+  readonly handlers: ChangeHandlers;
+  readonly requestId: string;
+  readonly problem?: TextProblem | undefined;
+  readonly pathMissing?: boolean;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+  readonly inputRef?: Ref<HTMLTextAreaElement>;
+  readonly choiceRef?: Ref<HTMLInputElement>;
+  readonly refreshing?: boolean;
+}) {
+  const busy = outcome?.kind === 'sending' || refreshing;
+  const reread = busy ? null : (
+    <p>
+      <button type="button" onClick={handlers.reload} data-testid="change-refresh">
+        Read the changes again
+      </button>
+    </p>
+  );
+  const result =
+    outcome === undefined ? null : (
+      <OutcomeView outcome={outcome} handlers={handlers} focusRef={focusRef} />
+    );
+  let content: ReactNode;
+  switch (screen.phase) {
+    case 'loading':
+      content = <StateView state="loading" />;
+      break;
+    case 'error':
+      content = (
+        <>
+          {result}
+          <StateView
+            state={screen.state}
+            reference={screen.reference}
+            onRetry={handlers.reload}
+            alwaysRetry
+          />
+          <UnsavedText draft={draft} />
+        </>
+      );
+      break;
+    case 'absent':
+    case 'refused':
+    case 'unreadable':
+      content = (
+        <>
+          {result}
+          <section
+            className="profile"
+            data-testid={`change-${screen.phase}`}
+            aria-labelledby="change-closed-heading"
+          >
+            <h2 id="change-closed-heading">
+              {screen.phase === 'unreadable'
+                ? 'The changes could not be shown'
+                : 'The scope of this job is not available to you'}
+            </h2>
+            <p>
+              {screen.phase === 'absent'
+                ? 'Fixora lists no work order of this job for you, so no change can be requested here.'
+                : screen.phase === 'refused'
+                  ? 'Fixora is not showing the scope of this job to you.'
+                  : 'Fixora sent an answer this app cannot show safely. Nothing from it is displayed.'}
+            </p>
+            {reread}
+          </section>
+          <UnsavedText draft={draft} />
+        </>
+      );
+      break;
+    case 'ready':
+      content = (
+        <>
+          {result}
+          <ChangeRegion
+            view={screen.view}
+            draft={draft}
+            choice={choice}
+            outcome={outcome}
+            handlers={handlers}
+            requestId={requestId}
+            problem={problem}
+            pathMissing={pathMissing}
+            refreshing={refreshing}
+            {...(inputRef === undefined ? {} : { inputRef })}
+            {...(choiceRef === undefined ? {} : { choiceRef })}
+          />
+          {reread}
+        </>
+      );
+      break;
+  }
+  // a live region mounted from the first render whose text changes; it reuses no app-wide selector
+  return (
+    <>
+      <div aria-live="polite" aria-atomic="true" data-testid="change-live" style={VISUALLY_HIDDEN}>
+        {announcementOf(outcome)}
+      </div>
+      {content}
+    </>
+  );
+}
+
+/** Whether an outcome replaced the controls and so should take focus. */
+export function takesFocus(outcome: Outcome | undefined): boolean {
+  if (outcome === undefined) return false;
+  return outcome.kind !== 'pending' || outcome.initial !== true;
+}
+
+/** The screen a read answer becomes. */
+function screenOf(answer: ScopeChangeAnswer): Screen {
+  return answer.kind === 'changes' ? { phase: 'ready', view: answer.view } : { phase: answer.kind };
+}
+
+/** The changes of one job: find its work order, read them, send one command at a time, show the server's answer. */
+export function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
+  const { api, session, reporter } = useServices();
+  const valid = isRequestId(requestId);
+  const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [choice, setChoice] = useState<PathChoice | undefined>(undefined);
+  const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
+  const [problem, setProblem] = useState<TextProblem | undefined>(undefined);
+  const [pathMissing, setPathMissing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [focusTick, setFocusTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [store] = useState<ScopeChangeIntentStore>(() => deviceScopeChangeIntentStore());
+  const [gate] = useState<ReadGate>(() => createReadGate());
+  const mounted = useRef(true);
+  const sendingRef = useRef(false);
+  const viewRef = useRef<ScopeChangeView | undefined>(undefined);
+  /** The signed-in person as the server names them; the owner of this device's sends. */
+  const ownerRef = useRef<string | undefined>(undefined);
+  const focusRef = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const choiceRef = useRef<HTMLInputElement>(null);
+  const route = '/jobs/[requestId]/scope-change';
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      gate.close();
+    };
+  }, [gate]);
+
+  /** The owner's unresolved send of this job; nothing while the owner is not known. */
+  const held = useCallback((): ScopeChangeIntent | undefined => {
+    const owner = ownerRef.current;
+    return owner === undefined ? undefined : store.get(requestId, owner);
+  }, [store, requestId]);
+
+  const announce = useCallback((next: Outcome | undefined) => {
+    if (!mounted.current) return;
+    setOutcome(next);
+    setFocusTick((n) => n + 1);
+  }, []);
+
+  /** After any answer: read again, offering no action until the new read has applied. */
+  const reread = useCallback(() => {
+    if (!mounted.current) return;
+    setRefreshing(true);
+    setAttempt((n) => n + 1);
+  }, []);
+
+  /** Sends the stored intent; the screen only ever shows what the server answered. */
+  const run = useCallback(async () => {
+    const intent = held();
+    if (intent === undefined || sendingRef.current) return;
+    sendingRef.current = true;
+    announce({ kind: 'sending', action: intent.action });
+    try {
+      const outcomeOf = await sendScopeChangeIntent(api, session, intent);
+      const settled: ScopeChangeSettled =
+        intent.action === 'path' ? settlePath(outcomeOf) : settleRequest(outcomeOf);
+      if (resolvesChange(settled)) store.resolve(requestId, intent.idempotencyKey);
+      if (!resolvesChange(settled)) {
+        announce({
+          kind: 'pending',
+          intent,
+          ...(settled.kind === 'request_not_delivered' || settled.kind === 'path_not_delivered'
+            ? { notTaken: true }
+            : {}),
+          ...(settled.kind === 'request_failed' || settled.kind === 'path_failed'
+            ? { reference: settled.reference }
+            : {}),
+        });
+        return;
+      }
+      if (settled.kind === 'requested') {
+        reporter.report({ kind: 'funnel', name: 'scope_change_requested', route });
+        if (mounted.current) setDraft(EMPTY_DRAFT);
+      } else if (settled.kind === 'path_recorded') {
+        reporter.report({ kind: 'funnel', name: 'rejection_path_recorded', route });
+        if (mounted.current) setChoice(undefined);
+      } else if (isRequestRefusal(settled) && mounted.current) {
+        // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own)
+        setDraft({ text: (intent.body as RequestBody).work_description });
+      }
+      announce({
+        kind: 'settled',
+        settled,
+        ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
+      });
+      // read again so the page shows the server's changes and what it accepts now
+      reread();
+    } finally {
+      sendingRef.current = false;
+    }
+  }, [api, session, reporter, requestId, store, announce, held, reread]);
+
+  useEffect(() => {
+    const token = gate.begin();
+    const latest = (): boolean => gate.isLatest(token);
+    const { correlationId } = createCorrelation();
+    const apply = (next: Screen): void => {
+      if (!latest()) return;
+      if (next.phase === 'ready') viewRef.current = next.view;
+      setScreen(next);
+      setRefreshing(false);
+    };
+    void (async () => {
+      if (!valid) {
+        apply({ phase: 'absent' });
+        return;
+      }
+      const found = await session.withRenewal(
+        () => findWorkOrder(api, requestId, correlationId),
+        isExpiredAnswer,
+      );
+      if (!latest()) return;
+      if (!found.ok) {
+        const state = classifyFailure(found.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        apply({ phase: 'error', state, reference: found.failure.correlationId });
+        return;
+      }
+      const owner = found.data.userId;
+      if (owner === undefined) {
+        // the server named no person: this device's sends cannot be tied to anyone, none is shown
+        apply({ phase: 'unreadable' });
+        return;
+      }
+      if (ownerRef.current !== undefined && ownerRef.current !== owner) {
+        // another person now: nothing of the earlier person stays on the screen
+        setDraft(EMPTY_DRAFT);
+        setChoice(undefined);
+        setOutcome(undefined);
+      }
+      ownerRef.current = owner;
+      // a stored send is shown first (never resent by itself); read the store NOW and only the owner's
+      const still = store.get(requestId, owner);
+      if (still !== undefined && !sendingRef.current) {
+        setOutcome((current) =>
+          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
+        );
+      }
+      if (found.data.kind === 'absent') {
+        apply({ phase: 'absent' });
+        return;
+      }
+      const { workOrderId } = found.data;
+      const read = await session.withRenewal(
+        () => loadScopeChange(api, workOrderId, correlationId),
+        isExpiredAnswer,
+      );
+      if (!latest()) return;
+      if (!read.ok) {
+        const state = classifyFailure(read.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        apply({ phase: 'error', state, reference: read.failure.correlationId });
+        return;
+      }
+      if (read.data.kind === 'changes') {
+        reporter.report({ kind: 'funnel', name: 'scope_change_viewed', route });
+      }
+      apply(screenOf(read.data));
+    })();
+  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+
+  // D-6 (OD-W5-07 option A): while a change waits and nothing is being sent, read the two scope
+  // reads again on the interval (two calls a tick), through the same latest-read gate
+  const view = screen.phase === 'ready' ? screen.view : undefined;
+  const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
+  const polling = pollsNow(view, busy);
+  const pollWorkOrder = view?.scope.workOrderId;
+  useEffect(() => {
+    if (!polling || pollWorkOrder === undefined) return undefined;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const token = gate.begin();
+      const { correlationId } = createCorrelation();
+      void session
+        .withRenewal(() => loadScopeChange(api, pollWorkOrder, correlationId), isExpiredAnswer)
+        .then((read) => {
+          if (!gate.isLatest(token)) return;
+          const next: Screen = read.ok
+            ? screenOf(read.data)
+            : {
+                phase: 'error',
+                state: classifyFailure(read.failure),
+                reference: read.failure.correlationId,
+              };
+          if (next.phase === 'ready') viewRef.current = next.view;
+          setScreen(next);
+        });
+    }, CHANGE_POLL_INTERVAL_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [polling, pollWorkOrder, api, session, gate]);
+
+  // the controls that had focus are gone once a result replaces them: focus moves to the result
+  const focusKey = takesFocus(outcome)
+    ? `${outcome?.kind ?? ''}:${outcome?.kind === 'settled' ? outcome.settled.kind : ''}:${String(focusTick)}`
+    : '';
+  useEffect(() => {
+    if (focusKey !== '') focusRef.current?.focus();
+  }, [focusKey]);
+
+  /** Begins a stored send of `action` with `body`, or shows the other unresolved send of this job. */
+  const begin = (action: 'request' | 'path', body: RequestBody | PathBody): void => {
+    const current = viewRef.current;
+    const owner = ownerRef.current;
+    if (current === undefined || owner === undefined) return;
+    const begun = store.begin(requestId, owner, current.scope.workOrderId, action, body);
+    if (begun.kind === 'blocked') {
+      const other = held();
+      if (other !== undefined) announce({ kind: 'pending', intent: other });
+      return;
+    }
+    void run();
+  };
+
+  const handlers: ChangeHandlers = {
+    edit: (next) => {
+      setDraft(next);
+      if (problem !== undefined && textProblem(next.text, MAX_WORK_DESCRIPTION) === undefined) {
+        setProblem(undefined);
+      }
+    },
+    // the person's tap copies the server-held current words (D-5); never the AI result
+    copyCurrent: () => {
+      const current = viewRef.current?.scope.current;
+      if (current !== null && current !== undefined) setDraft({ text: current.text });
+    },
+    choose: (next) => {
+      setChoice(next);
+      setPathMissing(false);
+    },
+    request: () => {
+      const current = viewRef.current;
+      if (current === undefined || refreshing || !current.canRequest || sendingRef.current) return;
+      // the server's own count (code points), checked before anything is stored or sent
+      const issue = textProblem(draft.text, MAX_WORK_DESCRIPTION);
+      if (issue !== undefined) {
+        setProblem(issue);
+        inputRef.current?.focus();
+        return;
+      }
+      // D-7: a change needs live server validation; nothing is kept to send later
+      if (!isOnline()) {
+        announce({ kind: 'settled', settled: { kind: 'request_offline' } });
+        return;
+      }
+      reporter.report({ kind: 'funnel', name: 'scope_change_started', route });
+      const body: RequestBody = {
+        expected_version: current.scope.version,
+        work_description: draft.text,
+      };
+      begin('request', body);
+    },
+    record: () => {
+      const current = viewRef.current;
+      if (current === undefined || refreshing || !current.canRecordPath || sendingRef.current) {
+        return;
+      }
+      if (choice === undefined) {
+        setPathMissing(true);
+        choiceRef.current?.focus();
+        return;
+      }
+      if (!isOnline()) {
+        announce({ kind: 'settled', settled: { kind: 'path_offline' } });
+        return;
+      }
+      const body: PathBody = { expected_version: current.scope.version, choice };
+      begin('path', body);
+    },
+    // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
+    check: () => {
+      if (held() !== undefined) void run();
+      else reread();
+    },
+    // the person may drop their own stored send; it undoes nothing on the server
+    forget: () => {
+      const mine = held();
+      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
+      if (mine?.action === 'request' && draft.text.trim() === '') {
+        setDraft({ text: (mine.body as RequestBody).work_description });
+      }
+      announce(undefined);
+      reread();
+    },
+    reload: () => {
+      setScreen({ phase: 'loading' });
+      setAttempt((n) => n + 1);
+    },
+  };
+
+  return (
+    <>
+      <ChangeBody
+        screen={screen}
+        draft={draft}
+        choice={choice}
+        outcome={outcome}
+        handlers={handlers}
+        requestId={requestId}
+        problem={problem}
+        pathMissing={pathMissing}
+        focusRef={focusRef}
+        inputRef={inputRef}
+        choiceRef={choiceRef}
+        refreshing={refreshing}
+      />
+      <p>
+        <Link href={ROUTES.jobs} data-testid="back-to-jobs">
+          Back to My jobs
+        </Link>
+      </p>
+    </>
+  );
+}
