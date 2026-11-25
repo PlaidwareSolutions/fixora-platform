@@ -29,6 +29,7 @@ export type {
   CurrentScopeDto,
   CustomerApprovalStatusDto,
   InstalledPartDto,
+  InstalledPartsDto,
   PendingLiveness,
   PendingScopeChangeListDto,
   ScopeChangeDto,

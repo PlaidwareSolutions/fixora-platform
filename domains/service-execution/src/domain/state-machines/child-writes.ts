@@ -469,6 +469,81 @@ export function prepareInstalledPart(
   });
 }
 
+/** What `RecordInstalledPart` would accept now, for the work order's own technician (FIX-TECH-011 D-3). */
+export interface InstalledPartWriteOptions {
+  /** `prepareInstalledPart` accepts a part with no task now. */
+  readonly canRecord: boolean;
+  /** The parts `prepareInstalledPart` would accept as `supersedesInstalledPartId`; empty when `canRecord` is false. */
+  readonly correctableIds: readonly string[];
+}
+
+/** True when `check` passes, false only on exactly the precondition `name`; anything else propagates. */
+function acceptsUnless(check: () => void, name: string): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (
+      failure instanceof AppError &&
+      failure.code === SERVICE_PRECONDITION_NOT_MET.code &&
+      failure.details?.precondition === name
+    ) {
+      return false;
+    }
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-011 D-3: the parts read states what `RecordInstalledPart` accepts, by running
+ * `prepareInstalledPart` ITSELF (review lesson 7) on a would-be part with no task (the technician
+ * screen names none; a task is optional, FIX-SVC-002 D-10), once as a first record and once per part
+ * as the part it would correct. Only the state refusal (`SERVICE_WRITE_NOT_ALLOWED_IN_STATE`) answers
+ * "no part now", and only `ROW_ALREADY_SUPERSEDED` answers "this part cannot be corrected"; any other
+ * failure is a defect and propagates. The would-be part is never written or returned. The actor checks
+ * stay the caller's: the technician read that uses this has already applied the command's own.
+ */
+export function installedPartWriteOptions(
+  workOrder: WorkOrder,
+  parts: readonly InstalledPart[],
+  tasks: readonly WorkTask[],
+  scope: ScopeHistory,
+): InstalledPartWriteOptions {
+  const operation = 'installedPartWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  assertOwnRows(parts, workOrder.id, operation, 'parts');
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const attempt = (supersedes: string | null): void => {
+    prepareInstalledPart(workOrder, {
+      actor,
+      description: 'would-be',
+      quantity: 1,
+      installedAt: workOrder.stateChangedAt,
+      workTaskId: null,
+      manufacturer: null,
+      modelNumber: null,
+      serialNumber: null,
+      supersedesInstalledPartId: supersedes,
+      parts,
+      tasks,
+      scope,
+    });
+  };
+  const canRecord = accepts(() => {
+    attempt(null);
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  const correctableIds = canRecord
+    ? parts
+        .filter((p) =>
+          acceptsUnless(() => {
+            attempt(p.id);
+          }, 'ROW_ALREADY_SUPERSEDED'),
+        )
+        .map((p) => p.id)
+    : [];
+  return Object.freeze({ canRecord, correctableIds: Object.freeze(correctableIds) });
+}
+
 /**
  * Invariant 6: the final outcome is recorded once the work is complete and is corrected only by a
  * new row superseding an existing, not yet superseded one. Who records it is A-9 (FIX-SVC-002).

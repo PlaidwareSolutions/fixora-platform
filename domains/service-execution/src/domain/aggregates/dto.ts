@@ -239,6 +239,20 @@ export interface ScopeHistoryDto {
   readonly changes: readonly ScopeChangeDto[];
 }
 
+/**
+ * `GetInstalledParts` (FIX-TECH-011 D-3): every installed part of a work order, superseded ones
+ * included, in the repository's order (installed time, then id), and what `RecordInstalledPart`
+ * accepts now, read in the same transaction and computed by the command's own rule
+ * (`installedPartWriteOptions`). No price (OD-W5-04). Technician only.
+ */
+export interface InstalledPartsDto {
+  readonly work_order_id: string;
+  readonly parts: readonly InstalledPartDto[];
+  readonly work_order_version: number;
+  readonly can_record_part: boolean;
+  readonly correctable_part_ids: readonly string[];
+}
+
 export interface TechnicianFindingsDto {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingDto[];

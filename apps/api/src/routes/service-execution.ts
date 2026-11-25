@@ -297,6 +297,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         ['/scope', 'getCurrentScopeAsTechnician', queries.getCurrentScope],
         ['/scope-history', 'getScopeHistoryAsTechnician', queries.getScopeHistory],
         ['/findings', 'getTechnicianFindings', queries.getTechnicianFindings],
+        // FIX-TECH-011 D-3: the installed parts and what RecordInstalledPart accepts now
+        ['/parts', 'getInstalledPartsAsTechnician', queries.getInstalledParts],
         ['/evidence', 'getCompletionEvidence', queries.getCompletionEvidence],
       ] as const
     ).map(([suffix, operationId, query]) =>

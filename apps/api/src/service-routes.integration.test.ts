@@ -1021,6 +1021,109 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     ).toBe(403);
   });
 
+  test('FIX-TECH-011 D-3: the parts read over HTTP lists every part with no price, states what the record accepts, and every non-participant answers exactly like the Authorizer deny', async () => {
+    const own = await create((await seedAssigned(technicianId)).assignmentId);
+    const base = `/technician/work-orders/${own.id}`;
+    let v = own.version;
+    const move = async (operationId: string, path: string, body: Record<string, unknown> = {}) => {
+      const response = await call(operationId, 'POST', `${base}${path}`, technician.principal, {
+        expected_version: v,
+        ...body,
+      });
+      expect(response.status, `${operationId} ${JSON.stringify(response.body)}`).toBeLessThan(300);
+      v = workOrder(response).version;
+      return response;
+    };
+    const partsRead = async (who: Principal = technician.principal, id = own.id) =>
+      call('getInstalledPartsAsTechnician', 'GET', `/technician/work-orders/${id}/parts`, who);
+    interface Parts {
+      parts: Record<string, unknown>[];
+      work_order_version: number;
+      can_record_part: boolean;
+      correctable_part_ids: string[];
+    }
+    const data = (response: { body: unknown }) => (response.body as { data: Parts }).data;
+    const created = await partsRead();
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(data(created)).toEqual({
+      work_order_id: own.id,
+      parts: [],
+      work_order_version: v,
+      can_record_part: false, // CREATED: the state rule refuses a part
+      correctable_part_ids: [],
+    });
+    await move('acceptWorkOrder', '/accept');
+    await move('confirmScope', '/scope/confirm', { work_description: 'Replace the trap.' });
+    await move('startWork', '/start');
+    expect(data(await partsRead())).toMatchObject({
+      work_order_version: v,
+      can_record_part: true,
+      correctable_part_ids: [],
+    });
+    const first = await move('recordInstalledPart', '/parts', {
+      description: 'P-trap',
+      quantity: 2,
+      installed_at: new Date().toISOString(),
+      manufacturer: 'Acme',
+    });
+    const a = (first.body as { data: { installed_part: { id: string } } }).data.installed_part;
+    const second = await move('recordInstalledPart', '/parts', {
+      description: 'P-trap, 1.5 inch',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+      supersedes_installed_part_id: a.id,
+    });
+    const b = (second.body as { data: { installed_part: { id: string } } }).data.installed_part;
+    const read = data(await partsRead());
+    expect(read.parts).toEqual([
+      (first.body as { data: { installed_part: unknown } }).data.installed_part,
+      (second.body as { data: { installed_part: unknown } }).data.installed_part,
+    ]);
+    expect(read).toMatchObject({ work_order_version: v, can_record_part: true });
+    expect(read.correctable_part_ids).toEqual([b.id]);
+    // OD-W5-04: no money field anywhere in the read
+    expect(JSON.stringify(read)).not.toMatch(/price|amount|cost|currency|minor/i);
+    // a second correction of the same part is refused by the command the read follows
+    const again = await call('recordInstalledPart', 'POST', `${base}/parts`, technician.principal, {
+      expected_version: v,
+      description: 'Again',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+      supersedes_installed_part_id: a.id,
+    });
+    expect([again.status, codeOf(again)]).toEqual([409, 'SERVICE_PRECONDITION_NOT_MET']);
+
+    // lesson 1: one byte-identical refusal for every non-participant
+    const deny = answer(await partsRead(rival.principal));
+    expect(deny.status).toBe(403);
+    expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    const answers = [
+      answer(await partsRead(technician.principal, randomUUID())),
+      answer(await partsRead(colleague.principal)),
+      answer(await partsRead(owner.principal)),
+      answer(await partsRead(stranger)),
+    ];
+    const suspendedRow = randomUUID();
+    const suspendedUser = await world.member(company.id, 'technician');
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'SUSPENDED')",
+      [suspendedRow, company.id, suspendedUser.userId],
+    );
+    const suspended = await create((await seedAssigned(suspendedRow)).assignmentId);
+    answers.push(answer(await partsRead(suspendedUser.principal, suspended.id)));
+    const ended = await seedAssigned(colleagueTechnicianId);
+    const endedWorkOrder = await create(ended.assignmentId);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+      [ended.assignmentId],
+    );
+    answers.push(answer(await partsRead(colleague.principal, endedWorkOrder.id)));
+    for (const one of answers) expect(one).toEqual(deny);
+    expect(
+      (await call('getInstalledPartsAsTechnician', 'GET', `${base}/parts`, undefined)).status,
+    ).toBe(401);
+  });
+
   test('FIX-FUL-008 D-11 against the REAL Fulfillment lookup: superseded only after the staff takeover and a reassignment made after the end', async () => {
     const reassign = async (
       madeBefore: boolean,

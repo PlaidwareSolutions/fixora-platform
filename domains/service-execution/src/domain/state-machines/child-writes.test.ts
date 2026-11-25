@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
 import {
   findingWriteOptions,
+  installedPartWriteOptions,
   prepareCustomerSignoff,
   prepareEvidence,
   prepareFinding,
@@ -37,6 +38,7 @@ import {
   draftScope,
   finding,
   history,
+  part,
   signoff,
   task,
   version,
@@ -711,6 +713,101 @@ describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRe
     ).toThrow(TypeError);
     expect(() =>
       scopeChangeOptions({ ...workOrder('IN_PROGRESS'), technicianId: 'x' }, empty, undefined),
+    ).toThrow();
+  });
+});
+
+describe('FIX-TECH-011 D-3: the parts read states what RecordInstalledPart accepts, by its own rule', () => {
+  /** `prepareInstalledPart` run here as the command runs it for a task-less part from the screen. */
+  const accepted = (
+    state: WorkOrderState,
+    parts: readonly ReturnType<typeof part>[],
+    scope: ScopeHistory,
+    supersedes: string | null,
+  ): boolean => {
+    try {
+      prepareInstalledPart(workOrder(state), {
+        actor: TECH,
+        description: 'x',
+        quantity: 1,
+        installedAt: T1,
+        workTaskId: null,
+        supersedesInstalledPartId: supersedes,
+        parts,
+        tasks: [task(70)],
+        scope,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const p1 = part(60);
+  const p2 = part(61, p1.id);
+  const p3 = part(62);
+  const histories = [[], [p1], [p1, p2], [p1, p2, p3]] as const;
+  const scopes = [
+    draftScope(),
+    confirmedScope(),
+    withChange('PENDING'),
+    withChange('APPROVED'),
+    withChange('REJECTED'),
+  ];
+
+  test('the state cross-product: every state, part history and scope answers without a defect, exactly as the command would', () => {
+    for (const state of WORK_ORDER_STATES) {
+      for (const parts of histories) {
+        for (const scope of scopes) {
+          const options = installedPartWriteOptions(workOrder(state), parts, [task(70)], scope);
+          expect(options.canRecord, state).toBe(accepted(state, parts, scope, null));
+          const correctable = options.canRecord
+            ? parts.filter((p) => accepted(state, parts, scope, p.id)).map((p) => p.id)
+            : [];
+          expect(options.correctableIds, state).toEqual(correctable);
+        }
+      }
+    }
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => installedPartWriteOptions(workOrder(s), [], [], confirmedScope()).canRecord,
+      ),
+    ).toEqual([...CHILD_WRITE_STATES.installedPart]);
+  });
+
+  test('invariant 6: a part is correctable exactly once; the corrected one is not offered again', () => {
+    const options = installedPartWriteOptions(
+      workOrder('IN_PROGRESS'),
+      [p1, p2, p3],
+      [],
+      confirmedScope(),
+    );
+    expect(options).toEqual({ canRecord: true, correctableIds: [p2.id, p3.id] });
+  });
+
+  test('nothing is correctable when no part may be recorded', () => {
+    expect(installedPartWriteOptions(workOrder('COMPLETED'), [p1], [], confirmedScope())).toEqual({
+      canRecord: false,
+      correctableIds: [],
+    });
+  });
+
+  test('a defect propagates: rows of another work order, a malformed work order', () => {
+    expect(() =>
+      installedPartWriteOptions(
+        workOrder('IN_PROGRESS'),
+        [{ ...p1, workOrderId: OTHER_WORK_ORDER_ID }],
+        [],
+        confirmedScope(),
+      ),
+    ).toThrow(TypeError);
+    // a malformed work order is a programming error, never a false
+    expect(() =>
+      installedPartWriteOptions(
+        { ...workOrder('IN_PROGRESS'), technicianId: 'x' },
+        [],
+        [],
+        confirmedScope(),
+      ),
     ).toThrow();
   });
 });

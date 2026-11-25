@@ -332,6 +332,86 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       expect(await codeOf(pendingChange(party, id))).toBe('SERVICE_SCOPE_CHANGE_PENDING');
     });
 
+    test('FIX-TECH-011 D-3: GetInstalledParts lists every part, superseded ones included, and states what RecordInstalledPart accepts now', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      const staff = { kind: 'STAFF' as const, userId: STAFF };
+      const id = (await create(party)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      // before work starts: nothing may be recorded, nothing is listed
+      const early = await app.queries.getInstalledParts(tech, id);
+      expect(early).toEqual({
+        work_order_id: id,
+        parts: [],
+        work_order_version: (await app.queries.getWorkOrder(tech, id)).version,
+        can_record_part: false,
+        correctable_part_ids: [],
+      });
+      await inTx((tx) =>
+        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+      );
+      await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+      const open = await app.queries.getInstalledParts(tech, id);
+      expect(open).toMatchObject({ parts: [], can_record_part: true, correctable_part_ids: [] });
+      const first = await inTx((tx) =>
+        app.commands.recordInstalledPart(
+          tx,
+          asTech(party, id, { description: 'P-trap', quantity: 2, installedAt: new Date() }),
+        ),
+      );
+      const a = first.data.installed_part as { id: string };
+      const one = await app.queries.getInstalledParts(tech, id);
+      expect(one.parts).toEqual([first.data.installed_part]);
+      expect(one.correctable_part_ids).toEqual([a.id]);
+      expect(one.work_order_version).toBe(first.data.work_order.version);
+      // a correction is a new part naming the old one; the old one is listed unchanged
+      const second = await inTx((tx) =>
+        app.commands.recordInstalledPart(
+          tx,
+          asTech(party, id, {
+            description: 'P-trap, 1.5 inch',
+            quantity: 1,
+            installedAt: new Date(),
+            supersedesInstalledPartId: a.id,
+          }),
+        ),
+      );
+      const b = second.data.installed_part as { id: string };
+      const two = await app.queries.getInstalledParts(tech, id);
+      expect(two.parts).toEqual([first.data.installed_part, second.data.installed_part]);
+      expect(two.correctable_part_ids).toEqual([b.id]);
+      // the read offers exactly what the command accepts: the corrected part is refused again
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.recordInstalledPart(
+              tx,
+              asTech(party, id, {
+                description: 'Again',
+                quantity: 1,
+                installedAt: new Date(),
+                supersedesInstalledPartId: a.id,
+              }),
+            ),
+          ),
+        ),
+      ).toBe('SERVICE_PRECONDITION_NOT_MET');
+      // staff (no route reaches this query; the domain answers like the sibling reads): the parts, no offer
+      expect(await app.queries.getInstalledParts(staff, id)).toMatchObject({
+        parts: two.parts,
+        can_record_part: false,
+        correctable_part_ids: [],
+      });
+      // a pending change stops all work (invariant 3): listed, nothing offered
+      await pendingChange(party, id);
+      expect(await app.queries.getInstalledParts(tech, id)).toMatchObject({
+        parts: two.parts,
+        can_record_part: false,
+        correctable_part_ids: [],
+      });
+    });
+
     test('bad input is a 400 naming the field, never a 500 from the repository', async () => {
       fresh();
       const party = seedAssignment(world);

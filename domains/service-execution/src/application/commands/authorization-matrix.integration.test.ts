@@ -298,6 +298,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     'getCurrentScope',
     'getScopeHistory',
     'getTechnicianFindings',
+    'getInstalledParts',
     'getCompletionEvidence',
     'getServiceOutcome',
     'getCustomerApprovalStatus',
@@ -553,13 +554,19 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
       'getCurrentScope',
       'getScopeHistory',
       'getTechnicianFindings',
+      'getInstalledParts',
       'getCompletionEvidence',
       'getServiceOutcome',
       'getCustomerApprovalStatus',
       'getRejectionPath',
     ] as const;
-    // OD-W5-10: the homeowner reads no technician finding and no evidence
-    const HOMEOWNER_REFUSED = new Set(['getTechnicianFindings', 'getCompletionEvidence']);
+    // OD-W5-10: the homeowner reads no technician finding and no evidence; FIX-TECH-011: no installed
+    // part either (the homeowner's view of completed work is OD-W7-09)
+    const HOMEOWNER_REFUSED = new Set([
+      'getTechnicianFindings',
+      'getInstalledParts',
+      'getCompletionEvidence',
+    ]);
 
     test('every per-viewer query: the assignee, the homeowner and staff read; a colleague, another company, a suspended or displaced assignee and an unknown id answer the one refusal', async () => {
       fresh();
