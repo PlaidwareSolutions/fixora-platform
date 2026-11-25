@@ -1,0 +1,171 @@
+import {
+  PAYMENT_STATES,
+  PAYOUT_STATES,
+  type PaymentState,
+  type PayoutState,
+} from '../value-objects/vocabulary.js';
+
+/**
+ * The transition tables of FIX-COM-003 (plan section 3). They are the only place a state move is
+ * listed: every operation looks its target up here, and tests hold each table EQUAL to the arrows of
+ * Commerce specification section 5 (no edge added, none left out), to the plan, and to every state
+ * pair. A pair the tables do not list is refused.
+ *
+ * Gaps the specification leaves open are NOT filled with a guess (plan section 7): there is no
+ * `CAPTURED -> REFUNDED` arrow (OD-COM-003-01), and `AUTH_FAILED`, `REFUNDED`, `DISPUTED`, `PAID`
+ * and `FAILED` have no exit (OD-COM-003-03).
+ */
+
+export interface Transition<State extends string, Operation extends string> {
+  readonly from: State;
+  readonly operation: Operation;
+  readonly to: State;
+}
+
+export const PAYMENT_OPERATIONS = Object.freeze([
+  'requestAuthorization',
+  'confirmAuthorization',
+  'failAuthorization',
+  'requestCapture',
+  'confirmCapture',
+  'completeRefund',
+  'openDispute',
+] as const);
+export type PaymentOperation = (typeof PAYMENT_OPERATIONS)[number];
+
+export const PAYOUT_OPERATIONS = Object.freeze([
+  'markPayoutEligible',
+  'placePayoutHold',
+  'requestPayoutRelease',
+  'confirmPayoutRelease',
+  'failPayoutRelease',
+  'confirmPayoutPaid',
+] as const);
+export type PayoutOperation = (typeof PAYOUT_OPERATIONS)[number];
+
+const row = <State extends string, Operation extends string>(
+  from: State,
+  operation: Operation,
+  to: State,
+): Transition<State, Operation> => Object.freeze({ from, operation, to });
+
+export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOperation>[] =
+  Object.freeze([
+    // the chain of specification section 5
+    row('CREATED', 'requestAuthorization', 'AUTHORIZATION_PENDING'),
+    row('AUTHORIZATION_PENDING', 'confirmAuthorization', 'AUTHORIZED'),
+    row('AUTHORIZED', 'requestCapture', 'CAPTURE_PENDING'),
+    row('CAPTURE_PENDING', 'confirmCapture', 'CAPTURED'),
+    // the branch under AUTHORIZATION_PENDING
+    row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
+    // the refund chain and the dispute branch from CAPTURED
+    row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
+    row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
+    row('CAPTURED', 'openDispute', 'DISPUTED'),
+  ]);
+
+export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperation>[] =
+  Object.freeze([
+    row('NOT_ELIGIBLE', 'markPayoutEligible', 'ELIGIBLE'),
+    row('ELIGIBLE', 'placePayoutHold', 'HOLD'),
+    row('HOLD', 'requestPayoutRelease', 'RELEASE_PENDING'),
+    row('RELEASE_PENDING', 'confirmPayoutRelease', 'RELEASED'),
+    row('RELEASED', 'confirmPayoutPaid', 'PAID'),
+    // the branch under RELEASE_PENDING
+    row('RELEASE_PENDING', 'failPayoutRelease', 'FAILED'),
+  ]);
+
+/**
+ * The section 7 commands whose handler runs each operation (plan section 3, column 4; outline A-2).
+ * A provider-backed move has three: the webhook (`RecordProviderEvent`), the command whose own
+ * provider call answered, and a reconciliation (`ReconcilePayment`).
+ */
+export const PAYMENT_ENTRY_POINTS = Object.freeze({
+  requestAuthorization: Object.freeze(['AuthorizePayment']),
+  confirmAuthorization: Object.freeze([
+    'RecordProviderEvent',
+    'AuthorizePayment',
+    'ReconcilePayment',
+  ]),
+  failAuthorization: Object.freeze(['RecordProviderEvent', 'AuthorizePayment', 'ReconcilePayment']),
+  requestCapture: Object.freeze(['CapturePayment']),
+  confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
+  completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
+  openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
+} satisfies Readonly<Record<PaymentOperation, readonly string[]>>);
+
+export const PAYOUT_ENTRY_POINTS = Object.freeze({
+  markPayoutEligible: Object.freeze(['EvaluatePayoutEligibility']),
+  placePayoutHold: Object.freeze(['PlacePayoutHold', 'EvaluatePayoutEligibility']),
+  requestPayoutRelease: Object.freeze(['ReleasePayout']),
+  confirmPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
+  failPayoutRelease: Object.freeze(['RecordPayoutStatus', 'ReleasePayout', 'ReconcilePayment']),
+  confirmPayoutPaid: Object.freeze(['RecordPayoutStatus', 'ReconcilePayment']),
+} satisfies Readonly<Record<PayoutOperation, readonly string[]>>);
+
+export interface MachineDefinition<State extends string, Operation extends string> {
+  readonly aggregate: string;
+  readonly states: readonly State[];
+  /** The state a new row starts in; no row enters it. */
+  readonly initial: State;
+  /** States no row leaves. Declared, not derived, so a new state must be placed on purpose. */
+  readonly terminal: readonly State[];
+  readonly transitions: readonly Transition<State, Operation>[];
+}
+
+export const PAYMENT_MACHINE: MachineDefinition<PaymentState, PaymentOperation> = Object.freeze({
+  aggregate: 'Payment',
+  states: PAYMENT_STATES,
+  initial: 'CREATED',
+  terminal: Object.freeze(['AUTH_FAILED', 'REFUNDED', 'DISPUTED'] as const),
+  transitions: PAYMENT_TRANSITIONS,
+});
+
+export const PAYOUT_MACHINE: MachineDefinition<PayoutState, PayoutOperation> = Object.freeze({
+  aggregate: 'Payout',
+  states: PAYOUT_STATES,
+  initial: 'NOT_ELIGIBLE',
+  terminal: Object.freeze(['PAID', 'FAILED'] as const),
+  transitions: PAYOUT_TRANSITIONS,
+});
+
+export const MACHINES = Object.freeze([PAYMENT_MACHINE, PAYOUT_MACHINE] as const);
+
+/** The one target of a (state, operation) pair, or `undefined` when the table has no such row. */
+export function targetOf<State extends string, Operation extends string>(
+  machine: MachineDefinition<State, Operation>,
+  from: State,
+  operation: Operation,
+): State | undefined {
+  return machine.transitions.find((t) => t.from === from && t.operation === operation)?.to;
+}
+
+/** True when some operation moves `from` to `to` directly. */
+export function isLegalMove<State extends string, Operation extends string>(
+  machine: MachineDefinition<State, Operation>,
+  from: State,
+  to: State,
+): boolean {
+  return machine.transitions.some((t) => t.from === from && t.to === to);
+}
+
+/**
+ * The payment states in which each operation that moves no state may run (plan section 3). A raised
+ * hold only while the payment is authorized (D-7); a refund request only once captured (D-9); a
+ * refund completion that leaves the payment partially refunded (D-9); a dispute resolution only on a
+ * disputed payment (D-10).
+ */
+export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
+  prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
+  confirmAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
+  prepareRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  resolveDispute: Object.freeze(['DISPUTED'] as const),
+} satisfies Readonly<Record<string, readonly PaymentState[]>>);
+export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;
+
+/**
+ * Decision D-13: the states a payment of a work order may end in for a new payment of the same work
+ * order to be created. Only a declined authorization: `AUTH_FAILED` is terminal, so a new card is a
+ * new payment. After a capture, refund or dispute no second payment is decided.
+ */
+export const PAYMENT_STATES_ALLOWING_ANOTHER = Object.freeze(['AUTH_FAILED'] as const);

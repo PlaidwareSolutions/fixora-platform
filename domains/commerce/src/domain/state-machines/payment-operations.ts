@@ -1,0 +1,667 @@
+import { type Money, add, compare, equals, sum } from '@fixora/money';
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  Dispute,
+  DisputeResolution,
+  NewDispute,
+  NewPayment,
+  NewPaymentAuthorization,
+  NewPaymentCapture,
+  NewRefund,
+  Payment,
+  PaymentAuthorization,
+  PaymentCapture,
+  PaymentChange,
+  Refund,
+  RefundCompletion,
+} from '../aggregates/model.js';
+import { COMMERCE_LIVE_PAYMENT_EXISTS } from '../errors/commerce-rule-errors.js';
+import { assertThat, isProviderReference, isRecord, isUuid } from '../value-objects/checks.js';
+import type { PaymentState } from '../value-objects/vocabulary.js';
+import {
+  ALREADY_APPLIED,
+  type AlreadyApplied,
+  type ApprovedPrice,
+  type EstablishedFact,
+  type TransitionRecord,
+  amountRefused,
+  assertInstant,
+  assertOwnRows,
+  assertPayment,
+  moveTarget,
+  onProviderPath,
+  precondition,
+  record,
+  reportedAmount,
+  requireAmount,
+  requireApprovedPrice,
+  requireFact,
+  requireFactAmount,
+  requireOperator,
+  requirePayer,
+  requireState,
+  sameAsRecorded,
+} from './common.js';
+import { mintChange } from './changes.js';
+import {
+  PAYMENT_CHILD_OPERATION_STATES,
+  PAYMENT_MACHINE,
+  PAYMENT_STATES_ALLOWING_ANOTHER,
+  type PaymentOperation,
+} from './transitions.js';
+
+/**
+ * COMMERCE-ONLY. The `Payment` operations of FIX-COM-003 (plan section 3). Each is a pure function of
+ * the loaded payment, its children and explicit inputs: it returns a minted root change carrying the
+ * version it read (the FIX-COM-001 compare-and-set; the state kept when the payment does not move),
+ * one transition record per move, and the child input to write; or it throws and nothing is
+ * written. No controller, job or consumer sets a payment state: this is the only code that picks a
+ * target, and the repository saves only a change minted here (D-21).
+ *
+ * Write order (decisions D-1 and D-22): read the root, then its children, in one transaction; save
+ * `change` first (the save compares the change's own `version`, the root version read), so every
+ * decision taken from the children read is a compare-and-set on the root; then write the child
+ * under the version the save returned.
+ *
+ * A provider-path operation returns `ALREADY_APPLIED` when the row its fact would write is already
+ * recorded with the same provider reference and amount (second review m-2). Every row time it
+ * writes is `appliedAt`, Fixora's clock; the provider's time is never compared (D-26).
+ */
+
+export interface PaymentResult {
+  readonly outcome: 'APPLIED';
+  readonly change: PaymentChange;
+  readonly transitions: readonly TransitionRecord[];
+}
+
+function move(
+  payment: Payment,
+  operation: PaymentOperation,
+  fact?: EstablishedFact,
+): PaymentResult {
+  const to = moveTarget(PAYMENT_MACHINE, payment.state, operation);
+  return Object.freeze({
+    change: mintChange({
+      id: payment.id,
+      version: payment.version,
+      from: payment.state,
+      state: to,
+    }),
+    outcome: 'APPLIED',
+    transitions: Object.freeze([
+      record(PAYMENT_MACHINE, operation, payment, payment.state, to, fact),
+    ]),
+  });
+}
+
+/** An operation that moves no state still saves the root under the version read (review M4). */
+function keep(payment: Payment): PaymentResult {
+  return Object.freeze({
+    change: mintChange({
+      id: payment.id,
+      version: payment.version,
+      from: payment.state,
+      state: payment.state,
+    }),
+    outcome: 'APPLIED',
+    transitions: Object.freeze([]),
+  });
+}
+
+/** Refuses an operation's pair before any other input is read (the table first). */
+function assertMove(payment: Payment, operation: PaymentOperation): void {
+  moveTarget(PAYMENT_MACHINE, payment.state, operation);
+}
+
+/** The latest confirmed hold: the authorization with the highest number (FIX-COM-001 D-7). */
+export function latestHold(
+  authorizations: readonly PaymentAuthorization[],
+): PaymentAuthorization | undefined {
+  let latest: PaymentAuthorization | undefined;
+  for (const a of authorizations) {
+    if (latest === undefined || a.sequenceNumber > latest.sequenceNumber) latest = a;
+  }
+  return latest;
+}
+
+/** The captured amount of the payment (zero when nothing is captured). */
+export const capturedAmount = (payment: Payment, captures: readonly PaymentCapture[]): Money =>
+  sum(
+    payment.currency,
+    captures.map((c) => c.amount),
+  );
+
+const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
+  sum(
+    payment.currency,
+    refunds.map((r) => r.amount),
+  );
+
+// CreatePayment ---------------------------------------------------------------------------------
+
+/**
+ * Decision D-13 (FIX-COM-001 hand-off 1): a work order has at most one live payment. A payment that
+ * failed authorization ends it; any other state, terminal or not, keeps it. The caller passes every
+ * payment of the work order; the race of two creations is FIX-COM-002's (plan D-2).
+ */
+export function preparePayment(
+  input: NewPayment,
+  paymentsOfWorkOrder: readonly Payment[],
+): NewPayment {
+  const operation = 'preparePayment';
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isUuid(input.workOrderId), operation, 'input.workOrderId', 'a uuid');
+  if (!Array.isArray(paymentsOfWorkOrder)) {
+    throw new TypeError(`${operation}: paymentsOfWorkOrder must be an array`);
+  }
+  const allowing: readonly PaymentState[] = PAYMENT_STATES_ALLOWING_ANOTHER;
+  for (const p of Array.from(paymentsOfWorkOrder as unknown[])) {
+    assertPayment(p, operation);
+    if (p.workOrderId !== input.workOrderId) {
+      throw new TypeError(`${operation}: paymentsOfWorkOrder must be payments of this work order`);
+    }
+    if (!allowing.includes(p.state)) throw new AppError(COMMERCE_LIVE_PAYMENT_EXISTS);
+  }
+  return input;
+}
+
+// AuthorizePayment ------------------------------------------------------------------------------
+
+export interface RequestAuthorizationInput {
+  readonly actor: unknown;
+  /** The price the homeowner approved for the confirmed scope version (Service Execution). */
+  readonly approvedPrice: ApprovedPrice;
+}
+
+/**
+ * Decision D-6 (OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of the
+ * approved price of the confirmed scope version. Returns the hold to ask the provider for.
+ */
+export function requestAuthorization(
+  payment: Payment,
+  input: RequestAuthorizationInput,
+): PaymentResult & { readonly hold: ApprovedPrice } {
+  const operation = 'requestAuthorization';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePayer(payment, input.actor, operation);
+  const result = move(payment, operation);
+  const hold = requireApprovedPrice(
+    input.approvedPrice,
+    payment.currency,
+    operation,
+    'approvedPrice',
+  );
+  return Object.freeze({ ...result, hold });
+}
+
+/** Fixora's clock when it applies a provider fact: every row time it writes (decision D-26). */
+function appliedTime(value: unknown, operation: string): Date {
+  assertInstant(value, operation, 'appliedAt');
+  return value;
+}
+
+export interface ConfirmAuthorizationInput {
+  /** The same approved price the hold was asked for (Commerce stores no pending hold). */
+  readonly approvedPrice: ApprovedPrice;
+  /** The holds already recorded (none on a first application; a duplicate finds its own). */
+  readonly authorizations: readonly PaymentAuthorization[];
+  readonly fact: unknown;
+  readonly appliedAt: Date;
+}
+
+/** A recorded hold of that scope version with exactly the fact's reference and amount (m-2). */
+function heldAlready(
+  authorizations: readonly PaymentAuthorization[],
+  scopeVersionId: string,
+  fact: EstablishedFact,
+  amount: Money,
+): boolean {
+  return authorizations.some(
+    (a) => a.scopeVersionId === scopeVersionId && sameAsRecorded(a, fact, amount),
+  );
+}
+
+/** A confirmed provider fact: the payment is authorized and the hold is the first authorization row. */
+export function confirmAuthorization(
+  payment: Payment,
+  input: ConfirmAuthorizationInput,
+): (PaymentResult & { readonly authorization: NewPaymentAuthorization }) | AlreadyApplied {
+  const operation = 'confirmAuthorization';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const price = requireApprovedPrice(
+      input.approvedPrice,
+      payment.currency,
+      operation,
+      'approvedPrice',
+    );
+    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    if (heldAlready(input.authorizations, price.scopeVersionId, fact, reportedAmount(fact))) {
+      return ALREADY_APPLIED;
+    }
+    assertMove(payment, operation);
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact, appliedAt),
+    });
+  });
+}
+
+/**
+ * A declined provider fact: the authorization failed. Nothing else is written. A repeated decline
+ * of an `AUTH_FAILED` payment is already applied (m-2).
+ */
+export function failAuthorization(
+  payment: Payment,
+  input: { readonly fact: unknown },
+): PaymentResult | AlreadyApplied {
+  const operation = 'failAuthorization';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const fact = requireFact(input.fact, 'DECLINED', operation);
+    if (payment.state === 'AUTH_FAILED') return ALREADY_APPLIED;
+    assertMove(payment, operation);
+    return move(payment, operation, fact);
+  });
+}
+
+/** The hold row records the provider's amount, which equals the amount asked (review M1). */
+const heldAuthorization = (
+  scopeVersionId: string,
+  amount: Money,
+  fact: EstablishedFact,
+  appliedAt: Date,
+): NewPaymentAuthorization =>
+  Object.freeze({
+    scopeVersionId,
+    amount,
+    providerReference: fact.providerReference,
+    authorizedAt: appliedAt,
+  });
+
+// AdjustAuthorization ---------------------------------------------------------------------------
+
+export interface AdjustmentInput {
+  readonly authorizations: readonly PaymentAuthorization[];
+  /** The approved price of the newer scope version (an approved scope change, Service Execution). */
+  readonly approvedPrice: ApprovedPrice;
+}
+
+/**
+ * Decision D-7 (OD-W6-03: the hold rises when extra work is approved): a scope version not yet held,
+ * at a price strictly higher than the latest hold. Equal or lower is not decided (OD-COM-003-02).
+ */
+function raisedHold(
+  payment: Payment,
+  input: AdjustmentInput,
+  operation: 'prepareAuthorizationAdjustment' | 'confirmAuthorizationAdjustment',
+): ApprovedPrice {
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+  const price = requireApprovedPrice(
+    input.approvedPrice,
+    payment.currency,
+    operation,
+    'approvedPrice',
+  );
+  const latest = latestHold(input.authorizations);
+  if (latest === undefined) throw precondition('NO_AUTHORIZATION');
+  if (input.authorizations.some((a) => a.scopeVersionId === price.scopeVersionId)) {
+    throw precondition('SCOPE_VERSION_ALREADY_HELD');
+  }
+  if (compare(price.amount, latest.amount) <= 0) throw amountRefused('HOLD_NOT_RAISED');
+  return price;
+}
+
+/** The payer asks for the raised hold. The payment stays `AUTHORIZED`: its confirmed hold is unchanged. */
+export function prepareAuthorizationAdjustment(
+  payment: Payment,
+  input: AdjustmentInput & { readonly actor: unknown },
+): PaymentResult & { readonly hold: ApprovedPrice } {
+  const operation = 'prepareAuthorizationAdjustment';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requirePayer(payment, input.actor, operation);
+  return Object.freeze({ ...keep(payment), hold: raisedHold(payment, input, operation) });
+}
+
+/**
+ * A confirmed provider fact on the raised hold: the next numbered authorization row, under the
+ * version read. An unknown or declined outcome writes nothing and the earlier hold stands.
+ */
+export function confirmAuthorizationAdjustment(
+  payment: Payment,
+  input: AdjustmentInput & { readonly fact: unknown; readonly appliedAt: Date },
+): (PaymentResult & { readonly authorization: NewPaymentAuthorization }) | AlreadyApplied {
+  const operation = 'confirmAuthorizationAdjustment';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
+    const asked = requireApprovedPrice(
+      input.approvedPrice,
+      payment.currency,
+      operation,
+      'approvedPrice',
+    );
+    if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
+      return ALREADY_APPLIED;
+    }
+    const price = raisedHold(payment, input, operation);
+    const held = requireFactAmount(fact, price.amount);
+    return Object.freeze({
+      ...keep(payment),
+      authorization: heldAuthorization(price.scopeVersionId, held, fact, appliedAt),
+    });
+  });
+}
+
+// CapturePayment --------------------------------------------------------------------------------
+
+/** The hold a capture takes: the fee is computed from its scope version and price (ADR-0018 M-12). */
+export interface CapturedHold {
+  readonly paymentAuthorizationId: string;
+  readonly scopeVersionId: string;
+  readonly amount: Money;
+}
+
+export interface RequestCaptureInput {
+  readonly actor: unknown;
+  readonly authorizations: readonly PaymentAuthorization[];
+  /** The approved price of the current approved scope version (Service Execution). */
+  readonly currentApprovedPrice: ApprovedPrice;
+  /** The amount the person asks to charge: exactly the held approved price (OD-COM-001-01). */
+  readonly amount: Money;
+}
+
+function currentHold(
+  payment: Payment,
+  authorizations: readonly PaymentAuthorization[],
+  operation: string,
+): PaymentAuthorization {
+  assertOwnRows(authorizations, payment, operation, 'authorizations');
+  const latest = latestHold(authorizations);
+  if (latest === undefined) throw precondition('NO_AUTHORIZATION');
+  return latest;
+}
+
+/**
+ * Decision D-8 (OD-W6-03 option D: a person presses charge, never a job; OD-COM-001-01 placeholder):
+ * the latest hold must be the current approved scope version at exactly its price, and the amount
+ * must equal it.
+ */
+export function requestCapture(
+  payment: Payment,
+  input: RequestCaptureInput,
+): PaymentResult & { readonly capture: CapturedHold } {
+  const operation = 'requestCapture';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  const result = move(payment, operation);
+  const latest = currentHold(payment, input.authorizations, operation);
+  const price = requireApprovedPrice(
+    input.currentApprovedPrice,
+    payment.currency,
+    operation,
+    'currentApprovedPrice',
+  );
+  if (latest.scopeVersionId !== price.scopeVersionId || !equals(latest.amount, price.amount)) {
+    throw precondition('HOLD_NOT_CURRENT');
+  }
+  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+  if (!equals(amount, latest.amount)) throw amountRefused('CAPTURE_NOT_HELD_PRICE');
+  return Object.freeze({ ...result, capture: capturedHold(latest) });
+}
+
+const capturedHold = (latest: PaymentAuthorization): CapturedHold =>
+  Object.freeze({
+    paymentAuthorizationId: latest.id,
+    scopeVersionId: latest.scopeVersionId,
+    amount: latest.amount,
+  });
+
+/**
+ * A confirmed provider fact: the payment is captured, once, for exactly the latest hold. Returns the
+ * capture row and the hold it took (the fee's basis, FIX-COM-001 hand-off 2).
+ */
+export function confirmCapture(
+  payment: Payment,
+  input: {
+    readonly authorizations: readonly PaymentAuthorization[];
+    readonly captures: readonly PaymentCapture[];
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+  },
+):
+  | (PaymentResult & { readonly capture: NewPaymentCapture; readonly hold: CapturedHold })
+  | AlreadyApplied {
+  const operation = 'confirmCapture';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const reported = reportedAmount(fact);
+    if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
+    assertMove(payment, operation);
+    if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
+    const latest = currentHold(payment, input.authorizations, operation);
+    const captured = requireFactAmount(fact, latest.amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      capture: Object.freeze({
+        amount: captured,
+        providerReference: fact.providerReference,
+        capturedAt: appliedAt,
+      }),
+      hold: capturedHold(latest),
+    });
+  });
+}
+
+// RefundPayment ---------------------------------------------------------------------------------
+
+export interface PrepareRefundInput {
+  readonly actor: unknown;
+  readonly captures: readonly PaymentCapture[];
+  readonly refunds: readonly Refund[];
+  readonly amount: Money;
+  readonly requestedAt: Date;
+}
+
+/**
+ * Decision D-9 (OD-W6-06 placeholder: a person only, nothing automatic): a refund request never
+ * takes the requested and completed refunds above the captured amount. A single refund of the whole
+ * capture from `CAPTURED` is refused: section 5 has no `CAPTURED -> REFUNDED` arrow (OD-COM-003-01).
+ */
+export function prepareRefund(
+  payment: Payment,
+  input: PrepareRefundInput,
+): PaymentResult & { readonly refund: NewRefund } {
+  const operation = 'prepareRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.prepareRefund, operation);
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertInstant(input.requestedAt, operation, 'requestedAt');
+  if (input.captures.length === 0) throw precondition('NO_CAPTURE');
+  const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+  const captured = capturedAmount(payment, input.captures);
+  const committed = add(refundTotal(payment, input.refunds), amount);
+  if (compare(committed, captured) > 0) throw amountRefused('REFUND_EXCEEDS_REFUNDABLE');
+  if (payment.state === 'CAPTURED' && equals(amount, captured)) {
+    throw precondition('FULL_REFUND_FROM_CAPTURED');
+  }
+  return Object.freeze({
+    ...keep(payment),
+    refund: Object.freeze({ amount, requestedAt: input.requestedAt }),
+  });
+}
+
+/**
+ * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
+ * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
+ * reach the captured amount, and otherwise does not move (the completion only).
+ */
+export function completeRefund(
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+  },
+): (PaymentResult & { readonly completion: RefundCompletion }) | AlreadyApplied {
+  const operation = 'completeRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    assertOwnRows(input.refunds, payment, operation, 'refunds');
+    assertThat(isUuid(input.refundId), operation, 'refundId', 'a uuid');
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const refund = input.refunds.find((r) => r.id === input.refundId);
+    if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
+      return ALREADY_APPLIED;
+    }
+    assertMove(payment, operation);
+    if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+    if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+    const refunded = requireFactAmount(fact, refund.amount);
+    // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
+    if (appliedAt.getTime() < refund.requestedAt.getTime()) {
+      throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
+    }
+    const completedAfter = add(
+      refundTotal(
+        payment,
+        input.refunds.filter((r) => r.status === 'COMPLETED'),
+      ),
+      refunded,
+    );
+    const full = equals(completedAfter, capturedAmount(payment, input.captures));
+    const completion: RefundCompletion = Object.freeze({
+      refundId: refund.id,
+      completedAt: appliedAt,
+      providerReference: fact.providerReference,
+    });
+    if (payment.state === 'CAPTURED' && full) throw precondition('FULL_REFUND_FROM_CAPTURED');
+    if (payment.state === 'PARTIALLY_REFUNDED' && !full) {
+      return Object.freeze({ ...keep(payment), completion });
+    }
+    return Object.freeze({ ...move(payment, operation, fact), completion });
+  });
+}
+
+// OpenDispute / ResolveDispute ------------------------------------------------------------------
+
+/**
+ * Decision D-10: the provider's dispute, from a confirmed provider fact, only on a `CAPTURED`
+ * payment and never above the captured amount. A dispute already recorded with the same provider
+ * reference and amount is already applied (m-2).
+ */
+export function openDispute(
+  payment: Payment,
+  input: {
+    readonly captures: readonly PaymentCapture[];
+    readonly disputes: readonly Dispute[];
+    readonly amount: Money;
+    readonly providerReference: string;
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+  },
+): (PaymentResult & { readonly dispute: NewDispute }) | AlreadyApplied {
+  const operation = 'openDispute';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    assertOwnRows(input.captures, payment, operation, 'captures');
+    assertOwnRows(input.disputes, payment, operation, 'disputes');
+    assertThat(
+      isProviderReference(input.providerReference),
+      operation,
+      'providerReference',
+      'an opaque provider reference',
+    );
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation);
+    const reported = reportedAmount(fact);
+    if (
+      input.disputes.some(
+        (d) =>
+          d.providerReference === input.providerReference &&
+          d.amount.currency === reported.currency &&
+          equals(d.amount, reported),
+      )
+    ) {
+      return ALREADY_APPLIED;
+    }
+    assertMove(payment, operation);
+    if (input.captures.length === 0) throw precondition('NO_CAPTURE');
+    const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
+    if (compare(amount, capturedAmount(payment, input.captures)) > 0) {
+      throw amountRefused('DISPUTE_EXCEEDS_CAPTURED');
+    }
+    const disputed = requireFactAmount(fact, amount);
+    return Object.freeze({
+      ...move(payment, operation, fact),
+      dispute: Object.freeze({
+        amount: disputed,
+        providerReference: input.providerReference,
+        openedAt: appliedAt,
+      }),
+    });
+  });
+}
+
+/**
+ * A provider fact resolves an open dispute. The payment stays `DISPUTED`: no arrow leaves it and the
+ * outcome is counsel's and the founder's (OD-W6-13, OD-COM-003-03). A resolved dispute's resolution
+ * repeated is already applied (m-2).
+ */
+export function resolveDispute(
+  payment: Payment,
+  input: {
+    readonly disputes: readonly Dispute[];
+    readonly disputeId: string;
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+  },
+): (PaymentResult & { readonly resolution: DisputeResolution }) | AlreadyApplied {
+  const operation = 'resolveDispute';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    assertOwnRows(input.disputes, payment, operation, 'disputes');
+    assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a uuid');
+    const appliedAt = appliedTime(input.appliedAt, operation);
+    requireFact(input.fact, 'CONFIRMED', operation);
+    const dispute = input.disputes.find((d) => d.id === input.disputeId);
+    if (dispute?.status === 'RESOLVED') return ALREADY_APPLIED;
+    requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.resolveDispute, operation);
+    if (dispute === undefined) throw precondition('DISPUTE_UNKNOWN');
+    // D-26: both times are Fixora's clock
+    if (appliedAt.getTime() < dispute.openedAt.getTime()) {
+      throw new TypeError(`${operation}: appliedAt must not be before the dispute's openedAt`);
+    }
+    return Object.freeze({
+      ...keep(payment),
+      resolution: Object.freeze({ disputeId: dispute.id, resolvedAt: appliedAt }),
+    });
+  });
+}

@@ -144,6 +144,11 @@ export async function saveVersioned(
     readonly updateParams: readonly QueryParam[];
     readonly currentVersionSql: string;
     readonly notFound: ErrorDefinition;
+    /**
+     * The refusal when the row is at the expected version but another condition of the update did
+     * not hold (FIX-COM-003 D-21: the row is no longer in the change's `from` state).
+     */
+    readonly notApplied?: ErrorDefinition;
   },
 ): Promise<number> {
   let outcome;
@@ -156,9 +161,14 @@ export async function saveVersioned(
     throw translateWriteFailure(error);
   }
   if (outcome.outcome === 'not-found') throw new AppError(input.notFound);
-  // every update here compares only id and version, so an unapplied one at the same version is a fault
-  if (outcome.outcome === 'not-applied')
+  if (outcome.outcome === 'not-applied') {
+    // FIX-COM-003 second review m-3: the from-state no longer holds, told apart from a key conflict
+    if (input.notApplied !== undefined) {
+      throw new AppError(input.notApplied, { details: { conflict: 'STATE_CHANGED' } });
+    }
+    // an update that compares only id and version and is unapplied at the same version is a fault
     throw new Error('saveVersioned: the update was not applied');
+  }
   return outcome.version;
 }
 

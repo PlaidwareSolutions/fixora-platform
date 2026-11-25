@@ -60,11 +60,14 @@ export interface NewPayment {
 
 /**
  * A save compares `version` and bumps it. The state moves (which moves are legal is FIX-COM-003's);
- * the provider's reference may be written once (omitted leaves it as it is).
+ * the provider's reference may be written once (omitted leaves it as it is). Since FIX-COM-003
+ * (D-21) only a change an operation minted is saved, and only onto a row still in `from`.
  */
 export interface PaymentChange {
   readonly id: string;
   readonly version: number;
+  /** The state the change was computed from: the save applies it only to a row in this state. */
+  readonly from: PaymentState;
   readonly state: PaymentState;
   readonly providerPaymentReference?: string;
 }
@@ -359,9 +362,11 @@ export interface NewPayout {
   readonly provider: string;
 }
 
+/** Minted by an operation and applied only to a row still in `from` (FIX-COM-003 D-21). */
 export interface PayoutChange {
   readonly id: string;
   readonly version: number;
+  readonly from: PayoutState;
   readonly state: PayoutState;
   readonly providerPayoutReference?: string;
 }

@@ -17,6 +17,7 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
+import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import { paymentRepository as repo } from './payment-repository.js';
 
 /**
@@ -37,12 +38,16 @@ describe('FIX-COM-001: the Payment repository', () => {
       expect(payment).toMatchObject({ state: 'CREATED', version: 1, currency: 'USD' });
       expect(await inTx((tx) => repo.loadPayment(tx, payment.id))).toEqual(payment);
       const saved = await inTx((tx) =>
-        repo.savePayment(tx, {
-          id: payment.id,
-          version: 1,
-          state: 'AUTHORIZATION_PENDING',
-          providerPaymentReference: 'pi_1',
-        }),
+        repo.savePayment(
+          tx,
+          testChange({
+            from: 'CREATED',
+            id: payment.id,
+            version: 1,
+            state: 'AUTHORIZATION_PENDING',
+            providerPaymentReference: 'pi_1',
+          }),
+        ),
       );
       expect(saved).toMatchObject({
         state: 'AUTHORIZATION_PENDING',
@@ -53,7 +58,17 @@ describe('FIX-COM-001: the Payment repository', () => {
         payment.stateChangedAt.getTime(),
       );
       const stale = await appRejection(
-        inTx((tx) => repo.savePayment(tx, { id: payment.id, version: 1, state: 'AUTHORIZED' })),
+        inTx((tx) =>
+          repo.savePayment(
+            tx,
+            testChange({
+              from: 'AUTHORIZATION_PENDING',
+              id: payment.id,
+              version: 1,
+              state: 'AUTHORIZED',
+            }),
+          ),
+        ),
       );
       expect(stale.code).toBe('VERSION_CONFLICT');
       expect((await inTx((tx) => repo.loadPayment(tx, payment.id)))?.state).toBe(
@@ -66,13 +81,21 @@ describe('FIX-COM-001: the Payment repository', () => {
 
     test('an unknown payment is COMMERCE_PAYMENT_NOT_FOUND; a state outside section 5 is a TypeError', async () => {
       const missing = await appRejection(
-        inTx((tx) => repo.savePayment(tx, { id: newId(), version: 1, state: 'CAPTURED' })),
+        inTx((tx) =>
+          repo.savePayment(
+            tx,
+            testChange({ from: 'CREATED', id: newId(), version: 1, state: 'CAPTURED' }),
+          ),
+        ),
       );
       expect(missing.code).toBe('COMMERCE_PAYMENT_NOT_FOUND');
       const payment = await inTx((tx) => createPayment(tx));
       await expect(
         inTx((tx) =>
-          repo.savePayment(tx, { id: payment.id, version: 1, state: 'SETTLED' as never }),
+          repo.savePayment(
+            tx,
+            testChange({ from: 'CREATED', id: payment.id, version: 1, state: 'SETTLED' as never }),
+          ),
         ),
       ).rejects.toThrow(TypeError);
     });
@@ -80,22 +103,30 @@ describe('FIX-COM-001: the Payment repository', () => {
     test('the provider reference is written once and unique per provider', async () => {
       const payment = await inTx((tx) => createPayment(tx));
       await inTx((tx) =>
-        repo.savePayment(tx, {
-          id: payment.id,
-          version: 1,
-          state: 'CREATED',
-          providerPaymentReference: 'pi_once',
-        }),
+        repo.savePayment(
+          tx,
+          testChange({
+            from: 'CREATED',
+            id: payment.id,
+            version: 1,
+            state: 'CREATED',
+            providerPaymentReference: 'pi_once',
+          }),
+        ),
       );
       expect(
         await refusal(
           inTx((tx) =>
-            repo.savePayment(tx, {
-              id: payment.id,
-              version: 2,
-              state: 'CREATED',
-              providerPaymentReference: 'pi_other',
-            }),
+            repo.savePayment(
+              tx,
+              testChange({
+                from: 'CREATED',
+                id: payment.id,
+                version: 2,
+                state: 'CREATED',
+                providerPaymentReference: 'pi_other',
+              }),
+            ),
           ),
         ),
       ).toEqual({
@@ -106,12 +137,16 @@ describe('FIX-COM-001: the Payment repository', () => {
       expect(
         await refusal(
           inTx((tx) =>
-            repo.savePayment(tx, {
-              id: other.id,
-              version: 1,
-              state: 'CREATED',
-              providerPaymentReference: 'pi_once',
-            }),
+            repo.savePayment(
+              tx,
+              testChange({
+                from: 'CREATED',
+                id: other.id,
+                version: 1,
+                state: 'CREATED',
+                providerPaymentReference: 'pi_once',
+              }),
+            ),
           ),
         ),
       ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'payments_provider_reference_key' });

@@ -4,7 +4,11 @@ import { subtract } from '@fixora/money';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type { Payout, PayoutAdjustment, PayoutRepository } from '../../domain/aggregates/model.js';
-import { COMMERCE_PAYOUT_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import {
+  COMMERCE_PAYOUT_NOT_FOUND,
+  COMMERCE_WRITE_CONFLICT,
+} from '../../domain/errors/commerce-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isAmount,
@@ -101,7 +105,7 @@ const SAVE_SQL = `UPDATE commerce.payouts SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
   state = $2, provider_payout_reference = coalesce($3, provider_payout_reference),
   updated_at = now(), version = version + 1
-  WHERE id = $1 AND version = $4 RETURNING version`;
+  WHERE id = $1 AND version = $4 AND state = $5 RETURNING version`;
 const VERSION_SQL = 'SELECT version FROM commerce.payouts WHERE id = $1';
 
 const isOptionalReference = optional(isProviderReference);
@@ -188,7 +192,15 @@ export function createPayoutRepository(): PayoutRepository {
       const operation = 'savePayout';
       assertTransaction(tx, operation);
       assertThat(isRecord(next), operation, 'next', 'an object');
+      // FIX-COM-003 D-21: only a change a state-machine operation minted, unchanged
+      assertThat(
+        isMintedChange(next),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isPayoutState(next.from), operation, 'from', 'a payout state');
       assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
       assertThat(isPayoutState(next.state), operation, 'state', 'a payout state');
       assertThat(
@@ -200,7 +212,14 @@ export function createPayoutRepository(): PayoutRepository {
       await saveVersioned(tx, {
         id: next.id,
         updateSql: SAVE_SQL,
-        updateParams: [next.id, next.state, next.providerPayoutReference ?? null, next.version],
+        updateParams: [
+          next.id,
+          next.state,
+          next.providerPayoutReference ?? null,
+          next.version,
+          next.from,
+        ],
+        notApplied: COMMERCE_WRITE_CONFLICT,
         currentVersionSql: VERSION_SQL,
         notFound: COMMERCE_PAYOUT_NOT_FOUND,
       });

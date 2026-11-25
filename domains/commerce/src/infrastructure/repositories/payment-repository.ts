@@ -20,7 +20,9 @@ import {
   COMMERCE_DISPUTE_NOT_FOUND,
   COMMERCE_PAYMENT_NOT_FOUND,
   COMMERCE_REFUND_NOT_FOUND,
+  COMMERCE_WRITE_CONFLICT,
 } from '../../domain/errors/commerce-errors.js';
+import { isMintedChange } from '../../domain/state-machines/changes.js';
 import {
   assertThat,
   isAmount,
@@ -292,7 +294,7 @@ const SAVE_PAYMENT_SQL = `UPDATE commerce.payments SET
   state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
   state = $2, provider_payment_reference = coalesce($3, provider_payment_reference),
   updated_at = now(), version = version + 1
-  WHERE id = $1 AND version = $4 RETURNING version`;
+  WHERE id = $1 AND version = $4 AND state = $5 RETURNING version`;
 const PAYMENT_VERSION_SQL = 'SELECT version FROM commerce.payments WHERE id = $1';
 const PAYEE_OF_PAYMENT_SQL = 'SELECT payee_organization_id FROM commerce.payments WHERE id = $1';
 
@@ -383,7 +385,15 @@ export function createPaymentRepository(): PaymentRepository {
       const operation = 'savePayment';
       assertTransaction(tx, operation);
       assertThat(isRecord(next), operation, 'next', 'an object');
+      // FIX-COM-003 D-21: only a change a state-machine operation minted, unchanged
+      assertThat(
+        isMintedChange(next),
+        operation,
+        'change',
+        'a change a state-machine operation returned',
+      );
       assertThat(isUuid(next.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isPaymentState(next.from), operation, 'from', 'a payment state');
       assertThat(isVersionNumber(next.version), operation, 'version', 'a positive integer');
       assertThat(isPaymentState(next.state), operation, 'state', 'a payment state');
       assertThat(
@@ -395,7 +405,14 @@ export function createPaymentRepository(): PaymentRepository {
       await saveVersioned(tx, {
         id: next.id,
         updateSql: SAVE_PAYMENT_SQL,
-        updateParams: [next.id, next.state, next.providerPaymentReference ?? null, next.version],
+        updateParams: [
+          next.id,
+          next.state,
+          next.providerPaymentReference ?? null,
+          next.version,
+          next.from,
+        ],
+        notApplied: COMMERCE_WRITE_CONFLICT,
         currentVersionSql: PAYMENT_VERSION_SQL,
         notFound: COMMERCE_PAYMENT_NOT_FOUND,
       });
