@@ -25,19 +25,26 @@ import {
 
 // outcomes (decision D-5; specification section 17) ----------------------------------------------
 
-export type OutcomeClass = 'DELIVERED' | 'FAILED' | 'AMBIGUOUS';
-
 /**
- * Total: every code maps to a class and nothing throws (invariant 3, D-16). Exactly `DELIVERED` is a
- * delivery; the two failure codes are failures; `UNKNOWN`, no outcome yet and any code outside the
- * vocabulary are ambiguous, and an ambiguous outcome never becomes success.
+ * What one attempt's recorded outcome means (decision D-5, review M1):
+ * - `OPEN`: no outcome recorded (`outcomeCode` null). A timeout, a lost answer or an answer not yet
+ *   received leaves the attempt open, so a later provider fact can still be recorded on it (the
+ *   outcome column is written once, migration 0059).
+ * - `DELIVERED`: exactly `DELIVERED`.
+ * - `FAILED`: `FAILED_TRANSIENT` or `FAILED_PERMANENT`.
+ * - `UNRESOLVED`: `UNKNOWN`, or any code outside the vocabulary: a terminal provider answer that can
+ *   never be mapped. A dead end for that attempt: never delivered, never failed; it reaches a person.
  */
+export type OutcomeClass = 'OPEN' | 'DELIVERED' | 'FAILED' | 'UNRESOLVED';
+
+/** Total: every value maps to a class and nothing throws (invariant 3, D-16). */
 export function classifyOutcome(code: unknown): OutcomeClass {
-  if (!isDeliveryOutcome(code)) return 'AMBIGUOUS';
+  if (code === null) return 'OPEN';
+  if (!isDeliveryOutcome(code)) return 'UNRESOLVED';
   const outcome: DeliveryOutcome = code;
   if (outcome === 'DELIVERED') return 'DELIVERED';
   if (outcome === 'FAILED_TRANSIENT' || outcome === 'FAILED_PERMANENT') return 'FAILED';
-  return 'AMBIGUOUS';
+  return 'UNRESOLVED';
 }
 
 /** Only a transient failure may be retried (decision D-7). */
@@ -214,7 +221,11 @@ export interface RetryPolicy {
 /** The policy-name format of `@fixora/platform-policy` (lowercase dotted segments, at most 128). */
 const POLICY_NAME = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
 
-/** A missing or malformed policy is no policy: no retry (fail closed, less contact). */
+/**
+ * A missing or malformed policy is no policy: no retry (fail closed, less contact). `maxAttempts`
+ * must be a positive safe integer; no upper cap is chosen here (review m6): validating the
+ * configuration's values, a cap included, is FIX-ENG-004's, which binds it with its job.
+ */
 export function readRetryPolicy(value: unknown): RetryPolicy | null {
   if (!isRecord(value)) return null;
   const { policyName, policyVersion, maxAttempts } = value;

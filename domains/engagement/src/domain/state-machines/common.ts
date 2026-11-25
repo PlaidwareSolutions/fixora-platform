@@ -59,6 +59,12 @@ export interface TransitionRecord {
   readonly eligibilityReason?: EligibilityReason;
   /** Every move into `FAILED_FINAL` is flagged for a person (decision D-10, OD-W7-18, OD-W7-19). */
   readonly escalate?: true;
+  /** `scheduleRetry` (review m6): the retry configuration the decision used. */
+  readonly retryPolicy?: {
+    readonly policyName: string;
+    readonly policyVersion: number;
+    readonly maxAttempts: number;
+  };
 }
 
 /** The first check of every operation: a pair the table does not hold is refused, nothing is written. */
@@ -81,8 +87,9 @@ export const PRECONDITIONS = Object.freeze([
   'NO_OPEN_ATTEMPT',
   'NOT_FIRST_ATTEMPT',
   'NO_EARLIER_ATTEMPT',
-  'EARLIER_ATTEMPT_NOT_FAILED',
-  'OUTCOME_AMBIGUOUS',
+  'EARLIER_ATTEMPT_NOT_TRANSIENT',
+  'OUTCOME_PENDING',
+  'OUTCOME_UNRESOLVED',
   'OUTCOME_NOT_DELIVERED',
   'OUTCOME_NOT_FAILED',
   'FAILURE_PERMANENT',
@@ -171,7 +178,10 @@ export function record(
   from: string,
   to: string,
   extra: Partial<
-    Pick<TransitionRecord, 'deliveryAttemptId' | 'finalReason' | 'eligibilityReason' | 'escalate'>
+    Pick<
+      TransitionRecord,
+      'deliveryAttemptId' | 'finalReason' | 'eligibilityReason' | 'escalate' | 'retryPolicy'
+    >
   > = {},
 ): TransitionRecord {
   return Object.freeze({

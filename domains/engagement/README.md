@@ -21,7 +21,8 @@ of 2026-11-24), one operation per row (`notification-operations.ts`, `review-ope
 delivery rules (`delivery-rules.ts`: the outcome vocabulary, the recheck before delivery, the
 template version of a send, the retry step). Each operation returns a **minted** change and a
 transition record; `saveNotification` and `saveReview` save only a minted change, so no status is
-written except through an operation. An ambiguous delivery outcome leaves a notification `SENT`;
+written except through an operation. A delivery answer not yet received leaves the attempt open and the notification `SENT`; a
+terminal unmappable answer (`UNKNOWN`) is never delivered or failed and is flagged for a person;
 every notice needs granted consent and an enabled preference read live from Customer & Identity
 (no notice is essential yet); email is refused while no quiet-hours configuration exists
 (OD-W7-10); every final failure is flagged for a person; `submitReview` refuses until the founder
@@ -91,5 +92,5 @@ export** has no Engagement section yet; who builds it is OD-ENG-001-02 (recommen
   (exact tables and columns, vocabularies equal their CHECKs, no cross-schema key, no key on the
   provider reference, comments, no-delete triggers) and the four repository suites, each guard
   broken once; and `state-machine-rules.integration.test.ts`, the FIX-ENG-003 operations composed
-  with the repositories (the full paths, an ambiguous answer, a refused resend, a hand-made change,
+  with the repositories (the full paths, an answer that comes later, an unresolved answer, a refused resend, a hand-made change,
   a race). Fails closed without the variable.

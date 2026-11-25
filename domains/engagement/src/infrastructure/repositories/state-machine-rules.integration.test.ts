@@ -6,6 +6,7 @@ import type { Notification } from '../../domain/aggregates/model.js';
 import {
   type NotificationResult,
   abandonRetry,
+  deliveryOutcomeStep,
   dispatchNotification,
   failNotification,
   queueNotification,
@@ -72,6 +73,7 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
       templateVersion: await templateRepository.loadTemplateVersion(tx, n.templateVersionId),
       attempts: await repo.listDeliveryAttempts(tx, id),
       facts: facts(n, await suppressionRepository.listSuppressions(tx, n.recipientUserId)),
+      retryPolicy: POLICY,
     };
     return save(
       tx,
@@ -127,6 +129,41 @@ describe('FIX-ENG-003: the rules over the repositories', () => {
     expect(
       (await inTx((tx) => repo.listDeliveryAttempts(tx, created.id)))[0]?.outcomeCode,
     ).toBeNull();
+  });
+
+  test('no answer yet: the attempt stays open and the notice SENT; the answer recorded later delivers (review M1)', async () => {
+    const created = await inTx((tx) => createNotification(tx));
+    await inTx((tx) => save(tx, queueNotification(created)));
+    await inTx((tx) => send(tx, created.id, 'first'));
+    // a timeout writes nothing: the outcome stays NULL
+    const waiting = await inTx(async (tx) => {
+      const n = await repo.loadNotification(tx, created.id);
+      if (n === undefined) throw new Error('missing');
+      return deliveryOutcomeStep(n, await repo.listDeliveryAttempts(tx, n.id));
+    });
+    expect(waiting).toEqual({ operation: null, awaiting: 'AWAIT_ANSWER' });
+    const delivered = await inTx(async (tx) => {
+      const n = await answer(tx, created.id, 'DELIVERED');
+      return save(tx, recordDelivered(n, { attempts: await repo.listDeliveryAttempts(tx, n.id) }));
+    });
+    expect(delivered.state).toBe('DELIVERED');
+  });
+
+  test('a terminal UNKNOWN is a dead end for the attempt: the notice stays SENT and is flagged for a person (review M1)', async () => {
+    const created = await inTx((tx) => createNotification(tx));
+    await inTx((tx) => save(tx, queueNotification(created)));
+    await inTx((tx) => send(tx, created.id, 'first'));
+    const step = await inTx(async (tx) => {
+      const n = await answer(tx, created.id, 'UNKNOWN');
+      return deliveryOutcomeStep(n, await repo.listDeliveryAttempts(tx, n.id));
+    });
+    expect(step).toMatchObject({ operation: null, awaiting: 'NEEDS_PERSON', escalate: true });
+    expect(await inTx((tx) => repo.loadNotification(tx, created.id))).toMatchObject({
+      state: 'SENT',
+    });
+    // the slot is written once: a later DELIVERED cannot overwrite it
+    const rewrite = await refusal(inTx((tx) => answer(tx, created.id, 'DELIVERED')));
+    expect(rewrite.code).toBe('ENGAGEMENT_WRITE_CONFLICT');
   });
 
   test('a failure is retried within the budget, then ends FAILED_FINAL flagged', async () => {

@@ -18,7 +18,9 @@ import {
   classifyOutcome,
   deliveryEligibility,
   failureStepOf,
+  isRetryableOutcome,
   latestAttempt,
+  readRetryPolicy,
   requireOwnTemplateVersion,
 } from './delivery-rules.js';
 import { NOTIFICATION_MACHINE, type NotificationOperation, targetOf } from './transitions.js';
@@ -117,14 +119,32 @@ export function dispatchNotification(
 // SENT -> DELIVERED and SENT -> FAILED: the channel's answer (decision D-5) -----------------------
 
 /**
- * The one answer move due for a `SENT` notification, from its latest attempt's outcome, or `null`
- * when the outcome is ambiguous (none yet, `UNKNOWN` or a code outside the vocabulary): the notice
- * stays `SENT` until reconciled, never more (specification section 17; Constitution section 23).
+ * What a `SENT` notification's latest attempt calls for (decision D-5, review M1):
+ * - `recordDelivered` / `recordDeliveryFailed`: the answer move due;
+ * - `AWAIT_ANSWER`: no outcome recorded yet (a timeout, a lost or late answer): the attempt stays
+ *   open and the notice stays `SENT`; a later provider fact may still be recorded on the attempt;
+ * - `NEEDS_PERSON`: the attempt holds a terminal answer that can never be mapped (`UNKNOWN` or a
+ *   code outside the vocabulary). It is never delivered and never failed: no arrow carries it, so
+ *   the notice stays `SENT` and is flagged for a person (OD-ENG-003-01, lead item);
+ * - `NOT_APPLICABLE`: the notification is not `SENT`, or has no attempt.
+ * Nothing becomes assumed success (specification section 17; Constitution section 23).
  */
+export type DeliveryOutcomeStep =
+  | { readonly operation: 'recordDelivered' | 'recordDeliveryFailed' }
+  | { readonly operation: null; readonly awaiting: 'AWAIT_ANSWER' }
+  | {
+      readonly operation: null;
+      readonly awaiting: 'NEEDS_PERSON';
+      readonly reason: 'OUTCOME_UNRESOLVED';
+      readonly escalate: true;
+      readonly deliveryAttemptId: string;
+    }
+  | { readonly operation: null; readonly awaiting: 'NOT_APPLICABLE' };
+
 export function deliveryOutcomeStep(
   notification: Notification,
   attempts: readonly DeliveryAttempt[],
-): 'recordDelivered' | 'recordDeliveryFailed' | null {
+): DeliveryOutcomeStep {
   assertNotification(notification, 'deliveryOutcomeStep');
   const latest = latestAttempt(attemptsOf(notification, attempts, 'deliveryOutcomeStep'));
   // only where the table holds the answer moves (SENT)
@@ -132,12 +152,25 @@ export function deliveryOutcomeStep(
     targetOf(NOTIFICATION_MACHINE, notification.state, 'recordDelivered') === undefined ||
     latest === undefined
   ) {
-    return null;
+    return Object.freeze({ operation: null, awaiting: 'NOT_APPLICABLE' });
   }
   const outcome = classifyOutcome(latest.outcomeCode);
-  if (outcome === 'DELIVERED') return 'recordDelivered';
-  if (outcome === 'FAILED') return 'recordDeliveryFailed';
-  return null;
+  if (outcome === 'DELIVERED') return Object.freeze({ operation: 'recordDelivered' });
+  if (outcome === 'FAILED') return Object.freeze({ operation: 'recordDeliveryFailed' });
+  if (outcome === 'OPEN') return Object.freeze({ operation: null, awaiting: 'AWAIT_ANSWER' });
+  return Object.freeze({
+    operation: null,
+    awaiting: 'NEEDS_PERSON',
+    reason: 'OUTCOME_UNRESOLVED',
+    escalate: true,
+    deliveryAttemptId: latest.id,
+  });
+}
+
+/** An answer that is not a delivery or a failure: pending (open) or unresolved (a dead end). */
+function refuseUnanswered(outcome: ReturnType<typeof classifyOutcome>): void {
+  if (outcome === 'OPEN') throw precondition('OUTCOME_PENDING');
+  if (outcome === 'UNRESOLVED') throw precondition('OUTCOME_UNRESOLVED');
 }
 
 export function recordDelivered(
@@ -149,7 +182,7 @@ export function recordDelivered(
   const latest = latestAttempt(attemptsOf(n, input.attempts, operation));
   if (latest === undefined) throw precondition('NO_ATTEMPT');
   const outcome = classifyOutcome(latest.outcomeCode);
-  if (outcome === 'AMBIGUOUS') throw precondition('OUTCOME_AMBIGUOUS');
+  refuseUnanswered(outcome);
   if (outcome !== 'DELIVERED') throw precondition('OUTCOME_NOT_DELIVERED');
   return result(n, operation, to, { deliveryAttemptId: latest.id });
 }
@@ -163,7 +196,7 @@ export function recordDeliveryFailed(
   const latest = latestAttempt(attemptsOf(n, input.attempts, operation));
   if (latest === undefined) throw precondition('NO_ATTEMPT');
   const outcome = classifyOutcome(latest.outcomeCode);
-  if (outcome === 'AMBIGUOUS') throw precondition('OUTCOME_AMBIGUOUS');
+  refuseUnanswered(outcome);
   if (outcome !== 'FAILED') throw precondition('OUTCOME_NOT_FAILED');
   return result(n, operation, to, { deliveryAttemptId: latest.id });
 }
@@ -187,7 +220,9 @@ export function scheduleRetry(notification: Notification, input: FailureInput): 
   const { n, to } = begin(notification, operation);
   const step = failureStepOf(attemptsOf(n, input.attempts, operation), input.retryPolicy);
   if (step.operation !== operation) throw precondition(step.reason);
-  return result(n, operation, to);
+  // review m6: the configuration the decision used, for audit and the event
+  const policy = readRetryPolicy(input.retryPolicy);
+  return result(n, operation, to, policy === null ? {} : { retryPolicy: policy });
 }
 
 export function failNotification(
@@ -215,18 +250,28 @@ export function retryStep(
     : 'abandonRetry';
 }
 
+/** A resend also takes the retry configuration that bounds it (review m2). */
+export interface ResendInput extends SendInput {
+  readonly retryPolicy: unknown;
+}
+
 export function resendNotification(
   notification: Notification,
-  input: SendInput,
+  input: ResendInput,
 ): NotificationResult {
   const operation = 'resendNotification';
   const { n, to } = begin(notification, operation);
   const attempts = attemptsOf(n, input.attempts, operation);
   const attempt = openAttempt(attempts);
   if (attempts.length < 2) throw precondition('NO_EARLIER_ATTEMPT');
-  if (attempts.slice(0, -1).some((a) => classifyOutcome(a.outcomeCode) !== 'FAILED')) {
-    throw precondition('EARLIER_ATTEMPT_NOT_FAILED');
+  // review m2: only a transient failure is ever retried, so every earlier attempt is exactly that
+  if (attempts.slice(0, -1).some((a) => !isRetryableOutcome(a.outcomeCode))) {
+    throw precondition('EARLIER_ATTEMPT_NOT_TRANSIENT');
   }
+  // review m2: the attempt being made counts against the budget that allowed the retry
+  const policy = readRetryPolicy(input.retryPolicy);
+  if (policy === null) throw precondition('RETRY_POLICY_UNCONFIGURED');
+  if (attempts.length > policy.maxAttempts) throw precondition('RETRY_BUDGET_EXHAUSTED');
   requireOwnTemplateVersion(n, input.templateVersion, operation);
   requireEligible(deliveryEligibility(n, input.facts, operation));
   return result(n, operation, to, { deliveryAttemptId: attempt.id });

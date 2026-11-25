@@ -31,6 +31,7 @@ const send = (outcomes: (string | null)[], overrides: Record<string, unknown> = 
   templateVersion: templateVersion(),
   attempts: attempts(...outcomes),
   facts: eligibleFacts(),
+  retryPolicy: RETRY_POLICY,
   ...overrides,
 });
 const pre = (work: () => unknown) => detailsOf(work);
@@ -123,11 +124,14 @@ describe('recordDelivered and recordDeliveryFailed (SENT -> DELIVERED, SENT -> F
     ).toEqual({ precondition: 'OUTCOME_NOT_FAILED' });
   });
 
-  test('an ambiguous outcome refuses both and the notice stays SENT', () => {
-    for (const code of [null, 'UNKNOWN', 'ACCEPTED', 'QUEUED_AT_PROVIDER']) {
-      for (const move of [recordDelivered, recordDeliveryFailed]) {
+  test('no answer yet (null) is pending; UNKNOWN or an unmapped code is unresolved: both refuse both moves (review M1)', () => {
+    for (const move of [recordDelivered, recordDeliveryFailed]) {
+      expect(pre(() => move(notification('SENT'), { attempts: attempts(null) }))).toEqual({
+        precondition: 'OUTCOME_PENDING',
+      });
+      for (const code of ['UNKNOWN', 'ACCEPTED', 'QUEUED_AT_PROVIDER']) {
         expect(pre(() => move(notification('SENT'), { attempts: attempts(code) }))).toEqual({
-          precondition: 'OUTCOME_AMBIGUOUS',
+          precondition: 'OUTCOME_UNRESOLVED',
         });
       }
     }
@@ -136,15 +140,58 @@ describe('recordDelivered and recordDeliveryFailed (SENT -> DELIVERED, SENT -> F
     });
   });
 
-  test('deliveryOutcomeStep names the one move due, or none, and only for SENT', () => {
-    const step = (code: string | null, state = 'SENT' as const) =>
-      deliveryOutcomeStep(notification(state), attempts(code));
-    expect(step('DELIVERED')).toBe('recordDelivered');
-    expect(step('FAILED_PERMANENT')).toBe('recordDeliveryFailed');
-    expect(step('UNKNOWN')).toBeNull();
-    expect(step(null)).toBeNull();
-    expect(deliveryOutcomeStep(notification('QUEUED'), attempts('DELIVERED'))).toBeNull();
-    expect(deliveryOutcomeStep(notification('SENT'), [])).toBeNull();
+  test('NULL then DELIVERED: an open attempt waits, and the later answer recorded on it delivers (review M1)', () => {
+    const sent = notification('SENT');
+    expect(deliveryOutcomeStep(sent, attempts(null))).toEqual({
+      operation: null,
+      awaiting: 'AWAIT_ANSWER',
+    });
+    expect(deliveryOutcomeStep(sent, attempts('DELIVERED'))).toEqual({
+      operation: 'recordDelivered',
+    });
+    expect(recordDelivered(sent, { attempts: attempts('DELIVERED') }).change.state).toBe(
+      'DELIVERED',
+    );
+    // and NULL then a failure fails
+    expect(deliveryOutcomeStep(sent, attempts('FAILED_TRANSIENT'))).toEqual({
+      operation: 'recordDeliveryFailed',
+    });
+  });
+
+  test('a terminal UNKNOWN is a dead end: never delivered, never failed, flagged for a person and kept SENT (review M1)', () => {
+    const sent = notification('SENT');
+    for (const code of ['UNKNOWN', 'NOT_IN_THE_VOCABULARY']) {
+      expect(deliveryOutcomeStep(sent, attempts(code))).toEqual({
+        operation: null,
+        awaiting: 'NEEDS_PERSON',
+        reason: 'OUTCOME_UNRESOLVED',
+        escalate: true,
+        deliveryAttemptId: attempts(code)[0]?.id,
+      });
+      expect(outcome(() => recordDelivered(sent, { attempts: attempts(code) }))).not.toBe(
+        'DELIVERED',
+      );
+      expect(outcome(() => recordDeliveryFailed(sent, { attempts: attempts(code) }))).not.toBe(
+        'FAILED',
+      );
+    }
+    // nor permanently failed by the failure step: the latest attempt is not a failure
+    expect(
+      pre(() =>
+        failNotification(notification('FAILED'), {
+          attempts: attempts('UNKNOWN'),
+          retryPolicy: RETRY_POLICY,
+        }),
+      ),
+    ).toEqual({ precondition: 'OUTCOME_NOT_FAILED' });
+  });
+
+  test('deliveryOutcomeStep applies only to a SENT notice with an attempt', () => {
+    const notApplicable = { operation: null, awaiting: 'NOT_APPLICABLE' };
+    expect(deliveryOutcomeStep(notification('QUEUED'), attempts('DELIVERED'))).toEqual(
+      notApplicable,
+    );
+    expect(deliveryOutcomeStep(notification('SENT'), [])).toEqual(notApplicable);
   });
 });
 
@@ -160,6 +207,10 @@ describe('scheduleRetry and failNotification (FAILED -> RETRYING, FAILED -> FAIL
       operation: 'scheduleRetry',
     });
     expect(scheduleRetry(failed, input(['FAILED_TRANSIENT'])).change.state).toBe('RETRYING');
+    // review m6: the record carries the configuration the decision used
+    expect(scheduleRetry(failed, input(['FAILED_TRANSIENT'])).transition.retryPolicy).toEqual(
+      RETRY_POLICY,
+    );
     expect(pre(() => failNotification(failed, input(['FAILED_TRANSIENT'])))).toEqual({
       precondition: 'RETRY_STILL_ALLOWED',
     });
@@ -181,6 +232,18 @@ describe('scheduleRetry and failNotification (FAILED -> RETRYING, FAILED -> FAIL
       'a policy with a bad name',
       ['FAILED_TRANSIENT'],
       { ...RETRY_POLICY, policyName: 'Retry' },
+      'RETRY_POLICY_UNCONFIGURED',
+    ],
+    [
+      'a policy with a negative budget',
+      ['FAILED_TRANSIENT'],
+      { ...RETRY_POLICY, maxAttempts: -1 },
+      'RETRY_POLICY_UNCONFIGURED',
+    ],
+    [
+      'a policy with an infinite budget',
+      ['FAILED_TRANSIENT'],
+      { ...RETRY_POLICY, maxAttempts: Infinity },
       'RETRY_POLICY_UNCONFIGURED',
     ],
     [
@@ -231,16 +294,42 @@ describe('resendNotification and abandonRetry (RETRYING -> SENT, RETRYING -> FAI
     expect(retryStep(retrying, eligibleFacts())).toBe('resendNotification');
   });
 
-  test('a resend needs an earlier attempt, every earlier one failed, and an open latest one', () => {
+  test('a resend needs an earlier attempt, every earlier one a transient failure, and an open latest one (review m2)', () => {
     expect(pre(() => resendNotification(retrying, send([null])))).toEqual({
       precondition: 'NO_EARLIER_ATTEMPT',
     });
-    expect(pre(() => resendNotification(retrying, send(['UNKNOWN', null])))).toEqual({
-      precondition: 'EARLIER_ATTEMPT_NOT_FAILED',
-    });
+    for (const code of ['UNKNOWN', 'FAILED_PERMANENT', 'DELIVERED']) {
+      expect(pre(() => resendNotification(retrying, send([code, null])))).toEqual({
+        precondition: 'EARLIER_ATTEMPT_NOT_TRANSIENT',
+      });
+    }
+    expect(
+      pre(() => resendNotification(retrying, send(['FAILED_PERMANENT', 'FAILED_TRANSIENT', null]))),
+    ).toEqual({ precondition: 'EARLIER_ATTEMPT_NOT_TRANSIENT' });
     expect(pre(() => resendNotification(retrying, send(['FAILED_TRANSIENT'])))).toEqual({
       precondition: 'NO_OPEN_ATTEMPT',
     });
+  });
+
+  test('a resend takes the retry policy and is bounded by it (review m2)', () => {
+    for (const retryPolicy of [null, { ...RETRY_POLICY, maxAttempts: 0 }]) {
+      expect(
+        pre(() => resendNotification(retrying, send(['FAILED_TRANSIENT', null], { retryPolicy }))),
+      ).toEqual({ precondition: 'RETRY_POLICY_UNCONFIGURED' });
+    }
+    // three attempts under a budget of three: allowed; four: refused
+    expect(
+      resendNotification(retrying, send(['FAILED_TRANSIENT', 'FAILED_TRANSIENT', null])).change
+        .state,
+    ).toBe('SENT');
+    expect(
+      pre(() =>
+        resendNotification(
+          retrying,
+          send(['FAILED_TRANSIENT', 'FAILED_TRANSIENT', 'FAILED_TRANSIENT', null]),
+        ),
+      ),
+    ).toEqual({ precondition: 'RETRY_BUDGET_EXHAUSTED' });
   });
 
   test('a resend renders the same template version and rechecks (invariants 2 and 4)', () => {

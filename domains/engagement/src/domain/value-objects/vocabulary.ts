@@ -40,10 +40,12 @@ export type DeliveryChannel = (typeof DELIVERY_CHANNELS)[number];
 
 /**
  * FIX-ENG-003 decision D-5: the outcome of one delivery attempt, as a channel adapter records it
- * (`delivery_attempts.outcome_code` stays an opaque column; FIX-ENG-006 maps provider statuses into
- * this list and writes `UNKNOWN` for anything it cannot map). Only `DELIVERED` is a delivery;
- * `UNKNOWN`, no outcome and any code outside the list are ambiguous and never become success
- * (specification section 17). An engineering vocabulary, not a founder value.
+ * (`delivery_attempts.outcome_code` stays an opaque column, written once; FIX-ENG-006 maps provider
+ * statuses into this list). Only `DELIVERED` is a delivery. A timeout or an answer not yet received
+ * records NO outcome, so the attempt stays open for the later answer (review M1); `UNKNOWN` is only
+ * a terminal provider answer that can never be mapped, a dead end for the attempt that reaches a
+ * person. Neither ever becomes success (specification section 17). An engineering vocabulary, not a
+ * founder value.
  */
 export const DELIVERY_OUTCOMES = Object.freeze([
   'DELIVERED',

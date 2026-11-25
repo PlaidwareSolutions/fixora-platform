@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
 import type { DeliveryAttempt, Notification } from '../aggregates/model.js';
-import { DELIVERY_OUTCOMES, NOTIFICATION_STATES } from '../value-objects/vocabulary.js';
+import {
+  DELIVERY_OUTCOMES,
+  NOTIFICATION_STATES,
+  type NotificationState,
+} from '../value-objects/vocabulary.js';
 import { classifyOutcome, deliveryEligibility } from './delivery-rules.js';
 import {
   OTHER_TEMPLATE_VERSION_ID,
@@ -49,6 +53,7 @@ const send = (outcomes: (string | null)[], overrides: Record<string, unknown> = 
   templateVersion: templateVersion(),
   attempts: attempts(...outcomes),
   facts: eligibleFacts(),
+  retryPolicy: RETRY_POLICY,
   ...overrides,
 });
 
@@ -318,25 +323,86 @@ describe('section 17 and AC-2: an ambiguous provider outcome can never reach DEL
     }
   });
 
-  test('a walk driven by the step helpers, with every answer ambiguous, never leaves SENT for DELIVERED', () => {
-    for (const code of AMBIGUOUS) {
-      let n = notification('CREATED', { version: 1 });
-      const list: (string | null)[] = [];
-      const apply = (result: NotificationResult) => {
-        n = { ...n, state: result.change.state, version: n.version + 1 };
-      };
-      apply(queueNotification(n));
-      list.push(null);
-      apply(dispatchNotification(n, send([...list])));
-      list[list.length - 1] = code;
-      const step = deliveryOutcomeStep(n, attempts(...list));
-      expect(step, String(code)).toBeNull();
-      expect(n.state).toBe('SENT');
-      // whatever is tried, DELIVERED is not reached
-      expect(outcome(() => recordDelivered(n, { attempts: attempts(...list) }))).toBe(
-        'ENGAGEMENT_PRECONDITION_NOT_MET',
-      );
+  /**
+   * Review m8: a reachability walk over NOTIFICATION_TRANSITIONS through the real operations. A node
+   * is (state, the outcomes of its attempts). From a node the walk tries every operation of the
+   * table with inputs that satisfy its other guards (a send appends an open attempt), and, when the
+   * latest attempt is open, every answer of the given set recorded on it (the adapter's write).
+   */
+  function reachable(
+    answers: readonly unknown[],
+  ): Map<string, { state: string; outcomes: unknown[] }> {
+    interface Node {
+      state: NotificationState;
+      outcomes: unknown[];
     }
+    const seen = new Map<string, Node>();
+    const key = (node: Node) => `${node.state}|${node.outcomes.map(String).join(',')}`;
+    const queue: Node[] = [{ state: 'CREATED', outcomes: [] }];
+    const list = (outcomes: unknown[]) => attempts(...(outcomes as (string | null)[]));
+    for (let node = queue.shift(); node !== undefined; node = queue.shift()) {
+      if (seen.has(key(node)) || node.outcomes.length > RETRY_POLICY.maxAttempts) continue;
+      seen.set(key(node), node);
+      const n = notification(node.state);
+      const next: Node[] = [];
+      const latest = node.outcomes.at(-1);
+      if (node.outcomes.length > 0 && latest === null) {
+        for (const answer of answers) {
+          next.push({ state: node.state, outcomes: [...node.outcomes.slice(0, -1), answer] });
+        }
+      }
+      const opened = [...node.outcomes, null];
+      const tries: [unknown[], () => NotificationResult][] = [
+        [node.outcomes, () => queueNotification(n)],
+        [opened, () => dispatchNotification(n, send(opened as (string | null)[]))],
+        [opened, () => resendNotification(n, send(opened as (string | null)[]))],
+        [node.outcomes, () => recordDelivered(n, { attempts: list(node.outcomes) })],
+        [node.outcomes, () => recordDeliveryFailed(n, { attempts: list(node.outcomes) })],
+        [
+          node.outcomes,
+          () => scheduleRetry(n, { attempts: list(node.outcomes), retryPolicy: RETRY_POLICY }),
+        ],
+        [
+          node.outcomes,
+          () => failNotification(n, { attempts: list(node.outcomes), retryPolicy: RETRY_POLICY }),
+        ],
+        [node.outcomes, () => abandonRetry(n, { facts: ineligibleFacts() })],
+      ];
+      for (const [outcomes, work] of tries) {
+        try {
+          next.push({ state: work().change.state, outcomes });
+        } catch (error) {
+          if ((error as { code?: unknown }).code === undefined) throw error;
+        }
+      }
+      queue.push(...next);
+    }
+    return seen;
+  }
+
+  const ANSWERED = AMBIGUOUS.filter((code) => code !== null);
+
+  test('the reachability walk: with every answer unresolved, DELIVERED (and FAILED) is unreachable', () => {
+    const states = new Set([...reachable(ANSWERED).values()].map((node) => node.state));
+    expect([...states].sort()).toEqual(['CREATED', 'QUEUED', 'SENT']);
+  });
+
+  test('the walk is not vacuous: with the whole vocabulary every state is reached, and every DELIVERED node rests on an exact DELIVERED', () => {
+    const nodes = [...reachable([...ANSWERED, ...DELIVERY_OUTCOMES]).values()];
+    expect(new Set(nodes.map((node) => node.state)).size).toBe(NOTIFICATION_STATES.length);
+    for (const node of nodes.filter((x) => x.state === 'DELIVERED')) {
+      expect(node.outcomes.at(-1)).toBe('DELIVERED');
+    }
+  });
+
+  test('NULL then DELIVERED: an open attempt waits and the later answer delivers', () => {
+    let n = notification('QUEUED', { version: 1 });
+    n = { ...n, state: dispatchNotification(n, send([null])).change.state };
+    expect(deliveryOutcomeStep(n, attempts(null))).toEqual({
+      operation: null,
+      awaiting: 'AWAIT_ANSWER',
+    });
+    expect(recordDelivered(n, { attempts: attempts('DELIVERED') }).change.state).toBe('DELIVERED');
   });
 
   test('the full paths: delivered once confirmed; retried within the budget, then final', () => {

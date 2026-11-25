@@ -180,6 +180,7 @@ const send = (outcomes: (string | null)[]) => ({
   templateVersion: templateVersion(),
   attempts: attempts(...outcomes),
   facts: eligibleFacts(),
+  retryPolicy: RETRY_POLICY,
 });
 const driveNotification: Record<NotificationOperation, (s: NotificationState) => unknown> = {
   queueNotification: (s) => queueNotification(notification(s)),

@@ -35,6 +35,22 @@ const literal = new RegExp(
 );
 const MINT_IMPORT = /import\s*\{[^}]*\bmintChange\b[^}]*\}\s*from/;
 const TEST_MINT_IMPORT = /from\s+'[^']*minted\.test-support\.js'/;
+/**
+ * Review m5: ANY reference to the minting modules, whatever the syntax (named, namespace, side-effect
+ * or dynamic import, re-export, `require`): a quoted module specifier naming the file.
+ */
+const CHANGES_REFERENCE = /['"`][^'"`\n]*\bchanges(\.js)?['"`]/;
+const TEST_MINT_REFERENCE = /['"`][^'"`\n]*\bminted\.test-support(\.js)?['"`]/;
+/** The files that may name `changes.js`: the operations that mint, the test helper, the two saves. */
+const CHANGES_ALLOWED = [
+  '/state-machines/notification-operations.ts',
+  '/state-machines/minted.test-support.ts',
+  '/repositories/notification-repository.ts',
+  '/repositories/review-repository.ts',
+];
+/** The repositories may take only the check from it, never the minting function. */
+const REPOSITORY_CHANGES_IMPORT =
+  /^import \{ isMintedChange \} from '\.\.\/\.\.\/domain\/state-machines\/changes\.js';$/m;
 const STATE_WRITE_SQL = /\bSET\b[\s\S]{0,200}?\bstate\s*=\s*\$/;
 const ENVIRONMENT_WORDS = /\bprocess\b|\bglobalThis\b|\bglobal\b|\beval\b|new Function/;
 
@@ -65,6 +81,28 @@ describe('AC-3: the rules are the only code that picks a state or mints a change
     for (const path of allSources.filter((p) => TEST_MINT_IMPORT.test(text(p)))) {
       expect(isTestFile(path), path).toBe(true);
     }
+  });
+
+  test('any reference to changes.js, in any syntax, is in an allowed file; the repositories take only isMintedChange (review m5)', () => {
+    const referencing = allSources.filter((p) => CHANGES_REFERENCE.test(code(p)));
+    for (const path of referencing) {
+      expect(
+        CHANGES_ALLOWED.some((allowed) => path.endsWith(allowed)),
+        path,
+      ).toBe(true);
+    }
+    expect(referencing).toHaveLength(CHANGES_ALLOWED.length);
+    for (const path of referencing.filter((p) => p.includes('/repositories/'))) {
+      expect(text(path), path).toMatch(REPOSITORY_CHANGES_IMPORT);
+      expect(code(path).match(/['"`][^'"`\n]*\bchanges(\.js)?['"`]/g), path).toHaveLength(1);
+      expect(code(path), path).not.toMatch(/\bmintChange\b/);
+    }
+  });
+
+  test('any reference to minted.test-support, in any syntax, is in a test file (review m5)', () => {
+    const referencing = allSources.filter((p) => TEST_MINT_REFERENCE.test(code(p)));
+    expect(referencing.length).toBeGreaterThan(0);
+    for (const path of referencing) expect(isTestFile(path), path).toBe(true);
   });
 
   test('the two saves check the minted change; no other SQL writes a state column', () => {
@@ -124,6 +162,20 @@ describe('the scanners themselves (plants a scan must catch)', () => {
     expect("import { isMintedChange, mintChange } from './changes.js';").toMatch(MINT_IMPORT);
     expect("import { isMintedChange } from './changes.js';").not.toMatch(MINT_IMPORT);
     expect("import { testChange } from '../minted.test-support.js';").toMatch(TEST_MINT_IMPORT);
+    // review m5: every syntax that can reach a module
+    for (const plant of [
+      "import * as c from './changes.js';",
+      "import './changes.js';",
+      "const c = await import('./changes.js');",
+      "export { mintChange } from './changes.js';",
+      "export * from '../state-machines/changes.js';",
+      'const c = require("./changes");',
+      'const c = await import(`./changes.js`);',
+    ]) {
+      expect(plant).toMatch(CHANGES_REFERENCE);
+      expect(plant.replace('changes', 'minted.test-support')).toMatch(TEST_MINT_REFERENCE);
+    }
+    expect("import { x } from './exchanges.js';").not.toMatch(CHANGES_REFERENCE);
     expect('UPDATE engagement.notifications SET state = $2 WHERE id = $1').toMatch(STATE_WRITE_SQL);
     expect('UPDATE engagement.reviews SET updated_at = now(), state = $2').toMatch(STATE_WRITE_SQL);
     for (const plant of ['process.env.X', 'globalThis.x']) expect(plant).toMatch(ENVIRONMENT_WORDS);

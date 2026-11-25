@@ -339,8 +339,9 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Why.** FIX-ENG-003 adds no arrow no source draws, so a withheld notice stays `QUEUED` with nothing sent. Left there it is a silent backlog; sent later, once consent returns, it may be stale.
 - **Blocks.** Nothing (FIX-ENG-003 ships on the placeholder). FIX-ENG-004's send job must not loop on the refusal (`ENGAGEMENT_DELIVERY_NOT_PERMITTED` is not retryable).
 - **Options.** (A) A `QUEUED -> FAILED_FINAL` arrow with the reason `NOT_ELIGIBLE`, flagged for a person like every final failure (OD-W7-19), by a dated specification amendment. (B) Held `QUEUED` and rechecked when the recipient's consent or preference changes. (C) The placeholder.
-- **Engineering recommendation.** A for the alpha: nothing waits silently and a person sees it; B needs a freshness rule nobody has named.
-- **Placeholder until decided (fails closed).** C: the notice stays `QUEUED`; nothing is sent; no arrow is added.
+- **Engineering recommendation.** A for the alpha: nothing waits silently and a person sees it; B needs a freshness rule nobody has named. **Option B revives contact after consent returns, so the lead may not adopt it without the founder** (it is not product mechanics only).
+- **Also in scope (lead item, FIX-ENG-003 review M1, 2026-11-25).** A `SENT` notice whose attempt holds a terminal `UNKNOWN` answer (a provider answer that can never be mapped) can be neither delivered nor failed, and no arrow ends it. Options: (A) a `SENT -> FAILED_FINAL` arrow with reason `OUTCOME_UNRESOLVED`, flagged for a person; (B) a person records the reconciled outcome through an audited path; (C) the placeholder.
+- **Placeholder until decided (fails closed).** C: the withheld notice stays `QUEUED` and nothing is sent; the unresolved notice stays `SENT`, flagged `NEEDS_PERSON`; no arrow is added.
 
 ### OD-ENG-003-02 Does private feedback pass abuse moderation before staff read it (founder with OD-ENG-001-01; raised by the FIX-ENG-003 plan)
 
