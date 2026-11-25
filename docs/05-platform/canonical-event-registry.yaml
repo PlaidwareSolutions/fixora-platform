@@ -455,6 +455,12 @@ events:
   owner: service-execution
   version: 1
   classification: business_fact
+# FIX-SVC-006 (founder round 18, correction W6-C4): version 2 carries the approved price total
+- constant: SCOPE_CONFIRMED
+  event_type: fixora.service_execution.scope_confirmed
+  owner: service-execution
+  version: 2
+  classification: business_fact
 - constant: SCOPE_CHANGE_REQUESTED
   event_type: fixora.service_execution.scope_change_requested
   owner: service-execution
@@ -464,6 +470,12 @@ events:
   event_type: fixora.service_execution.scope_change_approved
   owner: service-execution
   version: 1
+  classification: business_fact
+# FIX-SVC-006 (founder round 18, correction W6-C4): version 2 carries the approved price total
+- constant: SCOPE_CHANGE_APPROVED
+  event_type: fixora.service_execution.scope_change_approved
+  owner: service-execution
+  version: 2
   classification: business_fact
 - constant: SCOPE_CHANGE_REJECTED
   event_type: fixora.service_execution.scope_change_rejected

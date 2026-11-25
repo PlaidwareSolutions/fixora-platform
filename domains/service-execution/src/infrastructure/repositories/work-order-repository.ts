@@ -19,6 +19,7 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
+import { type ScopePrice, isScopePrice } from '../../domain/value-objects/price.js';
 import { isRejectionPath, isWorkOrderState } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, bumpWorkOrder, insertOne, saveVersioned, write } from './sql.js';
 import {
@@ -35,6 +36,7 @@ import {
   REJECTION_PATH_COLUMNS,
   type RejectionPathRow,
   SCOPE_VERSION_COLUMNS,
+  SCOPE_VERSION_PRICE_COLUMN,
   SIGNOFF_COLUMNS,
   type ScopeVersionRow,
   type SignoffRow,
@@ -79,6 +81,40 @@ const SELECT_VERSION_SQL = 'SELECT version FROM service.work_orders WHERE id = $
 
 const uuidOrNull = (value: unknown): boolean => value === null || isUuid(value);
 const textOrNull = (value: unknown, max?: number): boolean => value === null || isText(value, max);
+
+/**
+ * FIX-SVC-006 D-1, D-5: the price and its lines, in the transaction that appends the version and
+ * before it is confirmed or proposed (`scope_version_prices_version_open`); the deferred sum check
+ * is then run at once, so a mismatch is refused here as a rejected write, not at commit.
+ */
+async function insertPrice(
+  tx: Transaction,
+  scopeVersionId: string,
+  workOrderId: string,
+  price: ScopePrice,
+): Promise<void> {
+  await write(
+    tx,
+    `INSERT INTO service.scope_version_prices (scope_version_id, work_order_id, total_minor, currency)
+     VALUES ($1, $2, $3::bigint, $4)`,
+    [scopeVersionId, workOrderId, price.total.amountMinor.toString(), price.total.currency],
+  );
+  for (const line of price.lines) {
+    await write(
+      tx,
+      `INSERT INTO service.scope_version_price_lines
+         (scope_version_id, line_kind, amount_minor, currency)
+       VALUES ($1, $2, $3::bigint, $4)`,
+      [scopeVersionId, line.kind, line.amount.amountMinor.toString(), line.amount.currency],
+    );
+  }
+  // run the deferred sum check now (a refusal is this write's), then defer it again for the next
+  await write(tx, `SET CONSTRAINTS ${SUM_CHECKS} IMMEDIATE`, []);
+  await write(tx, `SET CONSTRAINTS ${SUM_CHECKS} DEFERRED`, []);
+}
+
+const SUM_CHECKS =
+  'service.scope_version_prices_sum_check, service.scope_version_price_lines_sum_check';
 
 export function createWorkOrderRepository(): WorkOrderRepository {
   return Object.freeze<WorkOrderRepository>({
@@ -228,6 +264,8 @@ export function createWorkOrderRepository(): WorkOrderRepository {
         'authoredByTechnicianId',
         'a lowercase uuid',
       );
+      const price = input.price ?? null;
+      assertThat(price === null || isScopePrice(price), operation, 'price', 'a ScopePrice or null');
       const workOrderVersion = await bumpWorkOrder(tx, workOrderId, expectedVersion);
       // the next number is taken in the insert; a racing append that got past the version check
       // would lose on scope_versions_number_key
@@ -247,7 +285,11 @@ export function createWorkOrderRepository(): WorkOrderRepository {
           input.authoredByTechnicianId,
         ],
       );
-      return Object.freeze({ scopeVersion: toScopeVersion(row), workOrderVersion });
+      if (price !== null) await insertPrice(tx, row.id, workOrderId, price);
+      return Object.freeze({
+        scopeVersion: Object.freeze({ ...toScopeVersion(row), price }),
+        workOrderVersion,
+      });
     },
 
     async loadScopeVersion(tx: Transaction, id) {
@@ -255,7 +297,8 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       assertThat(isUuid(id), 'loadScopeVersion', 'id', 'a lowercase uuid');
       const row = (
         await tx.query<ScopeVersionRow>(
-          `SELECT ${SCOPE_VERSION_COLUMNS} FROM service.scope_versions WHERE id = $1`,
+          `SELECT ${SCOPE_VERSION_COLUMNS}, ${SCOPE_VERSION_PRICE_COLUMN}
+           FROM service.scope_versions WHERE id = $1`,
           [id],
         )
       ).rows[0];
@@ -266,7 +309,8 @@ export function createWorkOrderRepository(): WorkOrderRepository {
       assertTransaction(tx, 'listScopeVersions');
       assertThat(isUuid(workOrderId), 'listScopeVersions', 'workOrderId', 'a lowercase uuid');
       const { rows } = await tx.query<ScopeVersionRow>(
-        `SELECT ${SCOPE_VERSION_COLUMNS} FROM service.scope_versions WHERE work_order_id = $1
+        `SELECT ${SCOPE_VERSION_COLUMNS}, ${SCOPE_VERSION_PRICE_COLUMN}
+           FROM service.scope_versions WHERE work_order_id = $1
          ORDER BY version_number`,
         [workOrderId],
       );

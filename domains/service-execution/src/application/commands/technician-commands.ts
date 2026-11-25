@@ -11,6 +11,7 @@ import {
   toWorkTaskDto,
 } from '../../domain/aggregates/dto.js';
 import type { CompletionEvidence, WorkOrder } from '../../domain/aggregates/model.js';
+import type { ScopePrice } from '../../domain/value-objects/price.js';
 import {
   SERVICE_COMPLETION_CONDITIONS_NOT_MET,
   SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED,
@@ -58,6 +59,7 @@ import {
   instant,
   optionalId,
   optionalText,
+  priceInput,
   reload,
   save,
   scopeHistoryOf,
@@ -99,6 +101,17 @@ function childRecord(
     workOrderId: workOrder.id,
   });
 }
+
+/**
+ * FIX-SVC-006 D-11: whether the version is priced and in which currency; never the amount (the
+ * price row is the financial record; an audit summary holds ids, states and closed codes).
+ */
+const priceAudit = (
+  price: ScopePrice | null,
+): { priced: boolean; price_currency: string | null } => ({
+  priced: price !== null,
+  price_currency: price?.total.currency ?? null,
+});
 
 // AcceptWorkOrder ----------------------------------------------------------------------------------
 
@@ -176,8 +189,13 @@ export const recordTechnicianFindingCommand = (
 // ConfirmScope ---------------------------------------------------------------------------------------
 
 export interface ScopeInput extends WorkOrderCommandInput {
-  /** The work authorised (OD-W5-04: never an amount). */
+  /** The work authorised, in words. */
   readonly workDescription: unknown;
+  /**
+   * FIX-SVC-006 (OD-W6-04 option A): the technician's price, the request body's `price` as sent
+   * (`{ lines: [{ kind, amount }], total }`, ADR-0018 wire amounts); optional (D-4).
+   */
+  readonly price?: unknown;
 }
 
 export const VISIT_OPERATIONS: Readonly<
@@ -207,12 +225,14 @@ export const confirmScopeCommand = (
 ): Promise<CommandResult<WorkOrderCommandData>> =>
   asAssignedTechnician(runtime, tx, input, 'ConfirmScope', async (c) => {
     const workDescription = text(input.workDescription, 'work_description');
+    const price = priceInput(input.price);
     const context = c.assignment;
     const before = await scopeHistoryOf(runtime, tx, c.workOrder.id);
     const draft = prepareScopeVersion(c.workOrder, {
       actor: c.technician,
       basedOnScopeVersionId: latestScopeVersion(before.versions)?.id ?? null,
       workDescription,
+      price,
       scope: before,
     });
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
@@ -259,7 +279,7 @@ export const confirmScopeCommand = (
       action: 'work-order.scope.confirm',
       before: c.workOrder,
       after: current,
-      extra: { scope_version_id: scopeVersion.id },
+      extra: { scope_version_id: scopeVersion.id, ...priceAudit(scopeVersion.price) },
     });
     return result('changed', current, { scope_version: toScopeVersionDto(scopeVersion) });
   });
@@ -279,6 +299,7 @@ export const requestScopeChangeCommand = (
 ): Promise<CommandResult<WorkOrderCommandData>> =>
   asAssignedTechnician(runtime, tx, input, 'RequestScopeChange', async (c) => {
     const workDescription = text(input.workDescription, 'work_description');
+    const price = priceInput(input.price);
     if (c.workOrder.state === 'SCOPE_CHANGE_PENDING') {
       throw new AppError(SERVICE_SCOPE_CHANGE_PENDING);
     }
@@ -287,6 +308,7 @@ export const requestScopeChangeCommand = (
       actor: c.technician,
       basedOnScopeVersionId: authorisedScopeVersion(before)?.id ?? null,
       workDescription,
+      price,
       scope: before,
     });
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
@@ -329,7 +351,11 @@ export const requestScopeChangeCommand = (
       action: 'work-order.scope-change.request',
       before: c.workOrder,
       after: current,
-      extra: { scope_change_id: change.id, proposed_scope_version_id: scopeVersion.id },
+      extra: {
+        scope_change_id: change.id,
+        proposed_scope_version_id: scopeVersion.id,
+        ...priceAudit(scopeVersion.price),
+      },
     });
     return result('created', current, {
       scope_version: toScopeVersionDto(scopeVersion),

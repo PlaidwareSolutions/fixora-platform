@@ -18,8 +18,16 @@ import { stripComments } from './strip-comments.test-support.js';
  */
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-/** OD-W5-04: no amount, price or payment exists in Wave 5. */
-const MONEY_WORDS = /price|amount|\bfee|\bcost|payment|estimate|currency|\bcents?\b/i;
+/**
+ * OD-W5-04, amended by OD-W6-04 option A (FIX-SVC-006): no amount, fee, payment, currency or
+ * estimate exists in the rules. The technician-confirmed price is the one money word a rule may
+ * name, and only as the opaque `ScopePrice` of `value-objects/price.ts` (PRICE_WORDS, below): no
+ * rule reads an amount or does money arithmetic.
+ */
+const MONEY_WORDS = /amount|\bfee|\bcost|payment|estimate|currency|\bcents?\b/i;
+const PRICE_WORDS = /price/i;
+/** The rule files that may name the price (FIX-SVC-006 D-4): the scope version rule and its code. */
+const PRICED_RULES = ['child-writes.ts', 'common.ts'];
 const ENVIRONMENT_WORDS = /\bprocess\b|\bglobalThis\b|\bglobal\b|\beval\b|new Function/;
 
 function sources(directory: string): string[] {
@@ -72,8 +80,33 @@ describe('the rules stay inside the domain', () => {
     }
   });
 
-  test('no rule names a price, an amount or a payment (OD-W5-04)', () => {
+  test('no rule names an amount, a fee, a payment, a currency or an estimate (OD-W5-04, OD-W2-06)', () => {
     for (const path of machineSources) expect(code(path), path).not.toMatch(MONEY_WORDS);
+  });
+
+  test('FIX-SVC-006: only the scope version rule names the price, as the opaque ScopePrice of value-objects/price.ts', () => {
+    const naming = machineSources
+      .filter((path) => PRICE_WORDS.test(code(path)))
+      .map((path) => path.slice(path.lastIndexOf('/') + 1))
+      .sort();
+    expect(naming).toEqual(PRICED_RULES);
+    const rule = machineSources.find((path) => path.endsWith('/child-writes.ts')) ?? '';
+    expect(code(rule)).toMatch(/from '\.\.\/value-objects\/price\.js'/);
+    expect(code(rule)).not.toMatch(/@fixora\/money|amountMinor|\btotal\b/);
+  });
+
+  test('FIX-SVC-006 D-12 (OD-W2-06): no price source reads Diagnosis & AI or names an estimate', () => {
+    const priced = [
+      'domain/value-objects/price.ts',
+      'application/commands/context.ts',
+      'application/commands/technician-commands.ts',
+      'infrastructure/repositories/work-order-repository.ts',
+      'infrastructure/repositories/work-order-rows.ts',
+    ];
+    for (const path of priced) {
+      const source = code(`${root}${path}`);
+      expect(source, path).not.toMatch(/estimate|diagnos|preliminary|@fixora\/domain-/i);
+    }
   });
 
   test('no rule reaches the environment, a global or a clock', () => {
@@ -94,9 +127,10 @@ describe('the scanners themselves (plants a scan must catch)', () => {
     ]) {
       expect(plant).toMatch(literal);
     }
-    for (const plant of ['priceCents', 'amount', 'fee', 'paymentId', 'estimate']) {
+    for (const plant of ['amountMinor', 'amount', 'fee', 'paymentId', 'estimate', 'currency']) {
       expect(plant).toMatch(MONEY_WORDS);
     }
+    for (const plant of ['priceCents', 'ScopePrice']) expect(plant).toMatch(PRICE_WORDS);
     for (const plant of ['process.env.X', 'globalThis.x']) expect(plant).toMatch(ENVIRONMENT_WORDS);
     expect(stripComments("/* note */ const x = { state: 'CLOSED' };")).toMatch(literal);
   });

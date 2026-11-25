@@ -2,7 +2,7 @@
   "name": "@fixora/domain-service-execution",
   "version": "0.0.0",
   "private": true,
-  "description": "Service Execution domain module of the fixora-api modular monolith (owning PostgreSQL schema `service`). A logical module, never a separate deployable. FIX-SVC-001 holds the schema foundation, FIX-SVC-003 the state machines and invariant rules, FIX-SVC-002 the command/query application layer and its `./application` composition entry, FIX-SVC-004 the canonical events (the outbox sink), the two consumers and the operation-key retention.",
+  "description": "Service Execution domain module of the fixora-api modular monolith (owning PostgreSQL schema `service`). A logical module, never a separate deployable. FIX-SVC-001 holds the schema foundation, FIX-SVC-003 the state machines and invariant rules, FIX-SVC-002 the command/query application layer and its `./application` composition entry, FIX-SVC-004 the canonical events (the outbox sink), the two consumers and the operation-key retention, FIX-SVC-006 the technician-confirmed price on the scope version (`@fixora/money`).",
   "type": "module",
   "exports": {
     ".": {
@@ -41,6 +41,7 @@
   },
   "dependencies": {
     "@fixora/event-types": "workspace:*",
+    "@fixora/money": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",

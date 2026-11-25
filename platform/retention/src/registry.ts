@@ -346,6 +346,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     "The technician's recorded path after a rejected scope change and the person who confirmed it (ids, a closed code and instants).",
   ),
+  // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`): the technician-confirmed price of a scope version (OD-W6-04 option A)
+  serviceRecord(
+    'service-scope-version-price',
+    'service.scope_version_prices',
+    'CONFIDENTIAL',
+    'The technician-confirmed price of an immutable scope version: its total and currency (ADR-0018 amounts; append only).',
+  ),
+  serviceRecord(
+    'service-scope-version-price-line',
+    'service.scope_version_price_lines',
+    'CONFIDENTIAL',
+    "The lines of a scope version's price, one per kind (labor, materials), each an amount and currency (append only).",
+  ),
   Object.freeze({
     id: 'service-aggregate-operation',
     owner: SERVICE_OWNER,

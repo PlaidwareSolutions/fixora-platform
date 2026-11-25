@@ -129,7 +129,7 @@ describe('serviceExecutionRoutes', () => {
     }
   });
 
-  test('no route reads an actor, user, technician or requester id from a body; no price field exists (OD-W5-04)', () => {
+  test("no route reads an actor, user, technician or requester id from a body; the only money field is the scope commands' price, passed through unread (OD-W5-04, FIX-SVC-006)", () => {
     const source = readFileSync(
       fileURLToPath(new URL('./service-execution.ts', import.meta.url)),
       'utf8',
@@ -137,7 +137,18 @@ describe('serviceExecutionRoutes', () => {
     expect(source).not.toMatch(
       /body\.(actor|user_id|userId|technician_id|requester|signed_off_by)/,
     );
-    expect(source).not.toMatch(/price|amount|payment/i);
+    expect(source).not.toMatch(/amount|payment|estimate|\bcurrency\b|\bfee\b/i);
+    // FIX-SVC-006 D-3: the route names `price` only to admit it to the two scope bodies and hand
+    // it to the command, which parses it (ADR-0018 M-8): the route never reads a figure itself
+    const lines = source.split('\n').filter((line) => /price/i.test(line));
+    expect(lines.map((line) => line.trim())).toEqual([
+      "// FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)",
+      "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
+      'price: body.price,',
+      "// FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)",
+      "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
+      'price: body.price,',
+    ]);
     expect(source).toMatch(/const actor = request\.actor/);
   });
 });

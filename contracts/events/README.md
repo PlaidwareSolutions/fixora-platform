@@ -20,7 +20,8 @@ The machine-readable canonical event contracts (FIX-EVT-001). Validated by
   examples; an old version is never repurposed (Catalog section 5). The loader and validator already
   support several versions of one type; the first second-version entry also needs a matching entry
   in `docs/05-platform/canonical-event-registry.yaml` and a change to `scripts/validate-workspace.mjs`,
-  which today keys the catalog by constant alone, in the requirement that first needs it.
+  which keyed the catalog by constant alone, in the requirement that first needs it (FIX-SVC-006 did
+  both, below).
 - **The actor is an ADR-0012 actor.** `actor_type` is `user`, `system` or `anonymous`, never a
   role name (envelope schema). `actor_id` must fit it, which the validator checks against the
   system-actor registry `contracts/schemas/system-actors.json` (`EVENT_ACTOR_INVALID`): `user` is
@@ -142,6 +143,19 @@ appended in the transaction of its state change by the outbox transition sink. M
 consumes `WORK_COMPLETED` (it ends the assignment); Service Execution consumes `TECHNICIAN_ASSIGNED`
 and `TECHNICIAN_ARRIVED`. `PAYMENT_AUTHORIZED` and `CLAIM_OPENED`, named by the specification's consumed
 list, stay `pending` with no producer and no consumer until Wave 6.
+
+**Version 2 of two scope events (FIX-SVC-006; founder round 18, correction W6-C4).** `SCOPE_CONFIRMED`
+and `SCOPE_CHANGE_APPROVED` are published at version 2 (`*.v2.schema.json`): the version 1 payload plus
+`approved_total`, the total of the named scope version's technician-confirmed price as the ADR-0018 M-7
+object (positive, `{ amount_minor, currency }`), `null` for a version recorded without a price; never
+the price lines. Version 2 is published for every confirmation and approval, so a consumer reads one
+version. Version 1 of both stays `registered`, so events already delivered still validate, and is no
+longer published: nothing consumed it, so no dual publishing was planned (Catalog section 26).
+`SCOPE_CONFIRMED` version 2 is `CONFIDENTIAL` (it carries a price), `SCOPE_CHANGE_APPROVED` version 2
+stays `CONFIDENTIAL`. These are the first second-version entries of the catalog: the entries in
+`docs/05-platform/canonical-event-registry.yaml` and the change to `scripts/validate-workspace.mjs`
+(a constant appears once per version, every version with the same owner) came with them, as the rule
+above asks. Every other payload, `SCOPE_CHANGE_REJECTED` included, still carries no amount.
 
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 

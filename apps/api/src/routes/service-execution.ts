@@ -357,10 +357,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       versioned: true,
       errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'work_description']);
+        // FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)
+        const body = readBody(request.body, ['expected_version', 'work_description', 'price']);
         const result = await commands.confirmScope(transactionOf(request), {
           ...onWorkOrder(request),
           workDescription: body.work_description,
+          price: body.price,
         });
         return ok(result.data);
       },
@@ -374,10 +376,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       versioned: true,
       errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'work_description']);
+        // FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)
+        const body = readBody(request.body, ['expected_version', 'work_description', 'price']);
         const result = await commands.requestScopeChange(transactionOf(request), {
           ...onWorkOrder(request),
           workDescription: body.work_description,
+          price: body.price,
         });
         return created(result.data);
       },

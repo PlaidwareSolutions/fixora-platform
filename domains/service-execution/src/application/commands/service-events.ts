@@ -1,3 +1,4 @@
+import { type MoneyWire, toWire } from '@fixora/money';
 import type { OutboxEventInput } from '@fixora/platform-outbox';
 
 import {
@@ -42,8 +43,9 @@ import type { TransitionContext } from '../ports/transition-sink.js';
  * correlation (and, inside a consumer, the causation) from the unit of work and validates the whole
  * envelope against the registered schema before any statement (FIX-EVT-002). Payloads carry
  * identifiers, closed codes, counts and instants: never a work description, a finding text, a part
- * description, make, model or serial number, a summary, a bucket or object key, a price or an
- * address. A builder refuses a row that does not show the fact its event announces (a `TypeError`,
+ * description, make, model or serial number, a summary, a bucket or object key, a price line or an
+ * address. The one amount is the approved price total on `SCOPE_CONFIRMED` and
+ * `SCOPE_CHANGE_APPROVED` version 2 (FIX-SVC-006, correction W6-C4). A builder refuses a row that does not show the fact its event announces (a `TypeError`,
  * so the command fails closed and rolls back).
  */
 
@@ -74,6 +76,14 @@ function envelope(
 }
 
 const iso = (value: Date): string => value.toISOString();
+
+/**
+ * FIX-SVC-006 (founder round 18, correction W6-C4): the total of a version's technician-confirmed
+ * price as the ADR-0018 M-7 wire object (M-8: converted only through `toWire`), `null` for a version
+ * recorded without a price. The total only: the lines never leave the domain in an event.
+ */
+const approvedTotal = (version: ScopeVersion): MoneyWire | null =>
+  version.price === null ? null : toWire(version.price.total);
 
 function refuse(identity: ServiceEventIdentity, what: string): never {
   throw new TypeError(`${identity.constant}: ${what}`);
@@ -162,6 +172,8 @@ export function scopeConfirmedEvent(
       version_number: version.versionNumber,
       confirmed_by_technician_id: confirmation.confirmedByTechnicianId,
       confirmed_at: iso(confirmation.confirmedAt),
+      // FIX-SVC-006 (W6-C4): version 2 carries the price total as stored, never the lines
+      approved_total: approvedTotal(version),
     },
   );
 }
@@ -187,29 +199,50 @@ export function scopeChangeRequestedEvent(
   );
 }
 
-/** `SCOPE_CHANGE_APPROVED` or `SCOPE_CHANGE_REJECTED` (Catalog section 17: the approval actor). */
+/**
+ * `SCOPE_CHANGE_APPROVED` (version 2, with the approved version's price total: FIX-SVC-006) or
+ * `SCOPE_CHANGE_REJECTED` (version 1, no amount) (Catalog section 17: the approval actor). An
+ * approval needs the proposed version the change names, as saved: the approval approves its price.
+ */
 export function scopeChangeDecidedEvent(
   context: EventContext,
   change: ScopeChange,
+  proposed?: ScopeVersion,
 ): OutboxEventInput {
   const identity = change.status === 'APPROVED' ? SCOPE_CHANGE_APPROVED : SCOPE_CHANGE_REJECTED;
   if (change.status === 'PENDING') refuse(identity, 'the change is not decided');
   if (change.decidedAt === null || change.decidedByUserId === null) {
     refuse(identity, 'the decision is not on the saved row');
   }
+  const base = {
+    scope_change_id: change.id,
+    work_order_id: change.workOrderId,
+    base_scope_version_id: change.baseScopeVersionId,
+    proposed_scope_version_id: change.proposedScopeVersionId,
+    decided_by_user_id: change.decidedByUserId,
+    decided_at: iso(change.decidedAt),
+  };
+  if (change.status === 'APPROVED') {
+    if (
+      proposed?.id !== change.proposedScopeVersionId ||
+      proposed.workOrderId !== change.workOrderId
+    ) {
+      refuse(identity, 'the approved version is not the one the change proposes');
+    }
+    return envelope(
+      context,
+      identity,
+      { type: SERVICE_AGGREGATES.scopeChange, id: change.id },
+      change.decidedAt,
+      { ...base, approved_total: approvedTotal(proposed) },
+    );
+  }
   return envelope(
     context,
     identity,
     { type: SERVICE_AGGREGATES.scopeChange, id: change.id },
     change.decidedAt,
-    {
-      scope_change_id: change.id,
-      work_order_id: change.workOrderId,
-      base_scope_version_id: change.baseScopeVersionId,
-      proposed_scope_version_id: change.proposedScopeVersionId,
-      decided_by_user_id: change.decidedByUserId,
-      decided_at: iso(change.decidedAt),
-    },
+    base,
   );
 }
 

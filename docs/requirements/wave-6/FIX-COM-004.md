@@ -83,6 +83,12 @@ Set by the plan, following the specification, the provider-call ADR and the FIX-
 - [ ] Each job has a documented idempotency, retry and terminal-failure behaviour and an Ops escalation.
 - [ ] The W6-C6 hand-offs are closed or explicitly handed on with their reason.
 
+## Hand-off from FIX-SVC-006 (2026-11-25)
+
+Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
+
+- [ ] `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` are published at version 2 with `approved_total` (the ADR-0018 M-7 object, `null` for an unpriced version; version 1 is no longer published). A Commerce consumer reads `approved_total` from version 2, or reads the price through the facade read `GetApprovedScopeVersion` by the event's scope version id; it never recomputes a total and treats an unknown version as unknown (Canonical Event Catalog section 25).
+
 ## Tests
 
 Set by the plan, against the scripted fake and the test verifier. Each key rule is broken by hand once and the named test must fail.
