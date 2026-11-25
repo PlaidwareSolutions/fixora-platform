@@ -1,0 +1,54 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005020",
+    "event_type": "fixora.service_execution.technician_finding_recorded",
+    "event_version": 1,
+    "aggregate_type": "TechnicianFinding",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000040",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006020",
+    "causation_id": null,
+    "payload": {
+      "finding_id": "7a3b5c10-4d2e-4f60-8a1b-000000000040",
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "source_type": "TECHNICIAN_CONFIRMED",
+      "observed_at": "2026-11-24T15:30:00.000Z",
+      "supersedes_finding_id": null
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.technician_finding_recorded.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005021",
+    "event_type": "fixora.service_execution.technician_finding_recorded",
+    "event_version": 1,
+    "aggregate_type": "TechnicianFinding",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000041",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006021",
+    "causation_id": null,
+    "payload": {
+      "finding_id": "7a3b5c10-4d2e-4f60-8a1b-000000000041",
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "source_type": "TECHNICIAN_CONFIRMED",
+      "observed_at": "2026-11-24T15:30:00.000Z",
+      "supersedes_finding_id": "7a3b5c10-4d2e-4f60-8a1b-000000000040"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.technician_finding_recorded.v1"
+    }
+  }
+]

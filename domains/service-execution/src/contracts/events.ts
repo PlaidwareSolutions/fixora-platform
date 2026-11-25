@@ -1,8 +1,102 @@
 /**
- * @fixora/domain-service-execution - domain event contract (`contracts/events.ts`).
+ * @fixora/domain-service-execution - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * The "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered in the canonical event registry; their schemas and
- * TypeScript types arrive with FIX-SVC-004. FIX-SVC-001 publishes nothing, so nothing is exported.
+ * The fifteen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4): their
+ * identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
+ * which live in `@fixora/event-types` and are re-exported here so both paths agree. The
+ * machine-readable contracts are `contracts/events/service-execution/*.v1.schema.json`, registered in
+ * `contracts/events/registry.json`; `@fixora/platform-events` validates a value against them, and
+ * these types never make a value trustworthy by themselves. Types and constants only.
+ *
+ * Every event is appended by the outbox transition sink in the transaction of the state change that
+ * names it, from the `TransitionRecord`s the commands hand over. Service Execution consumes
+ * `TECHNICIAN_ASSIGNED` and `TECHNICIAN_ARRIVED` (Marketplace Fulfillment). `PAYMENT_AUTHORIZED` and
+ * `CLAIM_OPENED` (specification section 10) have no producer and no registered payload before
+ * Wave 6, so nothing consumes them yet (plan D-9: no consumer without a producer).
  */
-export {};
+
+export type {
+  CompletionEvidenceAttachedPayloadV1,
+  CustomerSignedOffPayloadV1,
+  PartInstalledPayloadV1,
+  ScopeChangeApprovedPayloadV1,
+  ScopeChangeRejectedPayloadV1,
+  ScopeChangeRequestedPayloadV1,
+  ScopeConfirmedPayloadV1,
+  ServiceOutcomeRecordedPayloadV1,
+  TechnicianFindingRecordedPayloadV1,
+  WorkCompletedPayloadV1,
+  WorkOrderAcceptedPayloadV1,
+  WorkOrderClosedPayloadV1,
+  WorkOrderCreatedPayloadV1,
+  WorkStartedPayloadV1,
+  WorkTaskCompletedPayloadV1,
+} from '@fixora/event-types';
+
+/** The identity of a registered event: its catalog constant, type and payload version. */
+export interface ServiceEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: number;
+}
+
+const identity = (constant: string): ServiceEventIdentity =>
+  Object.freeze({
+    constant,
+    eventType: `fixora.service_execution.${constant.toLowerCase()}`,
+    version: 1,
+  });
+
+export const WORK_ORDER_CREATED = identity('WORK_ORDER_CREATED');
+export const WORK_ORDER_ACCEPTED = identity('WORK_ORDER_ACCEPTED');
+export const TECHNICIAN_FINDING_RECORDED = identity('TECHNICIAN_FINDING_RECORDED');
+export const SCOPE_CONFIRMED = identity('SCOPE_CONFIRMED');
+export const SCOPE_CHANGE_REQUESTED = identity('SCOPE_CHANGE_REQUESTED');
+export const SCOPE_CHANGE_APPROVED = identity('SCOPE_CHANGE_APPROVED');
+export const SCOPE_CHANGE_REJECTED = identity('SCOPE_CHANGE_REJECTED');
+export const WORK_STARTED = identity('WORK_STARTED');
+export const WORK_TASK_COMPLETED = identity('WORK_TASK_COMPLETED');
+export const PART_INSTALLED = identity('PART_INSTALLED');
+export const COMPLETION_EVIDENCE_ATTACHED = identity('COMPLETION_EVIDENCE_ATTACHED');
+export const WORK_COMPLETED = identity('WORK_COMPLETED');
+export const CUSTOMER_SIGNED_OFF = identity('CUSTOMER_SIGNED_OFF');
+export const SERVICE_OUTCOME_RECORDED = identity('SERVICE_OUTCOME_RECORDED');
+export const WORK_ORDER_CLOSED = identity('WORK_ORDER_CLOSED');
+
+/** The events of specification section 9, in its order. */
+export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
+  WORK_ORDER_CREATED,
+  WORK_ORDER_ACCEPTED,
+  TECHNICIAN_FINDING_RECORDED,
+  SCOPE_CONFIRMED,
+  SCOPE_CHANGE_REQUESTED,
+  SCOPE_CHANGE_APPROVED,
+  SCOPE_CHANGE_REJECTED,
+  WORK_STARTED,
+  WORK_TASK_COMPLETED,
+  PART_INSTALLED,
+  COMPLETION_EVIDENCE_ATTACHED,
+  WORK_COMPLETED,
+  CUSTOMER_SIGNED_OFF,
+  SERVICE_OUTCOME_RECORDED,
+  WORK_ORDER_CLOSED,
+]);
+
+/** The `producer` and registry owner of every Service Execution event. */
+export const SERVICE_PRODUCER = 'service-execution';
+
+/** The `aggregate_type` values of the Service Execution events. */
+export const SERVICE_AGGREGATES = Object.freeze({
+  workOrder: 'WorkOrder',
+  technicianFinding: 'TechnicianFinding',
+  scopeChange: 'ScopeChange',
+  workTask: 'WorkTask',
+  installedPart: 'InstalledPart',
+  completionEvidence: 'CompletionEvidence',
+  customerSignoff: 'CustomerSignoff',
+  serviceOutcome: 'ServiceOutcome',
+} as const);
+
+/** The events Service Execution consumes, by machine type (Marketplace Fulfillment's, FIX-FUL-004). */
+export const TECHNICIAN_ASSIGNED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_assigned';
+export const TECHNICIAN_ARRIVED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_arrived';

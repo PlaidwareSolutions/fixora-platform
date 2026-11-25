@@ -890,6 +890,7 @@ export async function startIdentityApi(
       database: faults,
       logger,
       telemetry: riskTelemetry,
+      outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
       fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
       technicians: createServiceTechnicianAdapter(serviceSupply),
       ...(options.serviceExecution?.objectStore === undefined

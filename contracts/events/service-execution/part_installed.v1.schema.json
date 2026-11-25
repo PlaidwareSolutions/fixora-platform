@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:part_installed:v1",
+  "title": "fixora.service_execution.part_installed payload, version 1",
+  "description": "The technician recorded an installed part (append only, invariant 6); the equipment facts stay in Service Execution and Home Intelligence reads them through a query (FIX-SVC-004 hand-off H-3). Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "installed_part_id",
+    "work_order_id",
+    "work_task_id",
+    "quantity",
+    "technician_id",
+    "installed_at",
+    "supersedes_installed_part_id"
+  ],
+  "properties": {
+    "installed_part_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_task_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "installed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "supersedes_installed_part_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    }
+  }
+}

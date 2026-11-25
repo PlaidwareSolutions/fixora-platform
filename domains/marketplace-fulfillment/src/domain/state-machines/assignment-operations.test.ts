@@ -281,6 +281,34 @@ describe('endAssignment: ACTIVE -> ENDED, with its reason (FIX-FUL-008 D-8)', ()
     }
   });
 
+  test('FIX-SVC-004 D-10: WORK_COMPLETED is legal only while the request is still ASSIGNED or SCHEDULED (OD-W5-11 option A)', () => {
+    const reason = 'WORK_COMPLETED' as const;
+    for (const state of ['ASSIGNED', 'SCHEDULED'] as const) {
+      const result = endAssignment(assignment(), { request: request(state), endedAt: NOW, reason });
+      expect(result.end).toEqual({ id: assignment().id, endedAt: NOW, version: 1, reason });
+      expect(result.transition).toMatchObject({
+        aggregate: 'Assignment',
+        from: 'ACTIVE',
+        to: 'ENDED',
+      });
+    }
+    for (const state of ['CANCELLED', 'MANUAL_DISPATCH', 'OFFERING', 'UNFULFILLED'] as const) {
+      expect(
+        codeOf(() => endAssignment(assignment(), { request: request(state), endedAt: NOW, reason }))
+          .details,
+      ).toEqual({ precondition: 'REQUEST_NOT_ASSIGNED' });
+    }
+    // an ended assignment stays ended: the machine has no second end
+    expect(
+      codeOf(() =>
+        endAssignment(
+          { ...assignment(), endedAt: NOW },
+          { request: request('SCHEDULED'), endedAt: NOW, reason },
+        ),
+      ).code,
+    ).toBe('FULFILLMENT_INVALID_STATE_TRANSITION');
+  });
+
   test('no command may record UNRECORDED or an unknown reason: a programming error', () => {
     for (const reason of ['UNRECORDED', 'OTHER', undefined]) {
       expect(() =>

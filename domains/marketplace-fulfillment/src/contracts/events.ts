@@ -13,7 +13,8 @@
  * `DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `TECHNICIAN_SUSPENDED` and
  * `ELIGIBILITY_BLOCK_CREATED`. `SERVICE_REQUEST_CANCELLED` is neither published nor consumed (A-1,
  * ruling of the FIX-FUL-004 review: exactly fourteen events, no consumer without a producer);
- * `ELIGIBILITY_BLOCK_CLEARED` is deliberately not consumed (D-4).
+ * `ELIGIBILITY_BLOCK_CLEARED` is deliberately not consumed (D-4). Since FIX-SVC-004 (D-10) it also
+ * consumes Service Execution's `WORK_COMPLETED`, which ends the work order's assignment.
  */
 
 export type {
@@ -97,3 +98,5 @@ export const TECHNICIAN_AVAILABILITY_CHANGED_EVENT_TYPE =
   'fixora.marketplace_supply.technician_availability_changed';
 export const TECHNICIAN_SUSPENDED_EVENT_TYPE = 'fixora.marketplace_supply.technician_suspended';
 export const ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_created';
+/** FIX-SVC-004 D-10 (OD-W5-11 option A): the completion that ends the work order's assignment. */
+export const WORK_COMPLETED_EVENT_TYPE = 'fixora.service_execution.work_completed';

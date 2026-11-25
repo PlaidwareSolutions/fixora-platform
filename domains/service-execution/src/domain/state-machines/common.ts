@@ -30,6 +30,12 @@ export interface TransitionRecord {
   readonly to: string;
   /** Set by the visit moves only: the live appointment whose fact the move followed (review m6). */
   readonly appointmentId?: string;
+  /**
+   * Set by the records of a child row (a finding, a task, a part, a sign-off, an outcome, a rejection
+   * path choice): the work order the row belongs to, so the outbox sink of FIX-SVC-004 (D-2) can read
+   * the saved row inside the transaction. Closed ids only, as every other field.
+   */
+  readonly workOrderId?: string;
 }
 
 /**

@@ -61,6 +61,7 @@ import {
   result,
   unchanged,
   userActor,
+  userOrConsumerActor,
 } from './runtime.js';
 
 /**
@@ -111,13 +112,17 @@ function supersessionOf(
   }
 }
 
+/** The registry key of the one system actor `CreateWorkOrder` accepts (FIX-SVC-004 D-6). */
+export const TECHNICIAN_ASSIGNED_CONSUMER = 'service-execution.technician-assigned';
+
 export async function createWorkOrderCommand(
   runtime: ServiceRuntime,
   tx: Transaction,
   input: CreateWorkOrderInput,
 ): Promise<CommandResult<WorkOrderCommandData>> {
   const name = 'CreateWorkOrder';
-  const actor = userActor(input.actor, name);
+  // the staff route's user, or the TECHNICIAN_ASSIGNED consumer (FIX-SVC-004 D-6); nothing else
+  const actor = userOrConsumerActor(runtime, input.actor, name, TECHNICIAN_ASSIGNED_CONSUMER);
   return observed(runtime, name, undefined, async () => {
     const assignmentId = readId(input.assignmentId, 'assignment_id');
     const operationId = readId(input.operationId, 'operation_id');
@@ -160,6 +165,25 @@ export async function createWorkOrderCommand(
       if (superseded !== undefined) supersedable.push({ workOrder: open, superseded });
     }
 
+    // FIX-SVC-004 D-7: every refusal is decided BEFORE the first write. A transaction has no
+    // savepoint, so a consumer that acknowledges SERVICE_OPEN_WORK_ORDER_EXISTS must never commit a
+    // supersession written ahead of it: the check runs over the request's work orders as they will
+    // be once the superseded ones are cancelled.
+    const prepared = prepareWorkOrder(
+      {
+        id: runtime.newId(),
+        serviceRequestId: assignment.serviceRequestId,
+        assignmentId,
+        technicianId: assignment.technicianId,
+      },
+      ofRequest.map((workOrder) => {
+        const superseded = supersedable.find((s) => s.workOrder.id === workOrder.id);
+        return superseded === undefined
+          ? workOrder
+          : { ...workOrder, state: superseded.superseded.change.state };
+      }),
+    );
+
     const records: TransitionRecord[] = [];
     for (const { workOrder, superseded } of supersedable) {
       const cancelled = await save(runtime, tx, superseded.change);
@@ -174,15 +198,6 @@ export async function createWorkOrderCommand(
       });
     }
 
-    const prepared = prepareWorkOrder(
-      {
-        id: runtime.newId(),
-        serviceRequestId: assignment.serviceRequestId,
-        assignmentId,
-        technicianId: assignment.technicianId,
-      },
-      await runtime.workOrders.listWorkOrdersForServiceRequest(tx, assignment.serviceRequestId),
-    );
     const created = await runtime.workOrders.createWorkOrder(tx, prepared);
     await claimOperation(runtime, tx, { type: 'WorkOrder', id: created.id }, operationId, name);
     records.push(
@@ -314,6 +329,7 @@ export const recordCustomerSignoffCommand = (
         versionRead: c.workOrder.version,
         from: 'NONE',
         to: 'RECORDED',
+        workOrderId: c.workOrder.id,
       }),
     );
     await handOver(runtime, tx, 'RecordCustomerSignoff', records, c.actor);
@@ -389,6 +405,7 @@ export const recordServiceOutcomeCommand = (
           versionRead: c.workOrder.version,
           from: 'NONE',
           to: 'RECORDED',
+          workOrderId: c.workOrder.id,
         }),
       ],
       c.actor,

@@ -3,18 +3,22 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { noActiveVersionError } from '@fixora/platform-policy';
+import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import {
   type AssignmentContext,
   type RequestParties,
   type ServiceApplication,
+  type ServiceFulfillmentPort,
   type ServiceOutcomeCodes,
+  type ServiceWorker,
   type TechnicianRow,
   type TransitionContext,
   type TransitionSink,
   completionEvidencePolicy,
   composeServiceApplication,
+  createServiceWorker,
 } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 
@@ -96,10 +100,42 @@ export function newWorld(store: TestStore): World {
   };
 }
 
+/** The Fulfillment port of the world (FIX-SVC-004: shared by the application and the worker). */
+export function fulfillmentOf(world: World): ServiceFulfillmentPort {
+  return {
+    assignment: async (id) => {
+      await world.beforeFulfillmentRead?.();
+      if (world.failFulfillment) throw new Error('fulfillment down');
+      return world.assignments.get(id) ?? null;
+    },
+    request: async (id) => {
+      await world.beforeFulfillmentRead?.();
+      if (world.failFulfillment) throw new Error('fulfillment down');
+      return world.requests.get(id) ?? null;
+    },
+  };
+}
+
+const TEST_LOGGER = () =>
+  createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+
+/** FIX-SVC-004: the worker side over the world's Fulfillment port and a real outbox. */
+export function workerFor(world: World, outbox: Outbox): ServiceWorker {
+  return createServiceWorker({ logger: TEST_LOGGER(), outbox, fulfillment: fulfillmentOf(world) });
+}
+
 export function composeFor(
   database: Database,
   world: World,
-  options: { readonly store?: boolean; readonly limits?: boolean } = {},
+  options: {
+    readonly store?: boolean;
+    readonly limits?: boolean;
+    /** FIX-SVC-004: the real outbox sink instead of the recording one (`world.recorded` stays empty). */
+    readonly outbox?: Outbox;
+  } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
     kind: 'PENDING' as const,
@@ -114,22 +150,8 @@ export function composeFor(
   });
   return composeServiceApplication({
     database,
-    logger: createLogger({
-      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
-      sink: createMemorySink(),
-    }),
-    fulfillment: {
-      assignment: async (id) => {
-        await world.beforeFulfillmentRead?.();
-        if (world.failFulfillment) throw new Error('fulfillment down');
-        return world.assignments.get(id) ?? null;
-      },
-      request: async (id) => {
-        await world.beforeFulfillmentRead?.();
-        if (world.failFulfillment) throw new Error('fulfillment down');
-        return world.requests.get(id) ?? null;
-      },
-    },
+    logger: TEST_LOGGER(),
+    fulfillment: fulfillmentOf(world),
     technicians: {
       techniciansOfUser: (userId) =>
         world.failTechnicians
@@ -164,7 +186,7 @@ export function composeFor(
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
     ...(options.store === false ? {} : { objectStore: world.store }),
     evidenceLimits: options.limits === false ? null : LIMITS,
-    transitions: sink,
+    ...(options.outbox === undefined ? { transitions: sink } : { outbox: options.outbox }),
   });
 }
 

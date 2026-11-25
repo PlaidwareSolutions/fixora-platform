@@ -35,8 +35,20 @@ live assignment was made after that end). The review round added the path after 
 change (migration `_service-rejection-path-and-completion-decision.sql`; `RecordRejectionPathChoice`, `ConfirmRejectionPath`), the live-assignment
 check on every technician and homeowner action, and the declared policy
 `service.completion-evidence` (`src/policies/`) that `CompleteWork` evaluates through Trust & Risk.
-Events are FIX-SVC-004's: the commands hand their transition records to the pending
-sink until then. `manifest.yaml` is unchanged.
+Events are FIX-SVC-004's (below). `manifest.yaml` is unchanged.
+
+**FIX-SVC-004: canonical events and consumers** (implementation record
+`docs/implementation/FIX-SVC-004-plan.md`). The fifteen events of specification section 9 are
+registered at version 1 (`contracts/events/service-execution/`, payload types in
+`@fixora/event-types` re-exported by `./events`). The outbox sink (`outbox-sink.ts`, required by
+the composition) reads the saved rows inside the command's transaction and appends the event each
+transition record announces; one table maps every record to an event or to none. The worker side
+(`createServiceWorker`) holds the two consumers: `TECHNICIAN_ASSIGNED` runs `CreateWorkOrder` as
+`service-execution.technician-assigned`, `TECHNICIAN_ARRIVED` runs the visit moves still due as
+`service-execution.technician-arrived`; a refusal a person must resolve is one audit row.
+Marketplace Fulfillment consumes `WORK_COMPLETED` and ends the assignment (OD-W5-11). No job of
+section 16 runs in Wave 5 (`deferred.ts`). The operation keys expire after 30 days
+(`SERVICE_AGGREGATE_OPERATION_RETENTION`, bound by `fixora-worker`).
 
 ## The schema
 
@@ -53,14 +65,14 @@ sink until then. `manifest.yaml` is unchanged.
 | `technician_completions` | WorkOrder                            | one per work order                                                                                                                                                                                                                    | INTERNAL     |
 | `customer_signoffs`      | WorkOrder                            | one per work order, naming its completion; `recorded_by_user_id` when a person records it at the homeowner's instruction (OD-W5-09)                                                                                                   | CONFIDENTIAL |
 | `service_outcomes`       | WorkOrder                            | append only, opaque outcome code; corrections supersede once                                                                                                                                                                          | CONFIDENTIAL |
-| `aggregate_operations`   | (idempotency key)                    | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-SVC-004                                                                                                                          | INTERNAL     |
+| `aggregate_operations`   | (idempotency key)                    | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired after 30 days since FIX-SVC-004                                                                                                         | INTERNAL     |
 
 Every technician column is held equal to the work order's technician by a composite foreign key;
 every child names its own work order. Service request, assignment, technician, user and actor ids
 are bare references with no foreign key into another schema. Every child write is taken under the work-order version (compared and bumped), so it cannot land after a state move the caller has not seen. No row of the eleven entity tables is ever deleted, and no column
 holds an amount, a price or a payment (OD-W5-04), an address, a role, a window or a file limit
-(OD-SVC-001-01). Every table has a **deferred** retention class in `@fixora/platform-retention`
-(OD-W5-11); the idempotency-key class is activated by FIX-SVC-004.
+(OD-SVC-001-01). Every table has a retention class in `@fixora/platform-retention`: the twelve
+entity classes are **deferred** (OD-W5-11); the idempotency-key class is active since FIX-SVC-004.
 
 ## Boundary
 
@@ -68,14 +80,15 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
   `src/contracts/public.ts` (the closed vocabularies and, since FIX-SVC-002, the DTO types),
   `@fixora/domain-service-execution/application` to `src/contracts/application.ts` (the commands,
   queries, ports, permissions and errors, for `apps/` only) and
-  `@fixora/domain-service-execution/events` to `src/contracts/events.ts` (empty until FIX-SVC-004).
+  `@fixora/domain-service-execution/events` to `src/contracts/events.ts` (the fifteen event
+  identities and payload types, FIX-SVC-004).
   The `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package; the contract test holds the runtime export list.
 - Every repository method takes the caller's `Transaction` and opens none; a call outside one is a
   `TypeError`. Repositories log nothing, write no audit row and no event, and decide no state move.
 - `boundary.test.ts` scans all of `src/`: no SQL names another schema and the only imports are own
-  modules, `node:crypto` and the platform audit, auth, database, errors, observability, storage and
-  shared-types packages. Another domain is reached only through a port the composition root
+  modules, `node:crypto`, the event types and the platform audit, auth, database, errors, events,
+  idempotency, observability, outbox, policy, retention, storage and shared-types packages. Another domain is reached only through a port the composition root
   implements (ADR-0011 S2).
 - Compiled with `@fixora/tsconfig/node.json` (the Node crypto and the database client need it).
 
@@ -95,5 +108,8 @@ holds an amount, a price or a payment (OD-W5-04), an address, a role, a window o
   approvals, approve racing reject, two creations, five rounds each). Fails closed without the
   variable.
 - `pnpm test:contract`: the public and application entries (commands equal to section 7 as amended,
-  queries to section 8 plus A-3, unique error codes, the ten permissions, the pending sink, the
-  completion evidence policy).
+  queries to section 8 plus A-3, unique error codes, the ten permissions, the required outbox sink,
+  the completion evidence policy) and the fifteen event contracts (`service-events.contract.test.ts`).
+  FIX-SVC-004's integration suites are `service-events.integration.test.ts` (every event in the
+  transaction of its command, through the real outbox), `consumers.integration.test.ts` and
+  `retention.integration.test.ts`.

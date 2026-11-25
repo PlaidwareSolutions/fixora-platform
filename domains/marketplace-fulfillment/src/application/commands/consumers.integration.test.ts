@@ -25,7 +25,9 @@ import {
   FULFILLMENT_CONSUMER_NAMES,
   TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
   TECHNICIAN_SUSPENDED_CONSUMER,
+  WORK_COMPLETED_CONSUMER,
 } from './consumers.js';
+import { assignmentRepository } from '../../infrastructure/repositories/assignment-repository.js';
 
 /**
  * FIX-FUL-004 AC-02 and AC-03 (decisions D-7, D-8, D-9) on PostgreSQL: each consumer, run the way the
@@ -131,7 +133,7 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
     );
   const outboxCount = async (requestId: string) => (await world.eventsOfRequest(requestId)).length;
 
-  test('the four consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
+  test('the five consumers are declared for version 1, each under a registered consumer actor of the same name', () => {
     const consumers = worker().consumers;
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [TECHNICIAN_SUSPENDED_CONSUMER, 'fixora.marketplace_supply.technician_suspended', [1]],
@@ -142,6 +144,8 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
         [1],
       ],
       [DIAGNOSTIC_RESULT_READY_CONSUMER, 'fixora.diagnosis_ai.diagnostic_result_ready', [1]],
+      // FIX-SVC-004 D-10 (OD-W5-11 option A)
+      [WORK_COMPLETED_CONSUMER, 'fixora.service_execution.work_completed', [1]],
     ]);
     expect(consumers.map((c) => c.name)).toEqual([...FULFILLMENT_CONSUMER_NAMES]);
     for (const name of FULFILLMENT_CONSUMER_NAMES) {
@@ -368,5 +372,116 @@ describe('FIX-FUL-004: the Fulfillment event consumers', () => {
     const before = await outboxCount(seeded.requestId);
     await deliver(byName(TECHNICIAN_SUSPENDED_CONSUMER), suspended(a.technicianId));
     expect(await outboxCount(seeded.requestId)).toBe(before);
+  });
+
+  describe('FIX-SVC-004 D-10: WORK_COMPLETED ends the assignment (OD-W5-11 option A; outline G-9)', () => {
+    const completed = (fields: {
+      readonly assignmentId: string;
+      readonly requestId: string;
+      readonly technicianId: string;
+    }) =>
+      envelope(
+        'fixora.service_execution.work_completed',
+        {
+          work_order_id: randomUUID(),
+          service_request_id: fields.requestId,
+          assignment_id: fields.assignmentId,
+          technician_id: fields.technicianId,
+          technician_completion_id: randomUUID(),
+          policy_decision_id: randomUUID(),
+          evidence_ids: [randomUUID()],
+          completed_at: '2026-11-24T12:00:00.000Z',
+        },
+        { type: 'WorkOrder' },
+      );
+    const activeOf = (requestId: string) =>
+      inTx((tx) => assignmentRepository.loadActiveAssignment(tx, requestId));
+    const assignmentOf = (id: string) => inTx((tx) => assignmentRepository.loadAssignment(tx, id));
+
+    test('the live assignment ends with the reason WORK_COMPLETED; the request stays where it was; nothing is published', async () => {
+      const a = world.technician();
+      const seeded = await world.seedAssigned(a.technicianId);
+      const active = await activeOf(seeded.requestId);
+      if (active === undefined) throw new Error('seed');
+      const before = await world.loadRequest(seeded.requestId);
+      const events = await outboxCount(seeded.requestId);
+      const consumer = byName(WORK_COMPLETED_CONSUMER);
+      const event = completed({
+        assignmentId: active.id,
+        requestId: seeded.requestId,
+        technicianId: a.technicianId,
+      });
+      expect(await deliver(consumer, event)).toEqual({ outcome: 'applied', result: 'applied' });
+      const ended = await assignmentOf(active.id);
+      expect(ended?.endedAt).toBeInstanceOf(Date);
+      expect(ended?.endReason).toBe('WORK_COMPLETED');
+      expect(await activeOf(seeded.requestId)).toBeUndefined();
+      const after = await world.loadRequest(seeded.requestId);
+      expect(after.state).toBe(before.state);
+      // the end publishes nothing (section 9 names no event for it)
+      expect(await outboxCount(seeded.requestId)).toBe(events);
+    });
+
+    test('AC duplicate delivery: a second delivery, a concurrent one and one whose marker is gone change nothing', async () => {
+      const a = world.technician();
+      const seeded = await world.seedAssigned(a.technicianId);
+      const active = await activeOf(seeded.requestId);
+      if (active === undefined) throw new Error('seed');
+      const consumer = byName(WORK_COMPLETED_CONSUMER);
+      const event = completed({
+        assignmentId: active.id,
+        requestId: seeded.requestId,
+        technicianId: a.technicianId,
+      });
+      const results = await Promise.allSettled([
+        deliver(consumer, event),
+        deliver(consumer, event),
+      ]);
+      const outcomes = results.map((r) =>
+        r.status === 'fulfilled' ? r.value.outcome : 'rejected',
+      );
+      expect(outcomes).toContain('applied');
+      const first = await assignmentOf(active.id);
+      expect((await deliver(consumer, event)).outcome).toBe('duplicate');
+      expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
+      const last = await assignmentOf(active.id);
+      expect(last?.endedAt?.getTime()).toBe(first?.endedAt?.getTime());
+      expect(last?.version).toBe(first?.version);
+    });
+
+    test('an assignment already ended (a takeover or a cancellation first), or an event naming another request or technician, changes nothing', async () => {
+      const a = world.technician();
+      const seeded = await world.seedAssigned(a.technicianId);
+      const active = await activeOf(seeded.requestId);
+      if (active === undefined) throw new Error('seed');
+      const consumer = byName(WORK_COMPLETED_CONSUMER);
+      for (const wrong of [
+        { assignmentId: active.id, requestId: randomUUID(), technicianId: a.technicianId },
+        { assignmentId: active.id, requestId: seeded.requestId, technicianId: randomUUID() },
+        { assignmentId: randomUUID(), requestId: seeded.requestId, technicianId: a.technicianId },
+      ]) {
+        expect(await deliver(consumer, completed(wrong))).toEqual({
+          outcome: 'applied',
+          result: 'skipped',
+        });
+      }
+      expect((await assignmentOf(active.id))?.endedAt).toBeNull();
+      // the homeowner cancels first: the assignment ends REQUEST_CANCELLED and the completion is late
+      await inTx((tx) =>
+        world.build().app.commands.cancelServiceRequest(tx, {
+          actor: world.user(seeded.requester),
+          operationId: randomUUID(),
+          requestId: seeded.requestId,
+          reasonCode: 'NO_LONGER_NEEDED',
+        }),
+      );
+      const event = completed({
+        assignmentId: active.id,
+        requestId: seeded.requestId,
+        technicianId: a.technicianId,
+      });
+      expect(await deliver(consumer, event)).toEqual({ outcome: 'applied', result: 'skipped' });
+      expect((await assignmentOf(active.id))?.endReason).toBe('REQUEST_CANCELLED');
+    });
   });
 });

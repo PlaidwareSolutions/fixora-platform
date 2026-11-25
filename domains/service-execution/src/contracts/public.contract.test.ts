@@ -39,8 +39,39 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/\bto[A-Z][A-Za-z]*Dto\b/);
   });
 
-  test('the events entry exports nothing: events arrive with FIX-SVC-004', async () => {
+  test('FIX-SVC-004: the events entry exports the fifteen identities of section 9, the producer, the aggregates and the two consumed types; constants only', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(events.SERVICE_EVENTS.map((e) => e.constant)).toEqual([
+      'WORK_ORDER_CREATED',
+      'WORK_ORDER_ACCEPTED',
+      'TECHNICIAN_FINDING_RECORDED',
+      'SCOPE_CONFIRMED',
+      'SCOPE_CHANGE_REQUESTED',
+      'SCOPE_CHANGE_APPROVED',
+      'SCOPE_CHANGE_REJECTED',
+      'WORK_STARTED',
+      'WORK_TASK_COMPLETED',
+      'PART_INSTALLED',
+      'COMPLETION_EVIDENCE_ATTACHED',
+      'WORK_COMPLETED',
+      'CUSTOMER_SIGNED_OFF',
+      'SERVICE_OUTCOME_RECORDED',
+      'WORK_ORDER_CLOSED',
+    ]);
+    for (const e of events.SERVICE_EVENTS) {
+      expect(e.eventType).toBe(`fixora.service_execution.${e.constant.toLowerCase()}`);
+      expect(e.version).toBe(1);
+    }
+    expect(Object.keys(events).sort()).toEqual(
+      [
+        ...events.SERVICE_EVENTS.map((e) => e.constant),
+        'SERVICE_EVENTS',
+        'SERVICE_PRODUCER',
+        'SERVICE_AGGREGATES',
+        'TECHNICIAN_ASSIGNED_EVENT_TYPE',
+        'TECHNICIAN_ARRIVED_EVENT_TYPE',
+      ].sort(),
+    );
+    expect(events.SERVICE_PRODUCER).toBe('service-execution');
   });
 });

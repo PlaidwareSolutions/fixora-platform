@@ -202,6 +202,8 @@ describe('createRetentionExpiryJob refuses to start', () => {
       'RETENTION_OPERATION_UNBOUND supply-aggregate-operation',
       'RETENTION_OPERATION_UNBOUND fulfillment-aggregate-operation',
       'RETENTION_OPERATION_UNBOUND identity-privacy-export',
+      // FIX-SVC-004 D-12
+      'RETENTION_OPERATION_UNBOUND service-aggregate-operation',
     ]);
   });
 

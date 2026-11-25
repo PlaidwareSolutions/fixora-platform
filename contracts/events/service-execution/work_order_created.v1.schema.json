@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:work_order_created:v1",
+  "title": "fixora.service_execution.work_order_created payload, version 1",
+  "description": "A work order was created for one live Marketplace Fulfillment assignment (by the TECHNICIAN_ASSIGNED consumer or the staff route). Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "work_order_id",
+    "service_request_id",
+    "assignment_id",
+    "technician_id",
+    "state",
+    "created_at"
+  ],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["CREATED"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

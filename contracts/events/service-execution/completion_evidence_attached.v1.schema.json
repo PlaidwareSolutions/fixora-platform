@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:completion_evidence_attached:v1",
+  "title": "fixora.service_execution.completion_evidence_attached payload, version 1",
+  "description": "The server verified a stored evidence object (size and type) and attached it to the work order; never the object, its bucket or its key. Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evidence_id",
+    "work_order_id",
+    "evidence_kind",
+    "content_type",
+    "size_bytes",
+    "verified_at"
+  ],
+  "properties": {
+    "evidence_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "evidence_kind": {
+      "type": "string",
+      "enum": ["BEFORE", "AFTER", "SCOPE_CHANGE", "COMPLETION"]
+    },
+    "content_type": {
+      "type": "string",
+      "pattern": "^[a-z]+/[a-z0-9.+-]{1,64}$"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

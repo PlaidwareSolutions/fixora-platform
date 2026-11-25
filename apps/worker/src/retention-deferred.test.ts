@@ -48,6 +48,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
       'resolved-job-failure',
+      'service-aggregate-operation', // FIX-SVC-004 D-12
       'supply-aggregate-operation',
     ]);
     // the first import of ./retention.js is cold and can pass vitest's 5 s default under load

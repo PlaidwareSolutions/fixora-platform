@@ -11,7 +11,11 @@ import { randomUUID } from 'node:crypto';
 
 import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import type { EventConsumer } from '@fixora/platform-idempotency';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
+import type { Outbox } from '@fixora/platform-outbox';
+import { isRecord } from '@fixora/shared-types';
 
 import {
   attachCompletionEvidence,
@@ -20,6 +24,8 @@ import {
   type EvidenceUploadInput,
 } from '../application/commands/evidence-commands.js';
 import type { WorkOrderCommandInput } from '../application/commands/context.js';
+import { createServiceConsumers } from '../application/commands/consumers.js';
+import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import {
   approveScopeChangeCommand,
   rejectScopeChangeCommand,
@@ -107,6 +113,28 @@ export { SERVICE_APPLICATION_ERRORS } from '../domain/errors/service-application
 export { SERVICE_ERRORS } from '../domain/errors/service-errors.js';
 export { SERVICE_RULE_ERRORS } from '../domain/errors/service-rule-errors.js';
 export { EVIDENCE_UPLOAD_LINK_SECONDS } from '../application/commands/evidence-commands.js';
+// FIX-SVC-004: the outbox writer, the consumers, the operation-key retention and the placeholders
+export {
+  EVENT_OF_RECORD,
+  NO_EVENT,
+  createOutboxTransitionSink,
+} from '../application/commands/outbox-sink.js';
+export {
+  NEEDS_PERSON_ACTIONS,
+  SERVICE_CONSUMER_NAMES,
+  TECHNICIAN_ARRIVED_CONSUMER,
+  TECHNICIAN_ASSIGNED_CONSUMER,
+} from '../application/commands/consumers.js';
+export {
+  SERVICE_AGGREGATE_OPERATION_CLASS_ID,
+  SERVICE_AGGREGATE_OPERATION_RETENTION,
+  createServiceAggregateOperationRetention,
+} from '../application/commands/retention.js';
+export {
+  SERVICE_JOBS_NOT_BUILT,
+  SIGNOFF_REMINDER_AFTER,
+  STALE_SCOPE_CHANGE_AFTER,
+} from '../application/commands/deferred.js';
 export { LIST_LIMIT, type WorkOrderViewer } from '../application/queries/queries.js';
 export { PENDING_TRANSITION_SINK, UNCONFIGURED };
 export {
@@ -150,6 +178,7 @@ export type {
 } from '../application/ports/fulfillment.js';
 export type { TechnicianRow } from '../application/ports/technician-identity.js';
 export type { ServiceOutcomeCodes } from '../application/ports/governed-configuration.js';
+export type { SystemActor, CommandActor } from '../application/commands/runtime.js';
 export type { TransitionContext } from '../application/ports/transition-sink.js';
 
 export interface ServiceApplicationDeps {
@@ -172,10 +201,18 @@ export interface ServiceApplicationDeps {
   readonly objectStore?: EvidenceStore;
   /** OD-SVC-001-01; absent or `null` refuses every upload request. */
   readonly evidenceLimits?: EvidenceLimits | null;
-  /** The pending sink until FIX-SVC-004 supplies the outbox writer (D-20). */
+  /**
+   * The transactional outbox the commands append their canonical events through (FIX-SVC-004 D-4).
+   * Required unless a test passes its own `transitions` sink: an optional outbox would let a
+   * composition drop events silently (the FIX-FUL-004 D-17 rule).
+   */
+  readonly outbox?: Outbox;
+  /** Test-only: a sink replacing the outbox writer (a recording sink, or the pending sink). */
   readonly transitions?: TransitionSink;
   readonly clock?: () => Date;
   readonly newId?: () => string;
+  /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
+  readonly systemActors?: SystemActorRegistry;
 }
 
 type Command<I> = (tx: Transaction, input: I) => Promise<CommandResult<WorkOrderCommandData>>;
@@ -273,11 +310,34 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
+    systemActors: deps.systemActors ?? SYSTEM_ACTORS,
   });
 }
 
+/** The outbox writer over this domain's own repositories (D-2, D-4). */
+function outboxSinkOf(outbox: Outbox): TransitionSink {
+  return createOutboxTransitionSink({
+    outbox,
+    readers: {
+      workOrders: workOrderRepository,
+      scopeChanges: scopeChangeRepository,
+      evidence: completionEvidenceRepository,
+    },
+  });
+}
+
+function sinkOf(deps: Pick<ServiceApplicationDeps, 'outbox' | 'transitions'>, owner: string) {
+  if (deps.transitions !== undefined) return deps.transitions;
+  if (!isRecord(deps.outbox) || typeof deps.outbox.append !== 'function') {
+    throw new TypeError(
+      `${owner}: outbox is required (FIX-SVC-004 D-4): events are written in the transaction of their state change`,
+    );
+  }
+  return outboxSinkOf(deps.outbox);
+}
+
 export function composeServiceApplication(deps: ServiceApplicationDeps): ServiceApplication {
-  const sink = deps.transitions ?? PENDING_TRANSITION_SINK;
+  const sink = sinkOf(deps, 'composeServiceApplication');
   const runtime = createRuntime(deps, sink);
   const commands: ServiceApplication['commands'] = Object.freeze({
     createWorkOrder: (tx, input) => createWorkOrderCommand(runtime, tx, input),
@@ -338,4 +398,100 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     },
   });
   return Object.freeze({ commands, queries, lookups, transitionSink: sink });
+}
+
+/**
+ * The two Fulfillment lookups the Fulfillment port reads, declared structurally (FIX-SVC-002 D-12;
+ * FIX-SVC-004 D-13): a composition hands Fulfillment's own `lookups` over, so this domain never
+ * imports Fulfillment, and a change of their shape fails the composition's type check.
+ */
+export interface FulfillmentContextLookups {
+  readonly assignmentContext: (assignmentId: string) => Promise<
+    | {
+        readonly assignmentId: string;
+        readonly serviceRequestId: string;
+        readonly technicianId: string;
+        readonly assignedAt: Date;
+        readonly endedAt: Date | null;
+        /** FIX-FUL-008: why it ended (Fulfillment's closed code), `null` while live. */
+        readonly endReason: string | null;
+        readonly serviceRequestState: string;
+        readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
+      }
+    | undefined
+  >;
+  readonly requestFacts: (
+    serviceRequestId: string,
+  ) => Promise<
+    | { readonly id: string; readonly propertyId: string; readonly requesterUserId: string }
+    | undefined
+  >;
+}
+
+/**
+ * The Fulfillment port over Fulfillment's lookups (ids, instants and states only). One mapping for
+ * `fixora-api` and `fixora-worker` (D-13); a provider rejection propagates and the command reads it
+ * as `SERVICE_PORT_UNAVAILABLE` (ADR-0011 S6).
+ */
+export function createServiceFulfillmentPort(
+  lookups: FulfillmentContextLookups,
+): ServiceFulfillmentPort {
+  return Object.freeze({
+    assignment: async (assignmentId: string) => {
+      const found = await lookups.assignmentContext(assignmentId);
+      return found === undefined
+        ? null
+        : Object.freeze({
+            assignmentId: found.assignmentId,
+            serviceRequestId: found.serviceRequestId,
+            technicianId: found.technicianId,
+            assignedAt: found.assignedAt,
+            endedAt: found.endedAt,
+            endReason: found.endReason,
+            serviceRequestState: found.serviceRequestState,
+            liveAppointment: found.liveAppointment,
+          });
+    },
+    request: async (serviceRequestId: string) => {
+      const found = await lookups.requestFacts(serviceRequestId);
+      return found === undefined
+        ? null
+        : Object.freeze({
+            serviceRequestId: found.id,
+            propertyId: found.propertyId,
+            requesterUserId: found.requesterUserId,
+          });
+    },
+  });
+}
+
+export interface ServiceWorkerOptions {
+  readonly logger: Logger;
+  readonly telemetry?: Telemetry;
+  /** Required: the events of the commands a consumer runs go through it (D-4). */
+  readonly outbox?: Outbox;
+  /** Test-only: a sink replacing the outbox writer. */
+  readonly transitions?: TransitionSink;
+  /** Absent: every consumer that needs a Fulfillment fact fails and is retried (S6). */
+  readonly fulfillment?: ServiceFulfillmentPort;
+  readonly clock?: () => Date;
+  readonly newId?: () => string;
+  readonly systemActors?: SystemActorRegistry;
+}
+
+export interface ServiceWorker {
+  /** `service-execution.technician-assigned` and `service-execution.technician-arrived` (D-7, D-8). */
+  readonly consumers: readonly EventConsumer[];
+}
+
+/**
+ * The worker side of Service Execution (FIX-SVC-004 D-13): the two consumers over the same command
+ * runtime as the application, with the outbox sink, so every event a consumer's command appends is
+ * written in its own transaction. No Service Execution job runs in Wave 5 (D-11).
+ */
+export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorker {
+  if (!isRecord(options)) throw new TypeError('createServiceWorker: options must be an object');
+  const sink = sinkOf(options, 'createServiceWorker');
+  const runtime = createRuntime(options, sink);
+  return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }

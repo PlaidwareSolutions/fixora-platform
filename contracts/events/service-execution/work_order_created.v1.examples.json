@@ -1,0 +1,54 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005000",
+    "event_type": "fixora.service_execution.work_order_created",
+    "event_version": 1,
+    "aggregate_type": "WorkOrder",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "038e5da8-b608-4d7d-8937-33b9ca2161d7",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006000",
+    "causation_id": null,
+    "payload": {
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "assignment_id": "7a3b5c10-4d2e-4f60-8a1b-000000000008",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "state": "CREATED",
+      "created_at": "2026-11-24T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.work_order_created.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005001",
+    "event_type": "fixora.service_execution.work_order_created",
+    "event_version": 1,
+    "aggregate_type": "WorkOrder",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000031",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000022",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006001",
+    "causation_id": null,
+    "payload": {
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000031",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "assignment_id": "7a3b5c10-4d2e-4f60-8a1b-000000000009",
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000010",
+      "state": "CREATED",
+      "created_at": "2026-11-24T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.work_order_created.v1"
+    }
+  }
+]

@@ -101,7 +101,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'diagnosis.media_assets',
         'RESTRICTED',
       ],
-      // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class until FIX-SVC-004)
+      // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)
       [
         'service-work-order',
         'deferred',
@@ -188,7 +188,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       [
         'service-aggregate-operation',
-        'deferred',
+        'active', // FIX-SVC-004 D-12
         '@fixora/domain-service-execution',
         'service.aggregate_operations',
         'INTERNAL',
@@ -379,6 +379,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'Founder round 15, OD-ID-006-02',
         'PRIVACY_EXPORT_RETENTION',
       ],
+      // FIX-SVC-004 D-12 (FIX-SVC-001 section 7): activated with its expiry operation
+      [
+        'service-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'SERVICE_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     expect(exportDecision).not.toBe('');
     for (const entry of active) {
@@ -396,7 +403,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
-      // FIX-SVC-001 D-14: the work-order records wait for OD-W5-11's period; the key for FIX-SVC-004
+      // FIX-SVC-001 D-14: the work-order records wait for OD-W5-11's period (the key class is active since FIX-SVC-004)
       ...[
         'service-work-order',
         'service-technician-finding',
@@ -411,7 +418,6 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-outcome',
         'service-rejection-path-choice',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
-      ['service-aggregate-operation', expect.stringContaining('FIX-SVC-004')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
         'commerce-payment',
@@ -445,8 +451,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'service-aggregate-operation' ||
-              entry.id === 'commerce-aggregate-operation' ||
+          : entry.id === 'commerce-aggregate-operation' ||
               entry.id === 'engagement-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')

@@ -172,3 +172,22 @@ export type {
   TechnicianAssignedPayloadV1,
   TechnicianEnRoutePayloadV1,
 } from './marketplace-fulfillment.js';
+
+// FIX-SVC-004 (plan section 3): the fifteen registered Service Execution payloads
+export type {
+  CompletionEvidenceAttachedPayloadV1,
+  CustomerSignedOffPayloadV1,
+  PartInstalledPayloadV1,
+  ScopeChangeApprovedPayloadV1,
+  ScopeChangeRejectedPayloadV1,
+  ScopeChangeRequestedPayloadV1,
+  ScopeConfirmedPayloadV1,
+  ServiceOutcomeRecordedPayloadV1,
+  TechnicianFindingRecordedPayloadV1,
+  WorkCompletedPayloadV1,
+  WorkOrderAcceptedPayloadV1,
+  WorkOrderClosedPayloadV1,
+  WorkOrderCreatedPayloadV1,
+  WorkStartedPayloadV1,
+  WorkTaskCompletedPayloadV1,
+} from './service-execution.js';

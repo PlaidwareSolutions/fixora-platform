@@ -96,6 +96,7 @@ function childRecord(
     versionRead: workOrder.version,
     from: 'NONE',
     to: 'RECORDED',
+    workOrderId: workOrder.id,
   });
 }
 
@@ -179,7 +180,7 @@ export interface ScopeInput extends WorkOrderCommandInput {
   readonly workDescription: unknown;
 }
 
-const VISIT_OPERATIONS: Readonly<
+export const VISIT_OPERATIONS: Readonly<
   Record<
     VisitOperation,
     (w: WorkOrder, i: { readonly visit: VisitFact }) => ReturnType<typeof recordVisitScheduled>
@@ -318,6 +319,7 @@ export const requestScopeChangeCommand = (
           versionRead: 0,
           from: 'NONE',
           to: change.status,
+          workOrderId: c.workOrder.id,
         }),
       ],
       c.actor,

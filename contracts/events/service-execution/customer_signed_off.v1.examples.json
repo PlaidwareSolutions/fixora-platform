@@ -1,0 +1,28 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005120",
+    "event_type": "fixora.service_execution.customer_signed_off",
+    "event_version": 1,
+    "aggregate_type": "CustomerSignoff",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000110",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000022",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006120",
+    "causation_id": null,
+    "payload": {
+      "customer_signoff_id": "7a3b5c10-4d2e-4f60-8a1b-000000000110",
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "technician_completion_id": "7a3b5c10-4d2e-4f60-8a1b-000000000100",
+      "signed_off_by_user_id": "7a3b5c10-4d2e-4f60-8a1b-000000000020",
+      "recorded_for_homeowner": true,
+      "signed_off_at": "2026-11-24T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.customer_signed_off.v1"
+    }
+  }
+]

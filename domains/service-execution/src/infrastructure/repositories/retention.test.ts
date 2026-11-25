@@ -6,11 +6,10 @@ import { describe, expect, test } from 'vitest';
 
 /**
  * FIX-SVC-001 decision D-14 (OD-W5-11, FD-14 statement 8): every table the service migration creates
- * has exactly one retention class, owned by this package and deferred, so nothing in the schema is
- * ever expired by the job until a reviewed registry change activates its class. The idempotency
- * key's 30 days are decided but dark until FIX-SVC-004 binds its operation. HONEST LIMIT: this test
- * cannot detect FIX-SVC-004 never activating that class; the obligation is the FIX-SVC-004 hand-off
- * of the plan (section 7).
+ * has exactly one retention class, owned by this package, so nothing in the schema is ever expired by
+ * the job until a reviewed registry change activates its class. The work-order classes stay deferred
+ * (OD-W5-11); the idempotency key's class is active since FIX-SVC-004 (D-12), with FD-14 statement
+ * 8's 30 days and the operation this package exports.
  */
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
@@ -24,7 +23,7 @@ const sql = readdirSync(migrations)
 const tables = [...sql.matchAll(/^CREATE TABLE (service\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const service = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('service.'));
 
-describe('FIX-SVC-001 D-14: one deferred retention class per service table', () => {
+describe('FIX-SVC-001 D-14: one retention class per service table', () => {
   test('the migrations create the thirteen tables (the rejection-path migration adds the choices)', () => {
     expect(tables).toHaveLength(13);
   });
@@ -39,15 +38,22 @@ describe('FIX-SVC-001 D-14: one deferred retention class per service table', () 
     expect(service.map((entry) => entry.table).sort()).toEqual([...tables].sort());
   });
 
-  test('every service class is deferred, owned by this package and blocked by its decision', () => {
+  test('every work-order class is deferred and blocked by OD-W5-11; the key class is active (FIX-SVC-004 D-12)', () => {
     for (const entry of service) {
-      expect(entry.status, entry.id).toBe('deferred');
       expect(entry.owner, entry.id).toBe('@fixora/domain-service-execution');
       expect(entry.id, entry.id).toMatch(/^service-/);
+      if (entry.table === 'service.aggregate_operations') {
+        expect(entry).toMatchObject({
+          status: 'active',
+          window: { days: 30 },
+          source: 'FD-14 statement 8',
+          operation: 'SERVICE_AGGREGATE_OPERATION_RETENTION',
+        });
+        continue;
+      }
+      expect(entry.status, entry.id).toBe('deferred');
       if (entry.status !== 'deferred') continue;
-      expect(entry.blockedBy, entry.id).toMatch(
-        entry.table === 'service.aggregate_operations' ? /FIX-SVC-004/ : /OD-W5-11/,
-      );
+      expect(entry.blockedBy, entry.id).toMatch(/OD-W5-11/);
     }
   });
 

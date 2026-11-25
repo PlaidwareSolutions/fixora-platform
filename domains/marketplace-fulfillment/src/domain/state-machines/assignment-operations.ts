@@ -173,18 +173,32 @@ export interface AssignmentEnd {
 }
 
 /**
- * The request state each recordable end reason requires, read AFTER the request's own move was
+ * The request states each recordable end reason requires, read AFTER the request's own move was
  * saved: a cancellation ends the assignment of a `CANCELLED` request; the staff takeover (FIX-FUL-008,
- * founder round 17 GAP-2) the assignment of a request it moved to `MANUAL_DISPATCH`.
+ * founder round 17 GAP-2) the assignment of a request it moved to `MANUAL_DISPATCH`; the technician's
+ * completion of the work (FIX-SVC-004 D-10, OD-W5-11 option A) the assignment of a request still
+ * `ASSIGNED` or `SCHEDULED` (the request machine has no later state, and none is invented).
  */
-const REQUEST_STATE_OF_END: Readonly<Record<RecordableEndReason, ServiceRequest['state']>> =
-  Object.freeze({ REQUEST_CANCELLED: 'CANCELLED', STAFF_TAKEOVER: 'MANUAL_DISPATCH' });
+const REQUEST_STATES_OF_END: Readonly<
+  Record<RecordableEndReason, readonly ServiceRequest['state'][]>
+> = Object.freeze({
+  REQUEST_CANCELLED: Object.freeze(['CANCELLED'] as const),
+  STAFF_TAKEOVER: Object.freeze(['MANUAL_DISPATCH'] as const),
+  WORK_COMPLETED: Object.freeze(['ASSIGNED', 'SCHEDULED'] as const),
+});
+
+const PRECONDITION_OF_END = Object.freeze({
+  REQUEST_CANCELLED: 'REQUEST_NOT_CANCELLED',
+  STAFF_TAKEOVER: 'REQUEST_NOT_MANUAL_DISPATCH',
+  WORK_COMPLETED: 'REQUEST_NOT_ASSIGNED',
+} as const satisfies Readonly<Record<RecordableEndReason, string>>);
 
 /**
- * `ACTIVE -> ENDED`, with the reason (FIX-FUL-008 D-8, D-9). Two paths end an assignment: the
- * homeowner's cancellation (`REQUEST_CANCELLED`, the request is `CANCELLED`) and the staff takeover
- * (`STAFF_TAKEOVER`, the request is back in `MANUAL_DISPATCH`). Any other reason or request state is
- * refused: an end needs a source.
+ * `ACTIVE -> ENDED`, with the reason (FIX-FUL-008 D-8, D-9; FIX-SVC-004 D-10). Three paths end an
+ * assignment: the homeowner's cancellation (`REQUEST_CANCELLED`, the request is `CANCELLED`), the
+ * staff takeover (`STAFF_TAKEOVER`, the request is back in `MANUAL_DISPATCH`) and the completion of
+ * the work (`WORK_COMPLETED`, the request is still `ASSIGNED` or `SCHEDULED`). Any other reason or
+ * request state is refused: an end needs a source.
  */
 export function endAssignment(
   assignment: Assignment,
@@ -207,12 +221,8 @@ export function endAssignment(
   if (input.request.id !== assignment.serviceRequestId) {
     throw precondition('ASSIGNMENT_OF_ANOTHER_REQUEST');
   }
-  if (input.request.state !== REQUEST_STATE_OF_END[input.reason]) {
-    throw precondition(
-      input.reason === 'REQUEST_CANCELLED'
-        ? 'REQUEST_NOT_CANCELLED'
-        : 'REQUEST_NOT_MANUAL_DISPATCH',
-    );
+  if (!REQUEST_STATES_OF_END[input.reason].includes(input.request.state)) {
+    throw precondition(PRECONDITION_OF_END[input.reason]);
   }
   if (input.endedAt.getTime() < assignment.assignedAt.getTime()) {
     throw precondition('END_BEFORE_ASSIGNMENT');

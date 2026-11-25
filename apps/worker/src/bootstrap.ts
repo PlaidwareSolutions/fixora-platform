@@ -12,8 +12,14 @@ import {
 import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
 import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  composeFulfillmentApplication,
   createFulfillmentWorker,
 } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  SERVICE_AGGREGATE_OPERATION_RETENTION,
+  createServiceFulfillmentPort,
+  createServiceWorker,
+} from '@fixora/domain-service-execution/application';
 import {
   SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
@@ -135,14 +141,16 @@ import {
  * The retention classes this deployable expires, bound to their owner's operation by class id
  * (FIX-DATA-007 D2, D4): the platform classes of `retention.ts` and, composed here because only a
  * composition module may reach two domains' application entries, the operation keys of Marketplace
- * Supply (FIX-SUP-004 D-12) and Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
- * and Customer & Identity's finished privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
+ * Supply (FIX-SUP-004 D-12), Marketplace Fulfillment (FIX-FUL-004 D-16; FD-14 statement 8, 30 days)
+ * and Service Execution (FIX-SVC-004 D-12; the same 30 days) and Customer & Identity's finished
+ * privacy exports (FIX-ID-006 Part C; founder round 15, 7 days).
  * Exactly one per active class of `RETENTION_CLASSES` (`bindings.test.ts`).
  */
 export const RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   ...PLATFORM_RETENTION_BINDINGS,
   'supply-aggregate-operation': SUPPLY_AGGREGATE_OPERATION_RETENTION,
   'fulfillment-aggregate-operation': FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
+  'service-aggregate-operation': SERVICE_AGGREGATE_OPERATION_RETENTION,
   // FIX-ID-006 Part C: READY exports past 7 days become EXPIRED; the cleanup job deletes their objects
   'identity-privacy-export': PRIVACY_EXPORT_RETENTION,
 });
@@ -500,6 +508,20 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           jobs: FULFILLMENT_JOB_SETTINGS,
           retry: FULFILLMENT_RETRY_SETTINGS,
         });
+        // FIX-SVC-004 D-7, D-8, D-13: the Service Execution consumers of TECHNICIAN_ASSIGNED and
+        // TECHNICIAN_ARRIVED, over the same command runtime as the API with the outbox sink. Their
+        // Fulfillment port reads the lookups of a Fulfillment instance on the DECISION pool (a consumer
+        // reads them while the runner's transaction is open, ADR-0011 P1), the one mapping the API
+        // composes too. No Service Execution job runs in Wave 5 (D-11)
+        const serviceExecution = createServiceWorker({
+          logger,
+          telemetry,
+          outbox,
+          fulfillment: createServiceFulfillmentPort(
+            composeFulfillmentApplication({ database: decisionDatabase, logger, telemetry, outbox })
+              .lookups,
+          ),
+        });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
           privacyExport === undefined
@@ -519,6 +541,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...trustRisk.consumers,
           ...supply.consumers,
           ...fulfillment.consumers,
+          ...serviceExecution.consumers,
         ];
         const router = createConsumerRouter({
           database,
