@@ -91,6 +91,7 @@ export {
   PAYMENT_WEBHOOK_OUTCOMES,
   readPaymentWebhook,
   settleCallFromWebhook,
+  settleFromRecordedEvent,
 } from './webhook-facts.js';
 export type { PaymentWebhookFact, WebhookSettlementOutcome } from './webhook-facts.js';
 export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';

@@ -9,6 +9,7 @@ import {
 } from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isWebhookProvider } from '@fixora/platform-webhooks';
+import { isAppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
@@ -433,6 +434,8 @@ function answerConflicts(
 ): boolean {
   if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT') return false;
   const settled = settledState(dispatched);
+  // third review minor 2: an answer that itself is unknown cannot disagree with anything
+  if (settled.state === 'UNKNOWN') return false;
   if (settled.state !== row.state) return true;
   if (settled.reference !== null && settled.reference !== row.provider_reference) return true;
   return settled.answered !== null && !sameMoney(answered, settled.answered);
@@ -475,6 +478,18 @@ export async function completeWithConflict(
  * constant of this package, not a business value.
  */
 export const COMPLETION_ATTEMPTS = 3;
+
+/** The database failures a completion is retried after (`@fixora/platform-database` codes). */
+const RETRYABLE_COMPLETION_CODES: ReadonlySet<string> = new Set([
+  'DATABASE_UNAVAILABLE',
+  'DATABASE_COMMIT_UNKNOWN',
+  'DATABASE_SERIALIZATION_FAILURE',
+  'DATABASE_STATEMENT_FAILED',
+]);
+
+function isRetryableCompletionFailure(error: unknown): boolean {
+  return isAppError(error) && RETRYABLE_COMPLETION_CODES.has(error.code);
+}
 
 function isCallContext(value: unknown): value is ProviderCallContext {
   return (
@@ -530,6 +545,8 @@ export async function callPaymentProvider(
       return Object.freeze({ kind: 'RESULT', result, replayed: false, conflict });
     } catch (error) {
       failure = error;
+      // third review minor 4: only a database failure is worth another try; a defect is not
+      if (!isRetryableCompletionFailure(error)) throw error;
     }
   }
   // the row stays in flight; its lease lapses into reconciliation (PC-5), nothing is re-sent

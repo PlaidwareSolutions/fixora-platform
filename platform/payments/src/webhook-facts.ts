@@ -11,7 +11,7 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import { isProviderReference } from './answers.js';
-import { type PaymentProviderFact, mintPaymentFact } from './facts.js';
+import { type PaymentProviderFact, isPaymentProviderFact, mintPaymentFact } from './facts.js';
 import {
   MONEY_OPERATION_SUBJECT,
   PAYMENT_FACT_SUBJECTS,
@@ -19,8 +19,8 @@ import {
   isMoneyOperation,
 } from './ports.js';
 import { HELD_OPERATION, joinAsk } from './reads.js';
-import { isOpen, recordAmount, sameMoney } from './record.js';
-import { SETTLE_OPEN_CALL_SQL } from './sql.js';
+import { type CallRow, needsConfirmationFor, recordAmount, sameMoney } from './record.js';
+import { READ_CALL_SQL, SETTLE_OPEN_CALL_SQL } from './sql.js';
 
 /**
  * Payment webhooks become provider facts here (FIX-COM-006 plan D-6, D-9; ADR-0019 PC-7, PC-9). The
@@ -127,17 +127,6 @@ function normalised(payload: unknown): Normalised {
   };
 }
 
-interface Settlement {
-  readonly operationId: string;
-  readonly state: 'SUCCEEDED' | 'DECLINED';
-  readonly providerReference: string | null;
-  readonly occurredAt: Date;
-  readonly amount: Money | null;
-  readonly source: string;
-  readonly eventId: string;
-}
-
-const SETTLEMENTS = new WeakMap<PaymentWebhookFact, Settlement>();
 const READ_EVENTS = new WeakSet<object>();
 
 /**
@@ -184,16 +173,6 @@ export async function readPaymentWebhook(
     parsed.operationId,
   );
   const row = joined.row;
-  const settlesLostAnswer =
-    row !== null &&
-    joined.ask.kind === 'RECORDED' &&
-    isOpen(row) &&
-    isMoneyOperation(row.operation) &&
-    MONEY_OPERATION_SUBJECT[row.operation] === parsed.subject &&
-    (outcome === 'DECLINED' ||
-      (outcome === 'CONFIRMED' &&
-        parsed.providerReference !== null &&
-        sameMoney(parsed.amount, joined.ask.amount)));
   const fact = mintPaymentFact({
     subject: parsed.subject,
     outcome,
@@ -202,58 +181,79 @@ export async function readPaymentWebhook(
     ask: joined.ask,
     occurredAt: parsed.occurredAt,
     origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },
-    needsConfirmation: settlesLostAnswer,
+    // third review Maj1: open, or settled other than by its own answer, needs a person
+    needsConfirmation: joined.ask.kind === 'RECORDED' && needsConfirmationFor(row),
   });
   if (joined.ask.kind === 'HELD' && parsed.operationId !== null) {
     HELD_OPERATION.set(fact, parsed.operationId);
   }
   const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact });
-  if (settlesLostAnswer) {
-    SETTLEMENTS.set(delivery, {
-      operationId: row.operation_id,
-      state: outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED',
-      providerReference: parsed.providerReference,
-      occurredAt: parsed.occurredAt,
-      amount: parsed.amount,
-      source,
-      eventId: event.eventId,
-    });
-  }
   return delivery;
 }
 
 export type WebhookSettlementOutcome = 'NONE' | 'SETTLED' | 'NOT_OPEN';
 
 /**
- * ADR-0019 PC-5 (second review B1): writes the settlement a joined webhook brings to a call whose
- * answer was lost, in a transaction of this package's own, by compare-and-set on the row still being
- * open. Run after the webhook receipt has committed (the API route registers it as an after-commit
- * step); a delivery that settles nothing is `NONE`, a row settled meanwhile is `NOT_OPEN`. A failure
- * leaves the record unknown: the reconciliation sweep (FIX-COM-004) finds it.
+ * ADR-0019 PC-5 (second review B1, third review Maj3): writes the settlement a webhook fact brings to
+ * a call whose answer was lost, in a transaction of this package's own, by compare-and-set on the row
+ * still being open. Idempotent, and given only the fact, so the API route's after-commit step and a
+ * later sweep over Commerce's recorded provider events (FIX-COM-004) can both run it: a lost
+ * after-commit step is redone by the sweep. A fact that settles nothing (not an event, not joined,
+ * not its call's own subject, another amount, no reference on a confirmation) is `NONE`; a row
+ * settled meanwhile is `NOT_OPEN`.
  */
-export async function settleCallFromWebhook(
+export async function settleFromRecordedEvent(
+  database: Database,
+  fact: PaymentProviderFact,
+): Promise<WebhookSettlementOutcome> {
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError('settleFromRecordedEvent: database must be a Database');
+  }
+  if (!isPaymentProviderFact(fact)) {
+    throw new TypeError('settleFromRecordedEvent: fact must be one this package minted');
+  }
+  const origin = fact.origin;
+  if (
+    origin.kind !== 'PROVIDER_EVENT' ||
+    fact.ask.kind !== 'RECORDED' ||
+    (fact.outcome !== 'CONFIRMED' && fact.outcome !== 'DECLINED') ||
+    fact.occurredAt === null ||
+    (fact.outcome === 'CONFIRMED' &&
+      (fact.providerReference === null || !sameMoney(fact.amount, fact.ask.amount)))
+  ) {
+    return 'NONE';
+  }
+  const { operationId } = fact.ask;
+  const occurredAt = fact.occurredAt;
+  return database.transaction(async (tx) => {
+    const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (
+      row === undefined ||
+      !isMoneyOperation(row.operation) ||
+      MONEY_OPERATION_SUBJECT[row.operation] !== fact.subject ||
+      `payments.${row.provider}` !== origin.source
+    ) {
+      return 'NONE';
+    }
+    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
+      operationId,
+      fact.outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED',
+      fact.providerReference,
+      occurredAt,
+      'EVENT',
+      origin.source,
+      origin.eventId,
+    ]);
+    if (settled.rowCount !== 1) return 'NOT_OPEN';
+    if (fact.amount !== null) await recordAmount(tx, operationId, 'ANSWERED', fact.amount);
+    return 'SETTLED';
+  });
+}
+
+/** The API route's after-commit step: `settleFromRecordedEvent` on the delivery's fact. */
+export function settleCallFromWebhook(
   database: Database,
   delivery: PaymentWebhookFact,
 ): Promise<WebhookSettlementOutcome> {
-  if (!isRecord(database) || typeof database.transaction !== 'function') {
-    throw new TypeError('settleCallFromWebhook: database must be a Database');
-  }
-  const settlement = SETTLEMENTS.get(delivery);
-  if (settlement === undefined) return 'NONE';
-  return database.transaction(async (tx) => {
-    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
-      settlement.operationId,
-      settlement.state,
-      settlement.providerReference,
-      settlement.occurredAt,
-      'EVENT',
-      settlement.source,
-      settlement.eventId,
-    ]);
-    if (settled.rowCount !== 1) return 'NOT_OPEN';
-    if (settlement.amount !== null) {
-      await recordAmount(tx, settlement.operationId, 'ANSWERED', settlement.amount);
-    }
-    return 'SETTLED';
-  });
+  return settleFromRecordedEvent(database, delivery.fact);
 }

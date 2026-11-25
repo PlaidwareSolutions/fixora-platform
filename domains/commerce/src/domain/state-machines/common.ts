@@ -66,6 +66,12 @@ export type FactSource =
  */
 export interface Confirmation {
   readonly confirmer: unknown;
+  /**
+   * Third review Maj2: the operation id Commerce asked under (its `aggregate_operations` record).
+   * Required, and compared with the fact's recorded ask, for every fact about an object Fixora asked
+   * for, confirmations and declines alike, before any already-applied answer.
+   */
+  readonly askedUnder?: unknown;
   /** The payment, when the move is the payment's: its payer may not confirm. */
   readonly payment?: Payment;
 }
@@ -261,8 +267,13 @@ export function requireFact(
   }
   if (evidence.outcome !== required) throw notEstablished(required, evidence.outcome);
   // review A1: a fact about an object Fixora asked for applies only once joined to the recorded ask
-  if (isFixoraInitiatedSubject(subject) && evidence.ask.kind !== 'RECORDED') {
-    throw notEstablished(required, evidence.outcome, 'RECORDED_ASK');
+  if (isFixoraInitiatedSubject(subject)) {
+    const under = askedUnder(confirmation.askedUnder, operation);
+    if (evidence.ask.kind !== 'RECORDED') {
+      throw notEstablished(required, evidence.outcome, 'RECORDED_ASK');
+    }
+    // third review Maj2: the ask is this move's own, whatever child rows the caller passes
+    if (evidence.ask.operationId !== under) throw amountRefused('RECORDED_ASK_MISMATCH');
   }
   // ADR-0019 PC-5a placeholder B: a fact that settles a lost answer needs an operator's confirmation
   let confirmedByUserId: string | null = null;
@@ -357,24 +368,15 @@ function factSource(value: unknown, operation: string): FactSource {
  * re-supplied value. Checked before any already-applied answer, so a fact about another ask is never
  * acknowledged as applied. A dispute carries no ask and passes.
  */
-export function requireRecordedAsk(
-  fact: EstablishedFact,
-  expected: Money,
-  askedUnder?: string,
-): void {
+export function requireRecordedAsk(fact: EstablishedFact, expected: Money): void {
   if (fact.ask.kind !== 'RECORDED') return;
   const recorded = fact.ask.amount;
-  // second review Maj2: the ask must be this move's own, named by the operation id Commerce asked
-  // under (a provider may reuse one reference for every raise or partial capture)
-  if (askedUnder !== undefined && fact.ask.operationId !== askedUnder) {
-    throw amountRefused('RECORDED_ASK_MISMATCH');
-  }
   if (recorded.currency !== expected.currency || !equals(recorded, expected)) {
     throw amountRefused('RECORDED_ASK_MISMATCH');
   }
 }
 
-/** The operation id Commerce asked under (second review Maj2): required on a confirmation. */
+/** The operation id Commerce asked under (second and third review Maj2): required on every fact Fixora asked for. */
 export function askedUnder(value: unknown, operation: string): string {
   assertThat(isUuid(value), operation, 'askedUnder', 'the operation id Commerce asked under');
   return value as string;

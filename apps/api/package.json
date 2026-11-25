@@ -42,6 +42,7 @@
   "devDependencies": {
     "@fixora/api-client": "workspace:*",
     "@fixora/eslint-config": "workspace:*",
+    "@fixora/money": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
     "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-policy": "workspace:*",

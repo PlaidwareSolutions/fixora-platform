@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
@@ -7,8 +9,14 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { money } from '@fixora/money';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { type PaymentWebhookFact, isPaymentProviderFact } from '@fixora/platform-payments';
+import {
+  type PaymentWebhookFact,
+  callPaymentProvider,
+  isPaymentProviderFact,
+} from '@fixora/platform-payments';
+import { createScriptedPaymentProvider, fail } from '@fixora/platform-payments/testing';
 import {
   TEST_SIGNATURE_HEADER,
   createTestWebhookVerifier,
@@ -294,5 +302,202 @@ describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated poo
     expect(answers.map((r) => r.status)).toEqual(Array.from({ length: DELIVERIES }, () => 202));
     // well inside the request deadline: nobody waited for a connection that never came
     expect(Date.now() - started).toBeLessThan(4000);
+  });
+});
+
+/**
+ * Third review minor 1: the after-commit settlement under load and on its failure paths, on the real
+ * pipeline. Eight calls whose answers were lost, eight matching deliveries at once on a pool of two:
+ * all accepted and all eight call records settled by the webhook. A recorder that throws rolls the
+ * receipt back and runs no hook; a redelivered event runs no hook; a hook that throws is logged and the
+ * delivery is still accepted.
+ */
+describe('FIX-COM-006 third review: the after-commit settlement', () => {
+  const CONNECTIONS = 2;
+  const CALLS = 8;
+  const sink = createMemorySink();
+  let full: Database | undefined;
+  let small: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  let server: ApiServer | undefined;
+  let broken: ApiServer | undefined;
+  let base = '';
+  let brokenBase = '';
+  let settlements = 0;
+  const adm = (): DatabaseTestAdmin => {
+    if (admin === undefined) throw new Error('admin not initialised');
+    return admin;
+  };
+  const fake = createScriptedPaymentProvider({ provider: 'acme' });
+  const CONTEXT = { correlationId: 'com006-api', cancellation: { aborted: false } };
+
+  beforeAll(async () => {
+    const logger = createLogger({ identity, sink });
+    const config = { DATABASE_URL: new SecretValue(testDatabaseUrl()) };
+    full = createDatabase({ config, logger });
+    admin = createDatabaseTestAdmin(full, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+    small = createDatabase({ config, logger, pool: { max: CONNECTIONS } });
+    const pool = small;
+    // the settlement's database, counted: each after-commit step opens one transaction
+    const counted = {
+      transaction: <T>(
+        fn: (tx: Parameters<Parameters<Database['transaction']>[0]>[0]) => Promise<T>,
+      ) => {
+        settlements += 1;
+        return pool.transaction(fn);
+      },
+    } as unknown as Database;
+    server = createApiServer({
+      router: createRouter(
+        paymentWebhookRoutes({
+          provider: 'acme',
+          verifier: createTestWebhookVerifier({ secret: SECRET }),
+          database: counted,
+          recorder: {
+            record: (_tx, delivery) =>
+              delivery.eventId === 'evt_throw'
+                ? Promise.reject(new Error('the owning domain refused to record'))
+                : Promise.resolve(),
+          },
+        }),
+      ),
+      logger,
+      database: small,
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    });
+    base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+    broken = createApiServer({
+      router: createRouter(
+        paymentWebhookRoutes({
+          provider: 'acme',
+          verifier: createTestWebhookVerifier({ secret: SECRET }),
+          database: { transaction: () => Promise.reject(new Error('settlement down')) } as never,
+          recorder: { record: () => Promise.resolve() },
+        }),
+      ),
+      logger,
+      database: small,
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    });
+    brokenBase = `http://127.0.0.1:${String((await broken.listen(0)).port)}`;
+  });
+
+  afterAll(async () => {
+    try {
+      await server?.close(1000);
+      await broken?.close(1000);
+      await admin?.tearDown();
+    } finally {
+      await small?.close();
+      await full?.close();
+    }
+  });
+
+  /** A capture whose answer was lost: an UNKNOWN call record. */
+  async function lostCapture(amount: bigint): Promise<string> {
+    const operationId = randomUUID();
+    if (full === undefined) throw new Error('database not initialised');
+    // a throw after the call may have gone out: the answer is unknown (ADR-0019 PC-4)
+    fake.scripts.capture.script(fail(new Error('connection lost after sending')));
+    await callPaymentProvider(
+      full,
+      fake.providers,
+      {
+        operation: 'capture',
+        input: { operationId, authorizationReference: 'pi_1', amount: money(amount, 'USD') },
+      },
+      CONTEXT,
+    );
+    return operationId;
+  }
+  // the wire integer of ADR-0018 M-7: cents as JSON
+  const send = (target: string, eventId: string, operationId: string, cents: number) => {
+    const text = JSON.stringify({
+      id: eventId,
+      type: 'charge.captured',
+      data: {
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        provider_reference: `ch_${eventId}`,
+        amount: { amount_minor: cents, currency: 'USD' },
+        occurred_at: AT.toISOString(),
+        operation_id: operationId,
+      },
+    });
+    return fetch(`${target}/webhooks/payments/acme`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [TEST_SIGNATURE_HEADER]: signTestWebhook(SECRET, text),
+      },
+      body: text,
+    });
+  };
+  const state = async (operationId: string) =>
+    (
+      await adm().rows<{ state: string; settled_by: string | null }>(
+        'SELECT state, settled_by FROM platform.payment_provider_calls WHERE operation_id = $1',
+        [operationId],
+      )
+    )[0];
+  async function settledByEvent(ids: readonly string[]): Promise<boolean> {
+    for (let i = 0; i < 50; i += 1) {
+      const rows = await Promise.all(ids.map((id) => state(id)));
+      if (rows.every((r) => r?.settled_by === 'EVENT')) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  }
+
+  test(`${String(CALLS)} lost answers settled by ${String(CALLS)} deliveries at once on ${String(CONNECTIONS)} connections`, async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < CALLS; i += 1) ids.push(await lostCapture(BigInt(1_000 + i)));
+    const answers = await Promise.all(
+      ids.map((id, i) => send(base, `evt_load_${String(i)}`, id, 1_000 + i)),
+    );
+    expect(answers.map((r) => r.status)).toEqual(ids.map(() => 202));
+    expect(await settledByEvent(ids)).toBe(true);
+  });
+
+  test('a throwing recorder rolls the receipt back and runs no hook: the call stays unknown', async () => {
+    const id = await lostCapture(2_000n);
+    const before = settlements;
+    expect((await send(base, 'evt_throw', id, 2_000)).status).toBe(500);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settlements).toBe(before);
+    expect(await state(id)).toMatchObject({ state: 'UNKNOWN', settled_by: null });
+  });
+
+  test('a redelivered event runs no hook', async () => {
+    const id = await lostCapture(3_000n);
+    expect((await send(base, 'evt_redeliver', id, 3_000)).status).toBe(202);
+    expect(await settledByEvent([id])).toBe(true);
+    const before = settlements;
+    const again = await send(base, 'evt_redeliver', id, 3_000);
+    expect(await again.json()).toMatchObject({ data: { duplicate: true } });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settlements).toBe(before);
+  });
+
+  test('a throwing hook is logged; the delivery is still accepted and the call stays unknown', async () => {
+    const id = await lostCapture(4_000n);
+    expect((await send(brokenBase, 'evt_hook_fails', id, 4_000)).status).toBe(202);
+    for (let i = 0; i < 30; i += 1) {
+      if (sink.records.some((r) => r.message === 'api after-commit hook failed')) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(sink.records.some((r) => r.message === 'api after-commit hook failed')).toBe(true);
+    expect((await state(id))?.state).toBe('UNKNOWN');
   });
 });

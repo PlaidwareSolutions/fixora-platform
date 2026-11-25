@@ -5,7 +5,8 @@ import { toPosix } from '../source-files.js';
 import { type Violation, violation } from '../violation.js';
 import { isTestFile } from './external-import.js';
 
-const TESTING_ENTRY = /^@fixora\/[^/]+\/testing$/;
+/** Any package's testing entry (third review minor 6): `@scope/name/testing` or `name/testing`. */
+const TESTING_ENTRY = /^(@[^/]+\/)?[^/]+\/testing$/;
 const TEST_SUPPORT = /\.test-support(\.[cm]?[jt]sx?)?$/;
 
 /**
@@ -37,9 +38,17 @@ export function domainTestingImportRule(scan: ScanResult): Violation[] {
       );
       continue;
     }
-    if (edge.target.kind === 'relative') {
-      const target = toPosix(relative(scan.root, edge.target.absolute));
-      if (TEST_SUPPORT.test(target.replace(/\.[cm]?[jt]sx?$/, ''))) {
+    // a relative `*.test-support` specifier is refused by its text too, resolved or not
+    const relativeTarget =
+      edge.target.kind === 'relative'
+        ? toPosix(relative(scan.root, edge.target.absolute))
+        : edge.ref.specifier;
+    if (edge.ref.specifier.startsWith('.')) {
+      const target = relativeTarget;
+      if (
+        TEST_SUPPORT.test(target.replace(/\.[cm]?[jt]sx?$/, '')) ||
+        TEST_SUPPORT.test(edge.ref.specifier.replace(/\.[cm]?[jt]sx?$/, ''))
+      ) {
         found.push(
           violation(
             'ARCH_DOMAIN_TESTING_IMPORT',

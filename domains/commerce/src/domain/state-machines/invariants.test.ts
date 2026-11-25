@@ -147,7 +147,7 @@ const PROVIDER_MOVES: readonly (readonly [
     'failAuthorization -> AUTH_FAILED',
     'DECLINED',
     withAmount('AUTHORIZATION', null, (fact) =>
-      failAuthorization(payment('AUTHORIZATION_PENDING'), { fact }),
+      failAuthorization(payment('AUTHORIZATION_PENDING'), { askedUnder: OPERATION_ID, fact }),
     ),
   ],
   [
@@ -243,7 +243,7 @@ const PROVIDER_MOVES: readonly (readonly [
     withAmount(
       'PAYOUT_RELEASE',
       null,
-      (fact) => failPayoutRelease(payout('RELEASE_PENDING'), { fact }),
+      (fact) => failPayoutRelease(payout('RELEASE_PENDING'), { askedUnder: OPERATION_ID, fact }),
       usd(8_700n),
     ),
   ],
@@ -594,6 +594,7 @@ describe('invariant 3: a provider event source names the one recorded event row'
   test('the event id is carried into the record, so a redelivered event (refused by the database) cannot move twice', () => {
     const result = applied(
       failAuthorization(payment('AUTHORIZATION_PENDING'), {
+        askedUnder: OPERATION_ID,
         fact: declined({ subject: 'AUTHORIZATION' }),
       }),
     );

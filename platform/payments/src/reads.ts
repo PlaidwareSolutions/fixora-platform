@@ -29,7 +29,7 @@ import {
   isFixoraInitiatedSubject,
 } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
-import { type CallRow, amountsOf } from './record.js';
+import { type CallRow, amountsOf, needsConfirmationFor } from './record.js';
 import { JOIN_BY_REFERENCE_SQL, READ_CALL_SQL } from './sql.js';
 
 /**
@@ -219,7 +219,8 @@ export async function rejoinPaymentFact(
     ask: joined.ask,
     occurredAt: fact.occurredAt,
     origin: fact.origin,
-    needsConfirmation: fact.needsConfirmation,
+    // third review Maj1: recomputed from the row it now joins, never copied from the held fact
+    needsConfirmation: needsConfirmationFor(joined.row),
   });
 }
 

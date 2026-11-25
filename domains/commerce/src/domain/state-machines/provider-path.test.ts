@@ -240,6 +240,7 @@ describe('review M1: a confirmation that writes a money row must report the prov
     expect(
       applied(
         failAuthorization(payment('AUTHORIZATION_PENDING'), {
+          askedUnder: OPERATION_ID,
           fact: declined({ subject: 'AUTHORIZATION' }),
         }),
       ).change.state,
@@ -247,6 +248,7 @@ describe('review M1: a confirmation that writes a money row must report the prov
     expect(
       applied(
         failPayoutRelease(payout('RELEASE_PENDING'), {
+          askedUnder: OPERATION_ID,
           fact: declined({ subject: 'PAYOUT_RELEASE' }),
         }),
       ).change.state,
@@ -367,13 +369,18 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
   [
     'failAuthorization: a decline before any authorization was asked',
     'COMMERCE_INVALID_STATE_TRANSITION',
-    () => failAuthorization(payment('CREATED'), { fact: declined({ subject: 'AUTHORIZATION' }) }),
+    () =>
+      failAuthorization(payment('CREATED'), {
+        askedUnder: OPERATION_ID,
+        fact: declined({ subject: 'AUTHORIZATION' }),
+      }),
   ],
   [
     'failAuthorization: a decline from no provider source',
     'COMMERCE_PROVIDER_FACT_REQUIRED',
     () =>
       failAuthorization(payment('AUTHORIZATION_PENDING'), {
+        askedUnder: OPERATION_ID,
         fact: { outcome: 'DECLINED', source: { kind: 'MANUAL' }, occurredAt: T0 },
       }),
   ],
@@ -422,7 +429,11 @@ const PROVIDER_PATH_REFUSALS: readonly (readonly [string, string, () => unknown]
   [
     'failPayoutRelease: a declined release on a paid payout',
     'COMMERCE_INVALID_STATE_TRANSITION',
-    () => failPayoutRelease(payout('PAID'), { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
+    () =>
+      failPayoutRelease(payout('PAID'), {
+        askedUnder: OPERATION_ID,
+        fact: declined({ subject: 'PAYOUT_RELEASE' }),
+      }),
   ],
 ];
 
@@ -552,7 +563,10 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
     [
       'failAuthorization',
       () =>
-        failAuthorization(payment('AUTH_FAILED'), { fact: declined({ subject: 'AUTHORIZATION' }) }),
+        failAuthorization(payment('AUTH_FAILED'), {
+          askedUnder: OPERATION_ID,
+          fact: declined({ subject: 'AUTHORIZATION' }),
+        }),
     ],
     [
       'confirmPayoutRelease (released)',
@@ -580,7 +594,11 @@ describe('second review m-2: a fact already applied is not a mismatch', () => {
     ],
     [
       'failPayoutRelease',
-      () => failPayoutRelease(payout('FAILED'), { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
+      () =>
+        failPayoutRelease(payout('FAILED'), {
+          askedUnder: OPERATION_ID,
+          fact: declined({ subject: 'PAYOUT_RELEASE' }),
+        }),
     ],
   ];
 
@@ -849,6 +867,7 @@ describe('FIX-COM-006 review: what a provider fact must carry before it is appli
     expect(
       applied(
         failAuthorization(payment('AUTHORIZATION_PENDING'), {
+          askedUnder: OPERATION_ID,
           fact: Object.freeze({
             evidence: testPaymentFact({
               subject: 'AUTHORIZATION',
@@ -896,5 +915,57 @@ describe('FIX-COM-006 review: what a provider fact must carry before it is appli
         }),
       ).details,
     ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
+  });
+
+  test('third review Maj2: the asked operation is compared on every fact, whatever child rows are passed', () => {
+    const OTHER = '00000000-0000-4000-8000-000000000997';
+    // a capture with no holds passed: no amount to compare, the operation id still is
+    expect(
+      refusal(() =>
+        confirmCapture(payment('CAPTURE_PENDING'), {
+          askedUnder: OTHER,
+          appliedAt: APPLIED_AT,
+          authorizations: [],
+          captures: [],
+          fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
+        }),
+      ).details,
+    ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
+    // declines compare it too
+    expect(
+      refusal(() =>
+        failAuthorization(payment('AUTHORIZATION_PENDING'), {
+          askedUnder: OTHER,
+          fact: declined({ subject: 'AUTHORIZATION' }),
+        }),
+      ).details,
+    ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
+    expect(
+      refusal(() =>
+        failPayoutRelease(payout('RELEASE_PENDING'), {
+          askedUnder: OTHER,
+          fact: declined({ subject: 'PAYOUT_RELEASE' }),
+        }),
+      ).details,
+    ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
+    // and an already-applied payout answer is never reached with another operation's fact
+    expect(
+      refusal(() =>
+        failPayoutRelease(payout('FAILED'), {
+          askedUnder: OTHER,
+          fact: declined({ subject: 'PAYOUT_RELEASE' }),
+        }),
+      ).details,
+    ).toEqual({ rule: 'RECORDED_ASK_MISMATCH', reconciliation_required: true });
+    // caller-supplied holds must be the payment's own
+    expect(() =>
+      confirmCapture(payment('CAPTURE_PENDING'), {
+        askedUnder: OPERATION_ID,
+        appliedAt: APPLIED_AT,
+        authorizations: [{ ...authorization(1), paymentId: OTHER }],
+        captures: [],
+        fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
+      }),
+    ).toThrow(TypeError);
   });
 });

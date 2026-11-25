@@ -241,7 +241,11 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       approvedPrice: PRICE_1,
       fact: confirmed({ subject: 'AUTHORIZATION', amount: PRICE_1.amount }),
     }),
-  failAuthorization: (p) => failAuthorization(p, { fact: declined({ subject: 'AUTHORIZATION' }) }),
+  failAuthorization: (p) =>
+    failAuthorization(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'AUTHORIZATION' }),
+    }),
   requestCapture: (p) =>
     requestCapture(p, {
       actor: STAFF,
@@ -297,7 +301,11 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
       askedUnder: OPERATION_ID,
       fact: confirmed({ subject: 'PAYOUT_RELEASE', amount: usd(8_700n) }),
     }),
-  failPayoutRelease: (p) => failPayoutRelease(p, { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
+  failPayoutRelease: (p) =>
+    failPayoutRelease(p, {
+      askedUnder: OPERATION_ID,
+      fact: declined({ subject: 'PAYOUT_RELEASE' }),
+    }),
   confirmPayoutPaid: (p) =>
     confirmPayoutPaid(p, {
       askedUnder: OPERATION_ID,

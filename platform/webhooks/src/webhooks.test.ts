@@ -178,7 +178,11 @@ describe('the test verifier', () => {
 describe('verifyDelivery registers what the verifier produced (FIX-COM-006 review C2)', () => {
   test('a verified event is registered; a copy, a hand-built event and readVerifiedWebhook alone are not', async () => {
     const secret = 'verify-delivery-secret';
-    const body = JSON.stringify({ id: 'evt_1', type: 'payment.fact', data: { a: 1 } });
+    const body = JSON.stringify({
+      id: 'evt_1',
+      type: 'payment.fact',
+      data: { a: 1, nested: { leaf: [{ b: 2 }] } },
+    });
     const signature = signTestWebhook(secret, body);
     const event = await verifyDelivery(
       createTestWebhookVerifier({ secret }),
@@ -191,6 +195,8 @@ describe('verifyDelivery registers what the verifier produced (FIX-COM-006 revie
     expect(isVerifiedWebhook(event)).toBe(true);
     // review m6: the payload is frozen to its leaves
     expect(Object.isFrozen(event.payload)).toBe(true);
+    const nested = (event.payload as { nested: { leaf: { b: number }[] } }).nested;
+    expect(Object.isFrozen(nested.leaf[0])).toBe(true);
     expect(isVerifiedWebhook({ ...event })).toBe(false);
     expect(
       isVerifiedWebhook(readVerifiedWebhook({ eventId: 'e', eventType: 't', payload: null })),

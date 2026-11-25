@@ -113,3 +113,9 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 - [ ] **The sweep `ReconcilePayments` (ADR-0019 PC-4, M4).** It finds a provider-call record that is answered but has no Commerce transition (the command crashed between the completion and its own transaction), and applies or reconciles it through `readPaymentCall`; it also re-joins held facts and calls `resolvePaymentCall` for unknown calls. It runs on the `payments` queue (PC-11).
 - [ ] A refund or reversal made directly on the provider's own dashboard is never recorded automatically: its webhook joins no Fixora ask and always reaches a person (ADR-0019 PC-7).
 
+## Hand-off from FIX-COM-006 (2026-11-25, third review)
+
+- [ ] **Re-settling a lost settlement (ADR-0019 PC-7, third review Maj3).** The after-commit settlement of a lost answer can be lost (Fixora stops between the receipt's commit and the step, or the step fails). The sweep `ReconcilePayments` runs `settleFromRecordedEvent` of `@fixora/platform-payments` again for every recorded provider event whose fact is matched to a call still open; it is idempotent (`NOT_OPEN` once done).
+- [ ] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
+- [ ] **Held captures and raises.** A held fact about a capture or a raised authorization whose webhook did not echo Fixora's operation id can never re-join (a reference alone is refused for these subjects); it always becomes a reconciliation item. Expected until criterion 13 (OD-W6-17) is confirmed for the chosen provider.
+

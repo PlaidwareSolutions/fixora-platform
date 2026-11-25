@@ -101,3 +101,8 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-COM-006 (2026-11-25, third review)
+
+- [ ] **Who may confirm (ADR-0019 PC-5a placeholder B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are FIX-COM-002's to call and this requirement's to prove in its authorization matrix and audit tests. The persisted audit row and transition record store `confirmedByUserId`.
+

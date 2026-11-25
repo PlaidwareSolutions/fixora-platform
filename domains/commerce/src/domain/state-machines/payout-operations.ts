@@ -25,7 +25,6 @@ import {
   reportedAmount,
   requireFact,
   requireFactAmount,
-  askedUnder,
   requireRecordedAsk,
   requirePerson,
   sameAsRecorded,
@@ -335,11 +334,11 @@ function providerMove(
       required,
       operation,
       operation === 'confirmPayoutPaid' ? 'PAYOUT_PAID' : 'PAYOUT_RELEASE',
-      { confirmer: input.confirmer },
+      { confirmer: input.confirmer, askedUnder: input.askedUnder },
     );
     // review A1: every fact here is joined to its ask (requireFact); a confirmation's ask is the payout's
     if (required === 'CONFIRMED') {
-      requireRecordedAsk(fact, payout.amount, askedUnder(input.askedUnder, operation));
+      requireRecordedAsk(fact, payout.amount);
     }
     if (APPLIED_IN[operation].includes(payout.state)) {
       const same =
@@ -372,7 +371,7 @@ function providerMove(
  */
 export interface ProviderMoveInput {
   readonly fact: unknown;
-  readonly askedUnder?: string;
+  readonly askedUnder: string;
   readonly confirmer?: unknown;
 }
 

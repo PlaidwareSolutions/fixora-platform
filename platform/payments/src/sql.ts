@@ -52,8 +52,9 @@ export const COMPLETE_CALL_SQL =
 
 /**
  * The settlement of an unknown outcome (PC-5, PC-7): only a row `UNKNOWN`, or `IN_FLIGHT` past its
- * lease. `$2` state, `$3` provider reference, `$4` the provider's own time, `$5` how (`READ` or
+ * lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded one; third
+ * review minor 7), `$4` the provider's own time, `$5` how (`READ` or
  * `EVENT`), `$6` and `$7` the webhook's source and event id when `EVENT`.
  */
 export const SETTLE_OPEN_CALL_SQL =
-  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = $3, provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()))";
+  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()))";

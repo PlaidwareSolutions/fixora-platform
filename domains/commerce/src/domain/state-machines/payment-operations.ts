@@ -38,7 +38,6 @@ import {
   requireApprovedPrice,
   requireFact,
   requireFactAmount,
-  askedUnder,
   requireRecordedAsk,
   requireOperator,
   requirePayer,
@@ -249,8 +248,9 @@ export function confirmAuthorization(
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION', {
       confirmer: input.confirmer,
       payment,
+      askedUnder: input.askedUnder,
     });
-    requireRecordedAsk(fact, price.amount, askedUnder(input.askedUnder, operation));
+    requireRecordedAsk(fact, price.amount);
     if (heldAlready(input.authorizations, price.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -269,7 +269,7 @@ export function confirmAuthorization(
  */
 export function failAuthorization(
   payment: Payment,
-  input: { readonly fact: unknown; readonly confirmer?: unknown },
+  input: { readonly fact: unknown; readonly askedUnder: string; readonly confirmer?: unknown },
 ): PaymentResult | AlreadyApplied {
   const operation = 'failAuthorization';
   assertPayment(payment, operation);
@@ -278,6 +278,7 @@ export function failAuthorization(
     const fact = requireFact(input.fact, 'DECLINED', operation, 'AUTHORIZATION', {
       confirmer: input.confirmer,
       payment,
+      askedUnder: input.askedUnder,
     });
     if (payment.state === 'AUTH_FAILED') return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -367,6 +368,7 @@ export function confirmAuthorizationAdjustment(
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_ADJUSTMENT', {
       confirmer: input.confirmer,
       payment,
+      askedUnder: input.askedUnder,
     });
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const asked = requireApprovedPrice(
@@ -375,7 +377,7 @@ export function confirmAuthorizationAdjustment(
       operation,
       'approvedPrice',
     );
-    requireRecordedAsk(fact, asked.amount, askedUnder(input.askedUnder, operation));
+    requireRecordedAsk(fact, asked.amount);
     if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -474,15 +476,17 @@ export function confirmCapture(
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
+    // third review Maj2: caller-supplied child rows are the payment's own
+    assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     assertOwnRows(input.captures, payment, operation, 'captures');
     const appliedAt = appliedTime(input.appliedAt, operation);
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
       confirmer: input.confirmer,
       payment,
+      askedUnder: input.askedUnder,
     });
     const held = latestHold(input.authorizations);
-    const under = askedUnder(input.askedUnder, operation);
-    if (held !== undefined) requireRecordedAsk(fact, held.amount, under);
+    if (held !== undefined) requireRecordedAsk(fact, held.amount);
     const reported = reportedAmount(fact);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -570,10 +574,10 @@ export function completeRefund(
     const fact = requireFact(input.fact, 'CONFIRMED', operation, 'REFUND', {
       confirmer: input.confirmer,
       payment,
+      askedUnder: input.askedUnder,
     });
     const refund = input.refunds.find((r) => r.id === input.refundId);
-    const under = askedUnder(input.askedUnder, operation);
-    if (refund !== undefined) requireRecordedAsk(fact, refund.amount, under);
+    if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
     if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }

@@ -230,6 +230,15 @@ export async function resultOf(
   }
 }
 
+/**
+ * Third review Maj1: whether a fact joined to `row` needs a person's confirmation (ADR-0019 PC-5a,
+ * placeholder B): while the call is still open (its answer was lost), and whenever it was settled
+ * other than by its own answer (by a read or a webhook). Recomputed from the row each time, never
+ * copied from an earlier fact.
+ */
+export const needsConfirmationFor = (row: CallRow | null): boolean =>
+  row !== null && (isOpen(row) || row.settled_by === 'READ' || row.settled_by === 'EVENT');
+
 /** True for a row an unknown outcome leaves open to settlement by a bound read or a joined webhook. */
 export const isOpen = (row: CallRow): boolean =>
   row.state === 'UNKNOWN' || (row.state === 'IN_FLIGHT' && row.lease_lapsed);

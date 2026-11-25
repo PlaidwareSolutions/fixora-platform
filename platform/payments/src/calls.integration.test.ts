@@ -9,7 +9,12 @@ import {
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
-import { type Database, createDatabase, databaseSection } from '@fixora/platform-database';
+import {
+  type Database,
+  createDatabase,
+  databaseSection,
+  isInsideTransaction,
+} from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
@@ -41,7 +46,11 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from './testing.js';
-import { readPaymentWebhook, settleCallFromWebhook } from './webhook-facts.js';
+import {
+  readPaymentWebhook,
+  settleCallFromWebhook,
+  settleFromRecordedEvent,
+} from './webhook-facts.js';
 
 /**
  * The provider-call record of ADR-0019 against a real PostgreSQL (FIX-COM-006 plan D-5, review round
@@ -431,7 +440,8 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     });
     // the ordinary flow: the answer was not lost, so this is not a correction (PC-5a)
     expect(fact.needsConfirmation).toBe(false);
-    expect(settled).toBe('NONE');
+    // the call was answered: there is nothing open to settle
+    expect(settled).toBe('NOT_OPEN');
     // a reference no record holds is held, not applicable yet (second review M3)
     expect((await receive('evt_re_x', data('re_nobody'))).fact.ask).toEqual({ kind: 'HELD' });
   });
@@ -631,5 +641,155 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     await refused(
       `${insert}, settled_by, answered_at, provider_occurred_at, provider_reference) VALUES ($1, 'capture', 'scripted', repeat('a', 64), 'SUCCEEDED', 1, now(), 'EVENT', now(), now(), 'ch_1')`,
     );
+  });
+
+  test('third review Maj1: every later fact about a call settled other than by its answer needs a person', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(USD(700n));
+    await run(fake, call);
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'CAPTURE',
+        status: 'SUCCEEDED',
+        providerReference: 'ch_m1',
+        amount: USD(700n),
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    expect(
+      (await resolvePaymentCall(db(), fake.providers, call.input.operationId, CONTEXT)).kind,
+    ).toBe('RESOLVED');
+    const data = paymentWebhookData({
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_m1',
+      amount: USD(700n),
+      occurredAt: PROVIDER_TIME,
+      operationId: call.input.operationId,
+    });
+    // a webhook after the read settled the call still needs a person
+    const afterRead = await receive('evt_m1_a', data);
+    expect(afterRead.fact.needsConfirmation).toBe(true);
+    expect(afterRead.settled).toBe('NOT_OPEN');
+    // a second webhook after a first
+    expect((await receive('evt_m1_b', data)).fact.needsConfirmation).toBe(true);
+    // a held fact re-joined to such a call takes its need from the row, not from the held fact
+    const held = await receive(
+      'evt_m1_c',
+      paymentWebhookData({
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        providerReference: 're_m1',
+        amount: USD(100n),
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    expect(held.fact).toMatchObject({ ask: { kind: 'HELD' }, needsConfirmation: false });
+    fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+    const refund: PaymentCallRequest = {
+      operation: 'refund',
+      input: { operationId: randomUUID(), captureReference: 'ch_m1', amount: USD(100n) },
+    };
+    await run(fake, refund);
+    fake.scripts.getPaymentStatus.script(
+      succeed({
+        found: true,
+        subject: 'REFUND',
+        status: 'SUCCEEDED',
+        providerReference: 're_m1',
+        amount: USD(100n),
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    await resolvePaymentCall(db(), fake.providers, refund.input.operationId, CONTEXT);
+    const rejoined = await db().transaction((tx) => rejoinPaymentFact(tx, held.fact));
+    expect(rejoined).toMatchObject({ ask: { kind: 'RECORDED' }, needsConfirmation: true });
+  });
+
+  test('third review Maj3: the settlement from a recorded event is idempotent, so a sweep can redo it', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(USD(800n));
+    await run(fake, call);
+    const event = await verifiedPaymentWebhook(
+      'evt_m3',
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: 'ch_m3',
+        amount: USD(800n),
+        occurredAt: PROVIDER_TIME,
+        operationId: call.input.operationId,
+      }),
+    );
+    // the after-commit step was lost: only the fact was recorded
+    const { fact } = await db().transaction((tx) => readPaymentWebhook(tx, event, 'scripted'));
+    expect((await row(call.input.operationId))?.state).toBe('UNKNOWN');
+    expect(await settleFromRecordedEvent(db(), fact)).toBe('SETTLED');
+    expect(await settleFromRecordedEvent(db(), fact)).toBe('NOT_OPEN');
+    expect(await row(call.input.operationId)).toMatchObject({
+      state: 'SUCCEEDED',
+      settled_by: 'EVENT',
+    });
+  });
+
+  test('third review minor 7: a decline without a reference never erases a recorded one', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    const call: PaymentCallRequest = {
+      operation: 'authorize',
+      input: {
+        operationId: randomUUID(),
+        customerReference: 'cus_1',
+        paymentMethodReference: 'pm_1',
+        amount: USD(900n),
+      },
+    };
+    await run(fake, call);
+    await adm().rows(
+      "UPDATE platform.payment_provider_calls SET provider_reference = 'pi_kept' WHERE operation_id = $1",
+      [call.input.operationId],
+    );
+    const declined = await receive(
+      'evt_m7',
+      paymentWebhookData({
+        subject: 'AUTHORIZATION',
+        outcome: 'DECLINED',
+        occurredAt: PROVIDER_TIME,
+        operationId: call.input.operationId,
+      }),
+    );
+    expect(declined.settled).toBe('SETTLED');
+    expect(await row(call.input.operationId)).toMatchObject({
+      state: 'DECLINED',
+      provider_reference: 'pi_kept',
+    });
+  });
+
+  test('third review minor 5: isInsideTransaction is true inside, on a second database too, and false after', async () => {
+    const other = createDatabase({
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+    });
+    try {
+      expect(isInsideTransaction()).toBe(false);
+      const seen = await db().transaction(async () => {
+        const inner = await other.transaction(() => Promise.resolve(isInsideTransaction()));
+        return [isInsideTransaction(), inner];
+      });
+      expect(seen).toEqual([true, true]);
+      expect(isInsideTransaction()).toBe(false);
+    } finally {
+      await other.close();
+    }
   });
 });

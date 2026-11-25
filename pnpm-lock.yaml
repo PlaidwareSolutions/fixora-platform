@@ -399,6 +399,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract

@@ -160,10 +160,15 @@ export async function verifyDelivery(
   return event;
 }
 
-function deepFreeze(value: unknown): void {
-  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+/**
+ * Freezes a value to its leaves (third review minor 3): an object that is already frozen is still
+ * walked, because its children may not be; a visited set stops at shared or cyclic references.
+ */
+function deepFreeze(value: unknown, visited = new WeakSet<object>()): void {
+  if (typeof value !== 'object' || value === null || visited.has(value)) return;
+  visited.add(value);
   Object.freeze(value);
-  for (const item of Object.values(value)) deepFreeze(item);
+  for (const item of Object.values(value)) deepFreeze(item, visited);
 }
 
 /** True only for an event `verifyDelivery` returned, unchanged. */

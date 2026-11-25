@@ -8,7 +8,8 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { DATABASE_UNAVAILABLE, type Database, type Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import type { ErrorDefinition } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
@@ -364,7 +365,11 @@ describe('the orchestrator (second review m2, m4)', () => {
         calls += 1;
         if (calls > 1) {
           completions += 1;
-          if (completions <= failures) return Promise.reject(new Error('connection reset'));
+          if (completions <= failures) {
+            return Promise.reject(
+              new AppError(DATABASE_UNAVAILABLE, { cause: new Error('connection reset') }),
+            );
+          }
         }
         return fn(tx);
       },
@@ -395,10 +400,32 @@ describe('the orchestrator (second review m2, m4)', () => {
         request('createCustomerReference'),
         CONTEXT,
       ),
-    ).rejects.toThrow('connection reset');
+    ).rejects.toMatchObject({ code: 'DATABASE_UNAVAILABLE' });
     expect(gone.completions()).toBe(COMPLETION_ATTEMPTS);
     // sent once each: a retried completion never re-sends
     expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+  });
+
+  test('a programming error in the completion is not retried', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.createCustomerReference.script(
+      succeed({ customerReference: 'cus_1', occurredAt: AT }),
+    );
+    let completions = 0;
+    const base = flakyDatabase(0);
+    const database = {
+      transaction: <T>(fn: (t: Transaction) => Promise<T>): Promise<T> => {
+        if (completions > 0 || base.transactions() > 0) {
+          completions += 1;
+          return Promise.reject(new TypeError('defect'));
+        }
+        return base.database.transaction(fn);
+      },
+    } as unknown as Database;
+    await expect(
+      callPaymentProvider(database, fake.providers, request('createCustomerReference'), CONTEXT),
+    ).rejects.toThrow(TypeError);
+    expect(completions).toBe(1);
   });
 
   test('a malformed context is refused before anything is claimed', async () => {
