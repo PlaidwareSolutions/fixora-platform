@@ -1,4 +1,4 @@
--- 00XX_fulfillment-assignment-end-on-completion.sql (FIX-SVC-004)
+-- 0062_fulfillment-assignment-end-on-completion.sql (FIX-SVC-004)
 -- owner: marketplace-fulfillment
 --
 -- The assignment ends when the technician completes the work (FIX-SVC-004 plan D-10; founder round
