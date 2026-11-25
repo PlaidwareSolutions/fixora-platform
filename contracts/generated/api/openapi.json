@@ -22798,6 +22798,88 @@
         ]
       }
     },
+    "/api/v1/manage/unconfirmed-rejection-paths": {
+      "get": {
+        "operationId": "listUnconfirmedRejectionPaths",
+        "summary": "List the rejection paths awaiting confirmation (staff)",
+        "description": "Every work order waiting in CUSTOMER_REJECTED whose technician recorded the path after the homeowner's rejection (RESUME or CANCEL) and that no person has confirmed yet, oldest choice first, so the person who must confirm it finds it (OD-W5-06 option A: the outcome after rejection is recorded by the technician and confirmed by a person; OD-W5-02). Awaiting is decided by the same rule confirmRejectionPath applies. Per row only ids, the closed choice, its instant, the work order's version (send it as expected_version to confirmRejectionPath) and whether it can be confirmed today; no personal data, no work text, no price. One keyset page. No time limit or reminder applies. Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page. An id that names no recorded path yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnconfirmedRejectionPathListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
     "/api/v1/manage/work-orders/{workOrderId}/rejection-path/confirm": {
       "post": {
         "operationId": "confirmRejectionPath",
@@ -31997,6 +32079,81 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "UnconfirmedRejectionPathListResponse": {
+        "description": "The recorded rejection paths a person must confirm, oldest choice first (OD-W5-06 option A). Ids, a closed choice, an instant and a version per row; no personal data, work text or price.",
+        "type": "object",
+        "required": [
+          "rejection_paths",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rejection_paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "service_request_id",
+                "scope_change_id",
+                "choice",
+                "chosen_at",
+                "work_order_version",
+                "liveness"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scope_change_id": {
+                  "description": "The rejected scope change the path was recorded for.",
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "choice": {
+                  "type": "string",
+                  "enum": [
+                    "RESUME",
+                    "CANCEL"
+                  ]
+                },
+                "chosen_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "work_order_version": {
+                  "description": "The work order's version; send it as expected_version to confirmRejectionPath.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "liveness": {
+                  "description": "AWAITING_PERSON: the facts the confirmation checks about the work order hold now. FROZEN_ASSIGNMENT_ENDED: a RESUME whose assignment is no longer live; the confirmation would refuse it. UNKNOWN: a fact could not be read now, or Marketplace Supply does not know the technician row.",
+                  "type": "string",
+                  "enum": [
+                    "AWAITING_PERSON",
+                    "FROZEN_ASSIGNMENT_ENDED",
+                    "UNKNOWN"
+                  ]
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The scope change id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

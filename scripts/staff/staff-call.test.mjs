@@ -142,6 +142,22 @@ describe('what the script may call', () => {
     );
   });
 
+  test('G-TECH-009-1: staff list the rejection paths awaiting confirmation and confirm one, with no change to this script', () => {
+    for (const [operationId, method, path] of [
+      ['listUnconfirmedRejectionPaths', 'GET', '/api/v1/manage/unconfirmed-rejection-paths'],
+      ['getRejectionPath', 'GET', '/api/v1/manage/work-orders/{workOrderId}/rejection-path'],
+      [
+        'confirmRejectionPath',
+        'POST',
+        '/api/v1/manage/work-orders/{workOrderId}/rejection-path/confirm',
+      ],
+    ]) {
+      const operation = selectOperation(operations, operationId);
+      assert.deepEqual([operation.method, operation.path], [method, path], operationId);
+      if (method === 'POST') assert.equal(operation.idempotent, true, operationId);
+    }
+  });
+
   test('the named extra mutations exist in the contract and are mutations outside the staff prefix', () => {
     for (const extra of EXTRA_MUTATIONS) {
       const operation = operations.get(extra.operationId);

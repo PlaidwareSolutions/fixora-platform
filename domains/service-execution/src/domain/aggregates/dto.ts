@@ -15,6 +15,7 @@ import type {
   EvidenceKind,
   EvidenceProcessingStatus,
   FindingSourceType,
+  RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
@@ -343,6 +344,33 @@ export interface PendingScopeChangeListDto {
 
 export type PendingLiveness =
   'AWAITING_HOMEOWNER' | 'FROZEN_ASSIGNMENT_ENDED' | 'FROZEN_CREATOR_IS_TECHNICIAN' | 'UNKNOWN';
+
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): the recorded rejection paths a person must confirm, oldest choice
+ * first; per row only what the person needs to act (the confirm route takes `work_order_version` as
+ * `expected_version`). No user, technician row or assignment, no work text, no price.
+ */
+export interface UnconfirmedRejectionPathListDto {
+  readonly rejection_paths: readonly {
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly scope_change_id: string;
+    readonly choice: RejectionPath;
+    readonly chosen_at: string;
+    readonly work_order_version: number;
+    /**
+     * `AWAITING_PERSON`: the confirmation's facts about the work order hold now. `FROZEN_ASSIGNMENT_ENDED`:
+     * a `RESUME` whose assignment is no longer live (the confirmation would refuse). `UNKNOWN`: the
+     * technician row's owner or the assignment could not be read now, or Supply does not know the
+     * row (never guessed).
+     */
+    readonly liveness: RejectionPathLiveness;
+  }[];
+  /** The scope change id to pass as `after` for the next page; `null` on the last page. */
+  readonly next_after: string | null;
+}
+
+export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
 
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {

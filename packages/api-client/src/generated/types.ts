@@ -2056,6 +2056,20 @@ export type RejectionPathChoiceResponse = {
   readonly confirmed_at: string | null;
 };
 
+/** The recorded rejection paths a person must confirm, oldest choice first (OD-W5-06 option A). Ids, a closed choice, an instant and a version per row; no personal data, work text or price. */
+export type UnconfirmedRejectionPathListResponse = {
+  readonly rejection_paths: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly scope_change_id: string;
+    readonly choice: "RESUME" | "CANCEL";
+    readonly chosen_at: string;
+    readonly work_order_version: number;
+    readonly liveness: "AWAITING_PERSON" | "FROZEN_ASSIGNMENT_ENDED" | "UNKNOWN";
+  }>;
+  readonly next_after: string | null;
+};
+
 /** A work order and the path recorded after its latest rejection, if any (staff). */
 export type RejectionPathViewResponse = {
   readonly work_order_id: string;
@@ -3022,6 +3036,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: CreateSkillRequest;
     readonly data: SkillResponse;
+  };
+  readonly listUnconfirmedRejectionPaths: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnconfirmedRejectionPathListResponse;
   };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };

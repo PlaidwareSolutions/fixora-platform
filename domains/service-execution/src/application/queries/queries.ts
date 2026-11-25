@@ -9,7 +9,9 @@ import {
   type InstalledPartsDto,
   type PendingLiveness,
   type PendingScopeChangeListDto,
+  type RejectionPathLiveness,
   type ScopeHistoryDto,
+  type UnconfirmedRejectionPathListDto,
   type ServiceOutcomeViewDto,
   type TechnicianFindingsDto,
   type WorkOrderDto,
@@ -24,13 +26,19 @@ import {
   toTechnicianFindingDto,
   toWorkOrderDto,
 } from '../../domain/aggregates/dto.js';
-import type { PendingScopeChange, ScopeVersion, WorkOrder } from '../../domain/aggregates/model.js';
+import type {
+  PendingScopeChange,
+  ScopeVersion,
+  UnconfirmedRejectionPath,
+  WorkOrder,
+} from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import {
   findingWriteOptions,
   installedPartWriteOptions,
   rejectedChange,
+  rejectionPathAwaitingConfirmation,
   scopeChangeOptions,
   scopeCommandOptions,
 } from '../../domain/state-machines/child-writes.js';
@@ -40,6 +48,7 @@ import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
 import {
   type ServiceRuntime,
+  isLiveAssignmentOf,
   notParticipant,
   portUnavailable,
   requestInvalid,
@@ -443,4 +452,88 @@ export async function withLiveness(
     );
   }
   return Object.freeze({ pending: Object.freeze(pending), next_after: page.nextAfter });
+}
+
+/**
+ * G-TECH-009-1 (FIX-TECH-009 F8 and H-2; OD-W5-06 option A, "the outcome after rejection is recorded
+ * by the technician and confirmed by a person"; OD-W5-02 option A): every recorded rejection path
+ * that waits for a person's confirmation, oldest choice first, built as `listPendingScopeChanges`.
+ * Staff only (the route's `work-order.staff-read`). One keyset page of at most `LIST_LIMIT` with
+ * `next_after` while more candidates follow. The repository's candidates are decided by
+ * `rejectionPathAwaitingConfirmation`, the rule `ConfirmRejectionPath` itself applies (lesson 7);
+ * `next_after` comes from the candidates, so a row the rule refuses never hides a later one. No time
+ * limit, reminder or age: none is decided. This is the read inside the transaction; each row's
+ * liveness is asked after it closed.
+ */
+export async function listUnconfirmedRejectionPaths(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  after?: string,
+): Promise<{
+  readonly rows: readonly UnconfirmedRejectionPath[];
+  readonly nextAfter: string | null;
+}> {
+  if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
+  const candidates = await runtime.scopeChanges.listUnconfirmedRejectionPaths(
+    tx,
+    LIST_LIMIT + 1,
+    after,
+  );
+  const page = candidates.slice(0, LIST_LIMIT);
+  const rows = page.filter(
+    (row) =>
+      rejectionPathAwaitingConfirmation(row.workOrder, { changes: row.changes }, row.choice) !==
+      undefined,
+  );
+  return Object.freeze({
+    rows: Object.freeze(rows),
+    nextAfter: candidates.length > LIST_LIMIT ? (page.at(-1)?.choice.scopeChangeId ?? null) : null,
+  });
+}
+
+/**
+ * G-TECH-009-1: whether each awaiting path can be confirmed today, read through the ports AFTER the
+ * transaction closed (never a read transaction held across another domain's call), as
+ * `withLiveness`. The facts are the confirm command's own: the technician row's owner must be known
+ * (`requireIndependentOf` refuses everyone otherwise), and a `RESUME` needs the assignment to be
+ * live (`isLiveAssignmentOf`, the test of `requireLiveAssignment`). A failed or missing read is
+ * `UNKNOWN`, never a guess. Who the viewer is plays no part (the sibling list's behaviour; the
+ * command refuses the work order's own technician).
+ */
+export async function withRejectionPathLiveness(
+  runtime: ServiceRuntime,
+  page: { readonly rows: readonly UnconfirmedRejectionPath[]; readonly nextAfter: string | null },
+): Promise<UnconfirmedRejectionPathListDto> {
+  const liveness = async (row: UnconfirmedRejectionPath): Promise<RejectionPathLiveness> => {
+    const { workOrder } = row;
+    if (runtime.technicians === undefined) return 'UNKNOWN';
+    try {
+      const owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
+      if (owner === null) return 'UNKNOWN';
+      if (row.choice.choice !== 'RESUME') return 'AWAITING_PERSON';
+      if (runtime.fulfillment === undefined) return 'UNKNOWN';
+      const assignment = await runtime.fulfillment.assignment(workOrder.assignmentId);
+      if (assignment === null) return 'UNKNOWN';
+      return isLiveAssignmentOf(assignment, workOrder)
+        ? 'AWAITING_PERSON'
+        : 'FROZEN_ASSIGNMENT_ENDED';
+    } catch {
+      return 'UNKNOWN';
+    }
+  };
+  const rows = [];
+  for (const row of page.rows) {
+    rows.push(
+      Object.freeze({
+        work_order_id: row.workOrder.id,
+        service_request_id: row.workOrder.serviceRequestId,
+        scope_change_id: row.choice.scopeChangeId,
+        choice: row.choice.choice,
+        chosen_at: row.choice.chosenAt.toISOString(),
+        work_order_version: row.workOrder.version,
+        liveness: await liveness(row),
+      }),
+    );
+  }
+  return Object.freeze({ rejection_paths: Object.freeze(rows), next_after: page.nextAfter });
 }

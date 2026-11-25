@@ -306,6 +306,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     'getRejectionPath',
     'listWorkOrdersForServiceRequest',
     'listPendingScopeChanges',
+    // G-TECH-009-1
+    'listUnconfirmedRejectionPaths',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {
@@ -631,7 +633,7 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
       expect(mismatches).toEqual([]);
     });
 
-    test('the lists: a technician sees only their own ACTIVE rows in the contractor named; the request list and the pending list carry no viewer (route-authorised)', async () => {
+    test('the lists: a technician sees only their own ACTIVE rows in the contractor named; the request list, the pending list and the awaiting rejection paths carry no viewer (route-authorised)', async () => {
       fresh();
       const p = party();
       const s = await stage(p, 'SCOPE_CHANGE_PENDING');
@@ -647,6 +649,17 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
       ).toEqual([s.workOrderId]);
       const pending = await app.queries.listPendingScopeChanges();
       expect(pending.pending.map((item) => item.work_order.id)).toContain(s.workOrderId);
+      // G-TECH-009-1: the awaiting rejection paths carry no viewer either (route-authorised)
+      const r = await stage(party(), 'REJECTED_WITH_CHOICE');
+      const listed = [];
+      for (let after: string | undefined, more = true; more;) {
+        const page = await app.queries.listUnconfirmedRejectionPaths(after);
+        listed.push(...page.rejection_paths.map((row) => row.work_order_id));
+        more = page.next_after !== null;
+        after = page.next_after ?? undefined;
+      }
+      expect(listed).toContain(r.workOrderId);
+      expect(listed).not.toContain(s.workOrderId);
     });
   });
 });

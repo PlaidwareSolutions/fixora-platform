@@ -696,6 +696,22 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           ),
         ),
     }),
+    // G-TECH-009-1 (FIX-TECH-009 H-2; OD-W5-06 option A): a recorded path surfaces to the person who
+    // must confirm it; built as listPendingScopeChanges (staff read key, not a power action)
+    route({
+      method: 'GET',
+      path: '/manage/unconfirmed-rejection-paths',
+      operationId: 'listUnconfirmedRejectionPaths',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      // one keyset page; `after` is the `next_after` of the previous page
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(await queries.listUnconfirmedRejectionPaths(after));
+      },
+    }),
     route({
       method: 'POST',
       path: '/manage/work-orders/:workOrderId/rejection-path/confirm',

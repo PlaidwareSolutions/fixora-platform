@@ -60,6 +60,8 @@ operations:
     - GetApprovedScopeVersion
     # Amendment 2026-11-25 (FIX-TECH-011 D-3): the technician's read of the installed parts
     - GetInstalledParts
+    # Amendment 2026-11-25 (G-TECH-009-1): the staff list of rejection paths awaiting a person
+    - ListUnconfirmedRejectionPaths
   # Section 16
   jobs:
     - CompletionEvidenceValidation

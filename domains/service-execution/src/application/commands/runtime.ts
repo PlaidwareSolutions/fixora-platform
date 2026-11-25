@@ -230,14 +230,24 @@ export async function requireLiveAssignment(
   workOrder: WorkOrder,
 ): Promise<AssignmentContext> {
   const context = await assignmentContext(runtime, workOrder.assignmentId);
-  if (
-    context?.endedAt !== null ||
-    context.technicianId !== workOrder.technicianId ||
-    context.serviceRequestId !== workOrder.serviceRequestId
-  ) {
-    throw notParticipant();
-  }
+  if (!isLiveAssignmentOf(context, workOrder)) throw notParticipant();
   return context;
+}
+
+/**
+ * The test of `requireLiveAssignment`, on a fact already read: the assignment exists, has not ended,
+ * and is still this work order's (its technician row and request). G-TECH-009-1: the staff list of
+ * awaiting rejection paths tells a frozen `RESUME` by this same test (lesson 7).
+ */
+export function isLiveAssignmentOf(
+  context: AssignmentContext | null | undefined,
+  workOrder: WorkOrder,
+): context is AssignmentContext {
+  return (
+    context?.endedAt === null &&
+    context.technicianId === workOrder.technicianId &&
+    context.serviceRequestId === workOrder.serviceRequestId
+  );
 }
 
 // idempotency, sink, audit, telemetry ------------------------------------------------------------

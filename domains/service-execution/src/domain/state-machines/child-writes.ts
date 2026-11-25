@@ -670,8 +670,30 @@ export function prepareRejectionPathChoice(
   });
 }
 
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): the recorded path that waits for a person's confirmation, the
+ * per-work-order facts `ConfirmRejectionPath` checks before it moves anything: the work order is
+ * `CUSTOMER_REJECTED`, the choice belongs to the latest decided change of its history and that change
+ * is a rejection, and nobody confirmed the choice yet. Anything else answers `undefined`. Who may
+ * confirm (independence) and whether a `RESUME` still has a live assignment are the command's own
+ * checks on the actor and the ports. The confirm command and the staff list both call this rule.
+ */
+export function rejectionPathAwaitingConfirmation(
+  workOrder: WorkOrder,
+  scope: Pick<ScopeHistory, 'changes'>,
+  choice: RejectionPathChoice | undefined,
+): RejectionPathChoice | undefined {
+  if (workOrder.state !== 'CUSTOMER_REJECTED' || choice === undefined) return undefined;
+  const rejected = rejectedChange(scope);
+  if (rejected?.workOrderId !== workOrder.id) return undefined;
+  if (choice.scopeChangeId !== rejected.id || choice.workOrderId !== workOrder.id) return undefined;
+  return choice.confirmedAt === null ? choice : undefined;
+}
+
 /** The latest decided change of the history when it is a rejection, else `undefined`. */
-export function rejectedChange(scope: ScopeHistory): ScopeHistory['changes'][number] | undefined {
+export function rejectedChange(
+  scope: Pick<ScopeHistory, 'changes'>,
+): ScopeHistory['changes'][number] | undefined {
   let latest: ScopeHistory['changes'][number] | undefined;
   let latestAt = -Infinity;
   for (const c of scope.changes) {
