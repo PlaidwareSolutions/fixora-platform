@@ -81,6 +81,7 @@ import {
   getCompletionEvidence,
   getCurrentScope,
   getCustomerApprovalStatus,
+  getInstalledParts,
   getRejectionPath,
   getScopeHistory,
   getServiceOutcome,
@@ -258,6 +259,10 @@ export interface ServiceApplication {
       viewer: WorkOrderViewer,
       id: string,
     ) => ReturnType<typeof getTechnicianFindings>;
+    readonly getInstalledParts: (
+      viewer: WorkOrderViewer,
+      id: string,
+    ) => ReturnType<typeof getInstalledParts>;
     readonly getCompletionEvidence: (
       viewer: WorkOrderViewer,
       id: string,
@@ -377,6 +382,7 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getScopeHistory: (viewer, id) => read((tx) => getScopeHistory(runtime, tx, viewer, id)),
     getTechnicianFindings: (viewer, id) =>
       read((tx) => getTechnicianFindings(runtime, tx, viewer, id)),
+    getInstalledParts: (viewer, id) => read((tx) => getInstalledParts(runtime, tx, viewer, id)),
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
     getServiceOutcome: (viewer, id) => read((tx) => getServiceOutcome(runtime, tx, viewer, id)),

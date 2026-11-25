@@ -61,6 +61,8 @@ describe('FIX-SVC-002 application entry', () => {
         'getRejectionPath',
         // FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change surfaces to a person)
         'listPendingScopeChanges',
+        // FIX-TECH-011 D-3: the section 8 amendment of 2026-11-25 (GetInstalledParts)
+        'getInstalledParts',
       ].sort(),
     );
   });

@@ -588,3 +588,9 @@ Claude MUST NOT expose generic status-field mutation endpoints for complex state
 # 34. Definition of Done
 
 The API platform is ready when shared middleware, auth context, request/correlation IDs, error contract, idempotency, OpenAPI, media upload, webhook framework, SSE foundation where selected, and critical endpoint contracts are implemented and tested.
+
+# Amendment 2026-11-25: FIX-TECH-011 (the technician's read of the installed parts)
+
+Recorded under the delegated authority of the engineering lead for spec amendments (lead ruling on FIX-TECH-011 D-3, 2026-11-25); the text above is unchanged and reads together with this note (`docs/implementation/FIX-TECH-011-plan.md`, decision D-3; Service Execution specification, amendment of the same date).
+
+- **Section 14, Technician API Surface.** Beside the part record (built as `POST /api/v1/technician/work-orders/{workOrderId}/parts`, `recordInstalledPart`), the technician reads the installed parts of the work order at `GET /api/v1/technician/work-orders/{workOrderId}/parts` (`getInstalledPartsAsTechnician`, query `GetInstalledParts`, permission `technician.work-order.read`): every part, superseded ones included, no price, and what the record accepts now. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.

@@ -358,3 +358,27 @@ describe('FIX-TECH-009 D-1: the scope screen links to the changes of the same jo
     expect(rereading).not.toContain('data-testid="scope-change-link"');
   });
 });
+
+describe('FIX-TECH-011 D-1: the scope screen links to the parts of the same job', () => {
+  it('offers the link below the scope controls on a ready read, never while a send or a re-read is in flight', () => {
+    const html = render(ready({ current: v1, history: [v1] }));
+    expect(html).toContain(`href="/jobs/${REQUEST}/parts"`);
+    // below the start of work and the history: the link cannot move a control above it
+    expect(html.indexOf('data-testid="scope-parts-link"')).toBeGreaterThan(
+      html.indexOf('data-testid="scope-change-link"'),
+    );
+    const sending = render(ready({ current: v1, history: [v1] }), EMPTY, {
+      kind: 'sending',
+      action: 'start',
+    });
+    expect(sending).not.toContain('data-testid="scope-parts-link"');
+    const rereading = render(
+      ready({ current: v1, history: [v1] }),
+      EMPTY,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(rereading).not.toContain('data-testid="scope-parts-link"');
+  });
+});

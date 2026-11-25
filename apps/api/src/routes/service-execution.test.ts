@@ -23,6 +23,8 @@ const EXPECTED: Record<string, string> = {
   getCurrentScopeAsTechnician: 'technician.work-order.read',
   getScopeHistoryAsTechnician: 'technician.work-order.read',
   getTechnicianFindings: 'technician.work-order.read',
+  // FIX-TECH-011 D-3
+  getInstalledPartsAsTechnician: 'technician.work-order.read',
   getCompletionEvidence: 'technician.work-order.read',
   acceptWorkOrder: 'technician.work-order.progress',
   startWork: 'technician.work-order.progress',
@@ -57,10 +59,10 @@ const EXPECTED: Record<string, string> = {
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty-two operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the thirty-three operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
-    // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges)
-    expect(ROUTES).toHaveLength(32);
+    // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
+    expect(ROUTES).toHaveLength(33);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -102,7 +104,8 @@ describe('serviceExecutionRoutes', () => {
         expect(route.access?.organization, route.operationId).toBeUndefined();
       }
     }
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(17);
+    // FIX-TECH-011 D-3: 17 -> 18
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(18);
     // FIX-SVC-005 F-4: 6 -> 7
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(7);
   });

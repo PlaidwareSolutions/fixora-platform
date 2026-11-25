@@ -6,6 +6,7 @@ import {
   type CompletionEvidenceListDto,
   type CurrentScopeDto,
   type CustomerApprovalStatusDto,
+  type InstalledPartsDto,
   type PendingLiveness,
   type PendingScopeChangeListDto,
   type ScopeHistoryDto,
@@ -15,6 +16,7 @@ import {
   type RejectionPathViewDto,
   type WorkOrderListDto,
   toRejectionPathChoiceDto,
+  toInstalledPartDto,
   toCompletionEvidenceDto,
   toScopeChangeDto,
   toScopeVersionDto,
@@ -27,6 +29,7 @@ import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import {
   findingWriteOptions,
+  installedPartWriteOptions,
   rejectedChange,
   scopeChangeOptions,
   scopeCommandOptions,
@@ -175,6 +178,41 @@ export async function getTechnicianFindings(
     can_record_finding: options.canRecord,
     correctable_finding_ids: Object.freeze([...options.correctableIds]),
     can_accept_work_order: viewer.kind === 'TECHNICIAN' && mayAcceptWorkOrder(workOrder),
+  });
+}
+
+/**
+ * `GetInstalledParts` (FIX-TECH-011 D-3): the work order's installed parts, superseded ones
+ * included (invariant 6), and what `RecordInstalledPart` accepts now, by the command's own rule.
+ * One set query per record kind (parts, tasks, scope), the same ones the command loads, in this
+ * read's transaction; no call to another domain beyond the technician checks every sibling read
+ * makes before it. Not paged, as the sibling findings and evidence reads: the command itself reads
+ * every part of the work order, so the read never shows fewer than the rule sees.
+ */
+export async function getInstalledParts(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<InstalledPartsDto> {
+  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const parts = await runtime.workOrders.listInstalledParts(tx, workOrder.id);
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? installedPartWriteOptions(
+          workOrder,
+          parts,
+          await runtime.workOrders.listWorkTasks(tx, workOrder.id),
+          await scopeHistoryOf(runtime, tx, workOrder.id),
+        )
+      : { canRecord: false, correctableIds: [] };
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    parts: Object.freeze(parts.map(toInstalledPartDto)),
+    work_order_version: workOrder.version,
+    can_record_part: options.canRecord,
+    correctable_part_ids: Object.freeze([...options.correctableIds]),
   });
 }
 

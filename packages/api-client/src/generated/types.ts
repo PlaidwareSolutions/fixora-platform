@@ -2247,6 +2247,15 @@ export type ScopeHistoryResponse = {
   readonly changes: readonly ScopeChangeResponse[];
 };
 
+/** The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
+export type InstalledPartsResponse = {
+  readonly work_order_id: string;
+  readonly parts: readonly InstalledPartResponse[];
+  readonly work_order_version: number;
+  readonly can_record_part: boolean;
+  readonly correctable_part_ids: readonly string[];
+};
+
 /** The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules). */
 export type TechnicianFindingsResponse = {
   readonly work_order_id: string;
@@ -3523,6 +3532,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: TechnicianFindingRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly getInstalledPartsAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: InstalledPartsResponse;
   };
   readonly recordInstalledPart: {
     readonly params: { readonly workOrderId: string; };

@@ -58,6 +58,8 @@ operations:
     - GetCustomerApprovalStatus
     # Amendment 2026-11-25 (FIX-SVC-006 review m2): the cross-domain facade read Commerce calls
     - GetApprovedScopeVersion
+    # Amendment 2026-11-25 (FIX-TECH-011 D-3): the technician's read of the installed parts
+    - GetInstalledParts
   # Section 16
   jobs:
     - CompletionEvidenceValidation
