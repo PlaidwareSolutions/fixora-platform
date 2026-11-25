@@ -22,7 +22,7 @@ Wave 6 differs from Waves 2 to 5: its central design facts (merchant of record, 
 7. **OD-W6-17**, the provider: its selection process starts now, the pick is needed only before W6-C3 Part 2 and FIX-VS-007 Part 2 (Staging in test mode). Lane A to the clients runs on the scripted fake.
 8. **OD-W6-15** and **OD-W6-16** (complaints, claims) before FIX-RISK-008 and 009 are planned for build; each has a staff-only placeholder.
 
-**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
+**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics), and OD-COM-003-01 to 03 (raised by FIX-COM-003: a full refund in one step, a scope change that does not raise the hold, the states without an exit). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
 
 **Suggested interview order (round 1, the questions that unblock the most):** (1) OD-W6-01 with OD-W6-09; (2) OD-W6-02; (3) OD-W6-03; (4) OD-W6-04; (5) OD-W6-08; (6) OD-W6-17 (start the evidence table); (7) send OD-W6-10 to 14 to counsel and a CPA as one package; (8) OD-W6-05 (fee shape only). Round 2 before FIX-COM-002 is planned: OD-W6-06, 07, 18 to 22, 25 (product mechanics auto-adoptable under the owner's standing rule where the recommendation is clear, except where money moves). Round 3 before any real money (Wave 11): every value, the counsel and CPA returns, the signed provider terms.
 
@@ -308,6 +308,33 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Options.** (A) A capture always equals the approved price; any difference is a refund or a new scope version the homeowner approves. (B) Partial captures are allowed; the fee stays the percentage of the approved price and the contractor's share carries the shortfall. (C) Partial captures are allowed; the fee and the share are reduced in proportion (an ADR-0018 amendment, since M-12 computes from the approved price).
 - **Recommendation (engineering, labelled).** A for the alpha: one figure the homeowner approved, charged and split. B or C only if a real case needs a partial capture; the choice is commercial and the founder's.
 - **Placeholder until decided (fails closed).** FIX-COM-002 captures only exactly the approved price of the latest approved scope version and refuses any other amount with a stable code; the database refuses a fee on a capture of another amount (`platform_fees_capture_fkey`).
+
+### OD-COM-003-01 May section 5 gain `CAPTURED -> REFUNDED` for a single refund of the whole capture (lead; specification amendment; raised by the FIX-COM-003 plan)
+
+- **Question.** Commerce specification section 5 reaches `REFUNDED` only through `PARTIALLY_REFUNDED` (`CAPTURED -> PARTIALLY_REFUNDED -> REFUNDED`). May a single refund of the whole captured amount move a `CAPTURED` payment straight to `REFUNDED`?
+- **Why.** Passing through `PARTIALLY_REFUNDED` for a full refund would record a move that did not happen; adding the arrow is a specification change, which FIX-COM-003 does not make on its own.
+- **Blocks.** A full refund in one step (FIX-COM-002 `RefundPayment`, OD-W6-06's refund rule). Nothing else.
+- **Options.** (A) Add the arrow by dated amendment; the refund rule (who, when, how much) stays OD-W6-06's. (B) Keep the chain as drawn; a full refund is always two or more partial refunds.
+- **Recommendation (engineering, labelled).** A: a mechanical gap, since `REFUNDED` plainly covers a refund of everything. One table row and one test expectation change.
+- **Placeholder until decided (fails closed).** A refund request equal to the whole capture of a `CAPTURED` payment is refused (`COMMERCE_PRECONDITION_NOT_MET`, `FULL_REFUND_FROM_CAPTURED`); partial refunds are unaffected.
+
+### OD-COM-003-02 An approved scope change whose price is equal to or lower than the current hold (founder; raised by the FIX-COM-003 plan; links OD-W6-03, OD-COM-001-01)
+
+- **Question.** OD-W6-03 decided that the hold rises when extra work is approved. What happens when the homeowner approves a scope change whose price is the same as, or lower than, the amount already held?
+- **Why.** The capture takes exactly the approved price of the current approved scope version from the latest hold (OD-COM-001-01 placeholder); a newer approved scope version that is not held refuses the capture.
+- **Blocks.** Capture after such a change; live money.
+- **Options.** (A) An equal price carries the existing hold over to the new scope version (an authorization record with no provider call). (B) A lower price captures only the new price under the existing hold (needs OD-COM-001-01 option B or C). (C) The existing hold is released and a new hold is taken for the new price.
+- **Recommendation.** None on the money: (A) for an equal price is mechanical; a lower price is a commercial choice about a partial capture, which is the founder's.
+- **Placeholder until decided (fails closed).** The raised hold is refused (`COMMERCE_AMOUNT_NOT_ALLOWED`, `HOLD_NOT_RAISED`), so the capture is refused (`HOLD_NOT_CURRENT`) and the case reaches a person through the OD-W6-08 path.
+
+### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
+
+- **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
+- **Why.** Outline A-1 and A-2: FIX-COM-003 builds the specification's machines exactly and invents no state or arrow.
+- **Blocks.** Automated handling of each case; live money. Not FIX-COM-002's happy paths.
+- **Options.** Per case, a dated amendment adding the arrow its decided rule needs (for example `CAPTURE_PENDING -> AUTHORIZED` after a declined capture, `FAILED -> RELEASE_PENDING` for a retry), or leaving the case to a person.
+- **Recommendation.** None: each depends on a provider behaviour to confirm (OD-W6-17) or on a money, dispute or recovery rule that is the founder's and counsel's.
+- **Placeholder until decided (fails closed).** Each case stays in its state with a stable refusal and reaches a person through a reconciliation item (OD-W6-08, OD-W6-25); nothing is force-set.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

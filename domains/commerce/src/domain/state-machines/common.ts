@@ -1,0 +1,411 @@
+import { type Money, equals, isMoney, isPositive } from '@fixora/money';
+import { AppError } from '@fixora/platform-errors';
+
+import type { Payment, Payout } from '../aggregates/model.js';
+import {
+  COMMERCE_ACTOR_NOT_PERMITTED,
+  COMMERCE_AMOUNT_NOT_ALLOWED,
+  COMMERCE_INVALID_STATE_TRANSITION,
+  COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE,
+  COMMERCE_PRECONDITION_NOT_MET,
+  COMMERCE_PROVIDER_FACT_REQUIRED,
+  COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED,
+} from '../errors/commerce-rule-errors.js';
+import {
+  assertThat,
+  isDate,
+  isProviderReference,
+  isRecord,
+  isUuid,
+} from '../value-objects/checks.js';
+import { isPaymentState, isPayoutState } from '../value-objects/vocabulary.js';
+import { type MachineDefinition, targetOf } from './transitions.js';
+
+/**
+ * Helpers shared by the Commerce operations (FIX-COM-003 plan section 4). Pure: no clock, no
+ * database, no other domain.
+ */
+
+/** The kinds of provider-backed source a fact may come from (decision D-5). */
+export const FACT_SOURCE_KINDS = Object.freeze([
+  'PROVIDER_EVENT',
+  'PROVIDER_RESPONSE',
+  'RECONCILIATION',
+] as const);
+export type FactSourceKind = (typeof FACT_SOURCE_KINDS)[number];
+
+export const PROVIDER_OUTCOMES = Object.freeze(['CONFIRMED', 'DECLINED', 'UNKNOWN'] as const);
+export type ProviderOutcome = (typeof PROVIDER_OUTCOMES)[number];
+
+/**
+ * Where a confirmed or declined outcome came from (decision D-5): a recorded provider event (the
+ * webhook, deduplicated by invariant 3), the port's answer to Fixora's own call (with the provider's
+ * reference), or a reconciliation item whose provider read established it. A person's or a client's
+ * say-so is none of these.
+ */
+export type FactSource =
+  | { readonly kind: 'PROVIDER_EVENT'; readonly providerEventId: string }
+  | { readonly kind: 'PROVIDER_RESPONSE'; readonly providerReference: string }
+  | { readonly kind: 'RECONCILIATION'; readonly reconciliationItemId: string };
+
+/**
+ * A provider outcome as the caller learned it. `UNKNOWN` (a timeout, an ambiguous answer) carries
+ * nothing and never moves a state (specification section 17).
+ */
+export type ProviderFact =
+  | { readonly outcome: 'UNKNOWN' }
+  | {
+      readonly outcome: 'CONFIRMED' | 'DECLINED';
+      readonly source: FactSource;
+      readonly occurredAt: Date;
+      /** The provider's reference of the object the fact is about, if it gave one. */
+      readonly providerReference?: string | null;
+      /** The amount the provider reports, if it gave one: it must equal the amount recorded. */
+      readonly amount?: Money | null;
+    };
+
+export interface EstablishedFact {
+  readonly outcome: 'CONFIRMED' | 'DECLINED';
+  readonly source: FactSource;
+  readonly occurredAt: Date;
+  readonly providerReference: string | null;
+  readonly amount: Money | null;
+}
+
+/** What a transition record says about the fact that caused it: closed values and ids only. */
+export interface FactCause {
+  readonly source: FactSourceKind;
+  readonly providerEventId?: string;
+  readonly reconciliationItemId?: string;
+}
+
+/** What an operation did, for FIX-COM-002's audit and FIX-COM-004's events. */
+export interface TransitionRecord {
+  readonly aggregate: string;
+  readonly operation: string;
+  readonly aggregateId: string;
+  readonly versionRead: number;
+  readonly from: string;
+  readonly to: string;
+  /** Set when a provider-backed fact caused the move (no provider reference: it is CONFIDENTIAL). */
+  readonly fact?: FactCause;
+}
+
+/** The background jobs of specification section 16. */
+export const COMMERCE_JOBS = Object.freeze([
+  'ProcessProviderWebhook',
+  'ReconcilePayments',
+  'EvaluatePayouts',
+  'ReleaseEligiblePayouts',
+  'RetryFailedPayout',
+  'SubscriptionRenewalProjection',
+] as const);
+export type CommerceJob = (typeof COMMERCE_JOBS)[number];
+
+/**
+ * The actor of an operation, authenticated by the caller (decision D-14). A relationship
+ * discriminator, not a role: who a person may be is FIX-COM-002's and FIX-COM-005's authorization.
+ */
+export type CommerceActor =
+  | { readonly kind: 'PERSON'; readonly userId: string }
+  | { readonly kind: 'JOB'; readonly job: CommerceJob };
+
+/** A price the homeowner approved for a named scope version (OD-W6-04 option A). */
+export interface ApprovedPrice {
+  readonly scopeVersionId: string;
+  readonly amount: Money;
+}
+
+/** The first check of every move: a pair the table does not hold is refused, nothing is written. */
+export function moveTarget<State extends string, Operation extends string>(
+  machine: MachineDefinition<State, Operation>,
+  from: State,
+  operation: Operation,
+): State {
+  const to = targetOf(machine, from, operation);
+  if (to === undefined) {
+    throw new AppError(COMMERCE_INVALID_STATE_TRANSITION, {
+      details: { aggregate: machine.aggregate, from, operation },
+    });
+  }
+  return to;
+}
+
+export function requireState(state: string, allowed: readonly string[], operation: string): void {
+  if (!allowed.includes(state)) {
+    throw new AppError(COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE, { details: { operation, state } });
+  }
+}
+
+export const PRECONDITIONS = Object.freeze([
+  'NO_AUTHORIZATION',
+  'HOLD_NOT_CURRENT',
+  'SCOPE_VERSION_ALREADY_HELD',
+  'CAPTURE_ALREADY_RECORDED',
+  'NO_CAPTURE',
+  'REFUND_UNKNOWN',
+  'REFUND_NOT_REQUESTED',
+  'FULL_REFUND_FROM_CAPTURED',
+  'DISPUTE_UNKNOWN',
+  'DISPUTE_NOT_OPEN',
+] as const);
+export type Precondition = (typeof PRECONDITIONS)[number];
+
+export function precondition(name: Precondition): AppError {
+  return new AppError(COMMERCE_PRECONDITION_NOT_MET, { details: { precondition: name } });
+}
+
+export const AMOUNT_RULES = Object.freeze([
+  'CURRENCY_MISMATCH',
+  'NOT_POSITIVE',
+  'HOLD_NOT_RAISED',
+  'CAPTURE_NOT_HELD_PRICE',
+  'REFUND_EXCEEDS_REFUNDABLE',
+  'DISPUTE_EXCEEDS_CAPTURED',
+  'PROVIDER_AMOUNT_MISMATCH',
+] as const);
+export type AmountRule = (typeof AMOUNT_RULES)[number];
+
+export function amountRefused(rule: AmountRule): AppError {
+  return new AppError(COMMERCE_AMOUNT_NOT_ALLOWED, { details: { rule } });
+}
+
+/** A positive amount in the payment's currency, or the named refusal. A non-`Money` is a TypeError. */
+export function requireAmount(
+  value: unknown,
+  currency: string,
+  operation: string,
+  field: string,
+): Money {
+  assertThat(isMoney(value), operation, field, 'a Money value');
+  const amount = value as Money;
+  if (amount.currency !== currency) throw amountRefused('CURRENCY_MISMATCH');
+  if (!isPositive(amount)) throw amountRefused('NOT_POSITIVE');
+  return amount;
+}
+
+export function requireApprovedPrice(
+  value: unknown,
+  currency: string,
+  operation: string,
+  field: string,
+): ApprovedPrice {
+  assertThat(isRecord(value), operation, field, 'an approved price');
+  const price = value as Record<string, unknown>;
+  assertThat(isUuid(price.scopeVersionId), operation, `${field}.scopeVersionId`, 'a uuid');
+  const amount = requireAmount(price.amount, currency, operation, `${field}.amount`);
+  return Object.freeze({ scopeVersionId: price.scopeVersionId as string, amount });
+}
+
+/**
+ * Decision D-5 (invariant 6; specification section 17). Returns the fact when its outcome is the one
+ * the move records; otherwise refuses and nothing moves. Order: an unknown outcome is never
+ * established; a confirmed or declined outcome must name a provider-backed source; then it must be
+ * the outcome required.
+ */
+export function requireFact(
+  value: unknown,
+  required: 'CONFIRMED' | 'DECLINED',
+  operation: string,
+): EstablishedFact {
+  assertThat(isRecord(value), operation, 'fact', 'a provider fact');
+  const fact = value as Record<string, unknown>;
+  const outcome = fact.outcome;
+  assertThat(
+    typeof outcome === 'string' && (PROVIDER_OUTCOMES as readonly string[]).includes(outcome),
+    operation,
+    'fact.outcome',
+    'CONFIRMED, DECLINED or UNKNOWN',
+  );
+  if (outcome === 'UNKNOWN') throw notEstablished(required, 'UNKNOWN');
+  const source = factSource(fact.source, operation);
+  assertThat(isDate(fact.occurredAt), operation, 'fact.occurredAt', 'a valid Date');
+  const reference = fact.providerReference;
+  assertThat(
+    reference === undefined || reference === null || isProviderReference(reference),
+    operation,
+    'fact.providerReference',
+    'an opaque provider reference',
+  );
+  const amount = fact.amount;
+  assertThat(
+    amount === undefined || amount === null || isMoney(amount),
+    operation,
+    'fact.amount',
+    'a Money value',
+  );
+  if (outcome !== required) throw notEstablished(required, outcome as ProviderOutcome);
+  return Object.freeze({
+    outcome: outcome as 'CONFIRMED' | 'DECLINED',
+    source,
+    occurredAt: fact.occurredAt as Date,
+    providerReference: (reference as string | null | undefined) ?? null,
+    amount: (amount as Money | null | undefined) ?? null,
+  });
+}
+
+function notEstablished(required: string, outcome: ProviderOutcome): AppError {
+  return new AppError(COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED, {
+    details: { required, outcome, reconciliation_required: true },
+  });
+}
+
+function factSource(value: unknown, operation: string): FactSource {
+  if (!isRecord(value) || !(FACT_SOURCE_KINDS as readonly unknown[]).includes(value.kind)) {
+    throw new AppError(COMMERCE_PROVIDER_FACT_REQUIRED);
+  }
+  if (value.kind === 'PROVIDER_EVENT') {
+    assertThat(isUuid(value.providerEventId), operation, 'fact.source.providerEventId', 'a uuid');
+    return Object.freeze({
+      kind: 'PROVIDER_EVENT',
+      providerEventId: value.providerEventId as string,
+    });
+  }
+  if (value.kind === 'RECONCILIATION') {
+    assertThat(
+      isUuid(value.reconciliationItemId),
+      operation,
+      'fact.source.reconciliationItemId',
+      'a uuid',
+    );
+    return Object.freeze({
+      kind: 'RECONCILIATION',
+      reconciliationItemId: value.reconciliationItemId as string,
+    });
+  }
+  assertThat(
+    isProviderReference(value.providerReference),
+    operation,
+    'fact.source.providerReference',
+    'an opaque provider reference',
+  );
+  return Object.freeze({
+    kind: 'PROVIDER_RESPONSE',
+    providerReference: value.providerReference as string,
+  });
+}
+
+/** A fact that reports an amount must report exactly the amount the move records. */
+export function requireFactAmount(fact: EstablishedFact, recorded: Money): void {
+  if (fact.amount === null) return;
+  if (fact.amount.currency !== recorded.currency || !equals(fact.amount, recorded)) {
+    throw amountRefused('PROVIDER_AMOUNT_MISMATCH');
+  }
+}
+
+export function factCause(fact: EstablishedFact): FactCause {
+  const { source } = fact;
+  if (source.kind === 'PROVIDER_EVENT') {
+    return Object.freeze({ source: source.kind, providerEventId: source.providerEventId });
+  }
+  if (source.kind === 'RECONCILIATION') {
+    return Object.freeze({
+      source: source.kind,
+      reconciliationItemId: source.reconciliationItemId,
+    });
+  }
+  return Object.freeze({ source: source.kind });
+}
+
+function assertActor(actor: unknown, operation: string): CommerceActor {
+  assertThat(isRecord(actor), operation, 'actor', 'an actor');
+  const a = actor as Record<string, unknown>;
+  if (a.kind === 'PERSON') {
+    assertThat(isUuid(a.userId), operation, 'actor.userId', 'a lowercase uuid');
+    return a as unknown as CommerceActor;
+  }
+  if (a.kind === 'JOB') {
+    assertThat(
+      (COMMERCE_JOBS as readonly unknown[]).includes(a.job),
+      operation,
+      'actor.job',
+      'a section 16 job',
+    );
+    return a as unknown as CommerceActor;
+  }
+  throw new TypeError(`${operation}: actor.kind must be PERSON or JOB`);
+}
+
+/** A person, never a job (decision D-14: no automatic capture, refund or release). */
+export function requirePerson(actor: unknown, operation: string): string {
+  const a = assertActor(actor, operation);
+  if (a.kind === 'PERSON') return a.userId;
+  throw new AppError(COMMERCE_ACTOR_NOT_PERMITTED);
+}
+
+/** The payment's payer (OD-W6-18 option A), or `COMMERCE_ACTOR_NOT_PERMITTED`. */
+export function requirePayer(payment: Payment, actor: unknown, operation: string): string {
+  const a = assertActor(actor, operation);
+  if (a.kind === 'PERSON' && a.userId === payment.payerUserId) return a.userId;
+  throw new AppError(COMMERCE_ACTOR_NOT_PERMITTED);
+}
+
+/** Callers pass loaded aggregates; anything else is a programming error (the `TypeError` pattern). */
+export function assertPayment(value: unknown, operation: string): asserts value is Payment {
+  assertThat(isRecord(value), operation, 'payment', 'a loaded payment');
+  const p = value as Record<string, unknown>;
+  assertThat(isUuid(p.id), operation, 'payment.id', 'a uuid');
+  assertThat(Number.isSafeInteger(p.version), operation, 'payment.version', 'an integer');
+  assertThat(isPaymentState(p.state), operation, 'payment.state', 'a payment state');
+  assertThat(isUuid(p.payerUserId), operation, 'payment.payerUserId', 'a uuid');
+  assertThat(isUuid(p.workOrderId), operation, 'payment.workOrderId', 'a uuid');
+  assertThat(typeof p.currency === 'string', operation, 'payment.currency', 'a currency code');
+}
+
+export function assertPayout(value: unknown, operation: string): asserts value is Payout {
+  assertThat(isRecord(value), operation, 'payout', 'a loaded payout');
+  const p = value as Record<string, unknown>;
+  assertThat(isUuid(p.id), operation, 'payout.id', 'a uuid');
+  assertThat(Number.isSafeInteger(p.version), operation, 'payout.version', 'an integer');
+  assertThat(isPayoutState(p.state), operation, 'payout.state', 'a payout state');
+  assertThat(isUuid(p.paymentId), operation, 'payout.paymentId', 'a uuid');
+}
+
+/** Child rows handed in must belong to the payment and carry a `Money` amount of its currency. */
+export function assertOwnRows(
+  rows: unknown,
+  payment: Payment,
+  operation: string,
+  field: string,
+): void {
+  if (!Array.isArray(rows)) throw new TypeError(`${operation}: ${field} must be an array`);
+  // `Array.from` turns a hole into undefined, which then fails (the FIX-SUP-003 M1 lesson)
+  for (const r of Array.from(rows as unknown[])) {
+    if (
+      !isRecord(r) ||
+      !isUuid(r.id) ||
+      r.paymentId !== payment.id ||
+      !isMoney(r.amount) ||
+      r.amount.currency !== payment.currency
+    ) {
+      throw new TypeError(`${operation}: ${field} must be rows of this payment`);
+    }
+  }
+}
+
+export function assertInstant(
+  value: unknown,
+  operation: string,
+  field: string,
+): asserts value is Date {
+  assertThat(isDate(value), operation, field, 'a valid Date');
+}
+
+export function record(
+  machine: MachineDefinition<string, string>,
+  operation: string,
+  subject: { readonly id: string; readonly version: number },
+  from: string,
+  to: string,
+  fact?: EstablishedFact,
+): TransitionRecord {
+  return Object.freeze({
+    aggregate: machine.aggregate,
+    operation,
+    aggregateId: subject.id,
+    versionRead: subject.version,
+    from,
+    to,
+    ...(fact === undefined ? {} : { fact: factCause(fact) }),
+  });
+}

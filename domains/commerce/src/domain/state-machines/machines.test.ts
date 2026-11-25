@@ -1,0 +1,422 @@
+import { isAppError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import type { Payment, Payout } from '../aggregates/model.js';
+import {
+  PAYMENT_STATES,
+  PAYOUT_STATES,
+  type PaymentState,
+  type PayoutState,
+} from '../value-objects/vocabulary.js';
+import type { TransitionRecord } from './common.js';
+import {
+  JOB,
+  NOW,
+  PAYER,
+  PRICE_1,
+  PRICE_2,
+  REFUND_2,
+  RULE,
+  STAFF,
+  authorization,
+  capture,
+  confirmed,
+  declined,
+  dispute,
+  favourable,
+  payment,
+  payout,
+  refund,
+  usd,
+} from './fixtures.test-support.js';
+import {
+  completeRefund,
+  confirmAuthorization,
+  confirmAuthorizationAdjustment,
+  confirmCapture,
+  failAuthorization,
+  openDispute,
+  prepareAuthorizationAdjustment,
+  prepareRefund,
+  requestAuthorization,
+  requestCapture,
+  resolveDispute,
+} from './payment-operations.js';
+import {
+  confirmPayoutPaid,
+  confirmPayoutRelease,
+  failPayoutRelease,
+  markPayoutEligible,
+  placePayoutHold,
+  requestPayoutRelease,
+} from './payout-operations.js';
+import { amendmentEdges, edgesOf, specificationEdges } from './spec-states.test-support.js';
+import {
+  MACHINES,
+  type MachineDefinition,
+  type PAYMENT_CHILD_OPERATION_STATES,
+  PAYMENT_MACHINE,
+  PAYMENT_OPERATIONS,
+  PAYOUT_MACHINE,
+  PAYOUT_OPERATIONS,
+  type PaymentOperation,
+  type PayoutOperation,
+  isLegalMove,
+  targetOf,
+} from './transitions.js';
+
+/**
+ * The mechanical guards of FIX-COM-003 (plan section 6, AC-1). Derived from Commerce specification
+ * section 5, not from a list in this file:
+ *  - each table's (from, to) pairs EQUAL the arrows of section 5 as drawn: nothing added or missing;
+ *  - every (state, operation) pair is driven through the REAL operation, with context that satisfies
+ *    every other rule, so a refusal can only be the table's: it must succeed exactly where the table
+ *    has a row and refuse with `COMMERCE_INVALID_STATE_TRANSITION` everywhere else;
+ *  - every (from, to) state pair is asserted legal or refused.
+ */
+
+const PAYMENT_EDGES = specificationEdges('Payment');
+const PAYOUT_EDGES = specificationEdges('Payout');
+
+function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
+  try {
+    return { value: run() };
+  } catch (error) {
+    if (isAppError(error)) return { code: error.code };
+    throw error;
+  }
+}
+
+describe('the machines are exactly specification section 5 (decision D-3)', () => {
+  test('the Payment arrows are parsed as drawn: 8 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+    expect([...PAYMENT_EDGES].sort()).toEqual(
+      [
+        'CREATED>AUTHORIZATION_PENDING',
+        'AUTHORIZATION_PENDING>AUTHORIZED',
+        'AUTHORIZED>CAPTURE_PENDING',
+        'CAPTURE_PENDING>CAPTURED',
+        'AUTHORIZATION_PENDING>AUTH_FAILED',
+        'CAPTURED>PARTIALLY_REFUNDED',
+        'PARTIALLY_REFUNDED>REFUNDED',
+        'CAPTURED>DISPUTED',
+      ].sort(),
+    );
+    expect(PAYMENT_EDGES).not.toContain('REFUNDED>DISPUTED');
+    expect(PAYMENT_EDGES).not.toContain('CAPTURED>REFUNDED');
+  });
+
+  test('the Payout arrows are parsed as drawn: 6 edges, FAILED under RELEASE_PENDING', () => {
+    expect([...PAYOUT_EDGES].sort()).toEqual(
+      [
+        'NOT_ELIGIBLE>ELIGIBLE',
+        'ELIGIBLE>HOLD',
+        'HOLD>RELEASE_PENDING',
+        'RELEASE_PENDING>RELEASED',
+        'RELEASED>PAID',
+        'RELEASE_PENDING>FAILED',
+      ].sort(),
+    );
+  });
+
+  test('the parser reads each drawing rule (plants)', () => {
+    expect([...edgesOf('A_A -> B_B -> C_C\n       \\-> D_D')].sort()).toEqual(
+      ['A_A>B_B', 'B_B>C_C', 'B_B>D_D'].sort(),
+    );
+    expect([...edgesOf('A_A -> B_B -> C_C\n           -> D_D')].sort()).toEqual(
+      ['A_A>B_B', 'B_B>C_C', 'B_B>D_D'].sort(),
+    );
+    expect([...edgesOf('A_A -> B_B\n-> C_C')].sort()).toEqual(['A_A>B_B', 'B_B>C_C'].sort());
+    expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
+  });
+
+  test('the dated amendments add no arrow (FIX-COM-003 adds none, D-18)', () => {
+    expect(amendmentEdges()).toEqual([]);
+  });
+
+  test.each([
+    ['Payment', PAYMENT_MACHINE, PAYMENT_EDGES],
+    ['Payout', PAYOUT_MACHINE, PAYOUT_EDGES],
+  ] as const)(
+    '%s: the table moves along exactly the specification arrows, each once',
+    (_name, machine, edges) => {
+      const table = (machine as MachineDefinition<string, string>).transitions.map(
+        (t) => `${t.from}>${t.to}`,
+      );
+      expect(new Set(table).size).toBe(table.length);
+      expect([...table].sort()).toEqual([...edges].sort());
+      const states = new Set(edges.flatMap((e) => e.split('>')));
+      expect([...machine.states].sort()).toEqual([...states].sort());
+    },
+  );
+
+  test('every (from, to) state pair is legal exactly when it is an arrow', () => {
+    for (const from of PAYMENT_STATES) {
+      for (const to of PAYMENT_STATES) {
+        expect(isLegalMove(PAYMENT_MACHINE, from, to), `${from}>${to}`).toBe(
+          PAYMENT_EDGES.includes(`${from}>${to}`),
+        );
+      }
+    }
+    for (const from of PAYOUT_STATES) {
+      for (const to of PAYOUT_STATES) {
+        expect(isLegalMove(PAYOUT_MACHINE, from, to), `${from}>${to}`).toBe(
+          PAYOUT_EDGES.includes(`${from}>${to}`),
+        );
+      }
+    }
+  });
+});
+
+describe('every machine is well formed', () => {
+  test.each(MACHINES.map((m) => [m.aggregate, m] as [string, MachineDefinition<string, string>]))(
+    '%s: every state is initial or entered; the initial state is entered by none',
+    (_name, machine) => {
+      for (const state of machine.states) {
+        const entered = machine.transitions.some((t) => t.to === state);
+        expect(entered || state === machine.initial, state).toBe(true);
+      }
+      expect(machine.transitions.filter((t) => t.to === machine.initial)).toEqual([]);
+    },
+  );
+
+  test.each(MACHINES.map((m) => [m.aggregate, m] as [string, MachineDefinition<string, string>]))(
+    '%s: every state is exactly one of left-by-a-row and terminal',
+    (_name, machine) => {
+      for (const state of machine.states) {
+        const left = machine.transitions.some((t) => t.from === state);
+        expect(left !== machine.terminal.includes(state), state).toBe(true);
+      }
+    },
+  );
+
+  test.each(MACHINES.map((m) => [m.aggregate, m] as [string, MachineDefinition<string, string>]))(
+    '%s: no row repeats a (state, operation) pair, none loops, every state is known',
+    (_name, machine) => {
+      const pairs = machine.transitions.map((t) => `${t.from}|${t.operation}`);
+      expect(new Set(pairs).size).toBe(pairs.length);
+      for (const t of machine.transitions) {
+        expect(machine.states).toContain(t.from);
+        expect(machine.states).toContain(t.to);
+        expect(t.from).not.toBe(t.to);
+      }
+    },
+  );
+
+  test('the machines hold the FIX-COM-001 vocabularies; initial and terminal sets are as planned', () => {
+    expect(PAYMENT_MACHINE.states).toBe(PAYMENT_STATES);
+    expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
+    expect(PAYMENT_MACHINE.initial).toBe('CREATED');
+    expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
+    expect([...PAYMENT_MACHINE.terminal]).toEqual(['AUTH_FAILED', 'REFUNDED', 'DISPUTED']);
+    expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID', 'FAILED']);
+  });
+
+  test('every operation names at least one row', () => {
+    for (const op of PAYMENT_OPERATIONS) {
+      expect(
+        PAYMENT_MACHINE.transitions.some((t) => t.operation === op),
+        op,
+      ).toBe(true);
+    }
+    for (const op of PAYOUT_OPERATIONS) {
+      expect(
+        PAYOUT_MACHINE.transitions.some((t) => t.operation === op),
+        op,
+      ).toBe(true);
+    }
+  });
+});
+
+/** Each payment operation with context that satisfies every rule but the table. */
+const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
+  requestAuthorization: (p) => requestAuthorization(p, { actor: PAYER, approvedPrice: PRICE_1 }),
+  confirmAuthorization: (p) =>
+    confirmAuthorization(p, { approvedPrice: PRICE_1, fact: confirmed() }),
+  failAuthorization: (p) => failAuthorization(p, { fact: declined() }),
+  requestCapture: (p) =>
+    requestCapture(p, {
+      actor: STAFF,
+      authorizations: [authorization(1)],
+      currentApprovedPrice: PRICE_1,
+      amount: PRICE_1.amount,
+    }),
+  confirmCapture: (p) =>
+    confirmCapture(p, { authorizations: [authorization(1)], captures: [], fact: confirmed() }),
+  completeRefund: (p) =>
+    p.state === 'PARTIALLY_REFUNDED'
+      ? // the refund that brings the completed total to the captured amount
+        completeRefund(p, {
+          captures: [capture()],
+          refunds: [refund(usd(6_000n), 'COMPLETED', REFUND_2), refund(usd(4_000n))],
+          refundId: refund(usd(4_000n)).id,
+          fact: confirmed(),
+        })
+      : completeRefund(p, {
+          captures: [capture()],
+          refunds: [refund(usd(4_000n))],
+          refundId: refund(usd(4_000n)).id,
+          fact: confirmed(),
+        }),
+  openDispute: (p) =>
+    openDispute(p, {
+      captures: [capture()],
+      amount: usd(5_000n),
+      providerReference: 'dp_TEST_1',
+      fact: confirmed(),
+    }),
+};
+
+const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
+  markPayoutEligible: (p) => markPayoutEligible(p, { facts: favourable(), rule: RULE, now: NOW }),
+  placePayoutHold: (p) => placePayoutHold(p),
+  requestPayoutRelease: (p) =>
+    requestPayoutRelease(p, { actor: STAFF, facts: favourable(), rule: RULE, now: NOW }),
+  confirmPayoutRelease: (p) => confirmPayoutRelease(p, { fact: confirmed() }),
+  failPayoutRelease: (p) => failPayoutRelease(p, { fact: declined() }),
+  confirmPayoutPaid: (p) => confirmPayoutPaid(p, { fact: confirmed() }),
+};
+
+function expectMove(
+  result: unknown,
+  machine: MachineDefinition<string, string>,
+  from: string,
+  operation: string,
+  to: string,
+): void {
+  const r = result as {
+    readonly change: { readonly state: string; readonly version: number };
+    readonly transitions: readonly TransitionRecord[];
+  };
+  expect(r.change.state).toBe(to);
+  expect(r.transitions).toHaveLength(1);
+  expect(r.transitions[0]).toMatchObject({ aggregate: machine.aggregate, operation, from, to });
+}
+
+describe('every (state, operation) pair through the real operation (AC-1)', () => {
+  test.each(PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const)))(
+    'Payment %s x %s',
+    (state: PaymentState, operation: PaymentOperation) => {
+      const to = targetOf(PAYMENT_MACHINE, state, operation);
+      const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
+      if (to === undefined) {
+        expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
+      } else {
+        expect('value' in result, JSON.stringify(result)).toBe(true);
+        if ('value' in result) expectMove(result.value, PAYMENT_MACHINE, state, operation, to);
+      }
+    },
+  );
+
+  test.each(PAYOUT_STATES.flatMap((s) => PAYOUT_OPERATIONS.map((o) => [s, o] as const)))(
+    'Payout %s x %s',
+    (state: PayoutState, operation: PayoutOperation) => {
+      const to = targetOf(PAYOUT_MACHINE, state, operation);
+      const result = outcome(() => PAYOUT_RUNS[operation](payout(state)));
+      if (to === undefined) {
+        expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
+      } else {
+        expect('value' in result, JSON.stringify(result)).toBe(true);
+        if ('value' in result) expectMove(result.value, PAYOUT_MACHINE, state, operation, to);
+      }
+    },
+  );
+
+  test('the refusal names the machine, the state and the operation, and nothing else', () => {
+    try {
+      PAYMENT_RUNS.confirmCapture(payment('AUTHORIZED'));
+      expect.unreachable();
+    } catch (error) {
+      expect(isAppError(error) && error.details).toEqual({
+        aggregate: 'Payment',
+        from: 'AUTHORIZED',
+        operation: 'confirmCapture',
+      });
+    }
+  });
+});
+
+/**
+ * Plan section 3, written out here rather than read from `PAYMENT_CHILD_OPERATION_STATES`, so the
+ * test does not compare the table with itself (the FIX-SVC-003 review m7 lesson).
+ */
+const PLANNED_CHILD_STATES = {
+  prepareAuthorizationAdjustment: ['AUTHORIZED'],
+  confirmAuthorizationAdjustment: ['AUTHORIZED'],
+  prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  resolveDispute: ['DISPUTED'],
+} as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
+
+describe('operations that move no state run only in their states', () => {
+  const RUNS: Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, (p: Payment) => unknown> = {
+    prepareAuthorizationAdjustment: (p) =>
+      prepareAuthorizationAdjustment(p, {
+        actor: PAYER,
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+      }),
+    confirmAuthorizationAdjustment: (p) =>
+      confirmAuthorizationAdjustment(p, {
+        authorizations: [authorization(1)],
+        approvedPrice: PRICE_2,
+        fact: confirmed(),
+      }),
+    prepareRefund: (p) =>
+      prepareRefund(p, {
+        actor: STAFF,
+        captures: [capture()],
+        refunds: [],
+        amount: usd(1_000n),
+        requestedAt: NOW,
+      }),
+    resolveDispute: (p) =>
+      resolveDispute(p, { disputes: [dispute()], disputeId: dispute().id, fact: confirmed() }),
+  };
+
+  test.each(Object.keys(RUNS).flatMap((o) => PAYMENT_STATES.map((s) => [o, s] as const)))(
+    '%s in %s',
+    (operation, state) => {
+      const allowed: readonly string[] = PLANNED_CHILD_STATES[operation as keyof typeof RUNS];
+      const result = outcome(() => RUNS[operation as keyof typeof RUNS](payment(state)));
+      if (allowed.includes(state)) {
+        expect('value' in result, JSON.stringify(result)).toBe(true);
+        if ('value' in result) {
+          const value = result.value as {
+            readonly change?: unknown;
+            readonly transitions?: unknown;
+          };
+          expect(value.change ?? null).toBeNull();
+          expect(value.transitions ?? []).toEqual([]);
+        }
+      } else {
+        expect(result).toEqual({ code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE' });
+      }
+    },
+  );
+
+  test('a refund completion that does not finish the refunds moves nothing from PARTIALLY_REFUNDED', () => {
+    const result = completeRefund(payment('PARTIALLY_REFUNDED'), {
+      captures: [capture()],
+      refunds: [refund(usd(2_000n), 'COMPLETED', REFUND_2), refund(usd(3_000n))],
+      refundId: refund(usd(3_000n)).id,
+      fact: confirmed(),
+    });
+    expect(result.change).toBeNull();
+    expect(result.transitions).toEqual([]);
+    expect(result.completion.refundId).toBe(refund(usd(3_000n)).id);
+  });
+
+  test('a job is never the actor of a person-only operation, in any state', () => {
+    for (const state of PAYMENT_STATES) {
+      expect(
+        outcome(() =>
+          requestCapture(payment(state), {
+            actor: JOB,
+            authorizations: [authorization(1)],
+            currentApprovedPrice: PRICE_1,
+            amount: PRICE_1.amount,
+          }),
+        ),
+      ).toEqual({ code: 'COMMERCE_ACTOR_NOT_PERMITTED' });
+    }
+  });
+});

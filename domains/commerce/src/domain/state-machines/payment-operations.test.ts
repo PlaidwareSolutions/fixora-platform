@@ -1,0 +1,499 @@
+import { money } from '@fixora/money';
+import { isAppError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import {
+  AUTH_1,
+  AUTH_2,
+  JOB,
+  NOW,
+  OTHER_PAYMENT_ID,
+  PAYER,
+  PAYER_ID,
+  PRICE_1,
+  PRICE_2,
+  REFUND_1,
+  REFUND_2,
+  STAFF,
+  T1,
+  V3,
+  WORK_ORDER_ID,
+  authorization,
+  capture,
+  confirmed,
+  dispute,
+  payment,
+  refund,
+  usd,
+} from './fixtures.test-support.js';
+import {
+  completeRefund,
+  confirmAuthorization,
+  confirmAuthorizationAdjustment,
+  confirmCapture,
+  latestHold,
+  openDispute,
+  prepareAuthorizationAdjustment,
+  preparePayment,
+  prepareRefund,
+  requestAuthorization,
+  requestCapture,
+  resolveDispute,
+} from './payment-operations.js';
+
+/** The payment rules of FIX-COM-003 decisions D-6 to D-10, D-13 and D-14, one block each. */
+
+function refusal(run: () => unknown): { readonly code: string; readonly details?: unknown } {
+  try {
+    run();
+  } catch (error) {
+    if (isAppError(error))
+      return error.details === undefined
+        ? { code: error.code }
+        : { code: error.code, details: error.details };
+    if (error instanceof TypeError) return { code: 'TypeError' };
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+const newPayment = {
+  workOrderId: WORK_ORDER_ID,
+  payerUserId: PAYER_ID,
+  payeeOrganizationId: payment('CREATED').payeeOrganizationId,
+  provider: 'test-provider',
+  currency: 'USD',
+};
+
+describe('D-13: one live payment per work order', () => {
+  test('a first payment, or one after declined authorizations only, may be created', () => {
+    expect(preparePayment(newPayment, [])).toBe(newPayment);
+    expect(
+      preparePayment(newPayment, [
+        payment('AUTH_FAILED'),
+        payment('AUTH_FAILED', { id: OTHER_PAYMENT_ID }),
+      ]),
+    ).toBe(newPayment);
+  });
+
+  test('any payment that did not fail authorization keeps the work order, terminal or not', () => {
+    for (const state of ['CREATED', 'AUTHORIZED', 'CAPTURED', 'REFUNDED', 'DISPUTED'] as const) {
+      expect(
+        refusal(() => preparePayment(newPayment, [payment(state)])),
+        state,
+      ).toEqual({
+        code: 'COMMERCE_LIVE_PAYMENT_EXISTS',
+      });
+    }
+  });
+
+  test('a payment of another work order is the caller error', () => {
+    expect(
+      refusal(() =>
+        preparePayment(newPayment, [payment('AUTH_FAILED', { workOrderId: OTHER_PAYMENT_ID })]),
+      ),
+    ).toEqual({ code: 'TypeError' });
+  });
+});
+
+describe('D-6: the payer asks for the hold of the approved price', () => {
+  test('the hold is the approved price of the scope version', () => {
+    const result = requestAuthorization(payment('CREATED'), {
+      actor: PAYER,
+      approvedPrice: PRICE_1,
+    });
+    expect(result.hold).toEqual(PRICE_1);
+    expect(result.change).toEqual({
+      id: payment('CREATED').id,
+      version: 4,
+      state: 'AUTHORIZATION_PENDING',
+    });
+  });
+
+  test('only the payer: another person or a job is refused, in every state (the actor first)', () => {
+    for (const actor of [STAFF, JOB]) {
+      for (const state of ['CREATED', 'CAPTURED'] as const) {
+        expect(
+          refusal(() => requestAuthorization(payment(state), { actor, approvedPrice: PRICE_1 })),
+        ).toEqual({
+          code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+        });
+      }
+    }
+  });
+
+  test('a zero price or another currency is refused; a non-Money is the caller error', () => {
+    expect(
+      refusal(() =>
+        requestAuthorization(payment('CREATED'), {
+          actor: PAYER,
+          approvedPrice: { ...PRICE_1, amount: usd(0n) },
+        }),
+      ),
+    ).toEqual({ code: 'COMMERCE_AMOUNT_NOT_ALLOWED', details: { rule: 'NOT_POSITIVE' } });
+    expect(
+      refusal(() =>
+        requestAuthorization(payment('CREATED', { currency: 'EUR' as never }), {
+          actor: PAYER,
+          approvedPrice: PRICE_1,
+        }),
+      ),
+    ).toEqual({ code: 'COMMERCE_AMOUNT_NOT_ALLOWED', details: { rule: 'CURRENCY_MISMATCH' } });
+    expect(
+      refusal(() =>
+        requestAuthorization(payment('CREATED'), {
+          actor: PAYER,
+          approvedPrice: {
+            scopeVersionId: PRICE_1.scopeVersionId,
+            amount: { amountMinor: 1n, currency: 'USD' },
+          } as never,
+        }),
+      ),
+    ).toEqual({ code: 'TypeError' });
+  });
+
+  test('the confirmed hold is the first authorization row, from the fact', () => {
+    const result = confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+      approvedPrice: PRICE_1,
+      fact: confirmed({ providerReference: 'au_TEST_1' }),
+    });
+    expect(result.authorization).toEqual({
+      scopeVersionId: PRICE_1.scopeVersionId,
+      amount: PRICE_1.amount,
+      providerReference: 'au_TEST_1',
+      authorizedAt: T1,
+    });
+  });
+});
+
+describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
+  const adjust = (approvedPrice: typeof PRICE_1, authorizations = [authorization(1)]) => ({
+    actor: PAYER,
+    authorizations,
+    approvedPrice,
+  });
+
+  test('a newer scope version at a higher price is the raised hold; the payment does not move', () => {
+    expect(prepareAuthorizationAdjustment(payment('AUTHORIZED'), adjust(PRICE_2)).hold).toEqual(
+      PRICE_2,
+    );
+    const confirmedRaise = confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+      authorizations: [authorization(1)],
+      approvedPrice: PRICE_2,
+      fact: confirmed(),
+    });
+    expect(confirmedRaise.change).toBeNull();
+    expect(confirmedRaise.transitions).toEqual([]);
+    expect(confirmedRaise.authorization).toMatchObject({
+      scopeVersionId: PRICE_2.scopeVersionId,
+      amount: PRICE_2.amount,
+    });
+  });
+
+  test('an equal or lower price is refused (OD-COM-003-02)', () => {
+    for (const minor of [10_000n, 9_999n, 1n]) {
+      expect(
+        refusal(() =>
+          prepareAuthorizationAdjustment(
+            payment('AUTHORIZED'),
+            adjust({ scopeVersionId: V3, amount: usd(minor) }),
+          ),
+        ),
+      ).toEqual({ code: 'COMMERCE_AMOUNT_NOT_ALLOWED', details: { rule: 'HOLD_NOT_RAISED' } });
+    }
+  });
+
+  test('a scope version already held is refused; the comparison is with the latest hold', () => {
+    expect(
+      refusal(() =>
+        prepareAuthorizationAdjustment(
+          payment('AUTHORIZED'),
+          adjust({ ...PRICE_1, amount: usd(20_000n) }),
+        ),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'SCOPE_VERSION_ALREADY_HELD' },
+    });
+    const two = [authorization(1), authorization(2, PRICE_2)];
+    expect(
+      refusal(() =>
+        prepareAuthorizationAdjustment(
+          payment('AUTHORIZED'),
+          adjust({ scopeVersionId: V3, amount: usd(11_000n) }, two),
+        ),
+      ),
+    ).toEqual({ code: 'COMMERCE_AMOUNT_NOT_ALLOWED', details: { rule: 'HOLD_NOT_RAISED' } });
+    expect(latestHold([authorization(2, PRICE_2), authorization(1)])?.id).toBe(AUTH_2);
+  });
+
+  test('only the payer raises the hold', () => {
+    expect(
+      refusal(() =>
+        prepareAuthorizationAdjustment(payment('AUTHORIZED'), { ...adjust(PRICE_2), actor: STAFF }),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+    });
+  });
+
+  test('rows of another payment are the caller error', () => {
+    expect(
+      refusal(() =>
+        prepareAuthorizationAdjustment(
+          payment('AUTHORIZED'),
+          adjust(PRICE_2, [{ ...authorization(1), paymentId: OTHER_PAYMENT_ID }]),
+        ),
+      ),
+    ).toEqual({ code: 'TypeError' });
+  });
+});
+
+describe('D-8: a person charges exactly the current held approved price (OD-W6-03 option D)', () => {
+  const charge = (overrides: Record<string, unknown> = {}) => ({
+    actor: STAFF,
+    authorizations: [authorization(1)],
+    currentApprovedPrice: PRICE_1,
+    amount: PRICE_1.amount,
+    ...overrides,
+  });
+
+  test('the capture names the latest hold, its scope version and price', () => {
+    expect(requestCapture(payment('AUTHORIZED'), charge()).capture).toEqual({
+      paymentAuthorizationId: AUTH_1,
+      scopeVersionId: PRICE_1.scopeVersionId,
+      amount: PRICE_1.amount,
+    });
+  });
+
+  test('a job never charges: no automatic capture', () => {
+    expect(refusal(() => requestCapture(payment('AUTHORIZED'), charge({ actor: JOB })))).toEqual({
+      code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+    });
+  });
+
+  test('a newer approved scope not yet held (a raise pending or declined) refuses the capture', () => {
+    expect(
+      refusal(() =>
+        requestCapture(
+          payment('AUTHORIZED'),
+          charge({ currentApprovedPrice: PRICE_2, amount: PRICE_2.amount }),
+        ),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'HOLD_NOT_CURRENT' },
+    });
+  });
+
+  test('after a confirmed raise the capture takes the raised hold, and the confirmation captures it', () => {
+    const two = [authorization(1), authorization(2, PRICE_2)];
+    const request = requestCapture(
+      payment('AUTHORIZED'),
+      charge({ authorizations: two, currentApprovedPrice: PRICE_2, amount: PRICE_2.amount }),
+    );
+    expect(request.capture.paymentAuthorizationId).toBe(AUTH_2);
+    const done = confirmCapture(payment('CAPTURE_PENDING'), {
+      authorizations: two,
+      captures: [],
+      fact: confirmed(),
+    });
+    expect(done.capture.amount).toEqual(PRICE_2.amount);
+    expect(done.hold).toEqual({
+      paymentAuthorizationId: AUTH_2,
+      scopeVersionId: PRICE_2.scopeVersionId,
+      amount: PRICE_2.amount,
+    });
+  });
+
+  test('an approved price that differs from the latest hold for the same scope version refuses', () => {
+    expect(
+      refusal(() =>
+        requestCapture(
+          payment('AUTHORIZED'),
+          charge({
+            currentApprovedPrice: { ...PRICE_1, amount: usd(10_500n) },
+            amount: usd(10_500n),
+          }),
+        ),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'HOLD_NOT_CURRENT' },
+    });
+  });
+});
+
+describe('D-9: refunds by a person, never above the capture, never a full refund from CAPTURED', () => {
+  const ask = (
+    state: 'CAPTURED' | 'PARTIALLY_REFUNDED',
+    minor: bigint,
+    refunds: ReturnType<typeof refund>[] = [],
+    actor: unknown = STAFF,
+  ) =>
+    prepareRefund(payment(state), {
+      actor,
+      captures: [capture()],
+      refunds,
+      amount: usd(minor),
+      requestedAt: NOW,
+    });
+
+  test('a partial refund request is the refund to record', () => {
+    expect(ask('CAPTURED', 4_000n).refund).toEqual({ amount: usd(4_000n), requestedAt: NOW });
+  });
+
+  test('a job never refunds (nothing automatic, OD-W6-06 placeholder)', () => {
+    expect(refusal(() => ask('CAPTURED', 4_000n, [], JOB))).toEqual({
+      code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+    });
+  });
+
+  test('a single refund of the whole capture from CAPTURED is refused (no CAPTURED -> REFUNDED arrow, OD-COM-003-01)', () => {
+    expect(refusal(() => ask('CAPTURED', 10_000n))).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'FULL_REFUND_FROM_CAPTURED' },
+    });
+  });
+
+  test('the rest of a partially refunded capture may be refunded and completes the refunds', () => {
+    expect(
+      ask('PARTIALLY_REFUNDED', 6_000n, [refund(usd(4_000n), 'COMPLETED')]).refund.amount,
+    ).toEqual(usd(6_000n));
+    const done = completeRefund(payment('PARTIALLY_REFUNDED'), {
+      captures: [capture()],
+      refunds: [refund(usd(4_000n), 'COMPLETED', REFUND_2), refund(usd(6_000n))],
+      refundId: REFUND_1,
+      fact: confirmed({ providerReference: 're_TEST_1' }),
+    });
+    expect(done.change?.state).toBe('REFUNDED');
+    expect(done.completion).toEqual({
+      refundId: REFUND_1,
+      completedAt: T1,
+      providerReference: 're_TEST_1',
+    });
+  });
+
+  test('two partial requests from CAPTURED that together refund everything finish through PARTIALLY_REFUNDED', () => {
+    expect(
+      ask('CAPTURED', 5_000n, [refund(usd(5_000n), 'REQUESTED', REFUND_2)]).refund.amount,
+    ).toEqual(usd(5_000n));
+    const first = completeRefund(payment('CAPTURED'), {
+      captures: [capture()],
+      refunds: [refund(usd(5_000n), 'REQUESTED', REFUND_2), refund(usd(5_000n))],
+      refundId: REFUND_2,
+      fact: confirmed(),
+    });
+    expect(first.change?.state).toBe('PARTIALLY_REFUNDED');
+  });
+
+  test('a completion of an unknown or already completed refund is refused', () => {
+    const run = (refunds: ReturnType<typeof refund>[], refundId: string) =>
+      refusal(() =>
+        completeRefund(payment('CAPTURED'), {
+          captures: [capture()],
+          refunds,
+          refundId,
+          fact: confirmed(),
+        }),
+      );
+    expect(run([], REFUND_1)).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'REFUND_UNKNOWN' },
+    });
+    expect(run([refund(usd(1_000n), 'COMPLETED')], REFUND_1)).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'REFUND_NOT_REQUESTED' },
+    });
+  });
+
+  test('a refund request needs a capture', () => {
+    expect(
+      refusal(() =>
+        prepareRefund(payment('CAPTURED'), {
+          actor: STAFF,
+          captures: [],
+          refunds: [],
+          amount: usd(1n),
+          requestedAt: NOW,
+        }),
+      ),
+    ).toEqual({ code: 'COMMERCE_PRECONDITION_NOT_MET', details: { precondition: 'NO_CAPTURE' } });
+  });
+});
+
+describe('D-10: disputes from the provider, only on a captured payment', () => {
+  test('a dispute above the captured amount is refused', () => {
+    expect(
+      refusal(() =>
+        openDispute(payment('CAPTURED'), {
+          captures: [capture()],
+          amount: usd(10_001n),
+          providerReference: 'dp_TEST_1',
+          fact: confirmed(),
+        }),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_AMOUNT_NOT_ALLOWED',
+      details: { rule: 'DISPUTE_EXCEEDS_CAPTURED' },
+    });
+  });
+
+  test('a dispute on a partially refunded payment has no arrow', () => {
+    expect(
+      refusal(() =>
+        openDispute(payment('PARTIALLY_REFUNDED'), {
+          captures: [capture()],
+          amount: usd(1_000n),
+          providerReference: 'dp_TEST_1',
+          fact: confirmed(),
+        }),
+      ).code,
+    ).toBe('COMMERCE_INVALID_STATE_TRANSITION');
+  });
+
+  test('the resolution of an open dispute leaves the payment DISPUTED; a resolved one is refused', () => {
+    const done = resolveDispute(payment('DISPUTED'), {
+      disputes: [dispute()],
+      disputeId: dispute().id,
+      fact: confirmed(),
+    });
+    expect(done.change).toBeNull();
+    expect(done.resolution).toEqual({ disputeId: dispute().id, resolvedAt: T1 });
+    expect(
+      refusal(() =>
+        resolveDispute(payment('DISPUTED'), {
+          disputes: [dispute('RESOLVED')],
+          disputeId: dispute().id,
+          fact: confirmed(),
+        }),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'DISPUTE_NOT_OPEN' },
+    });
+    expect(
+      refusal(() =>
+        resolveDispute(payment('DISPUTED'), {
+          disputes: [],
+          disputeId: dispute().id,
+          fact: confirmed(),
+        }),
+      ),
+    ).toEqual({
+      code: 'COMMERCE_PRECONDITION_NOT_MET',
+      details: { precondition: 'DISPUTE_UNKNOWN' },
+    });
+  });
+});
+
+describe('every amount goes through @fixora/money (ADR-0018)', () => {
+  test('the maximum representable amount is held exactly', () => {
+    const max = money(9_007_199_254_740_991n, 'USD');
+    const result = requestAuthorization(payment('CREATED'), {
+      actor: PAYER,
+      approvedPrice: { scopeVersionId: PRICE_1.scopeVersionId, amount: max },
+    });
+    expect(result.hold.amount.amountMinor).toBe(9_007_199_254_740_991n);
+  });
+});

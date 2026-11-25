@@ -13,9 +13,21 @@ twelve Wave 6 entities of specification section 3, the processing-fee record of 
 round-18 rule and the idempotency-key table; the repositories
 inside this package are the only code that writes them. `Subscription`, `Membership` and
 `Entitlement` are not created (W6-C7). There is no command, query, route, policy, event, consumer,
-job or provider call yet: the state machines and invariants are FIX-COM-003, the commands and
-queries FIX-COM-002, the provider port FIX-COM-006, the events FIX-COM-004. Wave 6 moves test money
-only (OD-W6-09).
+job or provider call yet: the commands and queries are FIX-COM-002, the provider port FIX-COM-006,
+the events FIX-COM-004. Wave 6 moves test money only (OD-W6-09).
+
+**FIX-COM-003: the state machines and invariants** (implementation record
+`docs/implementation/FIX-COM-003-plan.md`). `src/domain/state-machines/` holds the `Payment` and
+`Payout` transition tables, exactly the arrows of specification section 5 (8 and 6), and the pure
+operations FIX-COM-002 calls: each returns the change to save under the version it read, one
+transition record per move and the child record to write, or throws a stable refusal
+(`COMMERCE_RULE_ERRORS`) having written nothing. Every move into a provider-backed state (`AUTHORIZED`,
+`AUTH_FAILED`, `CAPTURED`, `PARTIALLY_REFUNDED`, `REFUNDED`, `DISPUTED`, `RELEASED`, `FAILED`, `PAID`)
+needs a confirmed or declined provider fact; an unknown outcome moves nothing. The payer asks for the
+hold and its rise; a person, never a job, charges, refunds and releases (OD-W6-03, OD-W6-06 and
+OD-W6-07 placeholders). A payout is eligible only when every input of invariant 5 is known and
+favourable under a release rule version, and none exists yet, so nothing is eligible (OD-W6-07). No
+rule reads a work-order state (invariant 4). No migration.
 
 Every amount is the `Money` value of `@fixora/money` (ADR-0018): a `bigint` count of minor units
 with a currency code, read from the database as text (M-8). The payee is the contractor company
@@ -71,8 +83,11 @@ is activated by FIX-COM-004.
 
 - `pnpm test`: unit tests (vocabularies against specification sections 5 and 9, input checks, log
   context, errors, the public contract, the boundary scan, the transaction check of every
-  repository method, the retention registration of every table).
+  repository method, the retention registration of every table; and the FIX-COM-003 rules: the
+  tables against the parsed section 5 and the plan, every (state, operation) pair through the real
+  operation, invariants 1 to 6, payout eligibility, the source scans).
 - `pnpm test:integration` with `DATABASE_URL` naming the dedicated test database: the schema suite
   (exact columns, the ADR-0018 amount and currency rules, no card, bank or tax column, vocabularies
-  equal their CHECKs, no cross-schema key, comments, no-delete triggers) and the payment, payout and
-  record repository suites, each guard broken once. Fails closed without the variable.
+  equal their CHECKs, no cross-schema key, comments, no-delete triggers), the payment, payout and
+  record repository suites, each guard broken once, and the FIX-COM-003 rules composed with the
+  repositories (both machines end to end, a racing capture confirmation). Fails closed without the variable.
