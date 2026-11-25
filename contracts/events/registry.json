@@ -1027,7 +1027,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_order_created.v1.schema.json",
+      "examples": "service-execution/work_order_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_ORDER_ACCEPTED",
@@ -1035,7 +1039,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_order_accepted.v1.schema.json",
+      "examples": "service-execution/work_order_accepted.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "TECHNICIAN_FINDING_RECORDED",
@@ -1043,7 +1051,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/technician_finding_recorded.v1.schema.json",
+      "examples": "service-execution/technician_finding_recorded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SCOPE_CONFIRMED",
@@ -1051,7 +1063,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/scope_confirmed.v1.schema.json",
+      "examples": "service-execution/scope_confirmed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SCOPE_CHANGE_REQUESTED",
@@ -1059,7 +1075,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/scope_change_requested.v1.schema.json",
+      "examples": "service-execution/scope_change_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SCOPE_CHANGE_APPROVED",
@@ -1067,7 +1087,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/scope_change_approved.v1.schema.json",
+      "examples": "service-execution/scope_change_approved.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SCOPE_CHANGE_REJECTED",
@@ -1075,7 +1099,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/scope_change_rejected.v1.schema.json",
+      "examples": "service-execution/scope_change_rejected.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_STARTED",
@@ -1083,7 +1111,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_started.v1.schema.json",
+      "examples": "service-execution/work_started.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_TASK_COMPLETED",
@@ -1091,7 +1123,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_task_completed.v1.schema.json",
+      "examples": "service-execution/work_task_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PART_INSTALLED",
@@ -1099,7 +1135,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/part_installed.v1.schema.json",
+      "examples": "service-execution/part_installed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "COMPLETION_EVIDENCE_ATTACHED",
@@ -1107,7 +1147,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/completion_evidence_attached.v1.schema.json",
+      "examples": "service-execution/completion_evidence_attached.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_COMPLETED",
@@ -1115,7 +1159,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_completed.v1.schema.json",
+      "examples": "service-execution/work_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CUSTOMER_SIGNED_OFF",
@@ -1123,7 +1171,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/customer_signed_off.v1.schema.json",
+      "examples": "service-execution/customer_signed_off.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "SERVICE_OUTCOME_RECORDED",
@@ -1131,7 +1183,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/service_outcome_recorded.v1.schema.json",
+      "examples": "service-execution/service_outcome_recorded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WORK_ORDER_CLOSED",
@@ -1139,7 +1195,11 @@
       "owner": "service-execution",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "service-execution/work_order_closed.v1.schema.json",
+      "examples": "service-execution/work_order_closed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYMENT_CREATED",

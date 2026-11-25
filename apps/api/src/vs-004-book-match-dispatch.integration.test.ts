@@ -10,7 +10,7 @@ import {
 } from '@fixora/domain-trust-risk';
 import { SecretValue } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
-import { loadEventContracts, findRepositoryRoot } from '@fixora/platform-events';
+import { loadEventContracts, findRepositoryRoot, systemActorId } from '@fixora/platform-events';
 import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { createQueueConnection } from '@fixora/platform-queues';
@@ -1802,6 +1802,14 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       )
     )[0]?.id;
     if (oldAssignment === undefined) throw new Error('no live assignment');
+    // FIX-SVC-004 D-7: the real worker's TECHNICIAN_ASSIGNED consumer creates the work order of the
+    // assignment; the audited staff route then returns that same one work order unchanged
+    await until(
+      "the worker's TECHNICIAN_ASSIGNED consumer to create the work order",
+      async () =>
+        (await sql('SELECT id FROM service.work_orders WHERE assignment_id = $1', [oldAssignment]))
+          .length === 1,
+    );
     const oldWorkOrder = await act(
       'ops creates the work order of the current assignment',
       ops(),
@@ -1810,7 +1818,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       '/manage/work-orders',
       { assignment_id: oldAssignment },
     );
-    expect(oldWorkOrder.status).toBe(201);
+    expect(oldWorkOrder.status).toBe(200);
     const oldWorkOrderId = (oldWorkOrder.data.work_order as { id: string }).id;
     const takenOver = await act(
       'ops takes over the flagged request',
@@ -1886,6 +1894,14 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     expect(ends.at(-1)).toEqual({ technician_id: next, end_reason: null });
     // rule N: the work order of the new assignment supersedes the old one, which the takeover ended;
     // no end reason was written by hand anywhere on this path
+    const newAssignment = (assigned.data.assignment as { id: string }).id;
+    // FIX-SVC-004 D-7: the consumer creates it and supersedes the old one (rule N)
+    await until(
+      "the worker's TECHNICIAN_ASSIGNED consumer to create the new work order",
+      async () =>
+        (await sql('SELECT id FROM service.work_orders WHERE assignment_id = $1', [newAssignment]))
+          .length === 1,
+    );
     const newWorkOrder = await act(
       'ops creates the work order of the new assignment',
       ops(),
@@ -1894,7 +1910,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       '/manage/work-orders',
       { assignment_id: (assigned.data.assignment as { id: string }).id },
     );
-    expect(newWorkOrder.status).toBe(201);
+    expect(newWorkOrder.status).toBe(200);
     const old = await act(
       'ops reads the superseded work order',
       ops(),
@@ -1938,11 +1954,23 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     const seen = new Set<string>();
     for (const hop of hops) {
       expect(hop.correlation_id).not.toBeNull();
-      const events = await sql<{ event_type: string; actor_type: string; actor_id: string | null }>(
+      let events = await sql<{ event_type: string; actor_type: string; actor_id: string | null }>(
         'SELECT event_type, actor_type, actor_id FROM platform.outbox_events WHERE correlation_id = $1 ORDER BY recorded_at, id',
         [hop.correlation_id],
       );
       const expected = EVENTS_OF_STEP[hop.step] ?? [];
+      // FIX-SVC-004 D-7: the worker's TECHNICIAN_ASSIGNED consumer continues the accept's correlation
+      // and may already have created the work order: that event is the consumer's, under its own
+      // registered actor, and follows only the hop that assigned
+      const caused = events.filter((e) => e.actor_type === 'system');
+      for (const e of caused) {
+        expect([hop.step, e.event_type, e.actor_id]).toEqual([
+          'technician accepts',
+          'fixora.service_execution.work_order_created',
+          systemActorId('service-execution.technician-assigned'),
+        ]);
+      }
+      events = events.filter((e) => e.actor_type !== 'system');
       // one transaction writes its events at one instant, so their order among themselves is not defined
       expect([hop.step, events.map((e) => e.event_type.replace(MARK, '')).sort()]).toEqual([
         hop.step,

@@ -284,8 +284,19 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment.eligibility-block-created',
         'fulfillment.technician-availability-changed',
         'fulfillment.diagnostic-result-ready',
+        // FIX-SVC-004 D-10: the assignment ends at completion
+        'fulfillment.work-completed',
+        // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
+        'service-execution.technician-assigned',
+        'service-execution.technician-arrived',
       ]) as string[],
     });
+    // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => name.startsWith('service')),
+    ).toEqual([]);
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
       {
         jobs: expect.arrayContaining([
@@ -318,11 +329,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply-aggregate-operation', // FIX-SUP-004 D-12
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
+        'service-aggregate-operation', // FIX-SVC-004 D-12
       ],
       deferred_classes: [
         'webhook-receipt-marker',
         'diagnosis-raw-media',
-        // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class until FIX-SVC-004)
+        // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)
         'service-work-order',
         'service-technician-finding',
         'service-scope-version',
@@ -336,7 +348,6 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-outcome',
         // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`)
         'service-rejection-path-choice',
-        'service-aggregate-operation',
         // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
         'commerce-payment',
         'commerce-payment-authorization',
@@ -395,7 +406,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 7,
+      batches: 8, // FIX-SVC-004 D-12: + service-aggregate-operation
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -405,6 +416,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply-aggregate-operation',
         'fulfillment-aggregate-operation',
         'identity-privacy-export',
+        'service-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -814,6 +826,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'supply-aggregate-operation',
           'fulfillment-aggregate-operation',
           'identity-privacy-export',
+          'service-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

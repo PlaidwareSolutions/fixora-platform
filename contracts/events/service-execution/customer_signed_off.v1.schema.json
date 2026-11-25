@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:customer_signed_off:v1",
+  "title": "fixora.service_execution.customer_signed_off payload, version 1",
+  "description": "The homeowner's sign-off of the technician completion, recorded by a person at the homeowner's explicit instruction in Wave 5 (OD-W5-09); the signer is named by reference. Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "customer_signoff_id",
+    "work_order_id",
+    "technician_completion_id",
+    "signed_off_by_user_id",
+    "recorded_for_homeowner",
+    "signed_off_at"
+  ],
+  "properties": {
+    "customer_signoff_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_completion_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "signed_off_by_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recorded_for_homeowner": {
+      "type": "boolean"
+    },
+    "signed_off_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

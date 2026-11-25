@@ -11,7 +11,8 @@ import { assertTransaction, write } from './sql.js';
 /**
  * The idempotency key of a domain operation (FIX-SVC-001 decision D-16). The HTTP store stays
  * FIX-API-003's. FD-14 statement 8 keeps keys 30 days: the retention class
- * `service-aggregate-operation` is registered deferred and FIX-SVC-004 activates it.
+ * `service-aggregate-operation` is active since FIX-SVC-004 (D-12), whose expiry operation deletes
+ * through `expireOperations` (the table has no delete guard for this reason, FIX-SVC-001 D-12).
  */
 
 const INSERT_SQL = `INSERT INTO service.aggregate_operations
@@ -19,6 +20,15 @@ const INSERT_SQL = `INSERT INTO service.aggregate_operations
   ON CONFLICT DO NOTHING`;
 const SELECT_SQL = `SELECT command FROM service.aggregate_operations
   WHERE aggregate_type = $1 AND aggregate_id = $2 AND operation_id = $3`;
+const EXPIRE_SQL = `DELETE FROM service.aggregate_operations
+  WHERE (aggregate_type, aggregate_id, operation_id) IN (
+    SELECT aggregate_type, aggregate_id, operation_id FROM service.aggregate_operations
+    WHERE recorded_at <= $1 ORDER BY recorded_at LIMIT $2 FOR UPDATE SKIP LOCKED)`;
+const OLDEST_SQL = `SELECT min(recorded_at) AS oldest FROM service.aggregate_operations
+  WHERE recorded_at <= $1`;
+
+const isDate = (value: unknown): value is Date =>
+  value instanceof Date && Number.isFinite(value.getTime());
 
 function assertAggregate(
   aggregate: { readonly type: OperationAggregate; readonly id: string },
@@ -57,6 +67,30 @@ export function createOperationRepository(): OperationRepository {
         operationId,
       ]);
       return rows[0]?.command;
+    },
+
+    async expireOperations(tx: Transaction, cutoff: Date, limit: number) {
+      const operation = 'expireOperations';
+      assertTransaction(tx, operation);
+      assertThat(isDate(cutoff), operation, 'cutoff', 'a valid Date');
+      assertThat(
+        typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= 1,
+        operation,
+        'limit',
+        'a positive integer',
+      );
+      const result = await write(tx, EXPIRE_SQL, [cutoff, limit]);
+      return result.rowCount;
+    },
+
+    async oldestOverdueOperation(tx: Transaction, cutoff: Date) {
+      const operation = 'oldestOverdueOperation';
+      assertTransaction(tx, operation);
+      assertThat(isDate(cutoff), operation, 'cutoff', 'a valid Date');
+      const { rows } = await tx.query<QueryRow & { readonly oldest: Date | null }>(OLDEST_SQL, [
+        cutoff,
+      ]);
+      return rows[0]?.oldest ?? null;
     },
   });
 }

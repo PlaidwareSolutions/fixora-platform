@@ -118,6 +118,26 @@ transaction of its state change by the outbox transition sink; events of one tra
 correlation and are not ordered among themselves (`APPOINTMENT_RESCHEDULED` names its replacement).
 `SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer. FIX-FUL-008 added two **optional** fields to `MANUAL_DISPATCH_REQUIRED` v1, a compatible additive change in the same version (canonical event catalog section 5; no consumer is implemented, Operations declares a planned one in `domains/operations/manifest.yaml:66`), always together: `ended_assignment_id` and `assignment_end_reason` (`STAFF_TAKEOVER`), present only when the move into manual dispatch ended an assignment, which only the staff takeover does.
 
+## Service Execution events (FIX-SVC-004)
+
+Fifteen v1 events under `service-execution/` (producer `service-execution`; aggregates `WorkOrder`,
+`TechnicianFinding`, `ScopeChange`, `WorkTask`, `InstalledPart`, `CompletionEvidence`,
+`CustomerSignoff` and `ServiceOutcome`), identifiers, closed codes, counts and instants only,
+`additionalProperties: false`, every field required: `WORK_ORDER_CREATED`, `WORK_ORDER_ACCEPTED`,
+`TECHNICIAN_FINDING_RECORDED`, `SCOPE_CONFIRMED`, `SCOPE_CHANGE_REQUESTED`, `SCOPE_CHANGE_APPROVED`,
+`SCOPE_CHANGE_REJECTED`, `WORK_STARTED`, `WORK_TASK_COMPLETED`, `PART_INSTALLED`,
+`COMPLETION_EVIDENCE_ATTACHED`, `WORK_COMPLETED`, `CUSTOMER_SIGNED_OFF`, `SERVICE_OUTCOME_RECORDED` and
+`WORK_ORDER_CLOSED`. Payload types are in `@fixora/event-types` (`service-execution.ts`) and re-exported
+by the domain's `./events` entry. All fifteen have `retention_class` `delivered-outbox-event`;
+`SCOPE_CHANGE_APPROVED`, `SCOPE_CHANGE_REJECTED` and `CUSTOMER_SIGNED_OFF` are `CONFIDENTIAL` (they
+name the homeowner who decided or signed off by reference, the approval actor of Catalog section 17),
+the other twelve `INTERNAL`. No payload carries a work description, finding text, part description,
+make, model or serial number, a summary, an object key or bucket, a price or an address. Each event is
+appended in the transaction of its state change by the outbox transition sink. Marketplace Fulfillment
+consumes `WORK_COMPLETED` (it ends the assignment); Service Execution consumes `TECHNICIAN_ASSIGNED`
+and `TECHNICIAN_ARRIVED`. `PAYMENT_AUTHORIZED` and `CLAIM_OPENED`, named by the specification's consumed
+list, stay `pending` with no producer and no consumer until Wave 6.
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer

@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 20,
+  version: 21,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -423,6 +423,33 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 20,
       description:
         "The Diagnosis & AI consumer of PRIVACY_EXPORT_REQUESTED (FIX-ID-006 Part C): writes the requester's own diagnosis export section (cases and a media list, no media bytes) as a private object.",
+    }),
+    Object.freeze({
+      key: 'service-execution.technician-assigned',
+      actor_id: '038e5da8-b608-4d7d-8937-33b9ca2161d7',
+      kind: 'consumer',
+      owner: 'FIX-SVC-004',
+      since: 21,
+      description:
+        'The Service Execution consumer of TECHNICIAN_ASSIGNED (FIX-SVC-004 D-7, ADR-0012 R4): runs CreateWorkOrder for the assignment, the one system actor that command accepts; a refusal that needs a person is acknowledged and recorded as an audit row; writes only service rows.',
+    }),
+    Object.freeze({
+      key: 'service-execution.technician-arrived',
+      actor_id: 'd477988d-63ee-4343-a33e-843cfdcab834',
+      kind: 'consumer',
+      owner: 'FIX-SVC-004',
+      since: 21,
+      description:
+        'The Service Execution consumer of TECHNICIAN_ARRIVED (FIX-SVC-004 D-8, ADR-0012 R4): applies the visit moves still due for the work order from the live appointment read through the Fulfillment port; writes only service rows.',
+    }),
+    Object.freeze({
+      key: 'fulfillment.work-completed',
+      actor_id: 'ab6a7c45-b3ce-419c-805c-80283232c64b',
+      kind: 'consumer',
+      owner: 'FIX-SVC-004',
+      since: 21,
+      description:
+        "The Marketplace Fulfillment consumer of WORK_COMPLETED (FIX-SVC-004 D-10, OD-W5-11 option A, ADR-0012 R4): ends the work order's live assignment with the end reason WORK_COMPLETED, so the technician's access to customer data ends with the work; writes only fulfillment rows.",
     }),
   ]),
 });

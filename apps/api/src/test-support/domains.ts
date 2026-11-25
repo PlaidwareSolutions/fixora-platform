@@ -13,7 +13,10 @@ import {
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
 import { composeFulfillmentApplication } from '@fixora/domain-marketplace-fulfillment/application';
-import { composeServiceApplication } from '@fixora/domain-service-execution/application';
+import {
+  PENDING_TRANSITION_SINK,
+  composeServiceApplication,
+} from '@fixora/domain-service-execution/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -101,7 +104,12 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
   const refuse = (what: string) => () =>
     Promise.reject(new Error(`the route-table stub reads no ${what}`));
   return Object.freeze({
-    application: composeServiceApplication({ logger, database: NO_DATABASE }),
+    // the route-table stub runs no command: the pending sink stands in for the outbox (FIX-SVC-004 D-4)
+    application: composeServiceApplication({
+      logger,
+      database: NO_DATABASE,
+      transitions: PENDING_TRANSITION_SINK,
+    }),
     requestProperty: refuse('request'),
     contractorOfTechnician: refuse('technician'),
     contractorExists: refuse('contractor'),

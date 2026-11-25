@@ -1,6 +1,7 @@
 import * as identity from '@fixora/domain-customer-identity/application';
 import * as fulfillment from '@fixora/domain-marketplace-fulfillment/application';
 import * as supply from '@fixora/domain-marketplace-supply/application';
+import * as serviceExecution from '@fixora/domain-service-execution/application';
 import * as idempotency from '@fixora/platform-idempotency';
 import * as outbox from '@fixora/platform-outbox';
 import { createRecordingTransaction } from '@fixora/platform-outbox/testing';
@@ -24,6 +25,7 @@ const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>>
   '@fixora/domain-customer-identity': identity,
   '@fixora/domain-marketplace-fulfillment': fulfillment,
   '@fixora/domain-marketplace-supply': supply,
+  '@fixora/domain-service-execution': serviceExecution,
   '@fixora/platform-idempotency': idempotency,
   '@fixora/platform-outbox': outbox,
 };
@@ -43,6 +45,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'supply-aggregate-operation',
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
+      'service-aggregate-operation', // FIX-SVC-004 D-12
     ]);
     expect(Object.keys(RETENTION_BINDINGS).sort()).toEqual(active.map((entry) => entry.id).sort());
     for (const entry of active) {

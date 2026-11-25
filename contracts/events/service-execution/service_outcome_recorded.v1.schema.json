@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:service_outcome_recorded:v1",
+  "title": "fixora.service_execution.service_outcome_recorded payload, version 1",
+  "description": "A final outcome was recorded from the governed outcome list (append only, invariant 6; OD-SVC-002-02). Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "service_outcome_id",
+    "work_order_id",
+    "outcome_code",
+    "supersedes_outcome_id",
+    "recorded_at"
+  ],
+  "properties": {
+    "service_outcome_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome_code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "supersedes_outcome_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

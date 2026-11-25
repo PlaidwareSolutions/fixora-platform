@@ -352,12 +352,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     table: 'service.aggregate_operations',
     classification: 'INTERNAL',
     description:
-      'Stored idempotency keys of the Service Execution commands (service.aggregate_operations: aggregate, operation id, command name).',
-    status: 'deferred',
-    reason:
-      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
-    blockedBy:
-      'FIX-SVC-004 (the expiry operation and its worker binding; FIX-SVC-001 plan section 7)',
+      'Stored idempotency keys of the Service Execution commands and consumers (service.aggregate_operations: aggregate, operation id, command name); expire 30 days after recorded_at. Activated by FIX-SVC-004 (D-12) as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read FD-14 statement 8: a domain operation key is a stored idempotency key.',
+    status: 'active',
+    window: Object.freeze({ days: 30 }),
+    source: FD14_STATEMENT_8,
+    sourceText: 'stored HTTP idempotency keys 30 days',
+    operation: 'SERVICE_AGGREGATE_OPERATION_RETENTION',
   }),
   // FIX-COM-001 (D-14): every table of the commerce schema, deferred
   commerceRecord(

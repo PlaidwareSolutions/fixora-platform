@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:work_completed:v1",
+  "title": "fixora.service_execution.work_completed payload, version 1",
+  "description": "The technician completed the work under the completion evidence policy decision (invariant 5); Marketplace Fulfillment ends the assignment from it (OD-W5-11 option A). Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "work_order_id",
+    "service_request_id",
+    "assignment_id",
+    "technician_id",
+    "technician_completion_id",
+    "policy_decision_id",
+    "evidence_ids",
+    "completed_at"
+  ],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assignment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "technician_completion_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policy_decision_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "evidence_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "uniqueItems": true,
+      "maxItems": 1000
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

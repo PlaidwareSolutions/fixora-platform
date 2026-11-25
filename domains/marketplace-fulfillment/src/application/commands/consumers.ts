@@ -13,7 +13,9 @@ import {
   ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE,
   TECHNICIAN_AVAILABILITY_CHANGED_EVENT_TYPE,
   TECHNICIAN_SUSPENDED_EVENT_TYPE,
+  WORK_COMPLETED_EVENT_TYPE,
 } from '../../contracts/events.js';
+import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import { FULFILLMENT_ACTIVE_ASSIGNMENT_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
@@ -25,7 +27,7 @@ import {
   systemActorOf,
 } from './job-runtime.js';
 import { withdrawAdmission } from './withdraw-admission.js';
-import { claimOperation } from './runtime.js';
+import { claimOperation, handOver } from './runtime.js';
 
 /**
  * The four Fulfillment consumers (FIX-FUL-004 D-7, D-8, D-9; specification section 10; ADR-0011 T3,
@@ -46,6 +48,8 @@ export const ELIGIBILITY_BLOCK_CREATED_CONSUMER = 'fulfillment.eligibility-block
 export const TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER =
   'fulfillment.technician-availability-changed';
 export const DIAGNOSTIC_RESULT_READY_CONSUMER = 'fulfillment.diagnostic-result-ready';
+/** FIX-SVC-004 D-10 (OD-W5-11 option A): the assignment ends when the technician completes the work. */
+export const WORK_COMPLETED_CONSUMER = 'fulfillment.work-completed';
 
 /** The consumers' registry keys are their names (system-actor registry: "a consumer's key is its consumer name"). */
 export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
@@ -53,6 +57,7 @@ export const FULFILLMENT_CONSUMER_NAMES = Object.freeze([
   ELIGIBILITY_BLOCK_CREATED_CONSUMER,
   TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
   DIAGNOSTIC_RESULT_READY_CONSUMER,
+  WORK_COMPLETED_CONSUMER,
 ] as const);
 
 /** The closed codes the consumers record (decision rows and withdrawal reasons). */
@@ -182,6 +187,56 @@ async function removeCandidacy(
   return changed ? 'applied' : 'skipped';
 }
 
+/**
+ * Service Execution's `WORK_COMPLETED` -> the work order's assignment ends with the reason
+ * `WORK_COMPLETED` (FIX-SVC-004 D-10; OD-W5-11 option A; the assignment-end hand-off of FIX-TECH-006
+ * and outline G-9). Fulfillment rows only, through its own operation, in the runner's transaction
+ * (ADR-0011 T1, E1). It acts only on a LIVE assignment that names the event's request and technician:
+ * an assignment already ended (a takeover or cancellation that came first) or one of another request
+ * changes nothing. The request stays where it is (`ASSIGNED` or `SCHEDULED`); the technician's access
+ * to customer data ends with the assignment (the brief route and every technician route read it).
+ */
+async function endOnCompletion(
+  deps: FulfillmentJobRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const { runtime } = deps;
+  const name = WORK_COMPLETED_CONSUMER;
+  const payload = payloadOf(name, event);
+  const eventId = eventIdOf(name, event);
+  const assignmentId = uuidField(name, payload, 'assignment_id');
+  const requestId = uuidField(name, payload, 'service_request_id');
+  const technicianId = uuidField(name, payload, 'technician_id');
+  const assignment = await runtime.assignments.loadAssignment(tx, assignmentId);
+  if (
+    assignment?.endedAt !== null ||
+    assignment.serviceRequestId !== requestId ||
+    assignment.technicianId !== technicianId
+  ) {
+    return 'skipped';
+  }
+  const request = await runtime.requests.loadServiceRequest(tx, requestId);
+  if (request === undefined) return 'skipped';
+  const recorded = await claimOperation(
+    runtime,
+    tx,
+    { type: 'Assignment', id: assignmentId },
+    derivedOperationId(name, eventId, assignmentId),
+    'EndAssignmentOnCompletion',
+  );
+  if (!recorded) return 'skipped';
+  const actor = systemActorOf(runtime, name);
+  const ending = endAssignment(assignment, {
+    request,
+    endedAt: runtime.clock(),
+    reason: 'WORK_COMPLETED',
+  });
+  await runtime.assignments.endAssignment(tx, ending.end);
+  await handOver(runtime, tx, 'EndAssignmentOnCompletion', [ending.transition], actor);
+  return 'applied';
+}
+
 function consumer(
   name: string,
   eventType: string,
@@ -281,6 +336,10 @@ export function createFulfillmentConsumers(deps: FulfillmentJobRuntime): readonl
         }
         return changed ? 'applied' : 'skipped';
       },
+    ),
+
+    consumer(WORK_COMPLETED_CONSUMER, WORK_COMPLETED_EVENT_TYPE, 1, (tx, event) =>
+      endOnCompletion(deps, tx, event),
     ),
   ]);
 }

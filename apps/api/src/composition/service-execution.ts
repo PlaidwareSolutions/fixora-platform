@@ -1,10 +1,11 @@
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   COMPLETION_EVIDENCE_POLICY_NAME,
-  type ServiceFulfillmentPort,
+  type FulfillmentContextLookups,
   type ServicePolicyPort,
   type ServiceTechnicianPort,
   composeServiceApplication,
+  createServiceFulfillmentPort,
 } from '@fixora/domain-service-execution/application';
 import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
 
@@ -17,64 +18,13 @@ import type { TrustRiskFacade } from '@fixora/domain-trust-risk';
  * rejection propagates and the command reads it as `SERVICE_PORT_UNAVAILABLE` (S6).
  */
 /**
- * The two Fulfillment lookups the adapter reads, declared structurally: this module reaches one
- * domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION); the bootstrap hands Fulfillment's
- * `lookups` over, and a change of their shape fails the bootstrap's type check.
+ * The Fulfillment port over Fulfillment's `lookups`: since FIX-SVC-004 (D-13) the mapping lives in the
+ * domain's application entry, so `fixora-api` and `fixora-worker` compose the one adapter. This module
+ * still reaches one domain's application entry (ARCH_ROUTE_SINGLE_APPLICATION); the bootstrap hands
+ * Fulfillment's `lookups` over, and a change of their shape fails the bootstrap's type check.
  */
-export interface FulfillmentContextLookups {
-  readonly assignmentContext: (assignmentId: string) => Promise<
-    | {
-        readonly assignmentId: string;
-        readonly serviceRequestId: string;
-        readonly technicianId: string;
-        readonly assignedAt: Date;
-        readonly endedAt: Date | null;
-        /** FIX-FUL-008: why it ended (Fulfillment's closed code), `null` while live. */
-        readonly endReason: string | null;
-        readonly serviceRequestState: string;
-        readonly liveAppointment: { readonly appointmentId: string; readonly state: string } | null;
-      }
-    | undefined
-  >;
-  readonly requestFacts: (
-    serviceRequestId: string,
-  ) => Promise<
-    | { readonly id: string; readonly propertyId: string; readonly requesterUserId: string }
-    | undefined
-  >;
-}
-
-export function createServiceFulfillmentAdapter(
-  lookups: FulfillmentContextLookups,
-): ServiceFulfillmentPort {
-  return Object.freeze({
-    assignment: async (assignmentId: string) => {
-      const found = await lookups.assignmentContext(assignmentId);
-      return found === undefined
-        ? null
-        : Object.freeze({
-            assignmentId: found.assignmentId,
-            serviceRequestId: found.serviceRequestId,
-            technicianId: found.technicianId,
-            assignedAt: found.assignedAt,
-            endedAt: found.endedAt,
-            endReason: found.endReason,
-            serviceRequestState: found.serviceRequestState,
-            liveAppointment: found.liveAppointment,
-          });
-    },
-    request: async (serviceRequestId: string) => {
-      const found = await lookups.requestFacts(serviceRequestId);
-      return found === undefined
-        ? null
-        : Object.freeze({
-            serviceRequestId: found.id,
-            propertyId: found.propertyId,
-            requesterUserId: found.requesterUserId,
-          });
-    },
-  });
-}
+export const createServiceFulfillmentAdapter = createServiceFulfillmentPort;
+export type { FulfillmentContextLookups };
 
 /** Every Supply technician row of a user with its status (D-13: only ACTIVE may act). */
 export function createServiceTechnicianAdapter(

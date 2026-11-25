@@ -85,17 +85,21 @@ describe('the Service Execution composition', () => {
     await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
   });
 
-  test('the composed application hands its transitions to the pending sink until FIX-SVC-004 (D-20)', () => {
-    const app = composeServiceApplication({
-      logger: createLogger({
-        identity: {
-          service_name: 'fixora-api',
-          service_version: 'test',
-          environment: 'development',
-        },
-        sink: createMemorySink(),
-      }),
+  test('FIX-SVC-004 D-4: the composed application writes its transitions through the outbox, and refuses to compose without one', () => {
+    const logger = createLogger({
+      identity: {
+        service_name: 'fixora-api',
+        service_version: 'test',
+        environment: 'development',
+      },
+      sink: createMemorySink(),
     });
-    expect(app.transitionSink).toBe(PENDING_TRANSITION_SINK);
+    const app = composeServiceApplication({
+      logger,
+      outbox: { append: () => Promise.resolve() } as never,
+    });
+    expect(app.transitionSink.kind).toBe('OUTBOX');
+    expect(app.transitionSink).not.toBe(PENDING_TRANSITION_SINK);
+    expect(() => composeServiceApplication({ logger })).toThrow(/outbox is required/);
   });
 });

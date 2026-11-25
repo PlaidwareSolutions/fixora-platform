@@ -37,6 +37,7 @@ describe('the window reading (FIX-DATA-007 D3)', () => {
       'supply-aggregate-operation': { years: 0, days: 30 },
       'fulfillment-aggregate-operation': { years: 0, days: 30 },
       'identity-privacy-export': { years: 0, days: 7 },
+      'service-aggregate-operation': { years: 0, days: 30 }, // FIX-SVC-004 D-12
     });
     expect(Object.isFrozen(windowParams({ days: 30 }))).toBe(true);
   });

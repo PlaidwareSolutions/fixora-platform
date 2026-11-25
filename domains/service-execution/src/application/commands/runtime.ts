@@ -1,6 +1,7 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import { type SystemActorRegistry, systemActorId } from '@fixora/platform-events';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
 
 import type {
@@ -54,6 +55,18 @@ export interface UserActor {
   readonly userId: string;
 }
 
+/**
+ * A registered system actor (ADR-0012 R4): one of this domain's consumers (FIX-SVC-004 D-5). Only
+ * the commands a consumer runs accept one, each naming the exact registry key it admits.
+ */
+export interface SystemActor {
+  readonly type: 'system';
+  readonly id: string;
+}
+
+/** Who a command acts as: the authenticated user, or (for the consumer-run commands) a system actor. */
+export type CommandActor = UserActor | SystemActor;
+
 export interface ServiceRuntime {
   readonly workOrders: WorkOrderRepository;
   readonly scopeChanges: ScopeChangeRepository;
@@ -72,6 +85,8 @@ export interface ServiceRuntime {
   readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
   readonly clock: () => Date;
   readonly newId: () => string;
+  /** The system-actor registry the consumer actors are resolved in; `SYSTEM_ACTORS` by default. */
+  readonly systemActors: SystemActorRegistry;
 }
 
 export interface CommandResult<D> {
@@ -221,10 +236,33 @@ export async function claimOperation(
   return false;
 }
 
-export const auditActorOf = (actor: UserActor): { type: 'user'; id: string } => ({
-  type: 'user',
-  id: actor.userId,
-});
+export const auditActorOf = (actor: CommandActor): { type: 'user' | 'system'; id: string } =>
+  actor.type === 'user' ? { type: 'user', id: actor.userId } : { type: 'system', id: actor.id };
+
+/** The registered system actor of a Service Execution consumer, by registry key (D-5). */
+export function systemActorOf(runtime: ServiceRuntime, key: string): SystemActor {
+  return Object.freeze({ type: 'system' as const, id: systemActorId(key, runtime.systemActors) });
+}
+
+/**
+ * The actor of a command a route or one named consumer may run: the authenticated user, or exactly
+ * the registered system actor `allowedKey` (D-6). Any other value is the caller's error (`TypeError`).
+ */
+export function userOrConsumerActor(
+  runtime: ServiceRuntime,
+  value: unknown,
+  operation: string,
+  allowedKey: string,
+): CommandActor {
+  if (isRecord(value) && value.type === 'system') {
+    const allowed = systemActorId(allowedKey, runtime.systemActors).toLowerCase();
+    if (typeof value.id === 'string' && value.id.toLowerCase() === allowed) {
+      return Object.freeze({ type: 'system', id: allowed });
+    }
+    throw new TypeError(`${operation}: the only system actor accepted is ${allowedKey}`);
+  }
+  return userActor(value, operation);
+}
 
 /** Hands the records to the sink in the caller's transaction (guard G-1: every state change). */
 export async function handOver(
@@ -232,7 +270,7 @@ export async function handOver(
   tx: Transaction,
   operation: string,
   records: readonly (TransitionRecord | undefined)[],
-  actor: UserActor,
+  actor: CommandActor,
 ): Promise<void> {
   const present = records.filter((r): r is TransitionRecord => r !== undefined);
   if (present.length > 0) {
@@ -248,7 +286,7 @@ export async function auditWorkOrder(
   runtime: ServiceRuntime,
   tx: Transaction,
   input: {
-    readonly actor: UserActor;
+    readonly actor: CommandActor;
     readonly action: string;
     readonly before: Pick<WorkOrder, 'id' | 'state' | 'version'>;
     readonly after: Pick<WorkOrder, 'state' | 'version'>;

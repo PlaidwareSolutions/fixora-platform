@@ -774,6 +774,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: composeServiceApplication({
               database,
               logger,
+              outbox, // FIX-SVC-004 D-4, as the bootstrap
               // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
               fulfillment: createServiceFulfillmentAdapter(
                 composeFulfillmentApplication({ database: decisionDatabase, logger, outbox })

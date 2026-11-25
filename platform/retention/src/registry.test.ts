@@ -241,6 +241,8 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
       'supply-aggregate-operation',
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
+      // FIX-SVC-004 D-12
+      'service-aggregate-operation',
     ]);
     expect(activeRetentionClasses(registryOf(DEFERRED))).toEqual([]);
   });

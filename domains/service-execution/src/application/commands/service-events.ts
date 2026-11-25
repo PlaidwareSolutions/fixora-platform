@@ -1,0 +1,363 @@
+import type { OutboxEventInput } from '@fixora/platform-outbox';
+
+import {
+  COMPLETION_EVIDENCE_ATTACHED,
+  CUSTOMER_SIGNED_OFF,
+  PART_INSTALLED,
+  SCOPE_CHANGE_APPROVED,
+  SCOPE_CHANGE_REJECTED,
+  SCOPE_CHANGE_REQUESTED,
+  SCOPE_CONFIRMED,
+  SERVICE_AGGREGATES,
+  SERVICE_OUTCOME_RECORDED,
+  SERVICE_PRODUCER,
+  type ServiceEventIdentity,
+  TECHNICIAN_FINDING_RECORDED,
+  WORK_COMPLETED,
+  WORK_ORDER_ACCEPTED,
+  WORK_ORDER_CLOSED,
+  WORK_ORDER_CREATED,
+  WORK_STARTED,
+  WORK_TASK_COMPLETED,
+} from '../../contracts/events.js';
+import type {
+  CompletionEvidence,
+  CustomerSignoff,
+  InstalledPart,
+  ScopeChange,
+  ScopeConfirmation,
+  ScopeVersion,
+  ServiceOutcome,
+  TechnicianCompletion,
+  TechnicianFinding,
+  WorkOrder,
+  WorkTask,
+} from '../../domain/aggregates/model.js';
+import type { TransitionContext } from '../ports/transition-sink.js';
+
+/**
+ * The outbox inputs of the fifteen Service Execution events (FIX-SVC-004 plan sections 3 and 4, D-1
+ * to D-3), built from the rows as the repositories saved them, inside the transaction of the state
+ * change. Pure: no clock, no I/O. The outbox mints `event_id` and `recorded_at`, takes the
+ * correlation (and, inside a consumer, the causation) from the unit of work and validates the whole
+ * envelope against the registered schema before any statement (FIX-EVT-002). Payloads carry
+ * identifiers, closed codes, counts and instants: never a work description, a finding text, a part
+ * description, make, model or serial number, a summary, a bucket or object key, a price or an
+ * address. A builder refuses a row that does not show the fact its event announces (a `TypeError`,
+ * so the command fails closed and rolls back).
+ */
+
+export interface EventContext {
+  readonly actor: TransitionContext['actor'];
+}
+
+function envelope(
+  context: EventContext,
+  identity: ServiceEventIdentity,
+  aggregate: { readonly type: string; readonly id: string },
+  occurredAt: Date,
+  payload: Readonly<Record<string, unknown>>,
+): OutboxEventInput {
+  return Object.freeze({
+    event_type: identity.eventType,
+    event_version: identity.version,
+    producer: SERVICE_PRODUCER,
+    aggregate_type: aggregate.type,
+    aggregate_id: aggregate.id,
+    occurred_at: occurredAt,
+    actor_type: context.actor.type,
+    actor_id: context.actor.id,
+    market_id: null,
+    causation_id: null,
+    payload: Object.freeze(payload),
+  });
+}
+
+const iso = (value: Date): string => value.toISOString();
+
+function refuse(identity: ServiceEventIdentity, what: string): never {
+  throw new TypeError(`${identity.constant}: ${what}`);
+}
+
+const WORK_ORDER = SERVICE_AGGREGATES.workOrder;
+
+export function workOrderCreatedEvent(context: EventContext, saved: WorkOrder): OutboxEventInput {
+  if (saved.state !== 'CREATED') refuse(WORK_ORDER_CREATED, `the work order is ${saved.state}`);
+  return envelope(
+    context,
+    WORK_ORDER_CREATED,
+    { type: WORK_ORDER, id: saved.id },
+    saved.createdAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      assignment_id: saved.assignmentId,
+      technician_id: saved.technicianId,
+      state: 'CREATED',
+      created_at: iso(saved.createdAt),
+    },
+  );
+}
+
+/** The work order as saved after the move (the same command may have moved it on: the instant is its). */
+export function workOrderAcceptedEvent(context: EventContext, saved: WorkOrder): OutboxEventInput {
+  return envelope(
+    context,
+    WORK_ORDER_ACCEPTED,
+    { type: WORK_ORDER, id: saved.id },
+    saved.stateChangedAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      technician_id: saved.technicianId,
+      accepted_at: iso(saved.stateChangedAt),
+    },
+  );
+}
+
+export function technicianFindingRecordedEvent(
+  context: EventContext,
+  finding: TechnicianFinding,
+): OutboxEventInput {
+  return envelope(
+    context,
+    TECHNICIAN_FINDING_RECORDED,
+    { type: SERVICE_AGGREGATES.technicianFinding, id: finding.id },
+    finding.createdAt,
+    {
+      finding_id: finding.id,
+      work_order_id: finding.workOrderId,
+      technician_id: finding.technicianId,
+      source_type: finding.sourceType,
+      observed_at: iso(finding.observedAt),
+      supersedes_finding_id: finding.supersedesFindingId,
+    },
+  );
+}
+
+/** The confirmation `confirmScope` wrote and the immutable version it names (invariant 2). */
+export function scopeConfirmedEvent(
+  context: EventContext,
+  saved: WorkOrder,
+  confirmation: ScopeConfirmation,
+  version: ScopeVersion,
+): OutboxEventInput {
+  if (
+    confirmation.workOrderId !== saved.id ||
+    version.id !== confirmation.scopeVersionId ||
+    version.workOrderId !== saved.id
+  ) {
+    refuse(SCOPE_CONFIRMED, 'the confirmation is not of this work order');
+  }
+  return envelope(
+    context,
+    SCOPE_CONFIRMED,
+    { type: WORK_ORDER, id: saved.id },
+    confirmation.confirmedAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      scope_version_id: version.id,
+      previous_scope_version_id: version.basedOnScopeVersionId,
+      version_number: version.versionNumber,
+      confirmed_by_technician_id: confirmation.confirmedByTechnicianId,
+      confirmed_at: iso(confirmation.confirmedAt),
+    },
+  );
+}
+
+export function scopeChangeRequestedEvent(
+  context: EventContext,
+  change: ScopeChange,
+): OutboxEventInput {
+  if (change.status !== 'PENDING') refuse(SCOPE_CHANGE_REQUESTED, `the change is ${change.status}`);
+  return envelope(
+    context,
+    SCOPE_CHANGE_REQUESTED,
+    { type: SERVICE_AGGREGATES.scopeChange, id: change.id },
+    change.requestedAt,
+    {
+      scope_change_id: change.id,
+      work_order_id: change.workOrderId,
+      base_scope_version_id: change.baseScopeVersionId,
+      proposed_scope_version_id: change.proposedScopeVersionId,
+      requested_by_technician_id: change.requestedByTechnicianId,
+      requested_at: iso(change.requestedAt),
+    },
+  );
+}
+
+/** `SCOPE_CHANGE_APPROVED` or `SCOPE_CHANGE_REJECTED` (Catalog section 17: the approval actor). */
+export function scopeChangeDecidedEvent(
+  context: EventContext,
+  change: ScopeChange,
+): OutboxEventInput {
+  const identity = change.status === 'APPROVED' ? SCOPE_CHANGE_APPROVED : SCOPE_CHANGE_REJECTED;
+  if (change.status === 'PENDING') refuse(identity, 'the change is not decided');
+  if (change.decidedAt === null || change.decidedByUserId === null) {
+    refuse(identity, 'the decision is not on the saved row');
+  }
+  return envelope(
+    context,
+    identity,
+    { type: SERVICE_AGGREGATES.scopeChange, id: change.id },
+    change.decidedAt,
+    {
+      scope_change_id: change.id,
+      work_order_id: change.workOrderId,
+      base_scope_version_id: change.baseScopeVersionId,
+      proposed_scope_version_id: change.proposedScopeVersionId,
+      decided_by_user_id: change.decidedByUserId,
+      decided_at: iso(change.decidedAt),
+    },
+  );
+}
+
+export function workStartedEvent(context: EventContext, saved: WorkOrder): OutboxEventInput {
+  return envelope(context, WORK_STARTED, { type: WORK_ORDER, id: saved.id }, saved.stateChangedAt, {
+    work_order_id: saved.id,
+    service_request_id: saved.serviceRequestId,
+    technician_id: saved.technicianId,
+    started_at: iso(saved.stateChangedAt),
+  });
+}
+
+export function workTaskCompletedEvent(context: EventContext, task: WorkTask): OutboxEventInput {
+  return envelope(
+    context,
+    WORK_TASK_COMPLETED,
+    { type: SERVICE_AGGREGATES.workTask, id: task.id },
+    task.completedAt,
+    {
+      work_task_id: task.id,
+      work_order_id: task.workOrderId,
+      scope_version_id: task.scopeVersionId,
+      technician_id: task.performedByTechnicianId,
+      completed_at: iso(task.completedAt),
+    },
+  );
+}
+
+/** Invariant 6's feed to Home Intelligence: references and a count; the equipment facts stay here (D-3). */
+export function partInstalledEvent(context: EventContext, part: InstalledPart): OutboxEventInput {
+  return envelope(
+    context,
+    PART_INSTALLED,
+    { type: SERVICE_AGGREGATES.installedPart, id: part.id },
+    part.installedAt,
+    {
+      installed_part_id: part.id,
+      work_order_id: part.workOrderId,
+      work_task_id: part.workTaskId,
+      quantity: part.quantity,
+      technician_id: part.installedByTechnicianId,
+      installed_at: iso(part.installedAt),
+      supersedes_installed_part_id: part.supersedesInstalledPartId,
+    },
+  );
+}
+
+export function completionEvidenceAttachedEvent(
+  context: EventContext,
+  evidence: CompletionEvidence,
+): OutboxEventInput {
+  if (evidence.processingStatus !== 'UPLOADED' || evidence.verifiedAt === null) {
+    refuse(COMPLETION_EVIDENCE_ATTACHED, 'the evidence is not verified');
+  }
+  return envelope(
+    context,
+    COMPLETION_EVIDENCE_ATTACHED,
+    { type: SERVICE_AGGREGATES.completionEvidence, id: evidence.id },
+    evidence.verifiedAt,
+    {
+      evidence_id: evidence.id,
+      work_order_id: evidence.workOrderId,
+      evidence_kind: evidence.evidenceKind,
+      content_type: evidence.contentType,
+      size_bytes: evidence.sizeBytes,
+      verified_at: iso(evidence.verifiedAt),
+    },
+  );
+}
+
+/** The fact Fulfillment ends the assignment from (D-10): the work order's assignment and technician. */
+export function workCompletedEvent(
+  context: EventContext,
+  saved: WorkOrder,
+  completion: TechnicianCompletion,
+  evidenceIds: readonly string[],
+): OutboxEventInput {
+  if (saved.state !== 'COMPLETED') refuse(WORK_COMPLETED, `the work order is ${saved.state}`);
+  if (completion.workOrderId !== saved.id) refuse(WORK_COMPLETED, 'the completion is not its own');
+  return envelope(
+    context,
+    WORK_COMPLETED,
+    { type: WORK_ORDER, id: saved.id },
+    completion.completedAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      assignment_id: saved.assignmentId,
+      technician_id: saved.technicianId,
+      technician_completion_id: completion.id,
+      policy_decision_id: completion.policyDecisionId,
+      evidence_ids: [...evidenceIds],
+      completed_at: iso(completion.completedAt),
+    },
+  );
+}
+
+export function customerSignedOffEvent(
+  context: EventContext,
+  signoff: CustomerSignoff,
+): OutboxEventInput {
+  return envelope(
+    context,
+    CUSTOMER_SIGNED_OFF,
+    { type: SERVICE_AGGREGATES.customerSignoff, id: signoff.id },
+    signoff.signedOffAt,
+    {
+      customer_signoff_id: signoff.id,
+      work_order_id: signoff.workOrderId,
+      technician_completion_id: signoff.technicianCompletionId,
+      signed_off_by_user_id: signoff.signedOffByUserId,
+      recorded_for_homeowner: signoff.recordedByUserId !== null,
+      signed_off_at: iso(signoff.signedOffAt),
+    },
+  );
+}
+
+export function serviceOutcomeRecordedEvent(
+  context: EventContext,
+  outcome: ServiceOutcome,
+): OutboxEventInput {
+  return envelope(
+    context,
+    SERVICE_OUTCOME_RECORDED,
+    { type: SERVICE_AGGREGATES.serviceOutcome, id: outcome.id },
+    outcome.recordedAt,
+    {
+      service_outcome_id: outcome.id,
+      work_order_id: outcome.workOrderId,
+      outcome_code: outcome.outcomeCode,
+      supersedes_outcome_id: outcome.supersedesOutcomeId,
+      recorded_at: iso(outcome.recordedAt),
+    },
+  );
+}
+
+export function workOrderClosedEvent(context: EventContext, saved: WorkOrder): OutboxEventInput {
+  if (saved.state !== 'CLOSED') refuse(WORK_ORDER_CLOSED, `the work order is ${saved.state}`);
+  return envelope(
+    context,
+    WORK_ORDER_CLOSED,
+    { type: WORK_ORDER, id: saved.id },
+    saved.stateChangedAt,
+    {
+      work_order_id: saved.id,
+      service_request_id: saved.serviceRequestId,
+      state: 'CLOSED',
+      closed_at: iso(saved.stateChangedAt),
+    },
+  );
+}

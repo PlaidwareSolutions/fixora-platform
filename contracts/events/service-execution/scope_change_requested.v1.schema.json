@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:scope_change_requested:v1",
+  "title": "fixora.service_execution.scope_change_requested payload, version 1",
+  "description": "The technician proposed a new scope version against the authorised one; it awaits the homeowner (OD-W5-06 option A: no expiry). Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope_change_id",
+    "work_order_id",
+    "base_scope_version_id",
+    "proposed_scope_version_id",
+    "requested_by_technician_id",
+    "requested_at"
+  ],
+  "properties": {
+    "scope_change_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "base_scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "proposed_scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requested_by_technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

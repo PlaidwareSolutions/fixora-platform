@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:scope_confirmed:v1",
+  "title": "fixora.service_execution.scope_confirmed payload, version 1",
+  "description": "The technician confirmed an immutable scope version (invariant 2); the version it was based on is named when there is one. Registered by FIX-SVC-004 (plan sections 3 and 4). Identifiers, closed codes, counts and instants only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price or address (Service Execution specification sections 9 and 18; OD-W5-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "work_order_id",
+    "service_request_id",
+    "scope_version_id",
+    "previous_scope_version_id",
+    "version_number",
+    "confirmed_by_technician_id",
+    "confirmed_at"
+  ],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previous_scope_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "version_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "confirmed_by_technician_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "confirmed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

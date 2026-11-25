@@ -436,8 +436,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // decision pool. The object store and the work-order evidence limits (OD-SVC-001-01) are composed
     // when the environment sets them; the completion conditions (OD-W5-08) are the declared policy
     // service.completion-evidence (no active version: completion refuses) and the outcome codes
-    // (OD-SVC-002-02) are not supplied. Events: the pending sink
-    // until FIX-SVC-004 (D-20).
+    // (OD-SVC-002-02) are not supplied. Events: FIX-SVC-004 D-4, the bootstrap's one outbox, so
+    // every command's canonical events are written in the transaction of its state change.
     const fulfillmentForService = composeFulfillmentApplication({
       database: decisionDatabase,
       logger,
@@ -448,6 +448,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       database,
       logger,
       telemetry,
+      outbox,
       fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
       // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk

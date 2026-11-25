@@ -8,8 +8,8 @@ import * as application from './application.js';
 /**
  * FIX-SVC-002: the composition-root entry (`./application`). The commands are the fifteen of
  * specification section 7 (`AttachCompletionEvidence` in its two storage steps), the queries the
- * seven of section 8 and the two A-3 lists; every error code is stable and unique; the sink is the
- * pending one until FIX-SVC-004 (D-20).
+ * seven of section 8 and the two A-3 lists; every error code is stable and unique; since FIX-SVC-004
+ * (D-4) the sink is the outbox writer and an outbox is required.
  */
 const PATH = fileURLToPath(
   new URL('../../../../docs/04-domains/06-service-execution.md', import.meta.url),
@@ -34,11 +34,10 @@ const amended = (number: number): string[] =>
     .map((m) => m[1] ?? '');
 const lower = (name: string): string => `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 
-const app = application.composeServiceApplication({
-  logger: {
-    child: () => ({}) as never,
-  } as never,
-});
+const LOGGER = { child: () => ({}) as never } as never;
+/** A stand-in outbox: the composition only checks that it can append. */
+const OUTBOX = { append: () => Promise.resolve() } as never;
+const app = application.composeServiceApplication({ logger: LOGGER, outbox: OUTBOX });
 
 describe('FIX-SVC-002 application entry', () => {
   test('every section 7 command, as amended, exists, plus the upload request step of AttachCompletionEvidence', () => {
@@ -103,9 +102,42 @@ describe('FIX-SVC-002 application entry', () => {
     }
   });
 
-  test('the default sink is the pending one: no event before FIX-SVC-004 (D-20)', () => {
-    expect(app.transitionSink).toBe(application.PENDING_TRANSITION_SINK);
-    expect(app.transitionSink.kind).toBe('PENDING');
+  test('FIX-SVC-004 D-4: the sink is the outbox writer, and a composition without an outbox is refused', () => {
+    expect(app.transitionSink.kind).toBe('OUTBOX');
+    expect(app.transitionSink).not.toBe(application.PENDING_TRANSITION_SINK);
+    expect(() => application.composeServiceApplication({ logger: LOGGER })).toThrow(
+      /outbox is required \(FIX-SVC-004 D-4\)/,
+    );
+    expect(() =>
+      application.composeServiceApplication({ logger: LOGGER, outbox: {} as never }),
+    ).toThrow(/outbox is required/);
+    // a test may still pass its own sink (the pending one, or a recording one)
+    expect(
+      application.composeServiceApplication({
+        logger: LOGGER,
+        transitions: application.PENDING_TRANSITION_SINK,
+      }).transitionSink.kind,
+    ).toBe('PENDING');
+    expect(() => application.createServiceWorker({ logger: LOGGER })).toThrow(
+      /createServiceWorker: outbox is required/,
+    );
+  });
+
+  test('FIX-SVC-004 D-7, D-8: the worker side is exactly the two consumers, under their registry keys', () => {
+    const worker = application.createServiceWorker({ logger: LOGGER, outbox: OUTBOX });
+    expect(worker.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
+      [
+        'service-execution.technician-assigned',
+        'fixora.marketplace_fulfillment.technician_assigned',
+        [1],
+      ],
+      [
+        'service-execution.technician-arrived',
+        'fixora.marketplace_fulfillment.technician_arrived',
+        [1],
+      ],
+    ]);
+    expect(application.SERVICE_CONSUMER_NAMES).toEqual(worker.consumers.map((c) => c.name));
   });
 
   test('the production outcome-code source answers null until the founder supplies the list', async () => {
