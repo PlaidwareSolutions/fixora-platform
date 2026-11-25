@@ -29,6 +29,23 @@ every notice needs granted consent and an enabled preference read live from Cust
 names the feedback questions (OD-ENG-001-01). No migration. Contact addresses are Customer & Identity's (FIX-ID-008): Engagement stores recipients
 by user reference only.
 
+**FIX-ENG-002: the application layer** (implementation record
+`docs/implementation/FIX-ENG-002-plan.md`), in `src/application/` and the composition-root entry
+`./application`: the commands `CreateNotification`, `QueueNotification`, `SendMessage` (the first
+send), `RecordDeliveryStatus`, `CreateTemplateVersion`, `CreateSuppression`, `RequestReview`,
+`SubmitReview` (refused until OD-ENG-001-01) and `MarkNotificationRead` (amendment), the queries
+`GetNotifications`, `GetUnreadNotificationCount` (amendment), `GetDeliveryStatus` and `GetReview`,
+and `deliverInApp` (the in-app channel: the send, then its `DELIVERED` answer after the commit).
+The Wave 7 catalogue (`domain/value-objects/catalogue.ts`, OD-W7-18 option A) holds six homeowner
+in-app notices. Every send reads consent and preference live from Customer & Identity through the
+`ContactFacts` port (`application/ports/contact-facts.ts`, implemented in `apps/api` over the
+Customer & Identity facade on the decision pool) and never the projection; a refusal writes no
+attempt, leaves the notice `QUEUED` and records the reason in the audit log; a port failure sends
+nothing. The quiet-hours input is always empty while OD-W7-10 is open, so no email is sent. Six
+routes in `apps/api` (`/notifications`, `/notifications/unread-count`, `/notifications/{id}/read`,
+and three under `/manage`). Migration `engagement-notification-read` adds the inbox read mark. The
+transition records go to the pending sink until FIX-ENG-004.
+
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
 referrals move to Wave 9 with Growth). `manifest.yaml` still declares all ten entities because it

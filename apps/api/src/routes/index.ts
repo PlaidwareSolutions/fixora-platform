@@ -7,6 +7,7 @@ import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
+import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
 import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
 import { type ServiceExecutionRoutesOptions, serviceExecutionRoutes } from './service-execution.js';
@@ -40,6 +41,8 @@ export interface ApiDomains {
   readonly fulfillment: FulfillmentRoutesOptions;
   /** FIX-SVC-002: the Service Execution routes; the Fulfillment and Supply facts they read are composed by the bootstrap. */
   readonly serviceExecution: ServiceExecutionRoutesOptions;
+  /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
+  readonly engagement: EngagementRoutesOptions;
 }
 
 /**
@@ -64,5 +67,6 @@ export function apiRoutes(
     ...supplyRoutes(domains.supply),
     ...fulfillmentRoutes(domains.fulfillment),
     ...serviceExecutionRoutes(domains.serviceExecution),
+    ...engagementRoutes(domains.engagement),
   ];
 }

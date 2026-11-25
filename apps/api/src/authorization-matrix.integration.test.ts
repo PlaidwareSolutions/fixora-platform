@@ -10,6 +10,7 @@ import {
 } from '@fixora/domain-home-intelligence/application';
 import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
+import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -52,6 +53,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ID-007 (0030): accepting an invitation and one's own memberships
     'organization-invitation.accept',
     'organization-membership.list',
+    // FIX-ENG-002 (the identity-engagement-permissions migration): one's own in-app notifications
+    'notification.read',
+    'notification.mark-read',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)
@@ -167,6 +171,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
     'work-order.staff-read',
+    // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
+    // delivery status of a notice, platform_admin only
+    'message-template.version.create',
+    'suppression.create',
+    'notification.delivery-status.read',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -273,6 +282,7 @@ const DECLARED = new Map<string, string | null>(
     ...SUPPLY_PERMISSIONS,
     ...FULFILLMENT_PERMISSIONS,
     ...SERVICE_PERMISSIONS,
+    ...ENGAGEMENT_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

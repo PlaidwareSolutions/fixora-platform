@@ -1,0 +1,318 @@
+import { randomUUID } from 'node:crypto';
+
+import { SYSTEM_ACTORS } from '@fixora/platform-events';
+import { runWithContext } from '@fixora/platform-observability';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type IdentityApi,
+  type Principal,
+  activeUser,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+import { SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * FIX-ENG-002 through the real pipeline, PostgreSQL, the composed Customer & Identity `Authorizer`
+ * and the real `ContactFacts` adapter over the Customer & Identity facade on the decision pool (plan
+ * section 8): the inbox shows a person their own delivered in-app notices only; another person's
+ * notice, an unknown one and one not yet delivered are refused byte for byte alike (AC-3); a notice
+ * for a person whose preference is not set is created and never delivered (AC-1); a port failure
+ * sends nothing (AC-2); the staff routes are staff-only. The commands FIX-ENG-004 will call from its
+ * consumers run here through the composed application, as a registered system actor.
+ */
+
+// a registered, non-anonymous system actor of the real registry (FIX-ENG-004 registers its own)
+const SYSTEM_ACTOR_ID =
+  SYSTEM_ACTORS.entries.find((entry) => entry.kind !== 'anonymous')?.actor_id ?? '';
+const SYSTEM = Object.freeze({ type: 'system' as const, id: SYSTEM_ACTOR_ID });
+
+describe('FIX-ENG-002: the Engagement routes with the real Authorizer and the real consent port', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let world: SupplyWorld;
+  let staff: { principal: Principal; userId: string };
+  let homeowner: { principal: Principal; userId: string };
+  let stranger: { principal: Principal; userId: string };
+
+  const run = <T>(fn: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: `request-${randomUUID()}` }, fn);
+  const app = () => a().engagement.application;
+  const call = (
+    operationId: string,
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    principal: Principal | undefined,
+    body?: unknown,
+  ) =>
+    a().call({
+      operationId,
+      method,
+      path: `/api/v1${path}`,
+      ...(principal === undefined ? {} : { principal }),
+      ...(method === 'GET' ? {} : { key: randomUUID(), body: body ?? {} }),
+    });
+  /** Status and the error block, without the request ids of `meta`: what a caller can compare. */
+  const answer = (response: { status: number; body: unknown }) => ({
+    status: response.status,
+    error: (response.body as { error?: unknown }).error,
+  });
+  const notifications = (response: { data: Record<string, unknown> }) =>
+    response.data.notifications as { id: string; version: number; body: string }[];
+
+  async function queuedFor(userId: string): Promise<string> {
+    const created = await run(() =>
+      a().faults.transaction((tx) =>
+        app().commands.createNotification(tx, {
+          actor: SYSTEM,
+          recipientUserId: userId,
+          notificationType: 'WORK_COMPLETED',
+          channel: 'IN_APP',
+          relatedRecordId: randomUUID(),
+          sourceEventId: randomUUID(),
+        }),
+      ),
+    );
+    await run(() =>
+      a().faults.transaction((tx) =>
+        app().commands.queueNotification(tx, {
+          actor: SYSTEM,
+          operationId: randomUUID(),
+          notificationId: created.aggregateId,
+        }),
+      ),
+    );
+    return created.aggregateId;
+  }
+  const deliver = (notificationId: string) =>
+    run(() => app().deliverInApp({ actor: SYSTEM, operationId: randomUUID(), notificationId }));
+
+  /** Revokes the homeowner role every registration assigns (OD-ID-002-03): a person who cannot read notices. */
+  const dropHomeownerRole = (userId: string) =>
+    world.sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND role_id = (SELECT id FROM identity.roles WHERE key = 'homeowner')",
+      [userId],
+    );
+
+  /** The person switches the in-app service notices on, through Customer & Identity's own route. */
+  async function optIn(who: { principal: Principal }): Promise<void> {
+    const set = await call(
+      'updateCommunicationPreference',
+      'PUT',
+      '/me/communication-preferences/in_app/service_updates',
+      who.principal,
+      { enabled: true },
+    );
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+  }
+
+  beforeAll(async () => {
+    expect(SYSTEM_ACTOR_ID).not.toBe('');
+    api = await startIdentityApi();
+    world = new SupplyWorld(a());
+    await world.start();
+    staff = world.reviewer;
+    homeowner = await activeUser(a());
+    stranger = await activeUser(a());
+    const template = await call(
+      'createMessageTemplateVersion',
+      'POST',
+      '/manage/message-template-versions',
+      staff.principal,
+      { template_key: 'WORK_COMPLETED', channel: 'IN_APP', body: 'You have an update in Fixora.' },
+    );
+    expect(template.status, JSON.stringify(template.body)).toBe(201);
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('a homeowner who opted in sees the delivered notice; another person sees nothing; read once', async () => {
+    await optIn(homeowner);
+    const id = await queuedFor(homeowner.userId);
+    const sent = await deliver(id);
+    expect(sent.data.notification.state).toBe('DELIVERED');
+    const mine = await call('listNotifications', 'GET', '/notifications', homeowner.principal);
+    expect(mine.status).toBe(200);
+    expect(notifications(mine).map((n) => n.id)).toContain(id);
+    expect(notifications(mine).find((n) => n.id === id)?.body).toBe(
+      'You have an update in Fixora.',
+    );
+    const theirs = await call('listNotifications', 'GET', '/notifications', stranger.principal);
+    expect(notifications(theirs).map((n) => n.id)).not.toContain(id);
+    const count = await call(
+      'getUnreadNotificationCount',
+      'GET',
+      '/notifications/unread-count',
+      homeowner.principal,
+    );
+    const before = count.data.unread_count as number;
+    expect(before).toBeGreaterThanOrEqual(1);
+    const version = notifications(mine).find((n) => n.id === id)?.version;
+    const read = await call(
+      'markNotificationRead',
+      'POST',
+      `/notifications/${id}/read`,
+      homeowner.principal,
+      { expected_version: version },
+    );
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    const after = await call(
+      'getUnreadNotificationCount',
+      'GET',
+      '/notifications/unread-count',
+      homeowner.principal,
+    );
+    expect(after.data.unread_count).toBe(before - 1);
+  });
+
+  test('AC-3: another person, an unknown id and an own notice not yet delivered are refused byte for byte alike', async () => {
+    await optIn(homeowner);
+    const delivered = await queuedFor(homeowner.userId);
+    await deliver(delivered);
+    const queued = await queuedFor(homeowner.userId);
+    const mark = (who: Principal, id: string) =>
+      call('markNotificationRead', 'POST', `/notifications/${id}/read`, who, {
+        expected_version: 1,
+      });
+    const foreign = answer(await mark(stranger.principal, delivered));
+    const unknown = answer(await mark(stranger.principal, randomUUID()));
+    const notYet = answer(await mark(homeowner.principal, queued));
+    // review m7: a caller without notification.mark-read (a technician only) answers the same
+    const company = await world.company();
+    const technicianOnly = await world.member(company.id, 'technician');
+    await dropHomeownerRole(technicianOnly.userId);
+    const noKey = answer(await mark(technicianOnly.principal, delivered));
+    expect(foreign.status).toBe(403);
+    expect((foreign.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    expect(unknown).toEqual(foreign);
+    expect(notYet).toEqual(foreign);
+    expect(noKey).toEqual(foreign);
+    // the list's cursor: another person's notice and an unknown id answer alike
+    const foreignCursor = await call(
+      'listNotifications',
+      'GET',
+      `/notifications?after=${delivered}`,
+      stranger.principal,
+    );
+    const unknownCursor = await call(
+      'listNotifications',
+      'GET',
+      `/notifications?after=${randomUUID()}`,
+      stranger.principal,
+    );
+    expect(answer(foreignCursor)).toEqual(answer(unknownCursor));
+    expect(foreignCursor.status).toBe(400);
+  });
+
+  test('AC-1 over the real Customer & Identity read: no preference set, so the notice is created but never delivered', async () => {
+    const quiet = await activeUser(a());
+    const id = await queuedFor(quiet.userId);
+    const sent = await deliver(id);
+    expect([sent.outcome, sent.data.withheld_reason]).toEqual([
+      'withheld',
+      'PREFERENCE_NOT_ENABLED',
+    ]);
+    const listed = await call('listNotifications', 'GET', '/notifications', quiet.principal);
+    expect(notifications(listed)).toEqual([]);
+    const status = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${id}/delivery-status`,
+      staff.principal,
+    );
+    expect(status.status).toBe(200);
+    expect(status.data).toMatchObject({ state: 'QUEUED', attempts: [], awaiting: null });
+  });
+
+  test('review m4: an ACTIVE account without the role that reads notices, topic switched on, gets nothing delivered', async () => {
+    const reader = await activeUser(a());
+    await optIn(reader);
+    await dropHomeownerRole(reader.userId);
+    const id = await queuedFor(reader.userId);
+    const sent = await deliver(id);
+    expect([sent.outcome, sent.data.withheld_reason]).toEqual(['withheld', 'CONSENT_NOT_GRANTED']);
+    const status = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${id}/delivery-status`,
+      staff.principal,
+    );
+    expect(status.data).toMatchObject({ state: 'QUEUED', attempts: [] });
+  });
+
+  test('AC-2: the consent port failing or timing out sends nothing', async () => {
+    await optIn(homeowner);
+    const id = await queuedFor(homeowner.userId);
+    a().engagement.contactFacts.fail(new Error('timeout exceeded when trying to connect'));
+    try {
+      await expect(deliver(id)).rejects.toMatchObject({ code: 'ENGAGEMENT_PORT_UNAVAILABLE' });
+    } finally {
+      a().engagement.contactFacts.fail(undefined);
+    }
+    const status = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${id}/delivery-status`,
+      staff.principal,
+    );
+    expect(status.data).toMatchObject({ state: 'QUEUED', attempts: [] });
+  });
+
+  test('the staff routes: staff only; a homeowner is refused; a suppression withholds the next send', async () => {
+    const refused = await call(
+      'createSuppression',
+      'POST',
+      '/manage/suppressions',
+      homeowner.principal,
+      { user_id: homeowner.userId, channel: 'IN_APP', reason_code: 'COMPLAINT' },
+    );
+    expect(refused.status).toBe(403);
+    const status = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${randomUUID()}/delivery-status`,
+      homeowner.principal,
+    );
+    expect(status.status).toBe(403);
+    const missing = await call(
+      'getNotificationDeliveryStatus',
+      'GET',
+      `/manage/notifications/${randomUUID()}/delivery-status`,
+      staff.principal,
+    );
+    expect([missing.status, missing.code]).toEqual([404, 'ENGAGEMENT_NOTIFICATION_NOT_FOUND']);
+    const template = await call(
+      'createMessageTemplateVersion',
+      'POST',
+      '/manage/message-template-versions',
+      homeowner.principal,
+      { template_key: 'WORK_COMPLETED', channel: 'IN_APP', body: 'x' },
+    );
+    expect(template.status).toBe(403);
+    const person = await activeUser(a());
+    await optIn(person);
+    const made = await call('createSuppression', 'POST', '/manage/suppressions', staff.principal, {
+      user_id: person.userId,
+      channel: 'IN_APP',
+      reason_code: 'COMPLAINT',
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect(Object.keys(made.data).sort()).toEqual(['channel', 'effective_at', 'id', 'reason_code']);
+    const id = await queuedFor(person.userId);
+    const sent = await deliver(id);
+    expect(sent.data.withheld_reason).toBe('SUPPRESSED');
+    const badKey = await call(
+      'createMessageTemplateVersion',
+      'POST',
+      '/manage/message-template-versions',
+      staff.principal,
+      { template_key: 'MARKETING_OFFER', channel: 'IN_APP', body: 'x' },
+    );
+    expect([badKey.status, badKey.code]).toEqual([400, 'ENGAGEMENT_REQUEST_INVALID']);
+  });
+});

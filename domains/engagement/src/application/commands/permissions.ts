@@ -1,0 +1,53 @@
+import { type PermissionDefinition, definePermission } from '@fixora/platform-auth';
+
+import { DOMAIN } from './runtime.js';
+
+/**
+ * The permissions of the Engagement routes (FIX-ENG-002 plan section 6). The rows equal to these
+ * are seeded by Customer & Identity's migration `identity-engagement-permissions` (ADR-0012 R11); a
+ * route authorises one of them, never a role name (R16). The recipient keys carry no resource type:
+ * each route checks them on the caller's own `user` resource, as the identity self-service keys are,
+ * and the command then narrows to the caller's own delivered in-app notices (D-11). The staff keys
+ * are platform keys held by `platform_admin`.
+ */
+export interface EngagementPermission {
+  readonly permission: PermissionDefinition;
+  /** No key of this domain is resource-typed: each is checked on the caller's own user or the platform. */
+  readonly resourceType: null;
+}
+
+function declare(input: { readonly key: string; readonly description: string }) {
+  return Object.freeze({
+    permission: definePermission({ key: input.key, owner: DOMAIN, description: input.description }),
+    resourceType: null,
+  });
+}
+
+export const NOTIFICATION_READ = declare({
+  key: 'notification.read',
+  description: "Read one's own in-app notifications and their unread count (GetNotifications).",
+});
+export const NOTIFICATION_MARK_READ = declare({
+  key: 'notification.mark-read',
+  description: "Mark one of one's own delivered in-app notifications read (MarkNotificationRead).",
+});
+export const MESSAGE_TEMPLATE_VERSION_CREATE = declare({
+  key: 'message-template.version.create',
+  description: 'Append a version of a catalogue message template (staff; CreateTemplateVersion).',
+});
+export const SUPPRESSION_CREATE = declare({
+  key: 'suppression.create',
+  description: "Record a suppression of a person's channel (staff; CreateSuppression).",
+});
+export const NOTIFICATION_DELIVERY_STATUS_READ = declare({
+  key: 'notification.delivery-status.read',
+  description: 'Read the delivery status of any notification (staff; GetDeliveryStatus).',
+});
+
+export const ENGAGEMENT_PERMISSIONS: readonly EngagementPermission[] = Object.freeze([
+  NOTIFICATION_READ,
+  NOTIFICATION_MARK_READ,
+  MESSAGE_TEMPLATE_VERSION_CREATE,
+  SUPPRESSION_CREATE,
+  NOTIFICATION_DELIVERY_STATUS_READ,
+]);

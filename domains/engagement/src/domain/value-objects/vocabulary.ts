@@ -20,6 +20,12 @@ export const NOTIFICATION_STATES = Object.freeze([
 export type NotificationState = (typeof NOTIFICATION_STATES)[number];
 
 /**
+ * FIX-ENG-002 (outline A-3): the state of a notice the recipient's in-app inbox shows. A read filter,
+ * never a move: only a recorded `DELIVERED` outcome brings a notice there (FIX-ENG-003 D-5).
+ */
+export const INBOX_STATE: NotificationState = 'DELIVERED';
+
+/**
  * Decision D-4: `REQUESTED -> SUBMITTED -> MODERATED/PUBLISHED where applicable` (specification
  * section 5). OD-W7-06 option A (founder round 19): nothing published and no moderation, so only the
  * first two apply in Wave 7.

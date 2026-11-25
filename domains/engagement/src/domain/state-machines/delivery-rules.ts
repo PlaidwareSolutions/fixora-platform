@@ -65,7 +65,17 @@ export interface ConsentFact {
   readonly userId: string;
   readonly channel: DeliveryChannel;
   readonly granted: boolean | null;
+  /**
+   * FIX-ENG-002 review m1 (OD-ENG-002-01): WHY delivery is permitted, present exactly when `granted`
+   * is true. `RECORDED_CONSENT`: a consent the person gave; `NOT_REQUIRED`: Customer & Identity
+   * answered that no consent record is required (the in-app basis). Carried into the send's
+   * transition record, so no event or audit row ever claims a consent nobody gave.
+   */
+  readonly basis: ConsentBasis | null;
 }
+
+export const CONSENT_BASES = Object.freeze(['RECORDED_CONSENT', 'NOT_REQUIRED'] as const);
+export type ConsentBasis = (typeof CONSENT_BASES)[number];
 
 /**
  * The recipient's current communication preference for the notice's topic, read live from Customer
@@ -80,6 +90,17 @@ export interface PreferenceFact {
   readonly enabled: boolean | null;
 }
 
+/**
+ * The quiet-hours configuration of an external channel (OD-W7-10; FIX-ENG-002 plan D-8). Its shape
+ * (whose time zone, which window, which channels) is part of what OD-W7-10 decides, so no shape
+ * exists yet: the type admits no value and the only input the rule accepts is `null`. The
+ * requirement that decides OD-W7-10 widens this type and adds the evaluator.
+ */
+export interface QuietHoursConfiguration {
+  /** No shape is decided: no value of this type can exist without a cast. */
+  readonly undecided: never;
+}
+
 export interface DeliveryFacts {
   readonly consent: ConsentFact | null;
   readonly preference: PreferenceFact | null;
@@ -88,6 +109,11 @@ export interface DeliveryFacts {
     readonly userId: string;
     readonly channel: DeliveryChannel;
   }[];
+  /**
+   * FIX-ENG-002 D-8: the quiet-hours configuration read at decision time; `null` while OD-W7-10 is
+   * undecided, which refuses every external send.
+   */
+  readonly quietHours: QuietHoursConfiguration | null;
 }
 
 export type Eligibility =
@@ -148,7 +174,26 @@ export function deliveryEligibility(
     'facts',
     'consent and preference (each a fact or null)',
   );
+  // FIX-ENG-002 D-8 (OD-W7-10): the input exists, and no shape is decided, so only null is accepted
+  assertThat(
+    f.quietHours === null,
+    operation,
+    'facts.quietHours',
+    'null (no quiet-hours shape is decided, OD-W7-10)',
+  );
   assertOwnFact(f.consent, notification, operation, 'facts.consent', 'granted');
+  if (f.consent !== null) {
+    const c = f.consent as Record<string, unknown>;
+    // review m1: a basis exactly when delivery is permitted, and only a known one
+    assertThat(
+      c.granted === true
+        ? (CONSENT_BASES as readonly unknown[]).includes(c.basis)
+        : c.basis === null,
+      operation,
+      'facts.consent.basis',
+      'RECORDED_CONSENT or NOT_REQUIRED when granted, null otherwise',
+    );
+  }
   assertOwnFact(f.preference, notification, operation, 'facts.preference', 'enabled');
   if (f.preference !== null) {
     const topic = (f.preference as Record<string, unknown>).topic;

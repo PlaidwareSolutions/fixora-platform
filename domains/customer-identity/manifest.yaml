@@ -82,6 +82,8 @@ operations:
     - GetAccountDeletionStatus
     # amendment of 2026-11-14 (FIX-ID-006 Part C)
     - GetPrivacyExportStatus
+    # amendment of 2026-11-25 (FIX-ENG-002): the contact facts Engagement's ContactFacts port reads
+    - GetContactFacts
   # Section 16
   jobs:
     - ExpireHouseholdInvitations
