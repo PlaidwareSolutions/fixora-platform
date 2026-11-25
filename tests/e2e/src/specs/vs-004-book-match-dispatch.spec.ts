@@ -54,7 +54,8 @@ import {
  *    `vs-003-onboarding.spec.ts` - `/fulfillment/technicians`;
  * 4. the FIXTURE policy versions the lead said to take from the control server: technician
  *    compliance (opaque code), eligibility freshness (OD-W4-14's 300 s), scheduling (OD-W4-04) and
- *    booking blocks (OD-W4-17's STARTING values, test data: the hours and weekdays are not decided) -
+ *    booking blocks (OD-W4-17: the owner's confirmed values of 2026-11-24, 8 am to 12 pm and 12 pm
+ *    to 5 pm, Monday to Saturday, the whole pilot area, used here as fixture data) -
  *    `/supply/fixture-policy`, `/fulfillment/policy`, `/fulfillment/scheduling-policy`;
  * 5. the worker's one-minute schedule: each Fulfillment job of `fixora-worker`, composed with
  *    automatic matching ON over the same shared ports, run once on demand, optionally later than the
@@ -63,12 +64,14 @@ import {
  *    dispatcher, switched on only for the suspension leg - `/fulfillment/consumers`.
  * The matching version (OD-W4-02 and 03, decided values) is NOT a control fixture: Staff A authors and
  * validates it and Staff B approves and activates it through the real Trust & Risk routes, exactly as
- * phase 2 of the run sheet does, and Staff B retires it at the end (phase 11).
+ * phase 2 of the run sheet does, and Staff B retires it at the end (phase 12).
  */
 const ZONE = ['America', 'Chicago'].join('/');
 const TRADE = 'PLUMBING';
 const SKILL = 'PLUMBING_SERVICE';
 const EVENT = 'fixora.marketplace_fulfillment.';
+/** What one run of the matching job leaves for one booked request (sorted, as `hop` returns them). */
+const MATCHED = ['job_offered', 'match_candidates_generated', 'matching_started'];
 const MATCHING_VALUES = {
   offerExpiryMinutes: 120,
   maxSimultaneousOffers: 1,
@@ -197,7 +200,7 @@ test.describe
   let staffB: TestPrincipal;
   let company: Company;
   let owner: TestPrincipal;
-  let homeContext: BrowserContext;
+  let homeContext: BrowserContext | undefined;
   let home: Page;
   let homeSeen: Seen[];
   const techs: Technician[] = [];
@@ -236,7 +239,7 @@ test.describe
     await expect(home).toHaveURL(new RegExp(`/diagnose/book\\?case=${caseId}$`));
     const block = home.locator('label').filter({ hasText: part }).nth(nth);
     const label = normal(await block.innerText());
-    // the run sheet's example shape: date, part of the day, hours, zone (starting values, test data)
+    // the run sheet's example shape: date, part of the day, hours, zone (the owner's confirmed hours, OD-W4-17)
     expect(label).toMatch(
       /^[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}, (morning, 8 AM to 12 PM|afternoon, 12 PM to 5 PM), Central Time$/,
     );
@@ -270,6 +273,7 @@ test.describe
     await expect(list.getByTestId('open-offer')).toHaveCount(1);
     await expect(list.getByTestId('offer-area')).toHaveText(FIXTURE_ZIPS.open[0]);
     await expect(list.getByTestId('offer-expiry')).toBeVisible();
+    await expect(list.getByText('Open until', { exact: true })).toBeVisible();
     await list.getByTestId('open-offer').click();
     await expect(page).toHaveURL(new RegExp(`/offers/${offer.id}$`));
     await page.getByTestId('accept').click();
@@ -378,32 +382,49 @@ test.describe
   });
 
   test.afterAll(async () => {
-    await setFulfillmentConsumers(false);
-    // phase 11: Staff B retires the matching version through the real route; the control fixtures too
-    if (matchingVersion !== undefined) {
+    // every clean-up step runs, whatever an earlier one or a failed test left; the first error is
+    // reported after all of them
+    const failures: unknown[] = [];
+    const step = async (work: () => Promise<unknown>): Promise<void> => {
+      try {
+        await work();
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    await step(() => setFulfillmentConsumers(false));
+    // phase 12: Staff B retires the matching version through the real route (recorded as soon as it
+    // was created, so a failed assertion in phase 2 cannot leave it active)
+    await step(async () => {
+      if (matchingVersion === undefined) return;
       const read = data<{ version: number; state: string }>(
         await api(staffB, 'GET', `/manage/policy-versions/${matchingVersion.id}`),
         200,
         'getPolicyVersion',
       );
-      if (read.state === 'ACTIVE') {
-        data(
-          await api(staffB, 'POST', `/manage/policy-versions/${matchingVersion.id}/retire`, {
-            expected_version: read.version,
-            reason: 'End of the FIX-VS-004 Part 2a run',
-          }),
-          200,
-          'retirePolicyVersion',
-        );
-      }
-    }
-    await retireSchedulingFixture();
-    for (const t of techs) await t.context.close();
-    await homeContext.close();
+      if (read.state !== 'ACTIVE') return;
+      data(
+        await api(staffB, 'POST', `/manage/policy-versions/${matchingVersion.id}/retire`, {
+          expected_version: read.version,
+          reason: 'End of the FIX-VS-004 Part 2a run',
+        }),
+        200,
+        'retirePolicyVersion',
+      );
+    });
+    // the scheduling and booking-blocks fixtures, as every spec that activates them does; the
+    // compliance and freshness fixtures stay active by existing practice (later specs activate them
+    // again; no retire endpoint exists for them)
+    await step(() => retireSchedulingFixture());
+    for (const t of techs) await step(() => t.context.close());
+    await step(async () => {
+      await homeContext?.close();
+    });
     // the evidence table of the completion record
     process.stdout.write(
       `FIX-VS-004 Part 2a evidence\n${evidence.map((e) => `${e.hop} | ${e.actor} | ${e.correlation} | ${e.events.join(',')}`).join('\n')}\n`,
     );
+    if (failures.length > 0) throw failures[0];
   });
 
   test('B5 to B8: staff create the trade and skill and give each technician the skill; each technician saves availability on the Availability page; the staff reads of the run sheet answer', async () => {
@@ -525,8 +546,11 @@ test.describe
     await expect(home.getByTestId('booking-entry')).toHaveCount(0);
     // the booking address typed by hand offers nothing either: the screen cannot send a booking
     await home.goto(`${WEB_ORIGIN}/diagnose/book?case=${caseId}`);
+    // (a first load of this page reads the case, the result and the offer in turn: on a loaded machine
+    // it took longer than the default five seconds once, so this one wait is longer)
     await expect(home.getByTestId('booking-no-offer')).toContainText(
       'Requests are not available for this result',
+      { timeout: 20_000 },
     );
     // so the run sheet's phase 1 refusal (422) is reachable only by a direct call in the Homeowner's
     // own session (the staff script refuses `createServiceRequest`): the booking itself is refused,
@@ -547,12 +571,14 @@ test.describe
       422,
       'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE',
     ]);
+    // and no request reached a person: the list is empty (this journey runs on its own database,
+    // and no earlier spec of the run creates a service request)
     const exceptions = data<{ exceptions: unknown[] }>(
       await api(staffA, 'GET', '/manage/dispatch-exceptions'),
       200,
       'listOpenDispatchExceptions',
     );
-    expect(Array.isArray(exceptions.exceptions)).toBe(true);
+    expect(exceptions.exceptions).toEqual([]);
     // the Technician's Job offers page: "No offers right now"
     for (const technician of techs) {
       await technician.page.goto(`${TECHNICIAN_WEB_ORIGIN}/offers`);
@@ -573,6 +599,8 @@ test.describe
       201,
       'createPolicyVersion',
     );
+    // recorded at once: the clean-up retires it even if a later assertion fails
+    matchingVersion = { id: created.policy_version_id, version: created.version };
     expect(created.state).toBe('DRAFT');
     const validated = data<{ version: number; state: string }>(
       await api(staffA, 'POST', `/manage/policy-versions/${created.policy_version_id}/validate`, {
@@ -598,7 +626,6 @@ test.describe
       'activatePolicyVersion',
     );
     expect(activated.state).toBe('ACTIVE');
-    matchingVersion = { id: created.policy_version_id, version: activated.version };
     const policies = data<{ policies: { name: string; active_versions: string[] }[] }>(
       await api(staffA, 'GET', '/manage/policies'),
       200,
@@ -627,7 +654,7 @@ test.describe
     const run: JobRun = await runFulfillmentJob('match');
     expect(run.result.outcome).toBe('succeeded');
     expect((await hop('match M', 'fulfillment.matching-job', run.correlation_id)).events).toEqual(
-      expect.arrayContaining(['matching_started', 'match_candidates_generated', 'job_offered']),
+      MATCHED,
     );
     const candidates = data<{ candidates: { technician_id: string; rank: number | null }[] }>(
       await api(staffA, 'GET', `/manage/service-requests/${m}/candidates`),
@@ -672,7 +699,7 @@ test.describe
     await expect(
       page.getByRole('heading', { name: 'Marked en route. Fixora confirmed it.' }),
     ).toBeVisible();
-    const enRoute = lastPost(technician.seen, /\/en-route$/, 200);
+    const enRoute = lastPost(technician.seen, new RegExp('/en-route$'), 200);
     expect((await hop('en route M', technician.name, enRoute.correlation)).events).toEqual([
       'technician_en_route',
     ]);
@@ -812,9 +839,9 @@ test.describe
       assignee_technician_id: first.technician.id,
     });
     expect(assigned.status).toBe(200);
-    expect((await hop('assign F (staff)', 'Staff A', correlationOf(assigned))).events).toEqual(
-      expect.arrayContaining(['technician_assigned']),
-    );
+    expect((await hop('assign F (staff)', 'Staff A', correlationOf(assigned))).events).toEqual([
+      'technician_assigned',
+    ]);
     await homeownerSees(f, 'assigned', 'A technician is assigned');
     const appointmentId = await setVisitTime(first.technician, f, 'F');
     await homeownerSeesVisit(f, first.technician, appointmentId, 'scheduled', 'Your appointment');
@@ -827,7 +854,7 @@ test.describe
     requests.R = r;
     const run = await runFulfillmentJob('match');
     expect((await hop('match R', 'fulfillment.matching-job', run.correlation_id)).events).toEqual(
-      expect.arrayContaining(['job_offered']),
+      MATCHED,
     );
     const { technician, offer } = await offeredFor(r);
     const second = await signedInTab(browser, TECHNICIAN_WEB_ORIGIN, technician.person.token);
@@ -849,12 +876,12 @@ test.describe
     await homeownerSees(r, 'assigned', 'A technician is assigned');
   });
 
-  test('phase 9b: a suspended assignee is frozen on the screen and refused by the server; Staff A takes the request over and assigns the other technician, who sets the visit time', async () => {
+  test('phase 11: a suspended assignee is frozen on the screen and refused by the server; Staff A takes the request over and assigns the other technician, who sets the visit time', async () => {
     const t = await book('morning', 2);
     requests.T = t;
     const run = await runFulfillmentJob('match');
     expect((await hop('match T', 'fulfillment.matching-job', run.correlation_id)).events).toEqual(
-      expect.arrayContaining(['job_offered']),
+      MATCHED,
     );
     const { technician, offer } = await offeredFor(t);
     await acceptOnScreen(technician, offer, 'T');
@@ -921,9 +948,10 @@ test.describe
       ended_assignment: { end_reason: 'STAFF_TAKEOVER' },
       cancelled_appointment_ids: [appointmentId],
     });
-    expect((await hop('take over T (staff)', 'Staff A', correlationOf(taken))).events).toEqual(
-      expect.arrayContaining(['manual_dispatch_required', 'appointment_cancelled']),
-    );
+    expect((await hop('take over T (staff)', 'Staff A', correlationOf(taken))).events).toEqual([
+      'appointment_cancelled',
+      'manual_dispatch_required',
+    ]);
     await setFulfillmentConsumers(false);
 
     // the displaced technician: the visit is refused and gone from My jobs; the Homeowner waits for a person
@@ -940,12 +968,15 @@ test.describe
     expect(assigned.status).toBe(200);
     const next = await setVisitTime(reassigned, t, 'T (reassigned)');
     await homeownerSeesVisit(t, reassigned, next, 'scheduled', 'Your appointment');
-    // nothing double: one live assignment per request of the journey
-    for (const id of Object.values(requests)) {
+    // nothing double: exactly one live assignment and no open offer per request of the journey; T
+    // also holds the assignment the takeover ended
+    expect(Object.keys(requests).sort()).toEqual(['D', 'F', 'M', 'R', 'T']);
+    for (const [name, id] of Object.entries(requests)) {
       const rows = await fulfillmentRows(id);
+      expect([rows.live_assignments, rows.assignments], name).toEqual([1, name === 'T' ? 2 : 1]);
       expect(
         rows.offers.filter((o) => o.state === 'OFFERED'),
-        id,
+        name,
       ).toEqual([]);
     }
   });

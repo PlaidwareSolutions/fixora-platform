@@ -209,9 +209,25 @@ export async function seedActiveTechnicians(
       );
       await tx.query(
         `INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id)
-           SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'technician'`,
+           SELECT $1, r.id, 'organization', $2 FROM identity.roles r
+            WHERE r.key = 'technician'
+              AND NOT EXISTS (
+                SELECT 1 FROM identity.role_assignments x
+                 WHERE x.user_id = $1 AND x.role_id = r.id AND x.scope_id = $2
+                   AND x.revoked_at IS NULL)`,
         [user.user_id, seed.contractorId],
       );
+      // a second call for the same person is safe: the existing technician row is returned as it is
+      const existing = (
+        await tx.query(
+          'SELECT id FROM supply.technicians WHERE contractor_id = $1 AND user_id = $2',
+          [seed.contractorId, user.user_id],
+        )
+      ).rows[0] as { id: string } | undefined;
+      if (existing !== undefined) {
+        made.push({ technician_id: existing.id, user_id: user.user_id });
+        continue;
+      }
       const technician = (
         await tx.query(
           `INSERT INTO supply.technicians (contractor_id, user_id, status) VALUES ($1, $2, 'ACTIVE') RETURNING id`,
@@ -238,12 +254,15 @@ export async function fulfillmentRows(
   requestId: string,
 ): Promise<{
   readonly assignments: number;
+  /** FIX-VS-004 Part 2a: the assignments not ended (at most one by the domain's rule). */
+  readonly live_assignments: number;
   readonly offers: readonly { readonly id: string; readonly state: string }[];
   readonly request_state: string;
 }> {
   return database.transaction(async (tx) => {
     const assignments = await tx.query(
-      'SELECT count(*)::int AS n FROM fulfillment.assignments WHERE service_request_id = $1',
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE ended_at IS NULL)::int AS live
+         FROM fulfillment.assignments WHERE service_request_id = $1`,
       [requestId],
     );
     const offers = await tx.query(
@@ -255,6 +274,7 @@ export async function fulfillmentRows(
     ]);
     return {
       assignments: (assignments.rows[0] as { n: number }).n,
+      live_assignments: (assignments.rows[0] as { live: number }).live,
       offers: offers.rows as { id: string; state: string }[],
       request_state: (request.rows[0] as { state: string }).state,
     };

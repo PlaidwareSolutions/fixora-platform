@@ -1098,9 +1098,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             horizonDays: 14,
             maxReschedulesPerSide: 2,
           });
-          // FIX-FUL-006: the FIXTURE booking-blocks version in the shape OD-W4-17 decided, with the
-          // owner-accepted STARTING values (8 am to 12 pm, 12 pm to 5 pm, Monday to Saturday) as
-          // test data; without it no offer is made and every booking is refused
+          // FIX-FUL-006: the FIXTURE booking-blocks version in the shape OD-W4-17 decided, carrying the
+          // owner's confirmed values (2026-11-24: 8 am to 12 pm, 12 pm to 5 pm, Monday to Saturday,
+          // the whole pilot area) as fixture data; without it no offer is made and every booking is
+          // refused
           blocksFixture ??= await activateVersion('fulfillment.booking-blocks', {
             morningStartMinute: 480,
             morningEndMinute: 720,

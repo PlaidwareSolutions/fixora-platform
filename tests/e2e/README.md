@@ -22,6 +22,10 @@ append profiles, never change one.
 
 ## Running it locally
 
+Run the homeowner web server on its default port 3101 (`E2E_WEB_PORT` unset or `3101`) for a whole
+`chromium` run: the mocked `ho-003`, `ho-009` and `ho-010` specs hard-code that CORS origin and fail
+on any other port.
+
 ```sh
 pnpm --filter @fixora/e2e-tests exec playwright install chromium   # once per Playwright version
 DATABASE_URL=postgres://<user>@localhost:5432/<dedicated test database> pnpm test:e2e
@@ -92,10 +96,17 @@ its own specs.
   dispatcher; off by default, so earlier specs are unchanged).
 - `harness/fulfillment-fixtures.ts`: `seedActiveTechnicians`, `runFulfillmentJob`,
   `setFulfillmentConsumers`.
+- How the job stand-in differs from `fixora-worker`: the unfulfilled-request escalation job is not
+  exposed (only `match`, `retry`, `expire`); `advance_minutes` moves only the jobs' clock and the
+  candidate pool's clock (Trust & Risk and the API keep the wall clock); there is no schedule,
+  lease or job log line; the consumers are fed in process by the composition's dispatcher, not
+  over Redis.
 - `specs/vs-004-book-match-dispatch.spec.ts`: the dispatch run sheet's phases in a homeowner and two
   technician browsers plus the staff routes, nothing mocked. It runs last in the `chromium` project
   (its fixture versions must not be active while the earlier fail-closed specs run) and retires the
-  matching and scheduling versions it activated.
+  matching version (Staff B's real retire route) and the scheduling and booking-blocks fixtures it
+  activated; the compliance and freshness fixtures stay active, as every spec that activates them
+  leaves them.
 - `scripts/exit-journey-no-mock.test.mjs` (under `pnpm workspace:test`): fails when a `vs-*` spec
   intercepts, fulfils or stubs a request (founder round 20, D-12).
 

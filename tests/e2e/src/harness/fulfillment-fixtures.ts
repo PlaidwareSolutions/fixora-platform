@@ -95,6 +95,8 @@ export async function seedOffers(
 
 export interface FulfillmentRows {
   readonly assignments: number;
+  /** FIX-VS-004 Part 2a: the assignments not ended. */
+  readonly live_assignments: number;
   readonly offers: readonly { readonly id: string; readonly state: string }[];
   readonly request_state: string;
 }
