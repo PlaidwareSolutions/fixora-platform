@@ -1,6 +1,6 @@
 # FIX-FUL-008 - Marketplace Fulfillment: the suspended-assignee rule and the staff takeover (GAP-1, GAP-2)
 
-**Status:** IN PROGRESS (built on `req/FIX-FUL-008-gap1-gap2`; plan `docs/implementation/FIX-FUL-008-plan.md`)  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 20 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  

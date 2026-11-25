@@ -1,6 +1,6 @@
 # FIX-ENG-001 - Engagement: schema, aggregate and repository foundation
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 01 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Goes first and alone: it sets the `engagement` layout.
 **Priority:** P0

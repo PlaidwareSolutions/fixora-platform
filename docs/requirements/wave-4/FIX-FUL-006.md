@@ -1,6 +1,6 @@
 # FIX-FUL-006 - Marketplace Fulfillment: booking from a published result (the booking offer)
 
-**Status:** IN PROGRESS (plan `docs/implementation/FIX-FUL-006-plan.md`; built on `req/FIX-FUL-006-booking-offer`)  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 18 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  

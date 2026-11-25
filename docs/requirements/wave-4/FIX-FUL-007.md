@@ -1,6 +1,6 @@
 # FIX-FUL-007 - Marketplace Fulfillment: the visit read model (allowed actions, the request's appointment, the technician's jobs)
 
-**Status:** IN PROGRESS (built on `req/FIX-FUL-007-visit-read-model`; plan `docs/implementation/FIX-FUL-007-plan.md`)  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 16 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  

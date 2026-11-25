@@ -1,6 +1,6 @@
 # FIX-TECH-020 - Technician: my jobs and setting the visit time
 
-**Status:** IN PROGRESS (built on `req/FIX-TECH-020-my-jobs-visit-time`; plan `docs/implementation/FIX-TECH-020-plan.md`)  
+**Status:** DONE  
 **Wave:** 4 - Booking / Matching / Dispatch  
 **Sequence:** 19 of 22 (approved 2026-11-24, founder round 20; see `docs/execution/wave-4/execution-sequence.md` and the lane plan in `docs/execution/wave-4/exit-readiness-plan.md`)  
 **Priority:** P0  
