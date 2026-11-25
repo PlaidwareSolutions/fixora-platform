@@ -12,18 +12,19 @@ export const PAYMENT_CALL_AMOUNTS_TABLE = 'platform.payment_provider_call_amount
 const COLUMNS =
   "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
 
-/** The row of an operation id, locked for the rest of the caller's transaction. */
+/** The row of an operation id, locked for the rest of the claiming transaction. */
 export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE`;
 
-/** The row of an operation id, read without a lock. */
+/** The row of an operation id, read without a lock (also the join by an echoed operation id). */
 export const READ_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1`;
 
 /**
  * The join of a fact to the call that created its object (review A1): by the provider reference the
- * row holds, for one provider and the operations that create the subject's object. Locked, because a
- * joined webhook may settle the row.
+ * row holds, for one provider and the operations that create the subject's object. A plain read
+ * (second review B1): it runs on the webhook receipt's own connection and locks nothing; a settlement
+ * happens later, in a transaction of its own, by compare-and-set.
  */
-export const JOIN_BY_REFERENCE_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE provider = $1 AND provider_reference = $2 AND operation = ANY($3::text[]) ORDER BY created_at LIMIT 2 FOR UPDATE`;
+export const JOIN_BY_REFERENCE_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE provider = $1 AND provider_reference = $2 AND operation = ANY($3::text[]) ORDER BY created_at LIMIT 2`;
 
 /** The amounts of an operation id, as text (ADR-0018 M-8: a bigint is read as text and parsed once). */
 export const READ_AMOUNTS_SQL =

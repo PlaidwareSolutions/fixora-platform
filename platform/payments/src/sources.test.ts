@@ -9,7 +9,11 @@ import { describe, expect, test } from 'vitest';
  * named by no production source of the repository; the webhook normaliser has one production caller,
  * the API's payments webhook route; and no port type names card, bank, tax or secret data. Lexical
  * scans, not proof: the real guards are that the mint is not exported and that the rules accept only
- * a registered fact.
+ * a registered fact. Known limits (review m6): a name assembled at run time, a re-export under
+ * another name, a dynamic import of a computed specifier, and code outside `apps/`, `domains/`,
+ * `platform/` and `packages/` `src/` directories are not seen; a mention in a comment of a test is
+ * not production code, but a mention in a comment of production code is reported conservatively by
+ * the scans that do not strip comments.
  */
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const own = fileURLToPath(new URL('./', import.meta.url));
@@ -49,7 +53,7 @@ const text = (path: string): string => readFileSync(`${repository}${path}`, 'utf
 const MINT = /\bmintPaymentFact\b/;
 const TEST_ONLY =
   /\btestPaymentFact\b|\bcreateScriptedPaymentProvider\b|platform-payments\/testing/;
-const WEBHOOK_READER = /\breadPaymentWebhook\b/;
+const WEBHOOK_READER = /\b(readPaymentWebhook|settleCallFromWebhook)\b/;
 const MINTING_MODULES = ['facts', 'record', 'reads', 'webhook-facts', 'testing'].map(
   (name) => `platform/payments/src/${name}.ts`,
 );
@@ -96,7 +100,7 @@ const callersOf = (pattern: RegExp): string[] =>
 const COMPOSITION = /^apps\/[a-z-]+\/src\/(composition\/[^/]+\.ts|bootstrap\.ts|main\.ts)$/;
 const REGISTER = /\bregisterPaymentProviders\b/;
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readPayeeStatus|readPaymentCall)\b/;
+  /\b(callPaymentProvider|resolvePaymentCall|observeProviderFact|readPayeeStatus|readPaymentCall|rejoinPaymentFact)\b/;
 const STEPS =
   /\b(claimPaymentCall|dispatchPaymentCall|completePaymentCall|readBoundStatus|joinAsk)\b/;
 const VERIFY = /\bverifyDelivery\b/;

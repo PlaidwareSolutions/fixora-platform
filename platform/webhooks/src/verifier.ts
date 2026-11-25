@@ -154,8 +154,16 @@ export async function verifyDelivery(
     throw new TypeError('verifyDelivery: verifier must be a WebhookVerifier');
   }
   const event = readVerifiedWebhook(await verifier.verify(delivery, context));
+  // review m6: what a consumer reads from a verified event can no longer change
+  deepFreeze(event.payload);
   VERIFIED.add(event);
   return event;
+}
+
+function deepFreeze(value: unknown): void {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const item of Object.values(value)) deepFreeze(item);
 }
 
 /** True only for an event `verifyDelivery` returned, unchanged. */

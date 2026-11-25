@@ -41,7 +41,7 @@ import {
   useTestDatabase,
 } from './commerce.test-support.js';
 import type { PaymentFactSubject } from '@fixora/platform-payments/facts';
-import { testPaymentFact } from '@fixora/platform-payments/testing';
+import { TEST_ASK_OPERATION_ID, testPaymentFact } from '@fixora/platform-payments/testing';
 
 import { applied } from '../../domain/state-machines/fixtures.test-support.js';
 import { paymentRepository as payments } from './payment-repository.js';
@@ -113,6 +113,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
     const pending = await payments.savePayment(tx, asked.change);
     const done = applied(
       confirmAuthorization(pending, {
+        askedUnder: TEST_ASK_OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: price,
@@ -147,6 +148,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       prepareAuthorizationAdjustment(payment, { actor: payer, authorizations, approvedPrice: v2 });
       const raise = applied(
         confirmAuthorizationAdjustment(payment, {
+          askedUnder: TEST_ASK_OPERATION_ID,
           appliedAt: APPLIED_AT,
           authorizations,
           approvedPrice: v2,
@@ -176,6 +178,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       current = await payments.savePayment(tx, charge.change);
       const captured = applied(
         confirmCapture(current, {
+          askedUnder: TEST_ASK_OPERATION_ID,
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],
@@ -221,6 +224,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         current = await reload(tx, current.id);
         const done = applied(
           completeRefund(current, {
+            askedUnder: TEST_ASK_OPERATION_ID,
             appliedAt: APPLIED_AT,
             captures,
             refunds: await payments.listRefunds(tx, current.id),
@@ -255,6 +259,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       );
       const captured = applied(
         confirmCapture(payment, {
+          askedUnder: TEST_ASK_OPERATION_ID,
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],
@@ -340,6 +345,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
         tx,
         applied(
           confirmPayoutRelease(payout, {
+            askedUnder: TEST_ASK_OPERATION_ID,
             fact: fact('PAYOUT_RELEASE', 6, usd(8_700n), 'po_TEST_1'),
           }),
         ).change,
@@ -347,7 +353,10 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       payout = await payouts.savePayout(
         tx,
         applied(
-          confirmPayoutPaid(payout, { fact: fact('PAYOUT_PAID', 7, usd(8_700n), 'po_TEST_1') }),
+          confirmPayoutPaid(payout, {
+            askedUnder: TEST_ASK_OPERATION_ID,
+            fact: fact('PAYOUT_PAID', 7, usd(8_700n), 'po_TEST_1'),
+          }),
         ).change,
       );
       return payout;
@@ -380,6 +389,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           db().transaction(async (tx) => {
             const done = applied(
               confirmCapture(seen.payment, {
+                askedUnder: TEST_ASK_OPERATION_ID,
                 appliedAt: APPLIED_AT,
                 authorizations: seen.holds,
                 captures: [],
@@ -450,6 +460,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
       );
       const done = applied(
         confirmCapture(pending, {
+          askedUnder: TEST_ASK_OPERATION_ID,
           appliedAt: APPLIED_AT,
           authorizations: holds,
           captures: [],

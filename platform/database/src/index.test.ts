@@ -23,6 +23,8 @@ describe('the public entry point', () => {
         'DATABASE_COMMIT_UNKNOWN',
         'TRANSACTION_ERRORS',
         'createDatabase',
+        // FIX-COM-006 review m1
+        'isInsideTransaction',
         'DECISION_POOL_SETTINGS',
         'REQUEST_POOL_SETTINGS',
         'databaseSection',
@@ -74,5 +76,11 @@ describe('the public entry point', () => {
       expect(definition.owner).toBe('FIX-DATA-003');
       expect(definition.category).toBe('INTERNAL');
     }
+  });
+});
+
+describe('isInsideTransaction (FIX-COM-006 review m1)', () => {
+  test('is false outside any transaction', () => {
+    expect(api.isInsideTransaction()).toBe(false);
   });
 });

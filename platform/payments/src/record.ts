@@ -165,6 +165,8 @@ export function factOfRow(
     ask: { kind: 'RECORDED', operationId: row.operation_id, amount: amounts.asked },
     occurredAt: outcome === 'UNKNOWN' ? null : row.provider_occurred_at,
     origin: originOf(row),
+    // PC-8 with PC-5a: a row settled after its answer was lost replays a fact a person confirms
+    needsConfirmation: row.settled_by === 'READ' || row.settled_by === 'EVENT',
   });
 }
 

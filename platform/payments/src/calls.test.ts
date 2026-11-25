@@ -8,11 +8,12 @@ import {
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import type { ErrorDefinition } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import {
+  COMPLETION_ATTEMPTS,
   type PaymentCallRequest,
   callPaymentProvider,
   claimPaymentCall,
@@ -24,7 +25,7 @@ import {
 import { registerPaymentProviders } from './providers.js';
 import { observeProviderFact, readPayeeStatus } from './reads.js';
 import { MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
-import { INSERT_CLAIM_SQL, LOCK_CALL_SQL } from './sql.js';
+import { INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -321,5 +322,93 @@ describe('only registered providers are ever called (review C2)', () => {
     expect(() => registerPaymentProviders({ gateway: shaped, payouts: shaped } as never)).toThrow(
       TypeError,
     );
+  });
+});
+
+describe('the orchestrator (second review m2, m4)', () => {
+  /** A database whose transactions run a stub; the completion fails `failures` times first. */
+  function flakyDatabase(failures: number) {
+    let inserted: readonly unknown[] = [];
+    let completions = 0;
+    const row = (state: string) => ({
+      operation_id: inserted[0],
+      operation: inserted[1],
+      provider: inserted[2],
+      request_fingerprint: inserted[3],
+      state,
+      attempt: 1,
+      failure_code: null,
+      provider_reference: state === 'SUCCEEDED' ? 'cus_1' : null,
+      provider_occurred_at: state === 'SUCCEEDED' ? AT : null,
+      settled_by: state === 'SUCCEEDED' ? 'ANSWER' : null,
+      settled_event_source: null,
+      settled_event_id: null,
+      lease_lapsed: false,
+    });
+    const tx = {
+      query: (sql: string, params: readonly unknown[] = []) => {
+        if (sql === INSERT_CLAIM_SQL) {
+          inserted = params;
+          return Promise.resolve({ rows: [], rowCount: 1 });
+        }
+        if (sql === LOCK_CALL_SQL)
+          return Promise.resolve({ rows: [row('IN_FLIGHT')], rowCount: 1 });
+        if (sql === READ_CALL_SQL)
+          return Promise.resolve({ rows: [row('SUCCEEDED')], rowCount: 1 });
+        return Promise.resolve({ rows: [], rowCount: 1 });
+      },
+    } as unknown as Transaction;
+    let calls = 0;
+    const database = {
+      transaction: <T>(fn: (t: Transaction) => Promise<T>): Promise<T> => {
+        calls += 1;
+        if (calls > 1) {
+          completions += 1;
+          if (completions <= failures) return Promise.reject(new Error('connection reset'));
+        }
+        return fn(tx);
+      },
+    } as unknown as Database;
+    return { database, completions: () => completions, transactions: () => calls };
+  }
+
+  test('the idempotent completion is retried up to COMPLETION_ATTEMPTS times in-process', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.createCustomerReference.script(
+      succeed({ customerReference: 'cus_1', occurredAt: AT }),
+      succeed({ customerReference: 'cus_1', occurredAt: AT }),
+    );
+    const ok = flakyDatabase(COMPLETION_ATTEMPTS - 1);
+    const done = await callPaymentProvider(
+      ok.database,
+      fake.providers,
+      request('createCustomerReference'),
+      CONTEXT,
+    );
+    expect(done).toMatchObject({ kind: 'RESULT', result: { status: 'SUCCEEDED' } });
+    expect(ok.completions()).toBe(COMPLETION_ATTEMPTS);
+    const gone = flakyDatabase(COMPLETION_ATTEMPTS);
+    await expect(
+      callPaymentProvider(
+        gone.database,
+        fake.providers,
+        request('createCustomerReference'),
+        CONTEXT,
+      ),
+    ).rejects.toThrow('connection reset');
+    expect(gone.completions()).toBe(COMPLETION_ATTEMPTS);
+    // sent once each: a retried completion never re-sends
+    expect(fake.scripts.createCustomerReference.callCount).toBe(2);
+  });
+
+  test('a malformed context is refused before anything is claimed', async () => {
+    const fake = createScriptedPaymentProvider();
+    const ok = flakyDatabase(0);
+    await expect(
+      callPaymentProvider(ok.database, fake.providers, request('capture'), {
+        correlationId: 1,
+      } as never),
+    ).rejects.toThrow(TypeError);
+    expect(ok.transactions()).toBe(0);
   });
 });

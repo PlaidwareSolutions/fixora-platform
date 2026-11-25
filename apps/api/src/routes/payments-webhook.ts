@@ -1,5 +1,9 @@
 import type { Database, Transaction } from '@fixora/platform-database';
-import { type PaymentWebhookFact, readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  type PaymentWebhookFact,
+  readPaymentWebhook,
+  settleCallFromWebhook,
+} from '@fixora/platform-payments';
 import { type WebhookVerifier, isWebhookVerifier, webhookPath } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
 
@@ -23,8 +27,9 @@ export interface PaymentWebhookComposition {
   readonly verifier: WebhookVerifier;
   readonly recorder: PaymentWebhookRecorder;
   /**
-   * The database the payments package joins the fact to its provider-call record with, in a
-   * transaction of its own (ADR-0019 PC-4, PC-7; review A1, A5): never the receipt's transaction.
+   * The database the payments package settles a call whose answer was lost with, in a transaction of
+   * its own after the receipt has committed (ADR-0019 PC-5, PC-7; second review B1). The join itself
+   * is a read on the receipt's transaction.
    */
   readonly database: Database;
 }
@@ -34,9 +39,9 @@ export interface PaymentWebhookComposition {
  * `signature` route at `/webhooks/payments/<provider>`, authenticated by the provider's verifier
  * only; the pipeline verifies the delivery before any statement and deduplicates it by the provider's
  * event id (`receiveOnce`); this handler turns the verified event into a provider fact
- * (`readPaymentWebhook`, its only production caller, which joins it to its provider-call record in a
- * transaction of the payments package's own) and hands it to the owning domain's record in the
- * receipt's transaction. **Without a composition there is no route**: with no payment provider
+ * (`readPaymentWebhook`, its only production caller, which joins it to its provider-call record by a
+ * read on the receipt's own transaction) and hands it to the owning domain's record in the receipt's
+ * transaction; a settlement of a call whose answer was lost is written after the receipt commits. **Without a composition there is no route**: with no payment provider
  * configured, every delivery under `/webhooks/payments/` is refused as not found before any statement
  * (fail closed). A composition without a recorder is refused, because a receipt marked without a
  * business record would drop the provider's event for good.
@@ -66,16 +71,20 @@ export function paymentWebhookRoutes(
       auth: 'signature',
       body: 'raw',
       webhook: { namespace: 'payments', provider, verifier },
-      handle: async ({ webhook, transaction }) => {
-        if (webhook === undefined || transaction === undefined) {
-          // the pipeline gives both on every signature route; fail closed if it ever does not
+      handle: async ({ webhook, transaction, afterCommit }) => {
+        if (webhook === undefined || transaction === undefined || afterCommit === undefined) {
+          // the pipeline gives all three on every signature route; fail closed if it ever does not
           throw new Error(
-            'a payment webhook was reached without its verified event or transaction',
+            'a payment webhook was reached without its verified event, transaction or after-commit step',
           );
         }
-        // the event is the one the pipeline's verifyDelivery registered (review C2)
-        const delivery = await readPaymentWebhook(database, webhook, provider);
+        // second review B1: the join is a read on the receipt's own connection, never a second one
+        const delivery = await readPaymentWebhook(transaction, webhook, provider);
         await recorder.record(transaction, delivery);
+        // the settlement of a call whose answer was lost is written once the receipt has committed
+        afterCommit(async () => {
+          await settleCallFromWebhook(database, delivery);
+        });
         return { status: 202, data: { event_id: delivery.eventId, duplicate: false } };
       },
     }),

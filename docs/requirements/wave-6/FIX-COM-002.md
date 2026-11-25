@@ -116,3 +116,14 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-COM-006 (2026-11-25, second review)
+
+Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, Proposed). They add to the criteria above.
+
+- [ ] Every provider call goes through `callPaymentProvider` of `@fixora/platform-payments`, **never inside the command's own transaction** (it refuses there: `isInsideTransaction` of `@fixora/platform-database`); a source scan of this domain's `application/` holds that no call sits inside a `database.transaction` callback.
+- [ ] Before calling, the command records its intent, the operation id it will send, in its own transaction (`commerce.aggregate_operations`, FIX-COM-001 D-16), and uses that same id as the provider call's operation id (ADR-0019 PC-1, PC-4); every confirmation passes it as `askedUnder` (second review Maj2), so a fact whose recorded ask names another operation is refused (`RECORDED_ASK_MISMATCH`).
+- [ ] The command applies the call's fact in its own later transaction; after a crash between the completion and that transaction, `readPaymentCall` returns the same result (PC-8).
+- [ ] A fact with `needsConfirmation` (a read or a webhook that settled a lost answer; PC-5a placeholder B) is applied only with an operator passed as the operation's `confirmer`; it otherwise opens a reconciliation item.
+- [ ] `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, `UNRESOLVED`, `NOT_RESOLVABLE` and a `HELD` fact each map to a stable code and, where the provider may have acted, a reconciliation item; nothing is retried blindly.
+

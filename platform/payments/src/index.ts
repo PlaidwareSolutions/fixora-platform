@@ -3,7 +3,7 @@
  *
  * The payments capability: the `PaymentGateway` and `MarketplacePayoutProvider` ports (Initial
  * Deployment Specification section 41), strict validation of every provider answer, the provider-call
- * record of ADR-0019 (Proposed; OD-W6-24) run in the caller's transaction, provider facts only this
+ * record of ADR-0019 (Proposed; OD-W6-24), written only in transactions of this package's own, provider facts only this
  * package creates, and the normalisation of verified payment webhooks. Server-only and vendor-neutral:
  * no provider is selected (OD-W6-17), no SDK is imported, no configuration is read and no network call
  * is made here. The scripted fake and the test fact builder live on
@@ -72,6 +72,7 @@ export type { RegisteredPaymentProviders } from './providers.js';
  * commit in transactions of their own (ADR-0019 PC-3, PC-4); the step functions are not exported.
  */
 export {
+  COMPLETION_ATTEMPTS,
   PAYMENT_CALL_LEASE_SECONDS,
   callPaymentProvider,
   paymentCallFingerprint,
@@ -85,7 +86,11 @@ export type {
   PaymentCallState,
   ResolveOutcome,
 } from './calls.js';
-export { observeProviderFact, readPayeeStatus } from './reads.js';
-export { PAYMENT_WEBHOOK_OUTCOMES, readPaymentWebhook } from './webhook-facts.js';
-export type { PaymentWebhookFact } from './webhook-facts.js';
+export { observeProviderFact, readPayeeStatus, rejoinPaymentFact } from './reads.js';
+export {
+  PAYMENT_WEBHOOK_OUTCOMES,
+  readPaymentWebhook,
+  settleCallFromWebhook,
+} from './webhook-facts.js';
+export type { PaymentWebhookFact, WebhookSettlementOutcome } from './webhook-facts.js';
 export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';

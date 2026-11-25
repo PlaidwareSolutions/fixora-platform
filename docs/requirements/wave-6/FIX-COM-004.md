@@ -103,3 +103,13 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-COM-006 (2026-11-25, second review)
+
+Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, Proposed). They add to the criteria above.
+
+- [ ] The recorder of `paymentWebhookRoutes` writes `commerce.provider_events` with the fact's `occurredAt` as `occurred_at` and the provider's event id the `PROVIDER_EVENT` source names, in the receipt's transaction, and applies the fact; it never opens a second database transaction there (second review B1).
+- [ ] **Held facts (ADR-0019 PC-7; second review M3).** A fact whose ask is `HELD` (a webhook that arrived before the call's completion committed, the common case) is kept with its event record, not turned into a reconciliation item at once. When the call's completion has committed, the held fact is joined again with `rejoinPaymentFact` and, if it agrees with the answer, superseded (the rules answer `ALREADY_APPLIED`); only a fact still unjoined after the call is settled, or disagreeing with it, becomes a reconciliation item. Expected noise: one held fact per webhook that beats its call's completion, joined within one sweep.
+- [ ] **The sweep `ReconcilePayments` (ADR-0019 PC-4, M4).** It finds a provider-call record that is answered but has no Commerce transition (the command crashed between the completion and its own transaction), and applies or reconciles it through `readPaymentCall`; it also re-joins held facts and calls `resolvePaymentCall` for unknown calls. It runs on the `payments` queue (PC-11).
+- [ ] A refund or reversal made directly on the provider's own dashboard is never recorded automatically: its webhook joins no Fixora ask and always reaches a person (ADR-0019 PC-7).
+

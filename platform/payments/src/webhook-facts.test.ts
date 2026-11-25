@@ -1,5 +1,5 @@
 import { money } from '@fixora/money';
-import type { Database, Transaction } from '@fixora/platform-database';
+import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
@@ -10,14 +10,12 @@ import { readPaymentWebhook } from './webhook-facts.js';
 /**
  * FIX-COM-006 plan D-6 and D-9 without a database: a verified payment webhook becomes a minted fact,
  * or is refused. The join to the provider-call record (review A1) is proven against PostgreSQL in
- * `calls.integration.test.ts`; here a stub database finds no record, so a fact about an object Fixora
- * asked for is `UNJOINED` and a dispute has no ask.
+ * `calls.integration.test.ts`; here a stub transaction finds no record, so a fact about an object
+ * Fixora asked for is `HELD` and a dispute has no ask.
  */
 const AT = new Date('2026-11-25T10:00:00.000Z');
-const empty: Database = {
-  transaction: <T>(fn: (tx: Transaction) => Promise<T>) =>
-    fn({ query: () => Promise.resolve({ rows: [], rowCount: 0 }) }),
-} as unknown as Database;
+/** The receipt's transaction, as the route hands it: a stub that finds no call record. */
+const empty = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Transaction;
 
 async function code(run: () => Promise<unknown>): Promise<string | undefined> {
   try {
@@ -53,7 +51,7 @@ describe('readPaymentWebhook', () => {
     expect(fact.occurredAt).toEqual(AT);
   });
 
-  test('a fact about an object Fixora asked for that joins no record is UNJOINED (review A1)', async () => {
+  test('a fact about an object Fixora asked for that joins no record is HELD (second review M3)', async () => {
     const data = paymentWebhookData({
       subject: 'CAPTURE',
       outcome: 'CONFIRMED',
@@ -66,7 +64,8 @@ describe('readPaymentWebhook', () => {
       await verifiedPaymentWebhook('evt_2', data),
       'acme',
     );
-    expect(fact.ask).toEqual({ kind: 'UNJOINED' });
+    expect(fact.ask).toEqual({ kind: 'HELD' });
+    expect(fact.needsConfirmation).toBe(false);
   });
 
   test('a confirmed payload without the amount is ambiguous: an UNKNOWN fact, not a refusal', async () => {
@@ -95,6 +94,9 @@ describe('readPaymentWebhook', () => {
     const verified = await verifiedPaymentWebhook('evt_4', data);
     expect(await code(() => readPaymentWebhook(empty, { ...verified }, 'acme'))).toBe('TypeError');
     expect(await code(() => readPaymentWebhook(empty, verified, 'Acme'))).toBe('TypeError');
+    // review m6: a verified event is read once
+    await readPaymentWebhook(empty, verified, 'acme');
+    expect(await code(() => readPaymentWebhook(empty, verified, 'acme'))).toBe('TypeError');
   });
 
   test('a malformed payload is WEBHOOK_PAYLOAD_INVALID', async () => {

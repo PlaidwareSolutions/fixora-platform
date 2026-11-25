@@ -817,10 +817,16 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         );
         const handle = route.handle;
         const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
+        // FIX-COM-006 review B1: work a webhook handler asks to run once the receipt has committed
+        // (never a second connection inside the receipt's transaction); dropped on a rollback
+        const webhookHooks: (() => Promise<void> | void)[] = [];
+        const afterCommit = (hook: () => Promise<void> | void): void => {
+          webhookHooks.push(hook);
+        };
         const outcome = await underDeadline(
           database.transaction((transaction) =>
             receiveOnce(transaction, receipt, () =>
-              handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
+              handle(Object.freeze({ ...apiRequest, webhook: event, transaction, afterCommit })),
             ),
           ),
           controller.signal,
@@ -839,6 +845,22 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           { status: 202, data: { event_id: event.eventId, duplicate } },
           cors.headers,
         );
+        // as on an idempotent route: after the answer, for a first (committed) delivery only; a
+        // failure is logged and changes nothing (the owner's sweep finds what it left undone)
+        if (!duplicate) {
+          for (const hook of webhookHooks) {
+            try {
+              await hook();
+            } catch (error) {
+              logger.warn('api after-commit hook failed', {
+                request_id: context.request_id,
+                correlation_id: context.correlation_id,
+                operation_id: route.operationId,
+                ...describeError(error),
+              });
+            }
+          }
+        }
       } else if (route.idempotency !== 'required') {
         const result = await underDeadline(route.handle(apiRequest), controller.signal);
         if (onceOf(result) !== undefined) {

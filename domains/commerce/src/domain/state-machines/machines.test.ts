@@ -30,6 +30,7 @@ import {
   payout,
   refund,
   usd,
+  OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
   completeRefund,
@@ -234,6 +235,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
   requestAuthorization: (p) => requestAuthorization(p, { actor: PAYER, approvedPrice: PRICE_1 }),
   confirmAuthorization: (p) =>
     confirmAuthorization(p, {
+      askedUnder: OPERATION_ID,
       appliedAt: APPLIED_AT,
       authorizations: [],
       approvedPrice: PRICE_1,
@@ -249,6 +251,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
     }),
   confirmCapture: (p) =>
     confirmCapture(p, {
+      askedUnder: OPERATION_ID,
       appliedAt: APPLIED_AT,
       authorizations: [authorization(1)],
       captures: [],
@@ -258,6 +261,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
     p.state === 'PARTIALLY_REFUNDED'
       ? // the refund that brings the completed total to the captured amount
         completeRefund(p, {
+          askedUnder: OPERATION_ID,
           appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds: [refund(usd(6_000n), 'COMPLETED', REFUND_2), refund(usd(4_000n))],
@@ -265,6 +269,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
           fact: confirmed({ subject: 'REFUND', amount: usd(4_000n) }),
         })
       : completeRefund(p, {
+          askedUnder: OPERATION_ID,
           appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds: [refund(usd(4_000n))],
@@ -289,11 +294,15 @@ const PAYOUT_RUNS: Record<PayoutOperation, (p: Payout) => unknown> = {
     requestPayoutRelease(p, { actor: STAFF, facts: favourable(), rule: RULE, now: NOW }),
   confirmPayoutRelease: (p) =>
     confirmPayoutRelease(p, {
+      askedUnder: OPERATION_ID,
       fact: confirmed({ subject: 'PAYOUT_RELEASE', amount: usd(8_700n) }),
     }),
   failPayoutRelease: (p) => failPayoutRelease(p, { fact: declined({ subject: 'PAYOUT_RELEASE' }) }),
   confirmPayoutPaid: (p) =>
-    confirmPayoutPaid(p, { fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n) }) }),
+    confirmPayoutPaid(p, {
+      askedUnder: OPERATION_ID,
+      fact: confirmed({ subject: 'PAYOUT_PAID', amount: usd(8_700n) }),
+    }),
 };
 
 function expectMove(
@@ -394,6 +403,7 @@ describe('operations that move no state run only in their states', () => {
       }),
     confirmAuthorizationAdjustment: (p) =>
       confirmAuthorizationAdjustment(p, {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
@@ -440,6 +450,7 @@ describe('operations that move no state run only in their states', () => {
   test('a refund completion that does not finish the refunds moves nothing from PARTIALLY_REFUNDED', () => {
     const result = applied(
       completeRefund(payment('PARTIALLY_REFUNDED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(2_000n), 'COMPLETED', REFUND_2), refund(usd(3_000n))],

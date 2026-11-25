@@ -43,8 +43,9 @@ export type ProviderOutcome = (typeof PROVIDER_OUTCOMES)[number];
  * FIX-COM-006 review (C6): a recorded provider event (Commerce's `provider_events` row, and the
  * provider's own event id, which must be the evidence's), the answer to Fixora's own call (the
  * operation id, which must be the evidence's), or a reconciliation item whose provider read
- * established it, with the person who confirmed that read (ADR-0019 A4 placeholder: a read-resolved
- * fact is applied only after a person confirms it). A person's or a client's say-so is none of these.
+ * established it. Who confirms a fact that settles a lost answer is the operation's `confirmer`
+ * argument (ADR-0019 PC-5a placeholder B), never part of the source. A person's or a client's say-so
+ * is none of these.
  */
 export type FactSource =
   | {
@@ -56,9 +57,18 @@ export type FactSource =
   | {
       readonly kind: 'RECONCILIATION';
       readonly reconciliationItemId: string;
-      /** The person who confirmed the read-resolved fact; without one it is not established. */
-      readonly confirmedByUserId?: string;
     };
+
+/**
+ * ADR-0019 PC-5a placeholder B (second review Maj1): who confirms a fact that settles a call whose
+ * answer was lost. The confirmer is an actor ARGUMENT of the operation, checked as an operator (a
+ * person, never a job, never the payer) or, on a payout, as a person; never taken from the source.
+ */
+export interface Confirmation {
+  readonly confirmer: unknown;
+  /** The payment, when the move is the payment's: its payer may not confirm. */
+  readonly payment?: Payment;
+}
 
 /**
  * A provider outcome as the caller hands it to a rule (FIX-COM-006 plan D-8). `UNKNOWN` (a timeout,
@@ -83,6 +93,8 @@ export interface EstablishedFact {
    * Fixora asked for (an unjoined fact never gets here), `NONE` for a dispute.
    */
   readonly ask: PaymentFactAsk;
+  /** The operator who confirmed a fact that settles a lost answer (PC-5a placeholder B). */
+  readonly confirmedByUserId: string | null;
 }
 
 /** What a transition record says about the fact that caused it: closed values and ids only. */
@@ -95,7 +107,7 @@ export interface FactCause {
   readonly occurredAt: Date;
   readonly providerEventId?: string;
   readonly reconciliationItemId?: string;
-  /** FIX-COM-006 (A4): the person who confirmed a read-resolved fact. */
+  /** FIX-COM-006 (PC-5a placeholder B): the operator who confirmed a fact that settled a lost answer. */
   readonly confirmedByUserId?: string;
   /** FIX-COM-006 (C6): the Fixora operation id of the call whose answer this is. */
   readonly operationId?: string;
@@ -235,6 +247,7 @@ export function requireFact(
   required: 'CONFIRMED' | 'DECLINED',
   operation: string,
   subject: PaymentFactSubject,
+  confirmation: Confirmation,
 ): EstablishedFact {
   assertThat(isRecord(value), operation, 'fact', 'a provider fact');
   const fact = value as Record<string, unknown>;
@@ -251,12 +264,16 @@ export function requireFact(
   if (isFixoraInitiatedSubject(subject) && evidence.ask.kind !== 'RECORDED') {
     throw notEstablished(required, evidence.outcome, 'RECORDED_ASK');
   }
-  // ADR-0019 A4 placeholder (option B): a read-resolved fact needs a person's confirmation
-  if (
-    evidence.origin.kind === 'PROVIDER_READ' &&
-    (source.kind !== 'RECONCILIATION' || source.confirmedByUserId === undefined)
-  ) {
-    throw notEstablished(required, evidence.outcome, 'PERSON_CONFIRMATION');
+  // ADR-0019 PC-5a placeholder B: a fact that settles a lost answer needs an operator's confirmation
+  let confirmedByUserId: string | null = null;
+  if (evidence.needsConfirmation) {
+    if (confirmation.confirmer === undefined) {
+      throw notEstablished(required, evidence.outcome, 'PERSON_CONFIRMATION');
+    }
+    confirmedByUserId =
+      confirmation.payment === undefined
+        ? requirePerson(confirmation.confirmer, operation)
+        : requireOperator(confirmation.payment, confirmation.confirmer, operation);
   }
   const occurredAt = evidence.occurredAt;
   if (occurredAt === null) throw notEstablished(required, 'UNKNOWN'); // unreachable: minted facts carry it
@@ -267,6 +284,7 @@ export function requireFact(
     providerReference: evidence.providerReference,
     amount: evidence.amount,
     ask: evidence.ask,
+    confirmedByUserId,
   });
 }
 
@@ -324,17 +342,9 @@ function factSource(value: unknown, operation: string): FactSource {
       'fact.source.reconciliationItemId',
       'a uuid',
     );
-    const by = value.confirmedByUserId;
-    assertThat(
-      by === undefined || isUuid(by),
-      operation,
-      'fact.source.confirmedByUserId',
-      'a uuid',
-    );
     return Object.freeze({
       kind: 'RECONCILIATION',
       reconciliationItemId: value.reconciliationItemId as string,
-      ...(by === undefined ? {} : { confirmedByUserId: by as string }),
     });
   }
   assertThat(isUuid(value.operationId), operation, 'fact.source.operationId', 'a uuid');
@@ -347,12 +357,27 @@ function factSource(value: unknown, operation: string): FactSource {
  * re-supplied value. Checked before any already-applied answer, so a fact about another ask is never
  * acknowledged as applied. A dispute carries no ask and passes.
  */
-export function requireRecordedAsk(fact: EstablishedFact, expected: Money): void {
+export function requireRecordedAsk(
+  fact: EstablishedFact,
+  expected: Money,
+  askedUnder?: string,
+): void {
   if (fact.ask.kind !== 'RECORDED') return;
   const recorded = fact.ask.amount;
+  // second review Maj2: the ask must be this move's own, named by the operation id Commerce asked
+  // under (a provider may reuse one reference for every raise or partial capture)
+  if (askedUnder !== undefined && fact.ask.operationId !== askedUnder) {
+    throw amountRefused('RECORDED_ASK_MISMATCH');
+  }
   if (recorded.currency !== expected.currency || !equals(recorded, expected)) {
     throw amountRefused('RECORDED_ASK_MISMATCH');
   }
+}
+
+/** The operation id Commerce asked under (second review Maj2): required on a confirmation. */
+export function askedUnder(value: unknown, operation: string): string {
+  assertThat(isUuid(value), operation, 'askedUnder', 'the operation id Commerce asked under');
+  return value as string;
 }
 
 /**
@@ -429,11 +454,15 @@ export function onProviderPath<T>(run: () => T): T {
 
 export function factCause(fact: EstablishedFact): FactCause {
   const { source } = fact;
+  // PC-5a placeholder B: the operator who confirmed, taken from the operation's actor argument
+  const confirmed =
+    fact.confirmedByUserId === null ? {} : { confirmedByUserId: fact.confirmedByUserId };
   if (source.kind === 'PROVIDER_EVENT') {
     return Object.freeze({
       source: source.kind,
       occurredAt: fact.occurredAt,
       providerEventId: source.providerEventId,
+      ...confirmed,
     });
   }
   if (source.kind === 'RECONCILIATION') {
@@ -441,15 +470,14 @@ export function factCause(fact: EstablishedFact): FactCause {
       source: source.kind,
       occurredAt: fact.occurredAt,
       reconciliationItemId: source.reconciliationItemId,
-      ...(source.confirmedByUserId === undefined
-        ? {}
-        : { confirmedByUserId: source.confirmedByUserId }),
+      ...confirmed,
     });
   }
   return Object.freeze({
     source: source.kind,
     occurredAt: fact.occurredAt,
     operationId: source.operationId,
+    ...confirmed,
   });
 }
 

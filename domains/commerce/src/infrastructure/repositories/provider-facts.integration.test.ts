@@ -41,6 +41,9 @@ const CONTEXT = {
 };
 const USD = (minor: bigint) => money(minor, 'USD');
 const PROVIDER_TIME = new Date('2026-11-24T11:30:00.000Z');
+/** The operation id the fact's ask names: the call Commerce asked under (second review Maj2). */
+const askOf = (fact: PaymentProviderFact): string =>
+  fact.ask.kind === 'RECORDED' ? fact.ask.operationId : 'not-joined';
 /** The operation id of the call whose answer a fact is (review C6: the source names it). */
 const answeredOperation = (fact: PaymentProviderFact): string =>
   fact.origin.kind === 'PROVIDER_RESPONSE' ? fact.origin.operationId : 'not-an-answer';
@@ -86,6 +89,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
 
     const first = applied(
       confirmCapture(payment('CAPTURE_PENDING'), {
+        askedUnder: askOf(answered),
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],
@@ -108,24 +112,27 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
       createdAt: APPLIED_AT,
     });
 
-    const { fact: delivered } = await readPaymentWebhook(
-      db(),
-      await verifiedPaymentWebhook(
-        'evt_TEST_capture_9',
-        paymentWebhookData({
-          subject: 'CAPTURE',
-          outcome: 'CONFIRMED',
-          providerReference: 'ch_TEST_9',
-          amount: USD(10_000n),
-          occurredAt: PROVIDER_TIME,
-        }),
-      ),
-      'test-provider',
+    // the receipt's transaction, as the API route hands it (second review B1)
+    const event = await verifiedPaymentWebhook(
+      'evt_TEST_capture_9',
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: 'ch_TEST_9',
+        amount: USD(10_000n),
+        occurredAt: PROVIDER_TIME,
+        // a capture joins only by the operation id the provider echoes (second review Maj2)
+        operationId: askOf(answered),
+      }),
+    );
+    const { fact: delivered } = await db().transaction((tx) =>
+      readPaymentWebhook(tx, event, 'test-provider'),
     );
     // review A1: the webhook joined the capture's call record and carries its ask
     expect(delivered.ask).toMatchObject({ kind: 'RECORDED', amount: USD(10_000n) });
     expect(
       confirmCapture(payment('CAPTURED', { version: 5 }), {
+        askedUnder: askOf(answered),
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [recorded],
@@ -156,6 +163,7 @@ describe('FIX-COM-006: a fact delivered twice reaches the rules as the same fact
     let error: unknown;
     try {
       confirmCapture(payment('CAPTURE_PENDING'), {
+        askedUnder: askOf(answered),
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         captures: [],

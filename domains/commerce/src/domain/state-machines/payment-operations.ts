@@ -38,6 +38,7 @@ import {
   requireApprovedPrice,
   requireFact,
   requireFactAmount,
+  askedUnder,
   requireRecordedAsk,
   requireOperator,
   requirePayer,
@@ -209,6 +210,10 @@ export interface ConfirmAuthorizationInput {
   /** The holds already recorded (none on a first application; a duplicate finds its own). */
   readonly authorizations: readonly PaymentAuthorization[];
   readonly fact: unknown;
+  /** Second review Maj2: the operation id Commerce asked the provider under (its own record). */
+  readonly askedUnder: string;
+  /** ADR-0019 PC-5a placeholder B: the operator confirming a fact that settles a lost answer. */
+  readonly confirmer?: unknown;
   readonly appliedAt: Date;
 }
 
@@ -241,8 +246,11 @@ export function confirmAuthorization(
     );
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION');
-    requireRecordedAsk(fact, price.amount);
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION', {
+      confirmer: input.confirmer,
+      payment,
+    });
+    requireRecordedAsk(fact, price.amount, askedUnder(input.askedUnder, operation));
     if (heldAlready(input.authorizations, price.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -261,13 +269,16 @@ export function confirmAuthorization(
  */
 export function failAuthorization(
   payment: Payment,
-  input: { readonly fact: unknown },
+  input: { readonly fact: unknown; readonly confirmer?: unknown },
 ): PaymentResult | AlreadyApplied {
   const operation = 'failAuthorization';
   assertPayment(payment, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
   return onProviderPath(() => {
-    const fact = requireFact(input.fact, 'DECLINED', operation, 'AUTHORIZATION');
+    const fact = requireFact(input.fact, 'DECLINED', operation, 'AUTHORIZATION', {
+      confirmer: input.confirmer,
+      payment,
+    });
     if (payment.state === 'AUTH_FAILED') return ALREADY_APPLIED;
     assertMove(payment, operation);
     return move(payment, operation, fact);
@@ -340,7 +351,12 @@ export function prepareAuthorizationAdjustment(
  */
 export function confirmAuthorizationAdjustment(
   payment: Payment,
-  input: AdjustmentInput & { readonly fact: unknown; readonly appliedAt: Date },
+  input: AdjustmentInput & {
+    readonly fact: unknown;
+    readonly appliedAt: Date;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
 ): (PaymentResult & { readonly authorization: NewPaymentAuthorization }) | AlreadyApplied {
   const operation = 'confirmAuthorizationAdjustment';
   assertPayment(payment, operation);
@@ -348,7 +364,10 @@ export function confirmAuthorizationAdjustment(
   return onProviderPath(() => {
     const appliedAt = appliedTime(input.appliedAt, operation);
     // review C3: a raised hold is its own subject, never a first hold's fact
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_ADJUSTMENT');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_ADJUSTMENT', {
+      confirmer: input.confirmer,
+      payment,
+    });
     assertOwnRows(input.authorizations, payment, operation, 'authorizations');
     const asked = requireApprovedPrice(
       input.approvedPrice,
@@ -356,7 +375,7 @@ export function confirmAuthorizationAdjustment(
       operation,
       'approvedPrice',
     );
-    requireRecordedAsk(fact, asked.amount);
+    requireRecordedAsk(fact, asked.amount, askedUnder(input.askedUnder, operation));
     if (heldAlready(input.authorizations, asked.scopeVersionId, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -444,6 +463,8 @@ export function confirmCapture(
     readonly authorizations: readonly PaymentAuthorization[];
     readonly captures: readonly PaymentCapture[];
     readonly fact: unknown;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
     readonly appliedAt: Date;
   },
 ):
@@ -455,9 +476,13 @@ export function confirmCapture(
   return onProviderPath(() => {
     assertOwnRows(input.captures, payment, operation, 'captures');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'CAPTURE', {
+      confirmer: input.confirmer,
+      payment,
+    });
     const held = latestHold(input.authorizations);
-    if (held !== undefined) requireRecordedAsk(fact, held.amount);
+    const under = askedUnder(input.askedUnder, operation);
+    if (held !== undefined) requireRecordedAsk(fact, held.amount, under);
     const reported = reportedAmount(fact);
     if (input.captures.some((c) => sameAsRecorded(c, fact, reported))) return ALREADY_APPLIED;
     assertMove(payment, operation);
@@ -529,6 +554,8 @@ export function completeRefund(
     readonly refunds: readonly Refund[];
     readonly refundId: string;
     readonly fact: unknown;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
     readonly appliedAt: Date;
   },
 ): (PaymentResult & { readonly completion: RefundCompletion }) | AlreadyApplied {
@@ -540,9 +567,13 @@ export function completeRefund(
     assertOwnRows(input.refunds, payment, operation, 'refunds');
     assertThat(isUuid(input.refundId), operation, 'refundId', 'a uuid');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'REFUND');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'REFUND', {
+      confirmer: input.confirmer,
+      payment,
+    });
     const refund = input.refunds.find((r) => r.id === input.refundId);
-    if (refund !== undefined) requireRecordedAsk(fact, refund.amount);
+    const under = askedUnder(input.askedUnder, operation);
+    if (refund !== undefined) requireRecordedAsk(fact, refund.amount, under);
     if (refund?.status === 'COMPLETED' && sameAsRecorded(refund, fact, reportedAmount(fact))) {
       return ALREADY_APPLIED;
     }
@@ -590,6 +621,7 @@ export function openDispute(
     readonly amount: Money;
     readonly providerReference: string;
     readonly fact: unknown;
+    readonly confirmer?: unknown;
     readonly appliedAt: Date;
   },
 ): (PaymentResult & { readonly dispute: NewDispute }) | AlreadyApplied {
@@ -606,7 +638,10 @@ export function openDispute(
       'an opaque provider reference',
     );
     const appliedAt = appliedTime(input.appliedAt, operation);
-    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE');
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE', {
+      confirmer: input.confirmer,
+      payment,
+    });
     const reported = reportedAmount(fact);
     if (
       input.disputes.some(
@@ -647,6 +682,7 @@ export function resolveDispute(
     readonly disputes: readonly Dispute[];
     readonly disputeId: string;
     readonly fact: unknown;
+    readonly confirmer?: unknown;
     readonly appliedAt: Date;
   },
 ): (PaymentResult & { readonly resolution: DisputeResolution }) | AlreadyApplied {
@@ -657,7 +693,10 @@ export function resolveDispute(
     assertOwnRows(input.disputes, payment, operation, 'disputes');
     assertThat(isUuid(input.disputeId), operation, 'disputeId', 'a uuid');
     const appliedAt = appliedTime(input.appliedAt, operation);
-    requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE');
+    requireFact(input.fact, 'CONFIRMED', operation, 'DISPUTE', {
+      confirmer: input.confirmer,
+      payment,
+    });
     const dispute = input.disputes.find((d) => d.id === input.disputeId);
     if (dispute?.status === 'RESOLVED') return ALREADY_APPLIED;
     requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES.resolveDispute, operation);

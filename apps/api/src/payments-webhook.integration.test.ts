@@ -37,7 +37,12 @@ function testDatabaseUrl(): string {
   return outcome.value;
 }
 
-const PROBE = 'operations.com006_payment_event';
+/**
+ * The suite's own probe table, named per process (second review): a stale table of an earlier run or
+ * a concurrent run on the same database can never collide with it. Build the platform packages before
+ * running (`pnpm build`), and point `DATABASE_URL` at a test database of its own.
+ */
+const PROBE = `operations.com006_payment_event_${String(process.pid)}`;
 const SECRET = 'com006-integration-secret';
 const AT = new Date('2026-11-25T10:00:00.000Z');
 const identity = {
@@ -176,9 +181,9 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
     expect(await again.json()).toMatchObject({
       data: { event_id: 'evt_capture_1', duplicate: true },
     });
-    // no call record holds ch_1 here: the fact is UNJOINED, so Commerce will not apply it (A1)
+    // no call record holds ch_1 here: the fact is HELD, so Commerce will not apply it yet (M3)
     expect(await rows('evt_capture_1')).toEqual([
-      { subject: 'CAPTURE', outcome: 'CONFIRMED', ask: 'UNJOINED', provider_occurred_at: AT },
+      { subject: 'CAPTURE', outcome: 'CONFIRMED', ask: 'HELD', provider_occurred_at: AT },
     ]);
     const facts = delivered.filter((d) => d.eventId === 'evt_capture_1');
     expect(facts).toHaveLength(1);
@@ -203,5 +208,91 @@ describe('FIX-COM-006 payments webhook ingress against the real database', () =>
   test('a confirmed payload without the amount reaches the record as an UNKNOWN fact', async () => {
     expect((await deliver(body('evt_ambiguous', { ...capture, amount: null }))).status).toBe(202);
     expect((await rows('evt_ambiguous'))[0]?.outcome).toBe('UNKNOWN');
+  });
+});
+
+/**
+ * Second review B1: each delivery holds one pool connection for its receipt; the join to the
+ * provider-call record is a read on that same connection, so N concurrent deliveries complete with a
+ * request pool far smaller than N (with no acquire timeout, a second connection taken inside the
+ * receipt would wait forever once the pool is full).
+ */
+describe('FIX-COM-006 second review B1: concurrent deliveries on a saturated pool', () => {
+  const CONNECTIONS = 2;
+  const DELIVERIES = 8;
+  let database: Database | undefined;
+  let adminDatabase: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  let server: ApiServer | undefined;
+  let base = '';
+
+  beforeAll(async () => {
+    const logger = createLogger({ identity, sink: createMemorySink() });
+    const config = { DATABASE_URL: new SecretValue(testDatabaseUrl()) };
+    adminDatabase = createDatabase({ config, logger });
+    admin = createDatabaseTestAdmin(adminDatabase, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+    database = createDatabase({ config, logger, pool: { max: CONNECTIONS } });
+    server = createApiServer({
+      router: createRouter(
+        paymentWebhookRoutes({
+          provider: 'acme',
+          verifier: createTestWebhookVerifier({ secret: SECRET }),
+          database,
+          recorder: { record: () => Promise.resolve() },
+        }),
+      ),
+      logger,
+      database,
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
+    });
+    base = `http://127.0.0.1:${String((await server.listen(0)).port)}`;
+  });
+
+  afterAll(async () => {
+    try {
+      await server?.close(1000);
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+      await adminDatabase?.close();
+    }
+  });
+
+  test(`${String(DELIVERIES)} concurrent deliveries complete with ${String(CONNECTIONS)} connections`, async () => {
+    const send = (index: number) => {
+      const text = JSON.stringify({
+        id: `evt_saturate_${String(index)}`,
+        type: 'refund.updated',
+        data: {
+          subject: 'REFUND',
+          outcome: 'CONFIRMED',
+          provider_reference: `re_saturate_${String(index)}`,
+          amount: { amount_minor: 100, currency: 'USD' },
+          occurred_at: AT.toISOString(),
+        },
+      });
+      return fetch(`${base}/webhooks/payments/acme`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [TEST_SIGNATURE_HEADER]: signTestWebhook(SECRET, text),
+        },
+        body: text,
+      });
+    };
+    const started = Date.now();
+    const answers = await Promise.all(Array.from({ length: DELIVERIES }, (_, i) => send(i)));
+    expect(answers.map((r) => r.status)).toEqual(Array.from({ length: DELIVERIES }, () => 202));
+    // well inside the request deadline: nobody waited for a connection that never came
+    expect(Date.now() - started).toBeLessThan(4000);
   });
 });

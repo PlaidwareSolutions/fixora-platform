@@ -28,14 +28,16 @@ export type PaymentFactOrigin =
 export type PaymentFactOriginKind = PaymentFactOrigin['kind'];
 
 /**
- * What Fixora asked for (ADR-0019 PC-7, review A1). A fact about an object Fixora asked for is joined
- * to the provider-call record of that ask, whatever its origin, and carries the ask (`RECORDED`); one
- * that could not be joined is `UNJOINED` and is not applicable (it becomes a reconciliation item); a
- * fact about the provider's own initiative (a dispute) has no ask (`NONE`).
+ * What Fixora asked for (ADR-0019 PC-7, review A1 and second review M3). A fact about an object Fixora
+ * asked for is joined to the provider-call record of that ask, whatever its origin, and carries the ask
+ * (`RECORDED`). One that cannot be joined yet is `HELD`: not applicable now; the owning domain keeps
+ * it and joins it again once the call's completion has committed (`rejoinPaymentFact`); only one still
+ * unjoined after the call is settled, or disagreeing with it, becomes a reconciliation item. A fact
+ * about the provider's own initiative (a dispute) has no ask (`NONE`).
  */
 export type PaymentFactAsk =
   | { readonly kind: 'RECORDED'; readonly operationId: string; readonly amount: Money }
-  | { readonly kind: 'UNJOINED' }
+  | { readonly kind: 'HELD' }
   | { readonly kind: 'NONE' };
 
 export interface PaymentProviderFact {
@@ -49,6 +51,12 @@ export interface PaymentProviderFact {
   /** The provider's own time of the fact; `null` only on an `UNKNOWN` fact. */
   readonly occurredAt: Date | null;
   readonly origin: PaymentFactOrigin;
+  /**
+   * ADR-0019 PC-5a (placeholder B): true when the fact settles a call whose answer was lost (a
+   * provider read, or a verified webhook joined to an unknown call, and every replay of such a
+   * settlement). The owning domain applies it only with a person's confirmation.
+   */
+  readonly needsConfirmation: boolean;
 }
 
 const MINTED = new WeakSet<object>();
@@ -76,6 +84,8 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
         amount: fact.amount,
         ask: Object.freeze({ ...fact.ask }),
         origin: Object.freeze({ ...fact.origin }),
+        // a read is never applied without a person (PC-5a placeholder B), whatever the caller says
+        needsConfirmation: fact.needsConfirmation || fact.origin.kind === 'PROVIDER_READ',
       },
       {
         occurredAt: {

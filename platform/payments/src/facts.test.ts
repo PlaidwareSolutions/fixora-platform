@@ -19,6 +19,7 @@ const minted = () =>
     },
     occurredAt: AT,
     origin: { kind: 'PROVIDER_RESPONSE', operationId: '6b1f8a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b' },
+    needsConfirmation: false,
   });
 
 describe('minted provider facts', () => {
@@ -56,8 +57,8 @@ describe('minted provider facts', () => {
 
   test('review A1: a Fixora-initiated subject carries an ask or is unjoined; a dispute carries none', () => {
     expect(() => mintPaymentFact({ ...minted(), ask: { kind: 'NONE' } })).toThrow(TypeError);
-    expect(mintPaymentFact({ ...minted(), ask: { kind: 'UNJOINED' } }).ask).toEqual({
-      kind: 'UNJOINED',
+    expect(mintPaymentFact({ ...minted(), ask: { kind: 'HELD' } }).ask).toEqual({
+      kind: 'HELD',
     });
     expect(() => mintPaymentFact({ ...minted(), subject: 'DISPUTE' })).toThrow(TypeError);
     expect(mintPaymentFact({ ...minted(), subject: 'DISPUTE', ask: { kind: 'NONE' } }).ask).toEqual(
@@ -65,6 +66,14 @@ describe('minted provider facts', () => {
         kind: 'NONE',
       },
     );
+  });
+
+  test('PC-5a: a read always needs a person, whatever the minting caller says', () => {
+    expect(
+      mintPaymentFact({ ...minted(), origin: { kind: 'PROVIDER_READ', operationId: null } })
+        .needsConfirmation,
+    ).toBe(true);
+    expect(minted().needsConfirmation).toBe(false);
   });
 
   test('the test-only builder mints facts the rules recognise', () => {

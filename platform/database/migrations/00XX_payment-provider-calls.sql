@@ -2,7 +2,7 @@
 -- owner: platform
 --
 -- The provider-call record of ADR-0019 (Proposed; OD-W6-24), PC-2 to PC-6 and PC-8, written only by
--- @fixora/platform-payments in the caller's transaction (FIX-COM-006 plan D-5). One row per Fixora
+-- @fixora/platform-payments in transactions of its own (FIX-COM-006 plan D-5). One row per Fixora
 -- operation id: a call to the payment provider is claimed here, in a transaction that commits before
 -- the call, completed from the provider's answer afterwards by compare-and-set on its state and
 -- attempt, and an unknown outcome is resolved only from a provider status read, never by a retry.

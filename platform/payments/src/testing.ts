@@ -133,9 +133,13 @@ export interface TestPaymentFactInput {
   readonly ask?: PaymentFactAsk;
   readonly occurredAt?: Date | null;
   readonly origin?: PaymentFactOrigin;
+  /** ADR-0019 PC-5a: a fact that settles a lost answer; a read always does. */
+  readonly needsConfirmation?: boolean;
 }
 
-const TEST_OPERATION_ID = '00000000-0000-4000-8000-0000000007a0';
+/** The operation id a test fact's default ask names. */
+export const TEST_ASK_OPERATION_ID = '00000000-0000-4000-8000-0000000007a0';
+const TEST_OPERATION_ID = TEST_ASK_OPERATION_ID;
 
 /**
  * TEST-ONLY: a provider fact as the port would mint it, for rule tests. Defaults: a confirmed capture
@@ -150,7 +154,7 @@ export function testPaymentFact(input: TestPaymentFactInput = {}): PaymentProvid
     (!isFixoraInitiatedSubject(subject)
       ? { kind: 'NONE' }
       : amount === null
-        ? { kind: 'UNJOINED' }
+        ? { kind: 'HELD' }
         : { kind: 'RECORDED', operationId: TEST_OPERATION_ID, amount });
   return mintPaymentFact({
     subject,
@@ -170,6 +174,7 @@ export function testPaymentFact(input: TestPaymentFactInput = {}): PaymentProvid
       source: 'payments.test',
       eventId: 'evt_TEST_1',
     },
+    needsConfirmation: input.needsConfirmation ?? false,
   });
 }
 

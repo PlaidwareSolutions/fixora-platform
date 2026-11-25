@@ -7,7 +7,7 @@ import {
   isProviderFailure,
   isProviderLabel,
 } from '@fixora/platform-adapters';
-import type { Database, Transaction } from '@fixora/platform-database';
+import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isWebhookProvider } from '@fixora/platform-webhooks';
 import { isRecord } from '@fixora/shared-types';
 
@@ -102,7 +102,13 @@ export type ClaimOutcome =
 
 /** What `callPaymentProvider` returns: the recorded result, or why nothing was sent. */
 export type CallOutcome =
-  | { readonly kind: 'RESULT'; readonly result: PaymentCallResult; readonly replayed: boolean }
+  | {
+      readonly kind: 'RESULT';
+      readonly result: PaymentCallResult;
+      readonly replayed: boolean;
+      /** The answer disagrees with a settlement the record received meanwhile: to a person. */
+      readonly conflict: boolean;
+    }
   | { readonly kind: 'MISMATCH' }
   | { readonly kind: 'IN_PROGRESS' }
   | { readonly kind: 'RECONCILE'; readonly result: PaymentCallResult };
@@ -412,6 +418,31 @@ export async function completePaymentCall(
   tx: Transaction,
   dispatched: DispatchedPaymentCall,
 ): Promise<PaymentCallResult> {
+  return (await completeWithConflict(tx, dispatched)).result;
+}
+
+/**
+ * Second review m3: when the compare-and-set misses because the row was settled meanwhile (a joined
+ * webhook or a bound read), the dispatched answer is compared with the record: a different state,
+ * reference or amount is a conflict, which reaches a person (ADR-0019 PC-9 fallback).
+ */
+function answerConflicts(
+  dispatched: DispatchedPaymentCall,
+  row: CallRow,
+  answered: Money | null,
+): boolean {
+  if (row.settled_by !== 'READ' && row.settled_by !== 'EVENT') return false;
+  const settled = settledState(dispatched);
+  if (settled.state !== row.state) return true;
+  if (settled.reference !== null && settled.reference !== row.provider_reference) return true;
+  return settled.answered !== null && !sameMoney(answered, settled.answered);
+}
+
+/** Internal step (exported for this package's tests): the completion with its conflict check. */
+export async function completeWithConflict(
+  tx: Transaction,
+  dispatched: DispatchedPaymentCall,
+): Promise<{ readonly result: PaymentCallResult; readonly conflict: boolean }> {
   assertTransaction(tx, 'completePaymentCall');
   if (!DISPATCHED.has(dispatched)) {
     throw new TypeError('completePaymentCall: dispatched must be one dispatchPaymentCall returned');
@@ -432,7 +463,26 @@ export async function completePaymentCall(
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [claim.operationId])).rows[0];
   if (row === undefined) throw new Error('completePaymentCall: the claimed row is missing');
   const answer = updated.rowCount === 1 && dispatched.kind === 'ANSWER' ? dispatched.answer : null;
-  return resultOf(tx, row, answer);
+  const conflict =
+    updated.rowCount !== 1 &&
+    answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered);
+  return { result: await resultOf(tx, row, answer), conflict };
+}
+
+/**
+ * Second review m2: how many times the completion, which is idempotent (a compare-and-set), is tried
+ * in-process before giving up to the lease (the row then reaches reconciliation). An engineering
+ * constant of this package, not a business value.
+ */
+export const COMPLETION_ATTEMPTS = 3;
+
+function isCallContext(value: unknown): value is ProviderCallContext {
+  return (
+    isRecord(value) &&
+    typeof value.correlationId === 'string' &&
+    isRecord(value.cancellation) &&
+    typeof value.cancellation.aborted === 'boolean'
+  );
 }
 
 /**
@@ -450,16 +500,40 @@ export async function callPaymentProvider(
 ): Promise<CallOutcome> {
   assertDatabase(database, 'callPaymentProvider');
   assertRegistered(providers, 'callPaymentProvider');
+  // second review m4: a malformed context is refused before anything is claimed
+  if (!isCallContext(context)) {
+    throw new TypeError('callPaymentProvider: context must be a ProviderCallContext');
+  }
+  // second review m1: never inside a caller's transaction (PC-4: no transaction open across a call)
+  if (isInsideTransaction()) {
+    throw new TypeError("callPaymentProvider: must not run inside a caller's transaction");
+  }
   const claimed = await database.transaction((tx) =>
     claimPaymentCall(tx, { provider: providers.provider, call }),
   );
   if (claimed.kind === 'RECORDED') {
-    return Object.freeze({ kind: 'RESULT', result: claimed.result, replayed: true });
+    return Object.freeze({
+      kind: 'RESULT',
+      result: claimed.result,
+      replayed: true,
+      conflict: false,
+    });
   }
   if (claimed.kind !== 'DISPATCH') return claimed;
   const dispatched = await dispatchPaymentCall(providers, claimed.claim, context);
-  const result = await database.transaction((tx) => completePaymentCall(tx, dispatched));
-  return Object.freeze({ kind: 'RESULT', result, replayed: false });
+  let failure: unknown;
+  for (let attempt = 1; attempt <= COMPLETION_ATTEMPTS; attempt += 1) {
+    try {
+      const { result, conflict } = await database.transaction((tx) =>
+        completeWithConflict(tx, dispatched),
+      );
+      return Object.freeze({ kind: 'RESULT', result, replayed: false, conflict });
+    } catch (error) {
+      failure = error;
+    }
+  }
+  // the row stays in flight; its lease lapses into reconciliation (PC-5), nothing is re-sent
+  throw failure;
 }
 
 export type ResolveOutcome =
@@ -481,7 +555,7 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  * record (in a transaction of its own, by compare-and-set); absence, `PENDING`, another subject,
  * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
  * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
- * (ADR-0019 A4 placeholder).
+ * (ADR-0019 PC-5a placeholder B).
  */
 export async function resolvePaymentCall(
   database: Database,

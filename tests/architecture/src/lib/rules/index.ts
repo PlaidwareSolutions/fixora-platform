@@ -20,6 +20,7 @@ import { fulfillmentEligibilityAssemblyRule } from './fulfillment-eligibility-as
 import { moneyColumnTypeRule } from './money-column-type.js';
 import { moneyFloatArithmeticRule, moneyNumberFieldRule } from './money-typescript.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
+import { domainTestingImportRule } from './domain-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
 import { paymentsVendorNeutralRule } from './payments-vendor.js';
@@ -108,6 +109,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     code: 'ARCH_DEPLOYABLE_TESTING_IMPORT',
     title: 'no deployable source imports a @fixora testing entry (FIX-HO-001 D16, AC-17)',
     run: deployableTestingImportRule,
+  },
+  {
+    code: 'ARCH_DOMAIN_TESTING_IMPORT',
+    title:
+      'no shipped domain module imports a /testing entry or a *.test-support module (FIX-COM-006)',
+    run: domainTestingImportRule,
   },
   {
     code: 'ARCH_POLICY_BACKDOOR_WRITE',

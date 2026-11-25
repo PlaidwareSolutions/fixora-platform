@@ -153,8 +153,6 @@ export const payout = (state: PayoutState, overrides: Partial<Payout> = {}): Pay
 /** The provider's event id and the operation id the default sources name. */
 export const PROVIDER_EVENT_ID = 'evt_TEST_1';
 export const OPERATION_ID = '00000000-0000-4000-8000-000000000703';
-/** A person who confirmed a read-resolved fact (ADR-0019 A4 placeholder). */
-export const CONFIRMER_ID = '00000000-0000-4000-8000-000000000704';
 
 /** The evidence origin a Commerce source names (FIX-COM-006 review C6: the two are bound). */
 function originOf(source: unknown): PaymentFactOrigin {

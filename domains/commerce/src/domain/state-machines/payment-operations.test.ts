@@ -26,6 +26,7 @@ import {
   payment,
   refund,
   usd,
+  OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
   completeRefund,
@@ -157,6 +158,7 @@ describe('D-6: the payer asks for the hold of the approved price', () => {
   test('the confirmed hold is the first authorization row, from the fact', () => {
     const result = applied(
       confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: PRICE_1,
@@ -189,6 +191,7 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
     );
     const confirmedRaise = applied(
       confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
@@ -308,6 +311,7 @@ describe('D-8: a person charges exactly the current held approved price (OD-W6-0
     expect(request.capture.paymentAuthorizationId).toBe(AUTH_2);
     const done = applied(
       confirmCapture(payment('CAPTURE_PENDING'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: two,
         captures: [],
@@ -378,6 +382,7 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     ).toEqual(usd(6_000n));
     const done = applied(
       completeRefund(payment('PARTIALLY_REFUNDED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(4_000n), 'COMPLETED', REFUND_2), refund(usd(6_000n))],
@@ -399,6 +404,7 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     ).toEqual(usd(5_000n));
     const first = applied(
       completeRefund(payment('CAPTURED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(5_000n), 'REQUESTED', REFUND_2), refund(usd(5_000n))],
@@ -413,6 +419,7 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     const run = (refunds: ReturnType<typeof refund>[], refundId: string) =>
       refusal(() =>
         completeRefund(payment('CAPTURED'), {
+          askedUnder: OPERATION_ID,
           appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds,

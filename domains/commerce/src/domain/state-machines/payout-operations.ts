@@ -25,6 +25,7 @@ import {
   reportedAmount,
   requireFact,
   requireFactAmount,
+  askedUnder,
   requireRecordedAsk,
   requirePerson,
   sameAsRecorded,
@@ -324,7 +325,7 @@ function providerMove(
   payout: Payout,
   operation: 'confirmPayoutRelease' | 'failPayoutRelease' | 'confirmPayoutPaid',
   required: 'CONFIRMED' | 'DECLINED',
-  input: { readonly fact: unknown },
+  input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied {
   assertPayout(payout, operation);
   assertThat(isRecord(input), operation, 'input', 'an object');
@@ -334,9 +335,12 @@ function providerMove(
       required,
       operation,
       operation === 'confirmPayoutPaid' ? 'PAYOUT_PAID' : 'PAYOUT_RELEASE',
+      { confirmer: input.confirmer },
     );
     // review A1: every fact here is joined to its ask (requireFact); a confirmation's ask is the payout's
-    if (required === 'CONFIRMED') requireRecordedAsk(fact, payout.amount);
+    if (required === 'CONFIRMED') {
+      requireRecordedAsk(fact, payout.amount, askedUnder(input.askedUnder, operation));
+    }
     if (APPLIED_IN[operation].includes(payout.state)) {
       const same =
         required === 'DECLINED' ||
@@ -362,21 +366,31 @@ function providerMove(
   });
 }
 
+/**
+ * A payout confirmation's input (FIX-COM-006 second review): the fact; on a confirmation the
+ * operation id Commerce asked under; and the person confirming a fact that settles a lost answer.
+ */
+export interface ProviderMoveInput {
+  readonly fact: unknown;
+  readonly askedUnder?: string;
+  readonly confirmer?: unknown;
+}
+
 /** A confirmed provider fact: the payout is released (its provider reference written once). */
 export const confirmPayoutRelease = (
   payout: Payout,
-  input: { readonly fact: unknown },
+  input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied =>
   providerMove(payout, 'confirmPayoutRelease', 'CONFIRMED', input);
 
 /** A declined provider fact: the release failed. `FAILED` has no exit (OD-COM-003-03). */
 export const failPayoutRelease = (
   payout: Payout,
-  input: { readonly fact: unknown },
+  input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'failPayoutRelease', 'DECLINED', input);
 
 /** A confirmed provider fact: the payee was paid. */
 export const confirmPayoutPaid = (
   payout: Payout,
-  input: { readonly fact: unknown },
+  input: ProviderMoveInput,
 ): PayoutResult | AlreadyApplied => providerMove(payout, 'confirmPayoutPaid', 'CONFIRMED', input);

@@ -189,6 +189,8 @@ describe('verifyDelivery registers what the verifier produced (FIX-COM-006 revie
       { correlationId: 'c', cancellation: { aborted: false } },
     );
     expect(isVerifiedWebhook(event)).toBe(true);
+    // review m6: the payload is frozen to its leaves
+    expect(Object.isFrozen(event.payload)).toBe(true);
     expect(isVerifiedWebhook({ ...event })).toBe(false);
     expect(
       isVerifiedWebhook(readVerifiedWebhook({ eventId: 'e', eventType: 't', payload: null })),

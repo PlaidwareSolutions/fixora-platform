@@ -1,124 +1,172 @@
 # ADR-0019: Payment-provider calls are written down before they are sent, and never repeated blind
 
-**Status:** Proposed (drafted 2026-11-25 by engineering for OD-W6-24 of the Wave 6 planning package, inside FIX-COM-006 Part 1, and revised the same day after its independent review; only the owner accepts an ADR)
+**Status:** Proposed (drafted 2026-11-25 by engineering for OD-W6-24 of the Wave 6 planning package, inside FIX-COM-006 Part 1, and revised twice the same day after its independent reviews; only the owner accepts an ADR)
 **Date:** 2026-11-25
-**Deciders:** Owner (acceptance, and the choice in PC-5a); engineering drafted the options and recommends the decision below
+**Deciders:** Owner (acceptance, and the choices listed below); engineering drafted the options and recommends the decision below
 
-Rules are cited as PC-n so they do not collide with the M rules of ADR-0018, the R, S and T rules of ADR-0011 and ADR-0012 or the PE rules of ADR-0010.
+Rules are cited as PC-1, PC-2 and so on, so they do not collide with the rule numbers of other decision records (ADR-0010, ADR-0011, ADR-0012, ADR-0018).
 
-> **Question for the owner.** The requirement (FIX-COM-006) says this record is accepted before Part 1 is planned for build. Part 1 was built to this proposed text instead, because it could not be built correctly without it. Accepting this record also accepts that order. Nothing from Part 1 merges until you have decided. One choice inside the record is yours alone: PC-5a (whether a provider read may settle a payment by itself). Until you choose, the build takes option B: a person confirms.
+> **Question for the owner: what accepting this record accepts.**
+>
+> 1. **The order of work.** The requirement (FIX-COM-006) says this record is accepted before Part 1 is planned for build. Part 1 was built to this proposed text instead, because it could not be built correctly without it. Nothing from Part 1 merges until you have decided.
+> 2. **PC-5a: may a call whose answer was lost be settled without a person?** Recommended and built: **B, a person confirms** before the payment moves on. Choosing A instead also changes OD-W6-25 ("nothing is corrected automatically"), which the lead adopted and you may overrule.
+> 3. **Three new questions for choosing the provider (OD-W6-17 criteria 12, 13 and 14).** They are proposed with this record and wait for you, because the criteria list is yours: (12) the provider's webhooks and answers name the same reference and amount; (13) the provider can look an operation up by Fixora's id, or repeats that id in its webhooks; (14) the provider states how long it remembers Fixora's id, or lists its recent operations.
+> 4. **One deviation from the requirement.** Its "Data Changes: None in Part 1" does not hold: Part 1 adds one database change, the two tables of this record (PC-2), because the record is the content of this decision.
+
+## Words used in this record
+
+- **Provider:** the payment company Fixora will use (not chosen yet; OD-W6-17).
+- **Operation id:** a unique number Fixora gives to one intended effect, such as one charge.
+- **Fingerprint:** a short code computed from the exact contents of a request, so a repeated request can be told apart from a different one under the same operation id.
+- **Lease:** a time limit on a claim. While it runs, Fixora treats the call as still in progress; once it has passed, the call goes to reconciliation.
+- **Webhook:** a message the provider sends to Fixora on its own when something happens.
+- **Status read:** Fixora asking the provider what its own records say about one operation.
+- **Reconciliation item:** a task for a person to look at a difference between Fixora's records and the provider's.
+- **T1:** rule T1 of ADR-0011 (accepted): one database transaction of a business area writes only that area's own tables, plus the shared audit, event-outbox and duplicate-check tables.
+- **Invariant 6:** a Commerce rule (Commerce specification section 6): no payment is ever marked charged or paid without the provider confirming it.
+- **Constitution section 10.6:** the architecture rule that a timeout is never read as success and never answered by a blind repeat.
 
 ## Decision in one paragraph
 
-When Fixora asks a payment provider to move money (hold a card, raise the hold, charge, refund, pay a contractor company), the network can fail after the provider has already acted. Fixora therefore writes down what it is about to ask, under a Fixora operation id, before it asks. It sends that id with the request so the provider can recognise a repeat. It writes down the provider's answer, the amount and the provider's own time afterwards. When the answer is lost or unclear, it never asks again blindly. It first reads the provider's own record of that operation, and a person decides when that read does not settle it. Any later news about the same payment (a webhook, a status read) is matched back to what Fixora asked for before Fixora acts on it. Fixora's rules then check the provider's amount against the amount written down, not against a figure the caller supplies again.
+When Fixora asks a payment provider to move money (hold a card, raise the hold, charge, refund, pay a contractor company), the network can fail after the provider has already acted. Fixora therefore writes down what it is about to ask, under its operation id, before it asks. It sends that id with the request, so the provider can recognise a repeat. It writes down the provider's answer, the amount and the provider's own time afterwards. When the answer is lost or unclear, it never asks again blindly. It first reads the provider's own record of that operation, or waits for the provider's webhook. Any news about the same payment is matched back to what Fixora asked for before Fixora acts on it. Fixora's rules then check the provider's amount against the amount written down, not against a figure the caller supplies again.
 
 ## Context
 
-- Commerce invariant 2 ("Every externally mutating operation is idempotent") and section 17 ("Financial ambiguity fails closed ... Never infer success from timeout") need a protocol for effects outside the database. `runIdempotent`, `consumeOnce` and `receiveOnce` (`@fixora/platform-idempotency`) cover effects inside one transaction only. FIX-EVT-004 decision D4 recorded that an external effect "needs a claim-then-complete protocol with a lease" and deferred it to the first requirement with such an effect (outline G-3).
-- `@fixora/platform-adapters` (FIX-PLAT-008) already defines the four provider failure codes. `PROVIDER_UNAVAILABLE` and `PROVIDER_REJECTED` mean the provider did not act; `PROVIDER_OUTCOME_UNKNOWN` and `PROVIDER_INVALID_RESPONSE` mean it may have acted, "never success and never retried blindly".
-- FIX-COM-003 (plan D-5, D-23, D-26, D-27) built the rules that accept provider facts and handed four items to this record: facts built only by the port, the amount asked persisted with the call, the provider's own time of a direct answer stored, and a fact delivered twice (the answer, then the webhook) treated as one.
-- No provider is chosen (OD-W6-17). Several behaviours this record relies on are therefore written as selection criteria to confirm in writing with the provider, each with the fallback that applies if a provider does not offer it.
+- Two Commerce rules need this. Invariant 2 says every operation that changes something outside Fixora must be safe to repeat. Section 17 says an unclear money outcome stops and goes to a person, and a timeout is never read as success. The existing duplicate checks of `@fixora/platform-idempotency` only cover work inside one database transaction. FIX-EVT-004 decision D4 noted that a call to an outside company needs a "claim, then complete, with a lease" protocol, and left it to the first requirement that makes one (outline G-3).
+- `@fixora/platform-adapters` (FIX-PLAT-008) already defines four failure codes for a provider call. Two mean the provider did not act: `PROVIDER_UNAVAILABLE` and `PROVIDER_REJECTED`. Two mean it may have acted: `PROVIDER_OUTCOME_UNKNOWN` and `PROVIDER_INVALID_RESPONSE`, which are "never success and never retried blindly".
+- FIX-COM-003 built the rules that accept provider facts. It left four items to this record:
+  - facts built only by the payments package;
+  - the amount asked stored with the call;
+  - the provider's own time of a direct answer stored;
+  - a fact delivered twice (the answer, then the webhook) treated as one.
+- No provider is chosen (OD-W6-17). Several behaviours this record relies on are therefore written as questions for choosing the provider, each with what happens if the chosen provider does not offer it.
 
 ## Decision drivers
 
-1. No second charge, refund or payout from any retry, crash or timeout.
-2. No database transaction held open across a network call.
+1. No second charge, refund or payout from any repeat, crash or timeout.
+2. No database transaction held open while waiting for the provider.
 3. An unclear outcome is visible, kept, and reaches a person. Nothing assumes success or failure from silence.
-4. The record holds only what reconciliation needs: identifiers, states, codes, amounts and times. It never holds a card number, credential, secret or message body.
-5. The provider stays replaceable: nothing here depends on one vendor.
+4. The record keeps only what reconciliation needs: identifiers, states, codes, amounts and times. It never keeps a card number, password, secret or message body.
+5. The provider stays replaceable: nothing here depends on one company.
 
 ## Options considered
 
 | Option | Why not chosen, or why chosen |
 | --- | --- |
-| A. Write the call down, send it with no transaction open, write the answer down; settle an unclear outcome by a provider read, never by a retry (chosen) | Meets every driver; costs two small tables and two short transactions per call |
-| B. Call the provider inside the domain's transaction | Holds a database connection across the network; if the commit fails after the provider acted, no record exists at all |
-| C. Retry on timeout with the same idempotency key | Safe only if the provider honours keys for every operation and for longer than Fixora retries; not confirmed (OD-W6-17), so it fails driver 1 until then |
-| D. A queue of provider commands | Moves the same problem into a worker, which still needs A's record; can be added on top of A later (PC-11) |
+| A. Write the call down, send it with no transaction open, write the answer down; settle an unclear outcome from the provider's own record, never by sending again (chosen) | Meets every driver; costs two small tables and two short transactions per call |
+| B. Call the provider inside the business transaction | Holds a database connection while waiting on the network; if saving fails after the provider acted, nothing is written down at all |
+| C. On a timeout, send again with the same id | Safe only if the provider honours the id for every operation and for long enough; not confirmed (OD-W6-17), so it fails driver 1 until then |
+| D. A queue of provider commands | Moves the same problem into a background worker, which still needs A's record; can be added on top of A later (PC-11) |
 
 ## Decision
 
-- **PC-1 Operation id.** Every call that can change something at the provider carries a Fixora operation id. It is a UUID that the calling domain chooses once for each intended effect: one hold, one raise, one charge, one refund, one payout, one customer reference, one payee onboarding, one payment entry. An adapter sends it as the request's idempotency key where the provider offers one. Whether the provider honours such a key, for how long, and on which operations, is OD-W6-17 criterion 4. Status reads carry no operation id.
-- **PC-2 The provider-call record.** Two platform tables owned by `@fixora/platform-payments` hold the record.
-  - One row per operation id: the operation, the provider label, a fingerprint of the request, the state, the attempt number, the lease, the failure code, the provider's reference and the provider's own time of its answer.
-  - For a call that moves money, the **amount asked** and the **amount answered**, as ADR-0018 M-4 columns in a child table.
-  - Nothing else is stored: no message body, card or bank data, tax identifier, secret, web address or token.
-- **PC-3 Write it down before sending.** Before calling, the payments package claims the operation id in a transaction that commits before the call. A new id becomes a row `IN_FLIGHT`, attempt 1, with a lease (PC-6) and the asked amount. An existing id is answered without sending anything:
-  - the same request already answered: **recorded**, and the stored outcome is returned (PC-8);
-  - another request under the same id: **mismatch**, a caller defect;
-  - a row still in flight within its lease: **in progress**;
-  - a row `UNKNOWN`, or in flight past its lease: needs **reconciliation** (PC-5).
+- **PC-1 Operation id.** Every call that can change something at the provider carries a Fixora operation id. The calling business area chooses it once for each intended effect: one hold, one raise, one charge, one refund, one payout, one customer reference, one payee onboarding, one payment entry. The provider adapter sends it as the request's idempotency key where the provider offers one. An idempotency key is the provider's way of recognising a repeated request. Whether the provider honours it, for how long, and on which operations is OD-W6-17 criterion 4. Status reads carry no operation id.
+- **PC-2 The provider-call record.** Two tables, owned by `@fixora/platform-payments`, hold the record.
+  - One row per operation id: the operation, the provider, the request's fingerprint, the state, the attempt number, the lease, the failure code, the provider's reference, the provider's own time of its answer, and how and when the row was settled.
+  - For a call that moves money, a second table holds the **amount asked** and the **amount answered**, as whole cents with a currency (ADR-0018).
+  - Nothing else is stored: no message body, card or bank data, tax number, secret, web address or token.
+- **PC-3 Write it down before sending.** Before calling, the payments package claims the operation id, and saves the claim before the call is made. A new id becomes a row "in flight", attempt 1, with a lease and the asked amount. An existing id is answered without sending anything:
+  - the same request already answered: the stored outcome is returned (PC-8);
+  - another request under the same id (the fingerprint differs): refused as a mistake by the caller;
+  - still in flight within its lease: "in progress";
+  - unclear, or in flight past its lease: goes to reconciliation (PC-5).
 
-  Only a row that failed with `PROVIDER_UNAVAILABLE` may be claimed again, as the next attempt under the same id. `PROVIDER_UNAVAILABLE` means strictly "not sent, or the provider says it did not process the request"; anything less certain is `PROVIDER_OUTCOME_UNKNOWN`.
-- **PC-4 Send with no transaction open; write the answer in a transaction of its own.** The payments package runs the three steps itself, in this order, through one function: claim, send, complete. No caller can send inside the claim's transaction.
-  - The answer is checked against the port contract. An answer that cannot be read is `PROVIDER_INVALID_RESPONSE`. Any other error is treated as `PROVIDER_OUTCOME_UNKNOWN`, because the request may have gone out.
-  - The completion commits in a transaction of the payments package's own, **never the domain's**, whatever the domain later decides. It updates the row only if its state and attempt are still the claimed ones, so a repeated or late completion is harmless.
-  - It stores the provider's reference, the answered amount and the provider's own time. Fixora's own time of completion is a separate column, and the two clocks are never compared (FIX-COM-003 D-26).
-  - The domain applies the resulting fact afterwards, in its own transaction. If that fails, the domain reads the same result back from the record (PC-8). **ADR-0011 is unchanged:** a domain transaction still writes only its own schema and the audit, outbox and idempotency tables of T1.
-- **PC-5 An unclear outcome is settled by reading, never by sending again.** Nothing automatic ever sends an `UNKNOWN` row again, or a row in flight past its lease (the caller crashed, or the call outlived its deadline).
-  - **What may settle it.** A status read bound to that operation: by the provider reference the record already holds, or else by the operation id. Looking an operation up by Fixora's id is OD-W6-17 criterion 13; without it, every lost answer that never returned a reference goes to a person. A verified webhook joined to the row (PC-7) may also settle it.
-  - **When the read settles it.** Only if it finds the operation's own subject declined, or succeeded with exactly the asked amount. Absence at the provider is not proof that nothing happened. A pending operation, another subject, another reference or another amount leaves the row `UNKNOWN`.
-  - **Every unsettled row reaches a person** through a reconciliation item (OD-W6-25 option A: every mismatch reaches a person; nothing is corrected automatically).
-  - **Starting again.** A person may start a NEW operation under a new id only once the provider can no longer act on the old one. That is after the provider's stated idempotency-key retention has passed, or once its list of recent operations shows the old one absent (OD-W6-17 criteria 4 and 14). The person follows the staff procedure of OD-W6-08. Nobody force-sets a state (invariant 6).
+  Only a call that failed with `PROVIDER_UNAVAILABLE` may be claimed again, as the next attempt under the same id. `PROVIDER_UNAVAILABLE` means strictly "not sent, or the provider says it did not process the request". Anything less certain is `PROVIDER_OUTCOME_UNKNOWN`.
+- **PC-4 Send with nothing open; save the answer separately; the business area acts afterwards.**
+  - The payments package runs three steps itself, in this order, through one function: claim, send, complete. No caller can send inside the claim's transaction, and the function refuses to run inside any caller's transaction.
+  - The answer is checked. An answer that cannot be read is `PROVIDER_INVALID_RESPONSE`. Any other error is treated as `PROVIDER_OUTCOME_UNKNOWN`, because the request may have gone out.
+  - The completion is saved in a transaction of the payments package's own, whatever the business area later decides. It updates the row only if its state and attempt are still the claimed ones, so a repeated or late completion changes nothing. It is tried a few times in a row before the package gives up and leaves the row to its lease.
+  - It stores the provider's reference, the amount answered and the provider's own time. Fixora's own time of saving is kept separately; the two clocks are never compared.
+  - **The business area's part (closing the gap between saving the answer and acting on it).** Before calling, the calling area (Commerce) saves, in its own transaction, the fact that it is about to ask, under the same operation id. After the answer is saved, it applies the result in its own later transaction. If it crashes in between, Commerce's sweep `ReconcilePayments` finds the answered call with no Commerce step behind it, and applies or reconciles it from the record (PC-8). This is an acceptance item of FIX-COM-002 and FIX-COM-004.
+  - **T1 is unchanged.** No business transaction writes the call record.
+- **PC-5 An unclear outcome is settled from the provider's own record, never by sending again.** Nothing automatic ever sends an unclear call again, or a call in flight past its lease (the caller crashed, or the call outlived its deadline).
+  - **What may settle it.** Either of two things settles the call record: a status read bound to that operation (by the provider reference the record already holds, or else by the operation id), or a verified webhook joined to that call (PC-7). Whether the payment then moves on by itself is PC-5a.
+  - **When a read settles it.** Only if it finds the operation's own subject declined, or succeeded with exactly the asked amount. A read that finds nothing is not proof that nothing happened. A pending operation, another subject, another reference or another amount leaves the call unclear.
+  - **Without criterion 13,** a call whose answer was lost before the provider named its reference can be settled by neither a read nor a webhook: the record holds only Fixora's id, and the provider cannot be asked by it. Every such call goes to a person.
+  - **A pending answer** (the provider accepted the request but will tell the final result later) keeps its row "pending". The final result arrives as a webhook joined by the reference the row holds, or as an observed provider fact, and is applied without a person, because the answer was not lost. A read does not change a pending row.
+  - **Every unsettled call reaches a person** through a reconciliation item (OD-W6-25 option A, lead-adopted: every mismatch reaches a person).
+  - **Starting again.** A person may start a NEW operation under a new id only once the provider can no longer act on the old one: after the provider's stated memory of Fixora's id has passed, or once its list of recent operations shows the old one absent (criteria 4 and 14). If the provider offers neither, no new operation is started until the provider confirms in writing that the old one cannot act. The person follows the staff procedure of OD-W6-08 (a named engineer's audited script, test money only). Nobody sets a payment state by hand (invariant 6).
   - **Operations that move no money** (creating a customer reference, onboarding a payee, creating a payment entry) cannot be settled by a read. An unclear one goes to a person, who starts a new operation when the condition above holds.
-- **PC-5a Choice for the owner: may a provider read settle a payment by itself?** OD-W6-25 says nothing is corrected automatically. A read that settles a call is a kind of automatic correction, so the choice is yours.
-  - **(A)** A read bound to the operation settles the call record, and the payment it describes moves automatically.
-  - **(B)** The read settles the call record, but Commerce applies the resulting payment fact only after a named person confirms it on the reconciliation item.
-  - **Recommendation:** B for the alpha, because it fails closed and keeps a person in the loop while volumes are small; A once the provider's read behaviour is confirmed in writing.
-  - **Placeholder until you choose: B.** A fact that came from a read carries its origin, and Commerce refuses to apply it without the confirming person's id.
-- **PC-6 Lease.** A claim holds a lease of 120 seconds, measured on the database clock only (the time of the statement, not of its transaction).
-  - **Why 120 seconds.** It is an engineering value: a margin over the longest deadline an adapter will use, which must cover the gap between the claim's commit and the start of the call, and well below the reconciliation cadence (OD-W6-25), so an abandoned call reaches a person soon.
+- **PC-5a Choice for the owner: may a call whose answer was lost be settled without a person?** This choice covers every way such a call can be settled: a bound status read, and a joined verified webhook.
+  - **(A)** Either settles the call record, and the payment moves on by itself. Choosing A changes OD-W6-25, which says nothing is corrected automatically.
+  - **(B)** Either settles the call record, but Commerce applies the resulting payment step only after a named staff member confirms it. That person must be a person, never a system job, and never the homeowner who pays.
+  - **Recommendation: B** for the alpha. It keeps a person in the loop while volumes are small. A may be chosen later, once the provider's behaviour is confirmed in writing.
+  - **Built until you choose: B,** for both the read and the webhook. Commerce refuses such a fact unless the confirming staff member is passed to the operation.
+  - **Not a correction.** A webhook for a call whose answer was NOT lost (the ordinary "pending, then final" flow, or a duplicate of an answer already saved) applies without a person.
+  - **Replays.** PC-5a also covers a later replay of a call that was settled this way (PC-8).
+- **PC-6 Lease.** A claim holds a lease of 120 seconds, measured on the database's clock only, at the time of each statement.
+  - **Why 120 seconds.** It is an engineering value, not a business one. It leaves a margin over the longest time the provider adapter will wait for an answer, and that wait must also cover the moment between saving the claim and starting the call. It is well below the reconciliation cadence (OD-W6-25), so an abandoned call reaches a person soon.
   - **Safety never depends on it.** An expired lease never causes anything to be sent again; it only sends the call to reconciliation (Constitution section 10.6).
-  - The adapter's deadline is asserted below the lease when the provider's adapter is composed (Part 2). Changing the value is a reviewed change to this record.
-- **PC-7 Provider facts, and the join to what Fixora asked.** A provider fact is an unchangeable value that only the payments package creates, from three sources:
-  - a completed or settled call record (PC-4, PC-5);
-  - a verified webhook: the provider's adapter checks it, the API pipeline marks it as verified, and it is deduplicated by the provider's event id (FIX-API-005);
-  - a provider status read.
+  - The adapter's wait is checked to be shorter than the lease when the provider's adapter is added (Part 2). Changing the value is a reviewed change to this record.
+- **PC-7 Provider facts, and the match to what Fixora asked.** A provider fact is an unchangeable value that only the payments package creates, from three sources:
+  - a completed or settled call record;
+  - a verified webhook: the provider's adapter checks its signature, the API marks it as verified, and duplicates are dropped by the provider's event id; each verified webhook is read once;
+  - a status read.
 
-  It takes only provider ports registered by a deployable's composition root, so an object that merely looks like a provider can never produce one. A fact names its subject (authorization, raised authorization, charge, refund, dispute, payout release, payout paid), its outcome (confirmed, declined or unknown), the provider's reference and amount, the provider's own time, and its origin.
+  It is made only with provider connections registered by the application's start-up code, so an object that merely looks like a provider can never produce one.
 
-  **The join.** A fact about something Fixora itself asked for (an authorization, a raise, a charge, a refund, a payout) must be joined to the call record of that ask before it may be applied, whatever its source. The join happens inside the payments package: by the operation id when the provider echoes it, or else by the provider reference the record holds. The fact then carries the asked amount. A fact that cannot be joined is not applicable: it becomes a reconciliation item. A fact about something the provider started on its own (a dispute and its outcome) has no ask and says so.
+  **The match.** A fact about something Fixora itself asked for (an authorization, a raise, a charge, a refund, a payout) must be matched to the call record of that ask before it may be applied, whatever its source. The payments package matches it by the operation id when the provider repeats it in the webhook. Otherwise it matches by the provider reference the record holds, but never for a raise or a charge, because a provider may reuse one reference for several of them. A matched fact carries the asked amount and the asked operation id. Commerce checks both against its own record of what it asked under that id.
 
-  A confirmed fact without the provider's amount is not a confirmed fact: from a call it is `PROVIDER_INVALID_RESPONSE`, and so unknown; from a webhook it is an unknown fact. Commerce's rules accept only such values. They check the subject against the move, the Commerce source against the fact's origin, and the provider's amount against both the amount the move records and the asked amount. They accept a fact they have already applied as already applied (FIX-COM-003 D-27), but only after the asked amount has been checked. A source scan holds that nothing outside the payments package creates a fact. A test-only builder serves rule tests and is kept out of every deployable by lint and the architecture suite.
-- **PC-8 Replays answer from the record.** Claiming an operation id whose row is `SUCCEEDED`, `DECLINED`, `PENDING` or `NOT_APPLIED` (rejected) returns the recorded outcome, and for a money call the fact rebuilt from the row. A domain retrying after a crash therefore applies the same fact, and its rules answer it as already applied. Values the record does not keep (a hosted page's address, a client token) are not replayed; a caller that needs them starts a new operation.
-- **PC-9 Webhooks and answers must agree (a requirement on the adapter).** The adapter of the chosen provider must report a webhook about an object Fixora created with the same provider reference and amount as the answer to Fixora's call. Then a fact delivered both ways is recognised as one (D-27). This is OD-W6-17 criterion 12, confirmed in writing at selection. **Fallback:** a difference between the two is a mismatch that reaches a person; nothing picks one of them. The provider's own time of a webhook is the webhook's, stored by the owning domain in its event record (Commerce: `provider_events.occurred_at`).
-- **PC-10 Retention.** The provider-call record is a financial record. It is kept, and nothing deletes it, until the retention periods of OD-W6-14 (counsel with a CPA) are decided. Its retention classes are registered as deferred with that blocker.
-- **PC-11 The `payments` queue.** A job that calls a payment provider (a retry after `PROVIDER_UNAVAILABLE`, a reconciliation read) runs on the `payments` queue of `@fixora/platform-queues`, apart from the other queues, so a slow provider never delays other work. The jobs arrive with FIX-COM-002 and FIX-COM-004.
-- **PC-12 Scope.** This record governs calls to the payment and payout provider only. A later ADR may adopt the same protocol for other capabilities (messages, AI, maps); until then this record says nothing about them.
+  **A fact that cannot be matched yet is held, not applied.** Example: a webhook that arrives before the call's answer is saved, which is common. When the call's completion has been saved, the held fact is matched again. If it agrees with the answer, it is the same fact and is answered as already applied. Only a held fact still unmatched after the call is settled, or disagreeing with it, becomes a reconciliation item. Commerce keeps the held fact with its record of the webhook. Doing the holding inside the payments package would mean writing it either in Commerce's transaction (against T1) or after it, with a gap Commerce's record already covers. So Part 1 builds the match again (`rejoinPaymentFact`) and FIX-COM-004 builds the holding and its sweep. Expected noise: one held fact per webhook that arrives before its call's answer is saved, matched within one sweep.
+
+  **Facts the provider starts on its own** (a dispute and its outcome) have no ask, and say so. A refund or reversal made directly on the provider's own dashboard matches no Fixora ask, so it is never recorded automatically; it always reaches a person.
+
+  **Amounts.** A confirmed fact without the provider's amount is not a confirmed fact. From a call it is `PROVIDER_INVALID_RESPONSE`, and so unclear; from a webhook it is an unclear fact. Commerce's rules accept only such values. They check the subject against the step, the record Commerce made against the fact's origin, and the provider's amount against both the amount the step records and the asked amount. A fact they have already applied is answered as already applied (FIX-COM-003 D-27), but only after the asked amount and operation id have been checked.
+
+  A source scan holds that nothing outside the payments package creates a fact. A test-only builder serves rule tests and is kept out of every application by lint and the architecture checks.
+- **PC-8 Repeats are answered from the record.** Claiming an operation id whose row is answered (succeeded, declined, pending, or rejected) returns the recorded outcome; for a money call, the fact rebuilt from the row. A business area repeating its own step after a crash therefore applies the same fact, and its rules answer it as already applied. A row settled by a read or a webhook replays a fact that still needs a person's confirmation (PC-5a). Values the record does not keep (a payment page's address, a short-lived token) are not replayed; a caller that needs them starts a new operation.
+- **PC-9 Webhooks and answers must agree (a requirement on the provider adapter).** The adapter of the chosen provider must report a webhook about an object Fixora created with the same provider reference and amount as the answer to Fixora's call. Then a fact delivered both ways is recognised as one. This is OD-W6-17 criterion 12, confirmed in writing when the provider is chosen. **Fallback:** if the call's answer arrives after a webhook already settled the record, the answer is compared with the record, and any difference in result, reference or amount is reported as a conflict that reaches a person. Nothing picks one of the two. The provider's own time of a webhook is the webhook's, kept by Commerce in its webhook record (`provider_events.occurred_at`).
+- **PC-10 How long the record is kept.** The call record is a financial record. It is kept, and nothing deletes it, until the retention periods of OD-W6-14 (counsel with an accountant) are decided. Its retention entries are registered as waiting on that decision.
+- **PC-11 The payments queue.** Background work that calls the provider (a retry after `PROVIDER_UNAVAILABLE`, a reconciliation read, the `ReconcilePayments` sweep) runs on the separate `payments` queue, so a slow provider never delays other work. This work arrives with FIX-COM-002 and FIX-COM-004.
+- **PC-12 Scope.** This record governs calls to the payment and payout provider only. A later decision record may adopt the same protocol for other outside services (messages, AI, maps). Until then this record says nothing about them.
 
 ## What this record does not decide
 
 | Question | Where it is decided |
 | --- | --- |
-| The provider; whether it honours an idempotency key (criterion 4); whether its webhooks and answers agree (criterion 12); whether it can look an operation up by Fixora's id (criterion 13); whether it lists recent operations (criterion 14) | OD-W6-17 and its provider ADR |
-| Whether a read may settle a payment by itself | PC-5a, the owner |
-| How long the provider-call record is kept | OD-W6-14 (counsel with a CPA) |
-| What a person does with an unsettled operation, and who may | OD-W6-08 (decided: a named engineer's audited script, test money only) and OD-W6-25 |
-| Whether a capture may differ from the hold; refund and payout rules | OD-COM-001-01, OD-W6-06, OD-W6-07 |
+| The provider; whether it honours an idempotency key (criterion 4); whether its webhooks and answers agree (12); whether it can look an operation up by Fixora's id (13); whether it states key memory or lists recent operations (14) | OD-W6-17 and its provider decision record |
+| Whether a call whose answer was lost settles without a person | PC-5a, the owner |
+| How long the call record is kept | OD-W6-14 (counsel with an accountant) |
+| What a person does with an unsettled call, and who may | OD-W6-08 and OD-W6-25 |
+| Whether a charge may differ from the hold; refund and payout rules | OD-COM-001-01, OD-W6-06, OD-W6-07 |
 
 ## Consequences
 
-- **FIX-COM-006 Part 1 builds** PC-1 to PC-5, PC-5a's placeholder, PC-6 (the lease and its clock), PC-7, PC-8 and PC-10 in `@fixora/platform-payments`: the ports with `operationId` on every input that changes something, one migration for the record, the single claim-send-complete function, the settlement by a bound read, the join of webhooks and reads, registered ports, provider facts, webhook reading, and the scripted fake on `./testing`. Commerce's rules accept only joined, bound facts and refuse a read-settled one without a person. The webhook route exists but is composed only with a provider, so Part 1 composes none.
-- **FIX-COM-006 Part 2 builds** the parts that need the chosen provider: PC-1's actual use of its idempotency key, PC-6's assertion of the adapter deadline, PC-9 confirmed in the provider ADR (criteria 12 to 14), the adapter, its webhook verifier and the composition of the webhook route.
-- **FIX-COM-002** calls the provider only through the claim-send-complete function, applies the returned fact in its own transaction, re-reads it from the record after a crash, and opens a reconciliation item for every unclear outcome, unjoined fact and read-settled fact.
-- **FIX-COM-004** records webhook facts and their provider times, and composes the PC-11 jobs.
+- **FIX-COM-006 Part 1 builds** PC-1 to PC-8 and PC-10 in `@fixora/platform-payments`:
+  - the provider connections with an operation id on every input that changes something;
+  - one database change for the record;
+  - the single claim-send-complete function, with its retries and conflict check;
+  - settling by a bound read, and by a matched webhook after the webhook's own transaction has been saved;
+  - matching facts again;
+  - registered connections, provider facts, and reading verified webhooks once;
+  - the scripted fake.
+
+  Commerce's rules accept only matched facts tied to their own operation id, and refuse a fact that settled a lost answer without a named staff member. The webhook address exists but is switched on only with a provider, so Part 1 switches none on.
+- **FIX-COM-006 Part 2 builds** what needs the chosen provider: the use of its idempotency key (PC-1), the check of the adapter's wait against the lease (PC-6), criteria 12 to 14 confirmed in the provider's decision record, the adapter, its webhook checker and the switching-on of the webhook address.
+- **FIX-COM-002** saves its intent under the operation id before calling. It calls only through the single function, outside its own transactions, and applies the fact in its own later transaction. It passes the operation id it asked under, and a confirming staff member where PC-5a requires one. It opens a reconciliation item for every unclear, held-too-long or conflicting result.
+- **FIX-COM-004** records webhook facts and their provider times, keeps held facts and matches them again, and runs `ReconcilePayments` on the payments queue.
 
 ## Verification
 
-- Unit and integration tests of `@fixora/platform-payments`:
+- Tests of `@fixora/platform-payments` (unit and against a real database):
   - each claim outcome, including two claims racing on two connections;
   - each answer and each of the four failure codes;
-  - a repeated completion, and a completion whose row has moved;
+  - a repeated completion, its in-process retries, and a late answer that conflicts with a webhook that settled the call first;
   - the lease lapsing into reconciliation;
-  - settlement by a bound read: absence, pending, another subject or amount, and a match;
-  - the join of webhooks and reads, and a joined webhook settling an unclear row;
-  - stored amounts and the provider's time, and a replay returning the same fact;
+  - settling by a bound read (nothing found, pending, another subject or amount, and a match);
+  - matching webhooks and reads, held facts matched again after the answer is saved, and a raise or charge never matched by a reference alone;
+  - a matched webhook settling a lost answer only after its own transaction is saved;
+  - stored amounts and provider times, and a replay returning the same fact;
+  - the function refusing to run inside a caller's transaction;
   - the fake scripting every outcome of every method;
-  - an object shaped like a provider producing nothing.
-- Commerce: an unjoined fact, an unconfirmed read-settled fact, a source naming another origin, a raised hold offered as a first hold, and an asked-amount mismatch hidden behind an already-applied answer are each refused. The same charge, delivered as an answer and as a webhook, is applied once and then answered as already applied.
-- Source scans:
+  - an object shaped like a provider producing nothing;
+  - a verified webhook read only once.
+- The API: eight webhook deliveries at once complete with only two database connections available.
+- Commerce: an unmatched fact; a fact that settled a lost answer without an operator, with a job, or with the payer; another operation's ask; a record naming another origin; a raise offered as a first hold; and an asked-amount mismatch hidden behind an already-applied answer are each refused. The same charge, delivered as an answer and as a webhook, is applied once and then answered as already applied.
+- Source scans and architecture rules:
   - nothing outside the payments package creates a fact;
-  - only a composition root registers providers;
-  - only Commerce application code or a composition root calls them;
+  - only start-up code registers provider connections;
+  - only Commerce application code or start-up code calls them;
   - the protocol steps are not exported;
-  - the API pipeline is the one caller of the webhook verification step.
+  - the API's request handling is the one place that verifies webhooks;
+  - no shipped Commerce module imports test-only code.

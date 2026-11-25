@@ -2,7 +2,7 @@
   "name": "@fixora/platform-payments",
   "version": "0.0.0",
   "private": true,
-  "description": "The payments capability of the Fixora platform (FIX-COM-006 Part 1): the PaymentGateway and MarketplacePayoutProvider ports, strict validation of every provider answer, the provider-call record of ADR-0019 (claim before dispatch, complete from the answer, resolve an unknown outcome by a provider read) in the caller's transaction, the provider facts only this package can create, the normalisation of verified payment webhooks, and a scripted fake on a test-only entry. Server-only and vendor-neutral: it selects no provider, imports no SDK, reads no configuration and makes no network call.",
+  "description": "The payments capability of the Fixora platform (FIX-COM-006 Part 1): the PaymentGateway and MarketplacePayoutProvider ports, strict validation of every provider answer, the provider-call record of ADR-0019 (claim before dispatch, complete from the answer, resolve an unknown outcome by a provider read) in transactions of its own, never a caller's, the provider facts only this package can create, the normalisation of verified payment webhooks, and a scripted fake on a test-only entry. Server-only and vendor-neutral: it selects no provider, imports no SDK, reads no configuration and makes no network call.",
   "type": "module",
   "exports": {
     ".": {

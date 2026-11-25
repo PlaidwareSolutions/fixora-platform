@@ -25,12 +25,13 @@ import {
   callPaymentProvider,
   claimPaymentCall,
   completePaymentCall,
+  completeWithConflict,
   dispatchPaymentCall,
   readPaymentCall,
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
-import { observeProviderFact } from './reads.js';
+import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import {
   type ScriptedPaymentProvider,
@@ -40,7 +41,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from './testing.js';
-import { readPaymentWebhook } from './webhook-facts.js';
+import { readPaymentWebhook, settleCallFromWebhook } from './webhook-facts.js';
 
 /**
  * The provider-call record of ADR-0019 against a real PostgreSQL (FIX-COM-006 plan D-5, review round
@@ -398,34 +399,90 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     expect(outcome.kind).toBe('NOT_RESOLVABLE');
   });
 
+  /** As the API route does: the read in the receipt's transaction, the settlement after it commits. */
+  async function receive(eventId: string, data: unknown, provider = 'scripted') {
+    const event = await verifiedPaymentWebhook(eventId, data);
+    const delivery = await db().transaction((tx) => readPaymentWebhook(tx, event, provider));
+    const settled = await settleCallFromWebhook(db(), delivery);
+    return { ...delivery, settled };
+  }
+
   test('review A1: a webhook about an object Fixora asked for joins its record and carries the ask', async () => {
     const fake = createScriptedPaymentProvider();
-    fake.scripts.capture.script(answer('ch_6', 400n));
-    const call = capture(USD(400n));
+    fake.scripts.refund.script(answer('re_6', 400n));
+    const call: PaymentCallRequest = {
+      operation: 'refund',
+      input: { operationId: randomUUID(), captureReference: 'ch_1', amount: USD(400n) },
+    };
     await run(fake, call);
     const data = (providerReference: string) =>
       paymentWebhookData({
-        subject: 'CAPTURE',
+        subject: 'REFUND',
         outcome: 'CONFIRMED',
         providerReference,
         amount: USD(400n),
         occurredAt: PROVIDER_TIME,
       });
-    const event = await verifiedPaymentWebhook('evt_ch_6', data('ch_6'));
-    const { fact } = await readPaymentWebhook(db(), event, fake.providers.provider);
+    const { fact, settled } = await receive('evt_re_6', data('re_6'));
     expect(fact.ask).toEqual({
       kind: 'RECORDED',
       operationId: call.input.operationId,
       amount: USD(400n),
     });
-    // a reference no record holds is not joined
-    const stray = await verifiedPaymentWebhook('evt_ch_x', data('ch_nobody'));
-    expect((await readPaymentWebhook(db(), stray, fake.providers.provider)).fact.ask).toEqual({
-      kind: 'UNJOINED',
+    // the ordinary flow: the answer was not lost, so this is not a correction (PC-5a)
+    expect(fact.needsConfirmation).toBe(false);
+    expect(settled).toBe('NONE');
+    // a reference no record holds is held, not applicable yet (second review M3)
+    expect((await receive('evt_re_x', data('re_nobody'))).fact.ask).toEqual({ kind: 'HELD' });
+  });
+
+  test('second review Maj2: a capture or a raise joins only by the echoed operation id, never by a reference alone', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_6', 400n));
+    const call = capture(USD(400n));
+    await run(fake, call);
+    const data = (operationId: string | null) =>
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: 'ch_6',
+        amount: USD(400n),
+        occurredAt: PROVIDER_TIME,
+        operationId,
+      });
+    expect((await receive('evt_ch_6a', data(null))).fact.ask).toEqual({ kind: 'HELD' });
+    expect((await receive('evt_ch_6b', data(call.input.operationId))).fact.ask).toMatchObject({
+      kind: 'RECORDED',
+      operationId: call.input.operationId,
     });
   });
 
-  test('a joined verified webhook settles a record its call left unknown, only for the asked amount', async () => {
+  test('second review M3: a webhook before the completion commits is held, and joins once it has', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.refund.script(answer('re_9', 900n));
+    const call: PaymentCallRequest = {
+      operation: 'refund',
+      input: { operationId: randomUUID(), captureReference: 'ch_1', amount: USD(900n) },
+    };
+    const early = await receive(
+      'evt_re_9',
+      paymentWebhookData({
+        subject: 'REFUND',
+        outcome: 'CONFIRMED',
+        providerReference: 're_9',
+        amount: USD(900n),
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    expect(early.fact.ask).toEqual({ kind: 'HELD' });
+    await run(fake, call);
+    const joined = await db().transaction((tx) => rejoinPaymentFact(tx, early.fact));
+    expect(joined).not.toBe(early.fact);
+    expect(joined.ask).toMatchObject({ kind: 'RECORDED', operationId: call.input.operationId });
+    expect(isPaymentProviderFact(joined)).toBe(true);
+  });
+
+  test('a joined verified webhook settles a call whose answer was lost, after the receipt, and needs a person', async () => {
     const fake = createScriptedPaymentProvider();
     fake.scripts.capture.script(
       scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'),
@@ -435,38 +492,74 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     const right = capture(USD(500n));
     await run(fake, wrong);
     await run(fake, right);
-    const deliver = async (eventId: string, operationId: string, amount: bigint) =>
-      readPaymentWebhook(
-        db(),
-        await verifiedPaymentWebhook(
-          eventId,
-          paymentWebhookData({
-            subject: 'CAPTURE',
-            outcome: 'CONFIRMED',
-            providerReference: `ch_${eventId}`,
-            amount: USD(amount),
-            occurredAt: PROVIDER_TIME,
-            operationId,
-          }),
-        ),
-        fake.providers.provider,
+    const deliver = (eventId: string, operationId: string, amount: bigint) =>
+      receive(
+        eventId,
+        paymentWebhookData({
+          subject: 'CAPTURE',
+          outcome: 'CONFIRMED',
+          providerReference: `ch_${eventId}`,
+          amount: USD(amount),
+          occurredAt: PROVIDER_TIME,
+          operationId,
+        }),
       );
-    await deliver('evt_w', wrong.input.operationId, 499n);
+    expect((await deliver('evt_w', wrong.input.operationId, 499n)).settled).toBe('NONE');
     expect((await row(wrong.input.operationId))?.state).toBe('UNKNOWN');
-    const { fact } = await deliver('evt_r', right.input.operationId, 500n);
-    expect(fact.ask).toMatchObject({ kind: 'RECORDED', operationId: right.input.operationId });
+    const { fact, settled } = await deliver('evt_r', right.input.operationId, 500n);
+    expect(settled).toBe('SETTLED');
+    expect(fact).toMatchObject({
+      ask: { kind: 'RECORDED', operationId: right.input.operationId },
+      needsConfirmation: true,
+    });
     expect(await row(right.input.operationId)).toMatchObject({
       state: 'SUCCEEDED',
       settled_by: 'EVENT',
       settled_event_id: 'evt_r',
       provider_reference: 'ch_evt_r',
     });
+    // PC-8 with PC-5a: the replay of an event-settled row also needs a person
     const back = await db().transaction((tx) => readPaymentCall(tx, right.input.operationId));
-    expect(back?.status === 'SUCCEEDED' ? back.fact?.origin : undefined).toEqual({
-      kind: 'PROVIDER_EVENT',
-      source: 'payments.scripted',
-      eventId: 'evt_r',
+    expect(back?.status === 'SUCCEEDED' ? back.fact : undefined).toMatchObject({
+      origin: { kind: 'PROVIDER_EVENT', source: 'payments.scripted', eventId: 'evt_r' },
+      needsConfirmation: true,
     });
+  });
+
+  test('second review m3: an answer that disagrees with a settlement received meanwhile is a conflict', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(answer('ch_late', 600n));
+    const call = capture(USD(600n));
+    const claimed = await claimInTx(fake, call);
+    if (claimed.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+    await lapse(call.input.operationId);
+    // the webhook settles the lapsed call first, with another reference
+    expect(
+      (
+        await receive(
+          'evt_late',
+          paymentWebhookData({
+            subject: 'CAPTURE',
+            outcome: 'CONFIRMED',
+            providerReference: 'ch_other',
+            amount: USD(600n),
+            occurredAt: PROVIDER_TIME,
+            operationId: call.input.operationId,
+          }),
+        )
+      ).settled,
+    ).toBe('SETTLED');
+    const dispatched = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+    const outcome = await db().transaction((tx) => completeWithConflict(tx, dispatched));
+    expect(outcome.conflict).toBe(true);
+  });
+
+  test('second review m1: callPaymentProvider refuses to run inside a caller transaction', async () => {
+    const fake = createScriptedPaymentProvider();
+    await expect(
+      db().transaction(() => callPaymentProvider(db(), fake.providers, capture(), CONTEXT)),
+    ).rejects.toThrow(/inside a caller's transaction/);
+    expect(fake.scripts.capture.callCount).toBe(0);
   });
 
   test('a payout paid read joins the createPayout record by its reference; a dispute has no ask', async () => {
