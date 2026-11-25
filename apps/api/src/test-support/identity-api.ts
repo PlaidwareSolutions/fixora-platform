@@ -112,6 +112,10 @@ import {
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
+import {
+  composeEngagementApplication,
+  createEngagementContactFactsAdapter,
+} from '../composition/engagement.js';
 import type { ActorResolver } from '../http/actor.js';
 import { createRouter } from '../http/router.js';
 import { type ApiServer, createApiServer } from '../http/server.js';
@@ -133,6 +137,7 @@ import {
   type ServiceApplicationDeps,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
+import type { EngagementApplication } from '@fixora/domain-engagement/application';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -364,6 +369,15 @@ export interface IdentityApi {
   };
   /** FIX-DIAG-002: the Diagnosis & AI routes' application, port fakes and object store. */
   readonly diagnosis: ReturnType<typeof diagnosisRoutesForTests>;
+  /**
+   * FIX-ENG-002: the real Engagement application the inbox routes run, its contact-facts port the
+   * real adapter over the Customer & Identity facade on the decision pool, counted and switchable to
+   * a failure (the port's rejection, as the pool's acquire timeout gives it).
+   */
+  readonly engagement: {
+    readonly application: EngagementApplication;
+    readonly contactFacts: { readonly reads: number; fail(error: Error | undefined): void };
+  };
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
   /** FIX-FUL-006 review M1: the zone source of the booking fails while set (`undefined`: the real one). */
@@ -924,11 +938,39 @@ export async function startIdentityApi(
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
   };
+  // FIX-ENG-002: the real Engagement application, as the bootstrap composes it
+  const contactAdapter = createEngagementContactFactsAdapter(identityFacade);
+  let contactFailure: Error | undefined;
+  let contactReads = 0;
+  const engagementApplication = composeEngagementApplication({
+    database: faults,
+    logger,
+    contactFacts: {
+      contactFacts(request) {
+        contactReads += 1;
+        return contactFailure === undefined
+          ? contactAdapter.contactFacts(request)
+          : Promise.reject(contactFailure);
+      },
+    },
+  });
+  const engagement = {
+    application: engagementApplication,
+    contactFacts: {
+      get reads() {
+        return contactReads;
+      },
+      fail(error: Error | undefined) {
+        contactFailure = error;
+      },
+    },
+  };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         supply,
         serviceExecution,
+        engagement: { application: engagementApplication },
         // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
         // candidate pool composed (every policy-gated command fails closed); the facts are read through
         // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)
@@ -1049,6 +1091,7 @@ export async function startIdentityApi(
     consent,
     risk,
     diagnosis,
+    engagement,
     declared,
     supply,
     zones: {

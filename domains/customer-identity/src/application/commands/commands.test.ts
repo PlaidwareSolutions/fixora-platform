@@ -30,7 +30,7 @@ import {
   testRuntime,
   userAt,
 } from './application.test-support.js';
-import { updateCommunicationPreference } from './communication-preference.js';
+import { COMMUNICATION_TOPICS, updateCommunicationPreference } from './communication-preference.js';
 import { grantConsent, withdrawConsent } from './consents.js';
 import { createHousehold } from './create-household.js';
 import { acceptHouseholdInvitation, inviteHouseholdMember } from './invitations.js';
@@ -779,7 +779,8 @@ describe('Consent, terms and preference commands (D6, D11; AC-06, AC-08)', () =>
     });
   });
 
-  test('UpdateCommunicationPreference: the topic is closed to marketing (D11)', async () => {
+  test('UpdateCommunicationPreference: the topic vocabulary is exactly marketing, service_updates and account_notices (D11; IDN2-F2, FIX-ENG-002 D-19)', async () => {
+    expect(COMMUNICATION_TOPICS).toEqual(['marketing', 'service_updates', 'account_notices']);
     const { store, members } = fakeStore({
       runSetCommunicationPreference: () =>
         Promise.resolve(

@@ -53,6 +53,8 @@ export interface TransitionRecord {
   readonly to: string;
   /** The delivery moves: the attempt whose hand-off or outcome the move follows. */
   readonly deliveryAttemptId?: string;
+  /** The moves into `SENT` (FIX-ENG-002 review m1): why delivery was permitted; never a claimed consent. */
+  readonly consentBasis?: 'RECORDED_CONSENT' | 'NOT_REQUIRED';
   /** Every move into `FAILED_FINAL`: why (decision D-7). */
   readonly finalReason?: FinalReason;
   /** `abandonRetry`: which recheck refused (decision D-8). */
@@ -180,7 +182,12 @@ export function record(
   extra: Partial<
     Pick<
       TransitionRecord,
-      'deliveryAttemptId' | 'finalReason' | 'eligibilityReason' | 'escalate' | 'retryPolicy'
+      | 'deliveryAttemptId'
+      | 'consentBasis'
+      | 'finalReason'
+      | 'eligibilityReason'
+      | 'escalate'
+      | 'retryPolicy'
     >
   > = {},
 ): TransitionRecord {

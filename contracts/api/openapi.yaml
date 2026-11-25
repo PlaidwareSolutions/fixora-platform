@@ -738,7 +738,7 @@ paths:
     put:
       operationId: updateCommunicationPreference
       summary: Set one communication preference
-      description: 'UpdateCommunicationPreference: sets enabled for one channel and topic. The topic is marketing only until the Engagement requirement declares the vocabulary (D11); enabling marketing needs marketing consent. Not version-checked (reading R-1). Permission communication-preference.update.'
+      description: 'UpdateCommunicationPreference: sets enabled for one channel and topic. The topic is one of marketing, service_updates and account_notices (D11; the vocabulary of FIX-ENG-002, closing IDN2-F2); enabling marketing needs marketing consent; the transactional topics service_updates and account_notices need no marketing consent. Not version-checked (reading R-1). Permission communication-preference.update.'
       security:
         - bearerAuth: []
       parameters:
@@ -751,7 +751,7 @@ paths:
         - name: topic
           in: path
           required: true
-          description: 'The topic: marketing.'
+          description: 'The topic: marketing, service_updates or account_notices (the two transactional topics need no marketing consent).'
           schema:
             type: string
         - name: Idempotency-Key
@@ -16610,6 +16610,446 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      summary: 'List my notifications'
+      description: "GetNotifications (Engagement specification section 8; API specification section 13): the caller's own in-app notifications that were delivered, newest first, one keyset page. A notice withheld by the recheck (consent, preference, suppression) never appears. Each carries its template version's Fixora-authored wording verbatim (no variable). Permission notification.read on the caller's own user resource. An after that is not one of the caller's delivered notices, unknown or another person's alike, is refused 400."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'The page size, 1 to 50; 50 when absent. Another value is refused 400.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: after
+          in: query
+          required: false
+          description: 'The next_after of the previous page: the id of its last notification.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NotificationListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/notifications/unread-count:
+    get:
+      operationId: getUnreadNotificationCount
+      summary: 'Count my unread notifications'
+      description: "GetUnreadNotificationCount (Engagement amendment of 2026-11-25; outline A-3): how many of the caller's own delivered in-app notifications are unread. Permission notification.read on the caller's own user resource."
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/UnreadNotificationCountResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/notifications/{notificationId}/read:
+    post:
+      operationId: markNotificationRead
+      summary: 'Mark my notification read'
+      description: "MarkNotificationRead (Engagement amendment of 2026-11-25; outline A-3): marks one of the caller's own delivered in-app notifications read, once; a second call answers the same. Another person's notification, an unknown one and one not yet delivered are refused alike, exactly as AUTH_FORBIDDEN. Permission notification.mark-read on the caller's own user resource."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          description: 'The notification id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationVersionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MarkNotificationReadResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_IDEMPOTENCY_MISMATCH
+        - ENGAGEMENT_REQUEST_INVALID
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/message-template-versions:
+    post:
+      operationId: createMessageTemplateVersion
+      summary: 'Create a message template version (staff)'
+      description: "CreateTemplateVersion (Engagement specification section 7; invariant 4): appends an immutable version of the catalogue template of a notification type on a channel (OD-W7-18 option A: the six homeowner in-app notices), creating the template on its first version. The wording is Fixora-authored and rendered verbatim; which wording may reach real people is counsel's (OD-W7-13). expected_version is required once the template exists (the template's version as last read; a stale one is refused 409) and absent only for its first version. Permission message-template.version.create; a staff power action (a sign-in within 15 minutes)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMessageTemplateVersionRequest'
+      responses:
+        '200':
+          description: 'OK: the operation id already ran; nothing was applied.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MessageTemplateVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MessageTemplateVersionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_IDEMPOTENCY_MISMATCH
+        - ENGAGEMENT_REQUEST_INVALID
+        - ENGAGEMENT_WRITE_CONFLICT
+        - ENGAGEMENT_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/suppressions:
+    post:
+      operationId: createSuppression
+      summary: 'Create a suppression (staff)'
+      description: 'CreateSuppression (Engagement specification section 7): records that nothing more is delivered to a person on a channel, effective now. No lift exists (OD-ENG-001-03): a suppression stays in force. The person is a user reference; no address is held. Permission suppression.create; a staff power action (a sign-in within 15 minutes).'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSuppressionRequest'
+      responses:
+        '200':
+          description: 'OK: the operation id already ran; nothing was applied.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SuppressionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SuppressionResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_IDEMPOTENCY_MISMATCH
+        - ENGAGEMENT_REQUEST_INVALID
+        - ENGAGEMENT_WRITE_CONFLICT
+        - ENGAGEMENT_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/notifications/{notificationId}/delivery-status:
+    get:
+      operationId: getNotificationDeliveryStatus
+      summary: 'Read the delivery status of a notification (staff)'
+      description: "GetDeliveryStatus (Engagement specification section 8): the notification's state, its delivery attempts with their recorded outcomes (no provider reference: invariant 5) and whether an answer is awaited or a person is needed (an answer that can never be mapped). Permission notification.delivery-status.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          description: 'The notification id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NotificationDeliveryStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - ENGAGEMENT_NOTIFICATION_NOT_FOUND
+        - ENGAGEMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
 components:
   securitySchemes:
     bearerAuth:
@@ -22450,6 +22890,165 @@ components:
             scope_change_id: { type: string, format: uuid }
             status: { type: string }
             decided_at: { type: string, format: date-time }
+    InboxNotification:
+      description: "One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read."
+      type: object
+      required:
+        [
+          id,
+          notification_type,
+          topic,
+          related_record,
+          subject,
+          body,
+          created_at,
+          delivered_at,
+          read_at,
+          version,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        notification_type: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        topic: { type: [string, 'null'] }
+        related_record:
+          type: [object, 'null']
+          required: [type, id]
+          additionalProperties: false
+          properties:
+            type: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+            id: { type: string, format: uuid }
+        subject: { type: [string, 'null'], maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        created_at: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time }
+        read_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer, minimum: 1 }
+    NotificationListResponse:
+      description: "A keyset page of the caller's delivered in-app notifications, newest first."
+      type: object
+      required: [notifications, next_after]
+      additionalProperties: false
+      properties:
+        notifications:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/InboxNotification'
+        next_after: { type: [string, 'null'], format: uuid }
+    UnreadNotificationCountResponse:
+      description: "How many of the caller's delivered in-app notifications are unread."
+      type: object
+      required: [unread_count]
+      additionalProperties: false
+      properties:
+        unread_count: { type: integer, minimum: 0 }
+    NotificationVersionRequest:
+      description: 'A notification command at the version the client read (FIX-API-004).'
+      type: object
+      required: [expected_version]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+    MarkNotificationReadResponse:
+      description: 'The notification as marked read.'
+      type: object
+      required: [notification]
+      additionalProperties: false
+      properties:
+        notification:
+          type: object
+          required: [id, read_at, version]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            read_at: { type: string, format: date-time }
+            version: { type: integer, minimum: 1 }
+    CreateMessageTemplateVersionRequest:
+      description: "A new version of a catalogue template (OD-W7-18 option A): the notification type's template key and a channel its catalogue entry names, one-line subject, body."
+      type: object
+      required: [template_key, channel, body]
+      additionalProperties: false
+      properties:
+        template_key: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        subject: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        expected_version: { type: integer, minimum: 1 }
+    MessageTemplateVersionResponse:
+      description: 'The template and the version appended; version is the template version to send as expected_version next.'
+      type: object
+      required: [message_template_id, template_key, channel, version, template_version]
+      additionalProperties: false
+      properties:
+        message_template_id: { type: string, format: uuid }
+        template_key: { type: string }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        version: { type: integer, minimum: 1 }
+        template_version:
+          type: object
+          required: [id, version_number, subject, body, created_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            version_number: { type: integer, minimum: 1 }
+            subject: { type: [string, 'null'] }
+            body: { type: string }
+            created_at: { type: string, format: date-time }
+    CreateSuppressionRequest:
+      description: "A suppression of a person's channel: the user, the channel and an opaque upper-case reason code (no list is seeded)."
+      type: object
+      required: [user_id, channel, reason_code]
+      additionalProperties: false
+      properties:
+        user_id: { type: string, format: uuid }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+    SuppressionResponse:
+      description: 'The suppression recorded (no user id is returned).'
+      type: object
+      required: [id, channel, reason_code, effective_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        reason_code: { type: string }
+        effective_at: { type: string, format: date-time }
+    NotificationDeliveryStatusResponse:
+      description: "A notification's delivery status for staff: state, attempts and outcomes (no provider reference), and whether an answer is awaited or a person is needed."
+      type: object
+      required:
+        [
+          notification_id,
+          notification_type,
+          channel,
+          state,
+          state_changed_at,
+          version,
+          attempts,
+          awaiting,
+        ]
+      additionalProperties: false
+      properties:
+        notification_id: { type: string, format: uuid }
+        notification_type: { type: string }
+        channel: { type: string, enum: [IN_APP, EMAIL] }
+        state:
+          { type: string, enum: [CREATED, QUEUED, SENT, DELIVERED, FAILED, RETRYING, FAILED_FINAL] }
+        state_changed_at: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+        attempts:
+          type: array
+          items:
+            type: object
+            required: [attempt_number, attempted_at, outcome, outcome_recorded_at]
+            additionalProperties: false
+            properties:
+              attempt_number: { type: integer, minimum: 1 }
+              attempted_at: { type: string, format: date-time }
+              outcome: { type: [string, 'null'] }
+              outcome_recorded_at: { type: [string, 'null'], format: date-time }
+        awaiting: { type: [string, 'null'], enum: [AWAIT_ANSWER, NEEDS_PERSON, null] }
   responses:
     BadRequest:
       description: The request is malformed or fails validation (VALIDATION codes).

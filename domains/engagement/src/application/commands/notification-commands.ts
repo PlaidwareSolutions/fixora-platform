@@ -1,0 +1,454 @@
+import { createHash } from 'node:crypto';
+
+import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import { type NotificationDto, toNotificationDto } from '../../domain/aggregates/dto.js';
+import type { Notification } from '../../domain/aggregates/model.js';
+import {
+  ENGAGEMENT_PORT_UNAVAILABLE,
+  ENGAGEMENT_TEMPLATE_NOT_CONFIGURED,
+} from '../../domain/errors/engagement-application-errors.js';
+import { ENGAGEMENT_NOTIFICATION_NOT_FOUND } from '../../domain/errors/engagement-errors.js';
+import { moveTarget } from '../../domain/state-machines/common.js';
+import {
+  type DeliveryFacts,
+  deliveryEligibility,
+} from '../../domain/state-machines/delivery-rules.js';
+import {
+  deliveryOutcomeStep,
+  dispatchNotification,
+  queueNotification,
+  recordDelivered,
+  recordDeliveryFailed,
+} from '../../domain/state-machines/notification-operations.js';
+import { NOTIFICATION_MACHINE } from '../../domain/state-machines/transitions.js';
+import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
+import { isProviderReference, isUuid } from '../../domain/value-objects/checks.js';
+import {
+  INBOX_STATE,
+  isDeliveryChannel,
+  isDeliveryOutcome,
+} from '../../domain/value-objects/vocabulary.js';
+import { readContactFacts } from './delivery-facts.js';
+import {
+  type CommandActor,
+  type CommandResult,
+  type EngagementRuntime,
+  auditChange,
+  claimOperation,
+  handOver,
+  handOverFlag,
+  notParticipant,
+  observed,
+  readId,
+  requestInvalid,
+  requireExpectedVersion,
+  systemActor,
+  userActor,
+} from './runtime.js';
+
+/**
+ * The Notification commands of FIX-ENG-002 (plan section 3): `CreateNotification`,
+ * `QueueNotification`, `SendMessage` (the first send), `RecordDeliveryStatus` and the inbox's
+ * `MarkNotificationRead`. Every state move is one FIX-ENG-003 operation whose minted change is saved
+ * under the version it read; nothing here picks a state.
+ */
+
+export interface NotificationCommandData {
+  readonly notification: NotificationDto;
+  /** `SendMessage`: the attempt handed to the channel. */
+  readonly delivery_attempt_id?: string;
+  /** `SendMessage` withheld: why the recheck refused (FIX-ENG-003 D-8). */
+  readonly withheld_reason?: string;
+  /** `RecordDeliveryStatus`: the attempt's answer can never be mapped; a person is needed. */
+  readonly needs_person?: boolean;
+}
+
+type Result = CommandResult<NotificationCommandData>;
+
+const resultOf = (
+  outcome: Result['outcome'],
+  notification: Notification,
+  extra: Omit<NotificationCommandData, 'notification'> = {},
+): Result =>
+  Object.freeze({
+    outcome,
+    aggregateId: notification.id,
+    data: Object.freeze({ notification: toNotificationDto(notification), ...extra }),
+  });
+
+async function loadForSystem(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  id: string,
+): Promise<Notification> {
+  const found = await runtime.notifications.loadNotification(tx, id);
+  if (found === undefined) throw new AppError(ENGAGEMENT_NOTIFICATION_NOT_FOUND);
+  return found;
+}
+
+async function reload(runtime: EngagementRuntime, tx: Transaction, id: string) {
+  const found = await runtime.notifications.loadNotification(tx, id);
+  if (found === undefined) throw new Error('a notification vanished inside its own transaction');
+  return found;
+}
+
+// CreateNotification ------------------------------------------------------------------------------
+
+export interface CreateNotificationInput {
+  /** A registered system actor (FIX-ENG-004's consumers). */
+  readonly actor: unknown;
+  readonly recipientUserId: unknown;
+  readonly notificationType: unknown;
+  readonly channel: unknown;
+  /** The record the notice is about; its type is the catalogue's (D-3). */
+  readonly relatedRecordId?: unknown;
+  /** Required: one event, one notice per recipient, type and channel (D-12). */
+  readonly sourceEventId: unknown;
+}
+
+export function createNotificationCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: CreateNotificationInput,
+): Promise<Result> {
+  const name = 'CreateNotification';
+  const actor = systemActor(runtime, input.actor, name);
+  return observed(runtime, name, { type: 'Notification', id: undefined }, async () => {
+    const invalid: string[] = [];
+    if (!isUuid(input.recipientUserId)) invalid.push('recipient_user_id');
+    const entry = catalogueEntry(input.notificationType);
+    if (entry === undefined) invalid.push('notification_type');
+    if (!isDeliveryChannel(input.channel)) invalid.push('channel');
+    else if (entry !== undefined && !entry.channels.includes(input.channel))
+      invalid.push('channel');
+    const related = input.relatedRecordId ?? null;
+    if (related !== null && !isUuid(related)) invalid.push('related_record_id');
+    if (!isUuid(input.sourceEventId)) invalid.push('source_event_id');
+    if (invalid.length > 0 || entry === undefined || !isDeliveryChannel(input.channel)) {
+      throw requestInvalid(invalid);
+    }
+    const channel = input.channel;
+    // invariant 4: the notice names the latest version of its catalogue template on its channel
+    const template = await runtime.templates.findTemplate(tx, entry.templateKey, channel);
+    const versions =
+      template === undefined ? [] : await runtime.templates.listTemplateVersions(tx, template.id);
+    const latest = versions[versions.length - 1];
+    if (latest === undefined) throw new AppError(ENGAGEMENT_TEMPLATE_NOT_CONFIGURED);
+    const { created, notification } = await runtime.notifications.createNotificationForEvent(tx, {
+      recipientUserId: input.recipientUserId as string,
+      notificationType: entry.notificationType,
+      channel,
+      templateVersionId: latest.id,
+      relatedRecordType: related === null ? null : entry.relatedRecordType,
+      relatedRecordId: related as string | null,
+      sourceEventId: input.sourceEventId as string,
+    });
+    if (!created) return resultOf('unchanged', notification);
+    await auditChange(runtime, tx, {
+      actor,
+      action: 'engagement.notification.created',
+      resource: { type: 'notification', id: notification.id },
+      before: null,
+      after: {
+        state: notification.state,
+        version: notification.version,
+        notification_type: notification.notificationType,
+        channel: notification.channel,
+      },
+    });
+    return resultOf('created', notification);
+  });
+}
+
+// QueueNotification -------------------------------------------------------------------------------
+
+export interface NotificationCommandInput {
+  readonly actor: unknown;
+  /** A fresh id per handler run, or a deterministic one for a job's retry. */
+  readonly operationId: unknown;
+  readonly notificationId: unknown;
+  readonly expectedVersion?: number;
+}
+
+export function queueNotificationCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: NotificationCommandInput,
+): Promise<Result> {
+  const name = 'QueueNotification';
+  const actor = systemActor(runtime, input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const n = await loadForSystem(runtime, tx, id);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return resultOf('unchanged', n);
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    const { change, transition } = queueNotification(n);
+    const saved = await runtime.notifications.saveNotification(tx, change);
+    await handOver(runtime, tx, name, [transition], actor);
+    await auditMove(runtime, tx, actor, 'engagement.notification.queued', n, saved);
+    return resultOf('changed', saved);
+  });
+}
+
+async function auditMove(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  actor: CommandActor,
+  action: string,
+  before: Notification,
+  after: Notification,
+  extra: Readonly<Record<string, string | number | boolean | null>> = {},
+): Promise<void> {
+  await auditChange(runtime, tx, {
+    actor,
+    action,
+    resource: { type: 'notification', id: before.id },
+    before: { state: before.state, version: before.version },
+    after: { state: after.state, version: after.version, ...extra },
+  });
+}
+
+/** A uuid-shaped id derived from the notice and the refusal reason (the withheld-row dedupe key). */
+function withheldMarker(notificationId: string, reason: string): string {
+  const h = createHash('sha256').update(`withheld:${notificationId}:${reason}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+// SendMessage: the first send (plan D-6; the FIX-ENG-003 hand-off) --------------------------------
+
+/**
+ * The facts the recheck reads, at decision time: consent and preference live from Customer &
+ * Identity through the port (never the projection, invariant 1), every suppression of the recipient
+ * (Engagement's own records), and the quiet-hours configuration (null while OD-W7-10 is open).
+ */
+async function deliveryFactsOf(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  n: Notification,
+  topic: string,
+): Promise<DeliveryFacts> {
+  const { consent, preference } = await readContactFacts(runtime.contactFacts, n, topic, {
+    logger: runtime.logger,
+    operation: 'SendMessage',
+  });
+  const suppressions = await runtime.suppressions.listSuppressions(tx, n.recipientUserId);
+  let quietHours;
+  try {
+    quietHours = await runtime.quietHours.current(n.channel);
+  } catch {
+    throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE);
+  }
+  return Object.freeze({ consent, preference, suppressions, quietHours });
+}
+
+export function sendMessageCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: NotificationCommandInput,
+): Promise<Result> {
+  const name = 'SendMessage';
+  const operation = 'dispatchNotification';
+  const actor = systemActor(runtime, input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const n = await loadForSystem(runtime, tx, id);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return resultOf('unchanged', n);
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    // the state first: a notice that cannot move to SENT is refused before any fact is read
+    moveTarget(NOTIFICATION_MACHINE, n.state, operation);
+    const entry = catalogueEntry(n.notificationType);
+    if (entry === undefined) throw requestInvalid(['notification_type']);
+    const facts = await deliveryFactsOf(runtime, tx, n, entry.topic);
+    // D-6: the operation's own recheck, before any write; a refusal writes no attempt, leaves the
+    // notice QUEUED (OD-ENG-003-01) and records why
+    const eligibility = deliveryEligibility(n, facts, operation);
+    if (!eligibility.eligible) {
+      // review hand-off: one withheld row per notice and reason, however often the send is retried
+      // (a deterministic operation id in the idempotency table; bounded by its 30-day retention)
+      const marker = withheldMarker(n.id, eligibility.reason);
+      const first = await runtime.operations.recordOperation(
+        tx,
+        { type: 'Notification', id: n.id },
+        marker,
+        'SendMessageWithheld',
+      );
+      if (first.recorded) {
+        await auditMove(runtime, tx, actor, 'engagement.notification.withheld', n, n, {
+          reason: eligibility.reason,
+        });
+      }
+      return resultOf('withheld', n, { withheld_reason: eligibility.reason });
+    }
+    const templateVersion = await runtime.templates.loadTemplateVersion(tx, n.templateVersionId);
+    const { deliveryAttempt } = await runtime.notifications.appendDeliveryAttempt(
+      tx,
+      n.id,
+      n.version,
+      { attemptedAt: runtime.clock() },
+    );
+    const appended = await reload(runtime, tx, n.id);
+    const attempts = await runtime.notifications.listDeliveryAttempts(tx, n.id);
+    // the operation rechecks with the same facts and checks the template version (invariant 4)
+    const { change, transition } = dispatchNotification(appended, {
+      templateVersion,
+      attempts,
+      facts,
+    });
+    const saved = await runtime.notifications.saveNotification(tx, change);
+    await handOver(runtime, tx, name, [transition], actor);
+    await auditMove(runtime, tx, actor, 'engagement.notification.sent', n, saved, {
+      channel: saved.channel,
+      // review m1: why delivery was permitted; never a claimed consent
+      consent_basis: transition.consentBasis ?? null,
+    });
+    return resultOf('changed', saved, { delivery_attempt_id: deliveryAttempt.id });
+  });
+}
+
+// RecordDeliveryStatus ----------------------------------------------------------------------------
+
+export interface DeliveryStatusInput extends NotificationCommandInput {
+  readonly deliveryAttemptId: unknown;
+  /** One of `DELIVERY_OUTCOMES` (FIX-ENG-003 D-5); a channel maps its provider's answer first. */
+  readonly outcome: unknown;
+  /** Opaque adapter metadata (invariant 5); never returned, logged or audited. */
+  readonly providerReference?: unknown;
+}
+
+export function recordDeliveryStatusCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: DeliveryStatusInput,
+): Promise<Result> {
+  const name = 'RecordDeliveryStatus';
+  const actor = systemActor(runtime, input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const invalid: string[] = [];
+    if (!isUuid(input.deliveryAttemptId)) invalid.push('delivery_attempt_id');
+    if (!isDeliveryOutcome(input.outcome)) invalid.push('outcome');
+    const reference = input.providerReference ?? null;
+    if (reference !== null && !isProviderReference(reference)) invalid.push('provider_reference');
+    if (invalid.length > 0) throw requestInvalid(invalid);
+    const n = await loadForSystem(runtime, tx, id);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return resultOf('unchanged', n);
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    await runtime.notifications.recordDeliveryOutcome(tx, n.id, n.version, {
+      deliveryAttemptId: input.deliveryAttemptId as string,
+      outcomeCode: input.outcome as string,
+      outcomeRecordedAt: runtime.clock(),
+      providerReference: reference as string | null,
+    });
+    const recorded = await reload(runtime, tx, n.id);
+    const attempts = await runtime.notifications.listDeliveryAttempts(tx, n.id);
+    const step = deliveryOutcomeStep(recorded, attempts);
+    const outcome = input.outcome as string;
+    if (step.operation === 'recordDelivered' || step.operation === 'recordDeliveryFailed') {
+      const move = step.operation === 'recordDelivered' ? recordDelivered : recordDeliveryFailed;
+      const { change, transition } = move(recorded, { attempts });
+      const saved = await runtime.notifications.saveNotification(tx, change);
+      await handOver(runtime, tx, name, [transition], actor);
+      await auditMove(runtime, tx, actor, 'engagement.notification.delivery-recorded', n, saved, {
+        outcome,
+      });
+      return resultOf('changed', saved);
+    }
+    // only the NEEDS_PERSON step names an attempt here
+    const needsPerson = 'deliveryAttemptId' in step;
+    if ('deliveryAttemptId' in step) {
+      // FIX-ENG-003 D-5: no arrow carries it; nothing moves and a person is flagged (OD-ENG-003-01)
+      await handOverFlag(
+        runtime,
+        tx,
+        name,
+        Object.freeze({
+          aggregate: 'Notification',
+          aggregateId: recorded.id,
+          deliveryAttemptId: step.deliveryAttemptId,
+          reason: step.reason,
+          escalate: true,
+        }),
+        actor,
+      );
+    }
+    await auditMove(runtime, tx, actor, 'engagement.notification.delivery-recorded', n, recorded, {
+      outcome,
+      needs_person: needsPerson,
+    });
+    return resultOf('changed', recorded, needsPerson ? { needs_person: true } : {});
+  });
+}
+
+// MarkNotificationRead (amendment, outline A-3; plan D-9, D-11) -----------------------------------
+
+export interface MarkReadData {
+  readonly notification: {
+    readonly id: string;
+    readonly read_at: string;
+    readonly version: number;
+  };
+}
+
+export function markNotificationReadCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: NotificationCommandInput,
+): Promise<CommandResult<MarkReadData>> {
+  const name = 'MarkNotificationRead';
+  const actor = userActor(input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  const answer = (outcome: 'changed' | 'unchanged', n: Notification) =>
+    Object.freeze({
+      outcome,
+      aggregateId: n.id,
+      data: Object.freeze({
+        notification: Object.freeze({
+          id: n.id,
+          read_at: (n.readAt ?? runtime.clock()).toISOString(),
+          version: n.version,
+        }),
+      }),
+    });
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const n = await runtime.notifications.loadNotification(tx, id);
+    // D-11: unknown, another person's, not in-app or not delivered: one answer, before anything else
+    if (n?.recipientUserId !== actor.userId || n.channel !== 'IN_APP' || n.state !== INBOX_STATE) {
+      throw notParticipant();
+    }
+    if (n.readAt !== null) return answer('unchanged', n);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return answer('unchanged', await reload(runtime, tx, id));
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    const saved = await runtime.notifications.markNotificationRead(
+      tx,
+      n.id,
+      n.version,
+      runtime.clock(),
+    );
+    await auditChange(runtime, tx, {
+      actor,
+      action: 'engagement.notification.read',
+      resource: { type: 'notification', id: n.id },
+      before: { version: n.version, read: false },
+      after: { version: saved.version, read: true },
+    });
+    return answer('changed', saved);
+  });
+}

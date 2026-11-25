@@ -1,0 +1,75 @@
+import { describe, expect, test } from 'vitest';
+
+import { stubEngagementRoutes } from '../test-support/domains.js';
+import { engagementRoutes } from './engagement.js';
+
+/**
+ * FIX-ENG-002 plan sections 4 and 6, D-10, D-20: the six routes, their permission keys, the
+ * recipient routes checked on the caller's own user resource, the staff routes under `/manage`, the
+ * POSTs idempotent with the bounded serialization retry and mark-read versioned.
+ */
+describe('the Engagement route table', () => {
+  const routes = engagementRoutes(stubEngagementRoutes());
+
+  test('six routes, each with its permission', () => {
+    expect(routes.map((r) => [r.method, r.path, r.operationId, r.access?.permission.key])).toEqual([
+      ['GET', '/api/v1/notifications', 'listNotifications', 'notification.read'],
+      [
+        'GET',
+        '/api/v1/notifications/unread-count',
+        'getUnreadNotificationCount',
+        'notification.read',
+      ],
+      [
+        'POST',
+        '/api/v1/notifications/:notificationId/read',
+        'markNotificationRead',
+        'notification.mark-read',
+      ],
+      [
+        'POST',
+        '/api/v1/manage/message-template-versions',
+        'createMessageTemplateVersion',
+        'message-template.version.create',
+      ],
+      ['POST', '/api/v1/manage/suppressions', 'createSuppression', 'suppression.create'],
+      [
+        'GET',
+        '/api/v1/manage/notifications/:notificationId/delivery-status',
+        'getNotificationDeliveryStatus',
+        'notification.delivery-status.read',
+      ],
+    ]);
+  });
+
+  test('the recipient routes check the caller’s own user resource; no route is open to the unregistered', async () => {
+    for (const route of routes.filter((r) => !r.path.includes('/manage/'))) {
+      const resource = route.access?.resource;
+      expect(typeof resource, route.operationId).toBe('function');
+      const id = '20000000-0000-4000-8000-000000000002';
+      const resolve = resource as (request: unknown) => unknown;
+      expect(await resolve({ actor: { kind: 'user', id } })).toEqual({ type: 'user', id });
+      expect(route.access?.allowUnregistered ?? false).toBe(false);
+    }
+  });
+
+  test('every POST is idempotent with the bounded retry; only mark-read is versioned; the two staff writes are power actions', () => {
+    for (const route of routes.filter((r) => r.method === 'POST')) {
+      expect(route.idempotency, route.operationId).toBe('required');
+      expect(route.serializationRetries, route.operationId).toBe(2);
+      expect(route.concurrency === 'expected-version', route.operationId).toBe(
+        route.operationId === 'markNotificationRead',
+      );
+    }
+    const recent = routes
+      .filter((r) => r.access?.recentAuthentication === true)
+      .map((r) => r.operationId);
+    expect(recent).toEqual(['createMessageTemplateVersion', 'createSuppression']);
+  });
+
+  test('no route publishes the internal non-participant code (it answers as AUTH_FORBIDDEN)', () => {
+    for (const route of routes) {
+      expect(route.errors.map((e) => e.code)).not.toContain('ENGAGEMENT_ACTOR_NOT_PERMITTED');
+    }
+  });
+});

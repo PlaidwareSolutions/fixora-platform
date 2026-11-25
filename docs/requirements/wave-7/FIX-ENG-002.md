@@ -1,6 +1,6 @@
 # FIX-ENG-002 - Engagement: command/query application layer
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 03 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P0

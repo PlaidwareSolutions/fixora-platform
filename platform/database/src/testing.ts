@@ -222,6 +222,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // engagement-notification-read.sql (FIX-ENG-002; number allotted at merge)
+  'engagement.notifications_read_guard()',
   // 0060 (FIX-DIAG-010)
   'diagnosis.recommendations_trade_guard()',
   // 0059 (FIX-ENG-001)

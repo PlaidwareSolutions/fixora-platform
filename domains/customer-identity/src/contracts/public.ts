@@ -21,6 +21,9 @@
  *   FIX-RISK-005 approval route injects it. It names no role.
  * - `getOrganizationMemberships(userId)` (FIX-ID-007; specification section 8): the organization ids
  *   where the user has an active membership, for the port FIX-SUP-002 declares. It names no role.
+ * - `getContactFacts(userId, { channel, topic })` (FIX-ENG-002; amendment of 2026-11-25): the
+ *   consent and preference that decide whether a notice may reach the user on a channel under a
+ *   topic, for the `ContactFacts` port Engagement declares. Read at decision time; never cached.
  *
  * `createCustomerIdentityAuthorizer({ database, telemetry })` (FIX-ID-005 D2) is the domain's
  * implementation of the `@fixora/platform-auth` `Authorizer` port, composed by the `apps/api`
@@ -34,6 +37,7 @@ import {
   createIdentityAuthorizer,
   isSoleActivePlatformHolder,
 } from '../application/queries/authorizer.js';
+import { getContactFacts } from '../application/queries/contact-facts.js';
 import { getEffectiveConsent } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
 import { getOrganizationMemberships } from '../application/queries/organization.js';
@@ -70,6 +74,18 @@ export interface OrganizationMembershipsView {
   readonly organizationIds: readonly string[];
 }
 
+/**
+ * `GetContactFacts` (FIX-ENG-002 D-5): consent `GRANTED` (a recorded consent), `NOT_REQUIRED` (the in-app basis, OD-ENG-002-01: no consent is claimed), `NOT_GRANTED` or `UNDECIDED` (counsel has
+ * not answered for the channel, OD-W7-12); preference `ENABLED`, `DISABLED` or `NOT_SET`.
+ */
+export interface ContactFactsView {
+  readonly userId: string;
+  readonly channel: string;
+  readonly topic: string;
+  readonly consent: string;
+  readonly preference: string;
+}
+
 export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
@@ -77,6 +93,11 @@ export interface CustomerIdentityFacade {
   isSoleActivePlatformHolder(userId: string, permissionKey: string): Promise<boolean>;
   /** `GetOrganizationMemberships` for another domain (FIX-ID-007): organization ids only, no role key. */
   getOrganizationMemberships(userId: string): Promise<OrganizationMembershipsView>;
+  /** `GetContactFacts` for Engagement (FIX-ENG-002): channel and topic keys as Customer & Identity stores them. */
+  getContactFacts(
+    userId: string,
+    request: { readonly channel: string; readonly topic: string },
+  ): Promise<ContactFactsView>;
 }
 
 export interface CustomerIdentityFacadeOptions {
@@ -108,6 +129,19 @@ export function createCustomerIdentityFacade(
       return Object.freeze({
         userId: memberships.user_id,
         organizationIds: Object.freeze(memberships.memberships.map((m) => m.organization_id)),
+      });
+    },
+    async getContactFacts(
+      userId: string,
+      request: { readonly channel: string; readonly topic: string },
+    ): Promise<ContactFactsView> {
+      const facts = await getContactFacts(database, userId, request);
+      return Object.freeze({
+        userId,
+        channel: request.channel,
+        topic: request.topic,
+        consent: facts.consent,
+        preference: facts.preference,
       });
     },
     async getEffectiveConsent(userId: string): Promise<EffectiveConsentView> {

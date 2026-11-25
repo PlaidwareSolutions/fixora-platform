@@ -7,6 +7,7 @@ import { apiRootRoute } from './api-root.js';
 import { type HealthRoutesOptions, healthRoutes } from './health.js';
 import { type PropertyAccessLookup, homeRoutes } from './home.js';
 import { type DiagnosisRoutesOptions, diagnosisRoutes } from './diagnosis.js';
+import { type EngagementRoutesOptions, engagementRoutes } from './engagement.js';
 import { identityRoutes } from './identity.js';
 import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
 import { type ServiceExecutionRoutesOptions, serviceExecutionRoutes } from './service-execution.js';
@@ -47,6 +48,8 @@ export interface ApiDomains {
    * route, so every delivery under `/webhooks/payments/` is refused before any statement.
    */
   readonly payments?: PaymentWebhookComposition;
+  /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
+  readonly engagement: EngagementRoutesOptions;
 }
 
 /**
@@ -72,5 +75,6 @@ export function apiRoutes(
     ...fulfillmentRoutes(domains.fulfillment),
     ...serviceExecutionRoutes(domains.serviceExecution),
     ...paymentWebhookRoutes(domains.payments),
+    ...engagementRoutes(domains.engagement),
   ];
 }

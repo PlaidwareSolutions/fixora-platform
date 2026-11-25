@@ -243,6 +243,7 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'GetConsentHistory',
       'GetAccountDeletionStatus',
       'GetPrivacyExportStatus',
+      'GetContactFacts',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',

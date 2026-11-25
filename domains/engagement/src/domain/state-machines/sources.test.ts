@@ -137,8 +137,18 @@ describe('the rules stay inside the domain and read what the plan says (D-1, D-8
 
   test('no rule offers an essential bypass (OD-W7-12, OD-W7-18) or a time-based input (OD-W7-10)', () => {
     for (const path of ruleSources) {
-      expect(code(path), path).not.toMatch(/essential|critical|quietHours|scheduled?At|sendAt/i);
+      expect(code(path), path).not.toMatch(/essential|critical|scheduled?At|sendAt/i);
     }
+  });
+
+  test('FIX-ENG-002 D-8: the quiet-hours input exists in the recheck alone, and admits only null', () => {
+    for (const path of ruleSources) {
+      if (path.endsWith('/delivery-rules.ts')) continue;
+      expect(code(path), path).not.toMatch(/quietHours/i);
+    }
+    const rules = code(ruleSources.find((p) => p.endsWith('/delivery-rules.ts')) ?? '');
+    expect(rules).toMatch(/f\.quietHours === null/);
+    expect(rules).toMatch(/readonly undecided: never;/);
   });
 
   test('no rule reaches the environment, a global or a clock', () => {

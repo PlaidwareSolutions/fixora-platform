@@ -41,6 +41,8 @@ operations:
     - RequestReview
     - SubmitReview
     - CreateReferral
+    # Amendment 2026-11-25 (FIX-ENG-002; outline A-3): the inbox read mark
+    - MarkNotificationRead
   # Section 8
   queries:
     - GetNotifications
@@ -49,6 +51,8 @@ operations:
     - GetDeliveryStatus
     - GetReview
     - GetReferral
+    # Amendment 2026-11-25 (FIX-ENG-002; outline A-3)
+    - GetUnreadNotificationCount
   # Section 16
   jobs:
     - SendNotification
@@ -85,6 +89,15 @@ sync_dependencies:
   - Identity for current consent/preferences.
   - Notification provider adapters.
   - Trust & Risk for complaint/abuse moderation where needed.
+# ADR-0011 S2 and Verification ("Declared ports"): the synchronous cross-domain call this domain makes
+# (FIX-ENG-002 plan D-5), through a port under src/application/ports/ that the composition root
+# implements over the provider's public facade on the decision pool. Customer & Identity declares no
+# port on Engagement.
+ports:
+  - port: ContactFacts
+    provider: customer-identity
+    operation: GetContactFacts
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

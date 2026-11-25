@@ -145,6 +145,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai SafetyPolicy trust-risk',
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
+      // FIX-ENG-002 D-5: Engagement's ContactFacts query port on Customer & Identity
+      'domains/engagement ContactFacts customer-identity',
       'domains/home-intelligence WaitlistConsent customer-identity',
       // FIX-FUL-009 review M2: Fulfillment's ports (FIX-FUL-002's and the eligibility sources), in manifest order
       'domains/marketplace-fulfillment TradeCandidates marketplace-supply',

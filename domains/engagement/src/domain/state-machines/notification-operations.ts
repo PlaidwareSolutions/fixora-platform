@@ -13,6 +13,8 @@ import {
   record,
 } from './common.js';
 import {
+  type ConsentFact,
+  type DeliveryFacts,
   type Eligibility,
   type FailureStep,
   classifyOutcome,
@@ -77,6 +79,13 @@ function begin(
   return { n: notification, to: moveTarget(NOTIFICATION_MACHINE, notification.state, operation) };
 }
 
+/** The basis an eligible recheck rested on (review m1); the recheck already held it to the facts. */
+function basisOf(facts: unknown): 'RECORDED_CONSENT' | 'NOT_REQUIRED' {
+  const { basis } = (facts as DeliveryFacts & { consent: ConsentFact }).consent;
+  if (basis === null) throw new TypeError('a permitted send rests on a consent basis');
+  return basis;
+}
+
 function requireEligible(eligibility: Eligibility): void {
   if (!eligibility.eligible) {
     throw new AppError(ENGAGEMENT_DELIVERY_NOT_PERMITTED, {
@@ -113,7 +122,10 @@ export function dispatchNotification(
   if (attempts.length !== 1) throw precondition('NOT_FIRST_ATTEMPT');
   requireOwnTemplateVersion(n, input.templateVersion, operation);
   requireEligible(deliveryEligibility(n, input.facts, operation));
-  return result(n, operation, to, { deliveryAttemptId: attempt.id });
+  return result(n, operation, to, {
+    deliveryAttemptId: attempt.id,
+    consentBasis: basisOf(input.facts),
+  });
 }
 
 // SENT -> DELIVERED and SENT -> FAILED: the channel's answer (decision D-5) -----------------------
@@ -274,7 +286,10 @@ export function resendNotification(
   if (attempts.length > policy.maxAttempts) throw precondition('RETRY_BUDGET_EXHAUSTED');
   requireOwnTemplateVersion(n, input.templateVersion, operation);
   requireEligible(deliveryEligibility(n, input.facts, operation));
-  return result(n, operation, to, { deliveryAttemptId: attempt.id });
+  return result(n, operation, to, {
+    deliveryAttemptId: attempt.id,
+    consentBasis: basisOf(input.facts),
+  });
 }
 
 export function abandonRetry(
