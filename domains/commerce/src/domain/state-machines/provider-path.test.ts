@@ -962,7 +962,8 @@ describe('FIX-COM-006 review: what a provider fact must carry before it is appli
       confirmCapture(payment('CAPTURE_PENDING'), {
         askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
-        authorizations: [{ ...authorization(1), paymentId: OTHER }],
+        // a foreign hold of another amount: without the check it would answer an amount refusal
+        authorizations: [{ ...authorization(1), paymentId: OTHER, amount: usd(9_000n) }],
         captures: [],
         fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
       }),

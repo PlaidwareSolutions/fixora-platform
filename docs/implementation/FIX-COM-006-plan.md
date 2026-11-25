@@ -84,73 +84,68 @@
 - **FIX-COM-006 Part 2:** the adapter and verifier; the section with `PAYMENT_PROVIDER_SECRET` and `PAYMENT_WEBHOOK_SECRET`; live keys refused in Development and Staging; the adapter's deadline below the 120 s lease; the webhook operation in the contract; `webhook-receipt-marker` activated with the provider's horizon; the vendor SDK governed by `ARCH_VENDOR_SDK_SINGLE_MODULE`.
 - **FIX-HO-013:** the payment entry is `createPaymentEntry`'s hosted page or fields; no Fixora page reads card data.
 
-## 7. Validation (real numbers, 2026-11-25, after the second review round, on this worktree)
+## 7. Validation (real numbers, 2026-11-25, after the third review round, on this worktree)
 
-Base after merging `origin/main` at `28660159` (FIX-SVC-005 merged: one more API operation, no migration). The migration was validated locally under the uncommitted name `0063_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name (their secret scanner reads every tracked file); every database step with `0063`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only.
+Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `0063` and `0064`, six more API operations; one conflict in `apps/api/src/routes/index.ts`, both members kept). The migration was therefore validated locally under the uncommitted name `0065_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name; every database step with `0065`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only.
 
 | Check | Result |
 | --- | --- |
-| `pnpm install --frozen-lockfile --offline` | up to date |
-| `pnpm build` | passes |
-| `pnpm lint` | passes (one warning already on main, `apps/homeowner`) |
-| `pnpm format:check` | all files formatted |
-| `pnpm typecheck` | passes |
+| `pnpm install --frozen-lockfile` | consistent ("Already up to date"; its supply-chain check read package metadata from the registry, which the coordinator permitted) |
+| `pnpm build` / `pnpm lint` / `pnpm format:check` / `pnpm typecheck` | pass (lint: one warning already on main) |
 | `pnpm test:architecture` | 33 tests |
-| `pnpm run contracts:validate` | OK, 215 operations (214 before the merge; the new one is FIX-SVC-005's) |
+| `pnpm run contracts:validate` | OK, 221 operations (none added here) |
 | `pnpm run test:contract` | passes |
 | `pnpm run events:validate` | OK, 180 catalogued, 103 registered |
-| `pnpm run db:validate` | OK, 63 migrations (0001..0063) |
-| `pnpm run workspace:test` | 1,445 pass, 0 fail (Railway manifest tests included) |
-| `node scripts/engineering-control/check-planning-docs.mjs` | OK (152 files) |
-| Whole unit step `pnpm exec turbo run test --concurrency=1` | 80 of 80 tasks |
-| `@fixora/platform-payments` unit / integration | 63 / 19 |
-| `@fixora/domain-commerce` unit / integration | 444 / 68 |
-| `@fixora/platform-webhooks`, `@fixora/platform-adapters` unit | 11, 27 |
-| `tests/architecture` library | 256 |
+| `pnpm run db:validate` | OK, 65 migrations (0001..0065) |
+| `pnpm run workspace:test` | 1,445 pass, 0 fail |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK |
+| Whole unit step `pnpm exec turbo run test --concurrency=1` | 81 of 81 tasks |
+| `@fixora/platform-payments` unit / integration | 64 / 24 |
+| `@fixora/domain-commerce` unit / integration | 445 / 68 |
+| `@fixora/platform-webhooks`, `@fixora/platform-adapters` unit | 12, 27 |
+| `tests/architecture` library | 257 |
 | `apps/api` `routes/payments-webhook.test.ts` + `http/webhook.test.ts` | 15 |
-| `apps/api` integration: `payments-webhook` (with the B1 saturation suite), `webhook`, `bootstrap` | 10 |
+| `apps/api` integration: `payments-webhook` (B1 saturation and the third-review after-commit suite), `webhook`, `bootstrap` | 14 |
 | `apps/worker` `bootstrap.integration.test.ts` | 7 |
 | `platform/database` `migrations-gate.integration.test.ts` | 10 |
 
-Not run: the repository-wide `test:integration` and `test:e2e` (by instruction); no browser proof applies.
-
-**The earlier unexplained `500`** of the payments-webhook suite: the second reviewer could not reproduce it (three passes, the first on a new database) and traced it to the suite's own probe table (a stale `dist` of the webhook package or a concurrent run on the same database). Conclusion recorded; the suite now names its probe table per process and its header says to build first and to use a database of its own. Not seen again in this round.
+Not run: the repository-wide `test:integration` and `test:e2e` (by instruction). The earlier unexplained `500` of the payments-webhook suite: the second reviewer traced it to the suite's own probe table (a stale `dist` or a concurrent run on the same database); the suite now names its probe table per process, and it has not recurred.
 
 ## 8. Pins moved (old to new, measured on this branch against `origin/main`)
 
 | Pin | Old | New |
 | --- | --- | --- |
 | Workspace packages | 56 | 57 (`platform/payments`) |
-| Architecture codes / rules / suite tests | 30 / 30 / 31 | 32 / 32 / 33 (`ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`, `ARCH_DOMAIN_TESTING_IMPORT`) |
-| Retention classes | 44 | 46 (two deferred, OD-W6-14); worker start-up deferred list +2 |
-| `BUNDLED_MIGRATION_TABLES` | +0 | +2 |
-| `T1_PLATFORM_TABLES` (ADR-0011 T1) | 3 | 3 |
+| Architecture codes / rules / suite tests | 30 / 30 / 31 | 32 / 32 / 33 |
+| Retention classes | as on main | +2 (deferred, OD-W6-14); worker start-up deferred list +2 |
+| `BUNDLED_MIGRATION_TABLES` | as on main | +2 |
+| `T1_PLATFORM_TABLES` | 3 | 3 |
 | `@fixora/platform-database` public entry | 30 names | 31 (`isInsideTransaction`) |
-| `@fixora/platform-webhooks` public entry | 18 names | 20 (`verifyDelivery`, `isVerifiedWebhook`) |
-| Commerce closed amount rules (`AMOUNT_RULES`) | 7 | 8 (`RECORDED_ASK_MISMATCH`) |
-| API routes, published operations (215 after the merge, none added here), webhook routes, staff routes, permissions, policies, events, manifest ports, domain-cycle list, Railway configuration variables | unchanged | unchanged |
+| `@fixora/platform-webhooks` public entry | 18 names | 20 |
+| Commerce `AMOUNT_RULES` | 7 | 8 |
+| `apps/api` devDependencies | as on main | +1 (`@fixora/money`, for the after-commit suite's amounts: `Money` is a branded value no dependency of `apps/api` constructs; lockfile entry confirmed by a frozen install) |
+| API routes, operations, webhook routes, staff routes, permissions, policies, events, manifest ports, domain-cycle list, Railway configuration variables | unchanged | unchanged |
 
 ## 9. Break-by-hand record (each restored; the named test failed)
 
-First round B1 to B13 and P1 to P3; review round R1 to R15 and P4, P5 (all caught, recorded in the earlier version of this section; their rules are unchanged in substance). Second review round:
+Earlier rounds B1 to B13, P1 to P3, R1 to R15, P4, P5, S1 to S16 (all caught). Third review round:
 
 | # | Rule broken | Failing test |
 | --- | --- | --- |
-| S1 | the join takes a second connection inside the receipt (B1) | `payments-webhook.integration.test.ts` (8 deliveries on 2 connections time out) |
-| S3 | the payer may confirm (Maj1) | Commerce `provider-path.test.ts` |
-| S4 | a missing confirmer is not refused (Maj1) | Commerce `provider-path.test.ts` |
-| S5 | the asked operation id not compared (Maj2) | Commerce `provider-path.test.ts` |
-| S6 | a capture joined by a reference alone (Maj2) | `calls.integration.test.ts` |
-| S7 | a production Commerce module imports test support (Maj3) | `pnpm test:architecture` (`ARCH_DOMAIN_TESTING_IMPORT`) |
-| S8 | a held fact never re-joined (M3) | `calls.integration.test.ts` |
-| S9 | a webhook settling a lost answer applies without a person (M1) | `calls.integration.test.ts` |
-| S10 | `callPaymentProvider` inside a caller's transaction (m1) | `calls.integration.test.ts` |
-| S11 | the completion tried once (m2) | `calls.test.ts` |
-| S12 | no conflict reported (m3) | `calls.integration.test.ts` |
-| S13 | the context checked after claiming (m4) | `calls.test.ts` (first version of that test survived the mutation: it counted completions, not transactions; sharpened before the run) |
-| S14 | a verified event read twice (m6) | `webhook-facts.test.ts` |
-| S15 | the verified payload left mutable (m6) | `platform/webhooks` `webhooks.test.ts` |
-| S16 | an event-settled replay applies without a person (PC-8 with PC-5a) | `calls.integration.test.ts` |
+| T1 | confirmation only while the call is open (Maj1) | `calls.integration.test.ts` |
+| T2 | the re-join copies the held fact's value (Maj1) | `calls.integration.test.ts` |
+| T3 | the asked operation not compared (Maj2) | Commerce `provider-path.test.ts` (2 tests) |
+| T4 | the capture's holds not checked (Maj2; the first test survived because a later check also throws; sharpened with a foreign hold of another amount and re-run) | Commerce `provider-path.test.ts` |
+| T5 | the re-settle not idempotent (Maj3) | `calls.integration.test.ts` (3 tests) |
+| T6 | hooks not run on commit (Maj3) | `payments-webhook.integration.test.ts` (3 tests) |
+| T8, T8b | a duplicate, or a rollback, runs the hooks: **survived**. The route registers its hook only after the recorder has succeeded, and a duplicate runs no handler, so the pipeline's own guard is a second layer no test can isolate without forcing a commit failure; the property itself is held by the throwing-recorder and redelivery tests | (none: recorded) |
+| T9 | an unknown answer reported as a conflict (minor 2) | `calls.integration.test.ts` |
+| T10 | already-frozen objects not walked (minor 3) | `platform/webhooks` `webhooks.test.ts` |
+| T11 | a programming error retried (minor 4) | `calls.test.ts` |
+| T12 | an unresolved relative `*.test-support` import not refused by its text: **survived**, because the resolved-path check already covers a relative import whose file is missing (the scanner still gives it a relative target); the text check is a second layer | (none: recorded) |
+| T13 | only `@fixora` testing entries refused (minor 6) | `domain-testing-import.test.ts` |
+| T14 | a decline erases a recorded reference (minor 7) | `calls.integration.test.ts` |
+| T15 | `isInsideTransaction` never true (minor 5) | `calls.integration.test.ts` (2 tests) |
 
 ## 10. Completion
 
@@ -213,3 +208,21 @@ Code:
 | m5 | Stale wording | Fixed in the package entry, its description, the migration header and the old A4 comments |
 | m6 | Mutable payload; repeat reads; scan limits | `verifyDelivery` deep-freezes the payload; a verified event is read once; the scan headers state their lexical limits |
 | 500 | The unexplained failure | Reviewer's conclusion recorded (section 7); the suite names its probe per process |
+
+### Third review (tier HIGH, focused, 2026-11-25)
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| Maj1 | A later webhook skipped the person | `needsConfirmationFor(row)`: open, or settled by a read or a webhook; used by `readPaymentWebhook` and recomputed by `rejoinPaymentFact` from the row it joins; tests: after a read, a second webhook, a re-joined held fact |
+| Maj2 | The asked-operation check was skippable | The comparison moved into `requireFact` for every confirmation and decline about an ask, before any already-applied answer; `failAuthorization` and `failPayoutRelease` take `askedUnder`; `confirmCapture` checks its holds with `assertOwnRows`; tests with `authorizations: []`, both declines and an already-failed payout |
+| Maj3 | A lost after-commit settlement | `settleFromRecordedEvent(database, fact)` is idempotent and redoable by a sweep; the pipeline runs webhook hooks when the receipt commits, independent of the request deadline (contained change); FIX-COM-004 acceptance items (re-settle from recorded events; never offer a new operation while a Commerce transition exists); ADR PC-5 and PC-7 sentences |
+| Maj4 | Who may confirm | Acceptance items in FIX-COM-002 and FIX-COM-005 (staff, recent step-up, not the payer, not a member of the payee organization; `confirmedByUserId` persisted); the domain cannot know payee membership without a new cross-domain read, so it stays with the hand-off; ADR PC-5a option B sentence |
+| minor 1 | Tests of the settlement under load and failure | API suite: 8 lost answers settled by 8 deliveries on 2 connections; a throwing recorder runs no hook; a redelivery runs no hook; a throwing hook is logged and the delivery is accepted |
+| minor 2 | Unknown answer reported as conflict | Guarded, with a test |
+| minor 3 | Deep-freeze stopped at frozen objects | Visited set; a test with a frozen payload and a mutable child |
+| minor 4 | Retried on any error | Only database failure codes; a test that a programming error is not retried |
+| minor 5 | No positive `isInsideTransaction` test | True inside, true in a nested transaction on a second database, false after |
+| minor 6 | Narrow rule matching | Re-exports, dynamic imports, any package's testing entry, an unresolved relative import; fixtures and README row |
+| minor 7 | A decline could erase a reference | `COALESCE($3, provider_reference)`, with a test |
+| Note | Held captures and raises without an echoed id | Recorded in FIX-COM-004 and ADR-0019 PC-7: they always become reconciliation items |
+| Registry | A `pnpm exec` supply-chain check read registry metadata | Stopped and reported; the coordinator permitted that check for this lane; the `@fixora/money` devDependency kept with a lockfile entry confirmed by `pnpm install --frozen-lockfile` |

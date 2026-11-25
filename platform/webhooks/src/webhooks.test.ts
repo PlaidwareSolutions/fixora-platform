@@ -213,3 +213,20 @@ describe('verifyDelivery registers what the verifier produced (FIX-COM-006 revie
     ).rejects.toThrow(TypeError);
   });
 });
+
+describe('verifyDelivery deep-freezes into already-frozen objects (FIX-COM-006 third review minor 3)', () => {
+  test('a frozen payload with a mutable child is frozen to its leaves', async () => {
+    const child = { leaf: { b: 2 } };
+    const verifier = {
+      verify: () =>
+        Promise.resolve({ eventId: 'evt_f', eventType: 't', payload: Object.freeze({ child }) }),
+    };
+    const event = await verifyDelivery(
+      verifier,
+      { rawBody: new Uint8Array(), header: () => undefined },
+      { correlationId: 'c', cancellation: { aborted: false } },
+    );
+    expect(Object.isFrozen(event.payload)).toBe(true);
+    expect(Object.isFrozen(child.leaf)).toBe(true);
+  });
+});

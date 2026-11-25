@@ -792,4 +792,28 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       await other.close();
     }
   });
+
+  test('third review minor 2: an unknown answer after a settlement is not a conflict', async () => {
+    const fake = createScriptedPaymentProvider();
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+    const call = capture(USD(650n));
+    const claimed = await claimInTx(fake, call);
+    if (claimed.kind !== 'DISPATCH') throw new Error('expected DISPATCH');
+    await lapse(call.input.operationId);
+    await receive(
+      'evt_m2',
+      paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome: 'CONFIRMED',
+        providerReference: 'ch_m2',
+        amount: USD(650n),
+        occurredAt: PROVIDER_TIME,
+        operationId: call.input.operationId,
+      }),
+    );
+    const dispatched = await dispatchPaymentCall(fake.providers, claimed.claim, CONTEXT);
+    expect((await db().transaction((tx) => completeWithConflict(tx, dispatched))).conflict).toBe(
+      false,
+    );
+  });
 });
