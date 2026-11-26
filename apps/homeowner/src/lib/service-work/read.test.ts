@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+
+import { doc, schema, validate } from '../property-dashboard/contract-schema.test-support';
+import {
+  MAX_WORK_DESCRIPTION,
+  MAX_WORK_ORDERS,
+  parseServiceScope,
+  readCurrentWorkOrder,
+  versionLabel,
+} from './read';
+import {
+  AT,
+  OLD_WO,
+  PRICE,
+  REQUEST,
+  V1,
+  V2,
+  WO,
+  currentScope,
+  history,
+  pending,
+  version,
+  workOrder,
+} from './fixtures.test-support';
+
+describe('FIX-HO-011 D-1: the current work order', () => {
+  it('is the newest the server lists (oldest first): a superseded older order is never current', () => {
+    const body = { work_orders: [workOrder(OLD_WO, 'CANCELLED'), workOrder(WO, 'CREATED')] };
+    expect(validate(schema('WorkOrderListResponse'), body)).toEqual([]);
+    expect(readCurrentWorkOrder(body, REQUEST)).toEqual({
+      kind: 'work',
+      id: WO,
+      outcome: 'reviewing',
+    });
+  });
+
+  it('none listed is none; a full page (the server cut the newest) or any malformed item is unreadable', () => {
+    expect(readCurrentWorkOrder({ work_orders: [] }, REQUEST)).toEqual({ kind: 'none' });
+    const full = Array.from({ length: MAX_WORK_ORDERS }, () => workOrder(WO, 'CREATED'));
+    expect(readCurrentWorkOrder({ work_orders: full }, REQUEST)).toEqual({ kind: 'unreadable' });
+    for (const bad of [
+      null,
+      [],
+      { work_orders: 'x' },
+      { work_orders: [{ ...workOrder(WO, 'CREATED'), id: 'nope' }] },
+      { work_orders: [{ ...workOrder(WO, 'CREATED'), state: 3 }] },
+      // another request's work order is never shown
+      { work_orders: [{ ...workOrder(WO, 'CREATED'), service_request_id: OLD_WO }] },
+    ])
+      expect(readCurrentWorkOrder(bad, REQUEST)).toEqual({ kind: 'unreadable' });
+  });
+
+  it('an unknown state word is neutral, never a guess', () => {
+    expect(readCurrentWorkOrder({ work_orders: [workOrder(WO, 'PAUSED')] }, REQUEST)).toEqual({
+      kind: 'work',
+      id: WO,
+      outcome: 'neutral',
+    });
+  });
+
+  it('holds the page bound to the server and the words bound to the published contract', () => {
+    const request = doc.components.schemas.ScopeDescriptionRequest as unknown as {
+      properties: { work_description: { maxLength: number } };
+    };
+    expect(MAX_WORK_DESCRIPTION).toBe(request.properties.work_description.maxLength);
+  });
+});
+
+describe('FIX-HO-011 D-5, D-6: the scope reads through the allowlist', () => {
+  it('reads the current version, the proposed one and the history; copies no money and no status word', () => {
+    const c = currentScope(
+      'SCOPE_CHANGE_PENDING',
+      version(V1, 1, 'Clear the line', PRICE),
+      pending,
+    );
+    const h = history(
+      [version(V1, 1, 'Clear the line', PRICE), version(V2, 2, 'Also the trap', PRICE)],
+      V1,
+    );
+    expect(validate(schema('CurrentScopeResponse'), c)).toEqual([]);
+    expect(validate(schema('ScopeHistoryResponse'), h)).toEqual([]);
+    const read = parseServiceScope(c, h, WO);
+    expect(read).toEqual({
+      kind: 'scope',
+      view: {
+        outcome: 'change_waiting',
+        current: { id: V1, number: 1, text: 'Clear the line', recordedAt: AT },
+        proposedId: V2,
+        versions: [
+          { id: V1, number: 1, text: 'Clear the line', recordedAt: AT },
+          { id: V2, number: 2, text: 'Also the trap', recordedAt: AT },
+        ],
+      },
+    });
+    const text = JSON.stringify(read);
+    expect(text).not.toMatch(/price|amount|USD|12500|PENDING|LABOR/);
+    if (read.kind !== 'scope') throw new Error('unreadable');
+    expect(read.view.versions.map((v) => versionLabel(v, read.view))).toEqual([
+      'current',
+      'proposed',
+    ]);
+  });
+
+  it('no scope yet: no current version and an empty history', () => {
+    const read = parseServiceScope(currentScope('CREATED', null), history([], null), WO);
+    expect(read).toEqual({
+      kind: 'scope',
+      view: { outcome: 'reviewing', current: null, proposedId: null, versions: [] },
+    });
+  });
+
+  it('a version neither current nor proposed is "not the current scope" (no status word is read)', () => {
+    const c = currentScope('IN_PROGRESS', version(V1, 1, 'Clear the line'));
+    const h = history([version(V1, 1, 'Clear the line'), version(V2, 2, 'Declined words')], V1);
+    const read = parseServiceScope(c, h, WO);
+    if (read.kind !== 'scope') throw new Error('unreadable');
+    expect(read.view.versions.map((v) => versionLabel(v, read.view))).toEqual(['current', 'other']);
+  });
+
+  it('reads the words by the server count: 4000 emoji are shown, format characters stripped', () => {
+    const emoji = '\u{1F527}'.repeat(4000);
+    const c = currentScope('SCOPE_CONFIRMED', version(V1, 1, emoji));
+    const h = history([version(V1, 1, '​​')], V1);
+    const read = parseServiceScope(c, h, WO);
+    if (read.kind !== 'scope') throw new Error('unreadable');
+    expect(read.view.current?.text).toBe(emoji);
+    expect(read.view.versions[0]?.text).toBe('');
+  });
+
+  it('a body naming another work order, or any version it cannot read whole, is unreadable as a whole', () => {
+    const good = currentScope('SCOPE_CONFIRMED', version(V1, 1, 'Clear the line'));
+    const h = history([version(V1, 1, 'Clear the line')], V1);
+    for (const [c, hh] of [
+      [{ ...good, work_order_id: OLD_WO }, h],
+      [good, { ...h, work_order_id: OLD_WO }],
+      [currentScope('SCOPE_CONFIRMED', { ...version(V1, 1, 'x'), work_order_id: OLD_WO }), h],
+      [currentScope('SCOPE_CONFIRMED', version(V1, 1, '   ')), h],
+      [good, history([version(V1, 0, 'x')], V1)],
+      [good, history([{ ...version(V1, 1, 'x'), created_at: 'yesterday' }], V1)],
+      [good, history([version(V1, 1, 'x'.repeat(4001))], V1)],
+      [currentScope('SCOPE_CONFIRMED', null, { ...pending, proposed_scope_version_id: 'x' }), h],
+      [good, { ...h, versions: 'x' }],
+      [null, h],
+    ] as const)
+      expect(parseServiceScope(c, hh, WO)).toEqual({ kind: 'unreadable' });
+  });
+});

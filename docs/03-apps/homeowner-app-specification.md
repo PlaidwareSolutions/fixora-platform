@@ -413,3 +413,7 @@ A feature is done when implementation, tests, contracts, telemetry, accessibilit
 # Amendment 2026-11-07: section 5, account routes (FIX-HO-021)
 
 Add `/sign-up` (email first: address, code, password), `/forgot-password`, `/reset-password` (token page, `Referrer-Policy: no-referrer`, token removed from the address at once) and `/account/passkeys` (list, add, remove; `ACTIVE` accounts only; recent sign-in required) to the homeowner route table. `/account/pending` becomes an authenticated screen with resend, code entry and sign-out. The passkeys screen is linked from the home screen, not from the header, so a pending account is not offered it.
+
+# Amendment 2026-11-25: section 5, the scope route and the active service page (FIX-HO-011)
+
+`/service/:id/scope` is built as `/service/<service request id>/scope`: the technician-confirmed scope of the request's current work order (the newest the server lists, while the request is assigned or scheduled), its versions labelled current, proposed and not approved, or not current, and a plain-words work status from the server's work-order state (OD-W5-10 option A). The active service page of the route table is `/diagnose/request` (FIX-HO-008, FIX-HO-009): it gains the work-status card and keeps the arrived card only until the work order's state is past the start of work. The scope screen offers no approval (FIX-HO-012), sign-off (FIX-HO-014) or price (OD-W5-04; Wave 6).

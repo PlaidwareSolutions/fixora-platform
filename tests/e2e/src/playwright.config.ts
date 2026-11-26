@@ -28,7 +28,12 @@ export default defineConfig({
       // FIX-TECH-001: the technician specs run in their own project against the technician app
       // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's);
       // FIX-HO-018: the service worker specs run in their own project (below)
-      testIgnore: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-018-.*\.spec\.ts$/],
+      // (FIX-HO-011: and the homeowner's unmocked scope journey, whose visit needs those fixtures)
+      testIgnore: [
+        /(tech|ful)-\d+-.*\.spec\.ts$/,
+        /ho-018-.*\.spec\.ts$/,
+        /ho-011-.*-live\.spec\.ts$/,
+      ],
       use: {
         ...devices['Desktop Chrome'],
         // FIX-HO-018: the homeowner app registers a service worker. These suites mock API answers
@@ -52,7 +57,9 @@ export default defineConfig({
       name: 'technician',
       // FIX-FUL-006: ful-006 activates the fixture scheduling and booking-blocks versions, which the
       // chromium project's fail-closed specs need ABSENT, so it runs here, after chromium
-      testMatch: /(tech|ful)-\d+-.*\.spec\.ts$/,
+      // FIX-HO-011: the homeowner's unmocked scope journey runs here too (it needs `seedVisit`'s
+      // fixtures) and opens the homeowner app at its own origin
+      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-011-.*-live\.spec\.ts$/],
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],

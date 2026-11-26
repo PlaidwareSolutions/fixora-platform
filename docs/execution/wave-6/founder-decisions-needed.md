@@ -353,7 +353,7 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-SVC-006-03 May household members (not only owners) see the price (owner, privacy; raised by the FIX-SVC-006 review; links FIX-SVC-002 H-7, OD-W5-10)
 
-- **Question.** The homeowner reads of Service Execution are granted by `work-order.read`, which household owners and members hold, so members see the scope text (FIX-SVC-002 H-7, still to be confirmed with the owner by FIX-HO-011) and, since FIX-SVC-006, the price. May a member see the price of a job, or only the owners (or only the request's creator)?
+- **Question.** The homeowner reads of Service Execution are granted by `work-order.read`, which household owners and members hold, so members see the scope text (FIX-SVC-002 H-7, still to be confirmed with the owner; registered by FIX-HO-011 as OD-HO-011-01 in the Wave 5 register) and, since FIX-SVC-006, the price. May a member see the price of a job, or only the owners (or only the request's creator)?
 - **Blocks.** Release of the price display (FIX-HO-011, FIX-HO-012, FIX-HO-013) to real households. Not the build.
 - **Options.** (A) Members see what owners see (today's behaviour). (B) Only owners see the price; members see the scope without it. (C) Only the request's creator, who alone approves and pays (OD-W5-05, OD-W6-18), sees the price.
 - **Recommendation.** None: a household privacy choice.

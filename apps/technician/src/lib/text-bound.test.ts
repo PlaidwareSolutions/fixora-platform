@@ -31,4 +31,18 @@ describe('FIX-TECH-008 review m2: text bounds by the server count (code points)'
     expect(textProblem(EMOJI.repeat(4001), 4000)).toBe('too_long');
     expect(textProblem('x'.repeat(4001), 4000)).toBe('too_long');
   });
+  it('FIX-HO-011 review m1: keeps the two joiners; strips controls, bidirectional marks and other invisible marks', () => {
+    // a ZWJ emoji sequence (technician) and a ZWNJ in Persian keep their joiners
+    expect(serverHeldText('\u{1F469}\u200D\u{1F527} fixed', 4000)).toBe(
+      '\u{1F469}\u200D\u{1F527} fixed',
+    );
+    expect(serverHeldText('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645', 4000)).toBe(
+      '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645',
+    );
+    // bidirectional overrides and isolates, the byte-order mark, a soft hyphen and controls go
+    expect(serverHeldText('a\u202Eb\u2066c\u2069d\uFEFFe\u00ADf\u0007g', 4000)).toBe('abcdefg');
+    // joiners alone are accepted (the server's rule finds a non-whitespace character) and shown empty
+    expect(serverHeldText('\u200D\u200C', 4000)).toBe('');
+    expect(serverHeldText(' \u200D \u200B ', 4000)).toBe('');
+  });
 });

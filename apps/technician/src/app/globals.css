@@ -187,9 +187,12 @@ blockquote {
   padding-left: 0.75rem;
   border-left: 3px solid var(--line);
   white-space: pre-wrap;
+  /* FIX-HO-011 review m2: server words with no break point reflow at phone width */
+  overflow-wrap: anywhere;
 }
 .finding-text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* FIX-TECH-009 D-13: the server's scope words on the scope-change screen keep their line breaks and
