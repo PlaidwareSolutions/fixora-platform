@@ -227,3 +227,45 @@ Review (tier HIGH, independent, on `d9567079`): one Blocker (a mutation could be
 7. Missing route tests (staff, unregistered, `INACTIVE` and `REJECTED` own records, a record in another company, a record holder claiming again) and the screen's two-tab recovery: added.
 8. The API README's route count was ambiguous: now "41 in total: 30 public-side and 11 staff".
 9. ADR-0014 still said the self set was exactly three: a dated note of 2026-11-23 records the fourth route; the decision text is unchanged.
+
+### 7.6 Part 2b run record (Staging, 2026-11-23 to 2026-11-25)
+
+Run live with the owner (staff script of section 7.2, the owner's terminal and browsers, Claude reading Staging's logs and database read-only). Every identity, company and record is synthetic. Staging was at `main` with #386 (evidence limits) merged and applied 2026-11-24 and #390 (invitation sign-in form) deployed 2026-11-24 (`technician-web` deployment `b2d90b4a`, commit `66403212`).
+
+**Result.** A synthetic company and technician (`865ab3af-ee53-45dd-a24d-995e64ec83c6`, contractor `b29c3722-8b67-4d5a-92fc-d4bcbbb460ba`) were walked from invitation to `ACTIVE` (version 10) and eligible through real sign-in, real documents and real staff decisions. The manual fallback leg ran: a verified record expired, Trust & Risk placed a block by itself, and a second, independent staff identity cleared it.
+
+| Checklist item (7.1) | Outcome |
+| --- | --- |
+| 1 Real identities, email-code sign-in, registers and accepts on one click | Done. The invitee's sign-in form lacked the code box until #390 (finding F-5) |
+| 2 Real R2 documents, evidence limits | Done after #386. Evidence upload was off on Staging (finding F-2); with PDF, JPEG, PNG and HEIC, 20 MB and 5 open slots (OD-SUP-002-01) set, uploads reached the bucket and verification succeeded. That the two objects are not publicly readable was not checked here. Bucket CORS for the contractor origin was not read with an admin token; uploads worked |
+| 3 Flip of the "sign-in is not open" copy | Not part of this run; the copy is still the stale notice the tester guide names |
+| 4 Fail-closed as shipped, then fixture policies by two staff | Done. `SUPPLY_NOT_ELIGIBLE` with no compliance version; six fixture versions (identity `de375e74`, documents `ec5137b6`, training `8fb4bf95`, sandbox `c5b8e190`, approval `71696c2b`, compliance `d3436ea4`) authored by one staff identity and approved by the other. Two checks were skipped because the policies already existed when the run reached them: "gate closed first" and "the author cannot approve their own version" (the latter is proven in CI) |
+| 5 Staff decisions with second factor and a recent sign-in; fallback leg | Done. staff1b (`d7f95450-66c1-47c2-bc35-f7c9f890a15d`) verified the three credentials; staff2 (`91b77da4-2e7f-4b47-8964-3b47b21ecae0`) confirmed the steps and payment readiness, approved and activated. Activation was refused (`SUPPLY_NOT_ELIGIBLE`, `CREDENTIAL_NOT_CURRENT`) while credentials were unverified, then accepted |
+| 6 Queue hops | The expiry and clear hops are traced below, each through audit and outbox. The remaining hops were not traced one by one in this record; the staff script's audit file holds each call's correlation id |
+| 7 Interim agreement | Not separately evidenced in this record; the company's agreement step was part of the contractor journey, and the version source is the API's non-production default |
+| 8 Cleanup | **Deferred**, see below |
+| 9 Fixture block placed by one account and cleared by another | The block was placed by the system (the `CREDENTIAL_EXPIRED` consumer), not by a staff account, because no API places a staff block (finding F-1). It was cleared by staff2, who belongs to neither the company nor the technician |
+| 10 E2E fixture differences replaced by Staging values | Evidence limits as in item 2 (the values in `deploy/railway/staging.json`). The invitation lifetime and agreement source were not re-read in this record |
+
+**The fallback leg, with times.** The record `FIXTURE_SHORT_LIVED` (`67db51a1-7d26-4d0b-a453-d240de31008e`) was verified (v3) with an expiry of 2026-11-25T00:00:00Z and was not in the compliance version's required list.
+
+1. 2026-11-25 00:27:04.450Z: outbox event `fixora.marketplace_supply.credential_expired`, actor type `system`, published.
+2. 2026-11-25 00:27:04.721Z: outbox event `fixora.trust_risk.eligibility_block_created`, actor type `system`, published. The block `2641a44f-33ca-4cbc-aede-27bbc4fc3ed6` is `ACTIVE`, subject the technician, reason `CREDENTIAL_EXPIRED`.
+3. Read as staff2, correlation `2378ab09-68f6-4610-b541-d9e7697289a8`: `eligible: false`, `ELIGIBILITY_BLOCKED`.
+4. 2026-11-25 03:33:45Z, `overrideEligibilityBlock` by staff2, correlation `43039de7-53a2-41d6-a865-d1a6ee23ef79`, body `{"clear_reason_code": "MANUAL_STAFF_CLEAR", "reason": ...}`: 200, override `874be465-3dba-4869-b912-d11d6ebdb401`, block `CLEARED` (version 2). One correlation id leaves exactly these rows: audit `risk.eligibility-block.clear` and `risk.manual-override.create`, both with actor staff2 and a recorded reason, and outbox `fixora.trust_risk.eligibility_block_cleared` (actor staff2, published).
+5. Read as staff2, correlation `4f5b2ff1-1007-4fb3-b411-38699436df53`: `eligible: true`, no reason codes.
+
+The block appeared 27 minutes after expiry (the hourly scan), inside the hour the design allows. The clear came about three hours after the block because the owner ran it in the next sitting; nothing depended on the gap.
+
+**Findings.**
+
+- F-1. No API places a staff block, so the "block placed by one staff account" half of item 9 cannot be shown; the system-created block is the proof. A staff block operation, if wanted, is a new requirement.
+- F-2. Evidence upload was off on Staging: the Supply composition hard-coded `evidenceLimits: null` and never received the object store, so `verifyCredential` answered `SUPPLY_CREDENTIAL_EVIDENCE_MISSING`. Fixed in #386 (`SUPPLY_EVIDENCE_ALLOWED_CONTENT_TYPES`, `SUPPLY_EVIDENCE_MAX_SIZE_BYTES`, contractor `PUBLIC_STORAGE_ORIGIN`).
+- F-3. The invite-technician form asks for a role only, with no name or email: the link belongs to whoever opens it.
+- F-4. The insurance form saved a record without an expiry date, which cannot satisfy G-5 (a future expiry and a confirmed uploaded object); a second record was made. The old no-expiry record `32404ca1-160b-4a88-9c23-a4c384c88122` stays `SUBMITTED`.
+- F-5. The invitation sign-in form lost its code box when sign-in began (the technician app mapped `signing_in` to a loading step). Fixed in #390.
+- F-6. A staff session is revoked whenever that identity signs out in the console; two staff sessions went stale mid-run (`AUTH_CREDENTIAL_INVALID`).
+- F-7. `ARCH_ROUTE_SINGLE_APPLICATION` fails a composition module that imports two domains' application entries; #386 declared the settings shape locally. `test:architecture` belongs in the pre-flight of any composition-seam change.
+- F-8. Activation was correctly refused while credentials were not current.
+
+**Deferred cleanup (not done by this record).** The compliance fixture version must stay active for the Wave 4 run (`docs/runbooks/dispatch-staging-run.md`, B4), so the six fixture versions are retired after that run, as the onboarding run sheet's step 9 allows. Until then: the extra `https://localhost:3003` entry in Staging's `API_CORS_ALLOWED_ORIGINS` (off the manifest, by the owner's yes) and in the Stytch authorized domains stays for the same run; the two unused technician invitations are to be revoked; nothing is deleted (OD-W3-09). Each is listed in the run's closing checklist and will be recorded in the Wave 4 run record when done.
