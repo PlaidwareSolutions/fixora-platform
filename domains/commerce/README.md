@@ -32,7 +32,7 @@ only a change an operation minted, and only onto a row still in the change's `fr
 money confirmation must carry the provider's amount, and every refusal on a provider path asks for
 reconciliation. No migration. Since **FIX-COM-006** a provider fact is `{ evidence, source }`: the
 evidence is a `PaymentProviderFact` only `@fixora/platform-payments` creates (from its provider-call
-record of ADR-0019, Proposed, a verified webhook or a status read), about the move's own subject; a
+record of ADR-0019, Accepted, a verified webhook or a status read), about the move's own subject; a
 hand-built object is `COMMERCE_PROVIDER_FACT_REQUIRED`, and a confirmation is checked against the
 amount recorded as asked (`RECORDED_ASK_MISMATCH`). Rule tests mint evidence through
 `@fixora/platform-payments/testing`.

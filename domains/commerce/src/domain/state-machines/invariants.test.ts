@@ -306,7 +306,7 @@ describe('invariant 6 and AC-3: provider-backed states only from a provider fact
           source.kind,
         ).toBe('MOVED');
       }
-      // ADR-0019 PC-5a placeholder B: a read-settled fact needs an operator, passed as the
+      // ADR-0019 PC-5a option B: a read-settled fact needs an operator, passed as the
       // operation's confirmer (its tests are in provider-path.test.ts); without one it is not applied
       const read = { kind: 'RECONCILIATION', reconciliationItemId: ITEM_ID };
       expect(codeOf(() => run({ outcome: required, source: read, occurredAt: T1 }))).toBe(

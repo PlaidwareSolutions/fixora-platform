@@ -231,7 +231,7 @@ export async function resultOf(
 }
 
 /**
- * Whether a fact joined to `row` needs a person's confirmation (ADR-0019 PC-5a, placeholder B; third
+ * Whether a fact joined to `row` needs a person's confirmation (ADR-0019 PC-5a, option B; third
  * review Maj1, final check). Recomputed from the row each time, never copied from an earlier fact:
  *
  * - the call's answer was lost (`UNKNOWN`): yes;

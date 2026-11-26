@@ -52,7 +52,7 @@ import {
 export type { PaymentCallResult, PaymentCallState } from './record.js';
 
 /**
- * The provider-call protocol of ADR-0019 (Proposed; OD-W6-24), FIX-COM-006 plan D-5, made structural
+ * The provider-call protocol of ADR-0019 (Accepted 2026-11-25; OD-W6-24), FIX-COM-006 plan D-5, made structural
  * by the review (C5): `callPaymentProvider(database, providers, call, context)` is the one exported
  * way to call a provider. It runs, in this order and in transactions of its own,
  *
@@ -585,7 +585,7 @@ const UNRESOLVED = Object.freeze({ kind: 'UNRESOLVED' as const });
  * record (in a transaction of its own, by compare-and-set); absence, `PENDING`, another subject,
  * another reference or another amount leave it unknown for a person (OD-W6-25). A read-resolved fact
  * carries origin `PROVIDER_READ`, which the owning domain applies only after a person confirms it
- * (ADR-0019 PC-5a placeholder B).
+ * (ADR-0019 PC-5a option B).
  */
 export async function resolvePaymentCall(
   database: Database,

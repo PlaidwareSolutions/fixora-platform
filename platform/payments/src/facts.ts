@@ -61,7 +61,7 @@ export interface PaymentProviderFact {
   readonly occurredAt: Date | null;
   readonly origin: PaymentFactOrigin;
   /**
-   * ADR-0019 PC-5a (placeholder B): true when the fact settles a call whose answer was lost (a
+   * ADR-0019 PC-5a (option B): true when the fact settles a call whose answer was lost (a
    * provider read, or a verified webhook joined to an unknown call, and every replay of such a
    * settlement). The owning domain applies it only with a person's confirmation.
    */
@@ -93,7 +93,7 @@ export function mintPaymentFact(fact: PaymentProviderFact): PaymentProviderFact 
         amount: fact.amount,
         ask: Object.freeze({ ...fact.ask }),
         origin: Object.freeze({ ...fact.origin }),
-        // a read is never applied without a person (PC-5a placeholder B), whatever the caller says
+        // a read is never applied without a person (PC-5a option B), whatever the caller says
         needsConfirmation: fact.needsConfirmation || fact.origin.kind === 'PROVIDER_READ',
       },
       {

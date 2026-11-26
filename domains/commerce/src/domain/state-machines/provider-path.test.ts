@@ -729,7 +729,7 @@ describe('second review MJ-1: Fixora and the provider clocks are never compared'
 
 /**
  * FIX-COM-006 review round one: the ask join (A1), the person's confirmation of a read-resolved fact
- * (ADR-0019 PC-5a placeholder B), the source bound to its evidence (C6), the adjustment's own subject (C3)
+ * (ADR-0019 PC-5a option B), the source bound to its evidence (C6), the adjustment's own subject (C3)
  * and the recorded ask checked before an already-applied answer.
  */
 describe('FIX-COM-006 review: what a provider fact must carry before it is applied', () => {
@@ -758,7 +758,7 @@ describe('FIX-COM-006 review: what a provider fact must carry before it is appli
     }
   });
 
-  test('PC-5a placeholder B (second review Maj1): a fact settling a lost answer needs an operator argument', () => {
+  test('PC-5a option B (second review Maj1): a fact settling a lost answer needs an operator argument', () => {
     const settlesLostAnswer = (origin: 'READ' | 'EVENT') =>
       Object.freeze({
         evidence: testPaymentFact({

@@ -3,7 +3,7 @@
 The payments capability of the Fixora platform, created by **FIX-COM-006 Part 1** (plan
 `docs/implementation/FIX-COM-006-plan.md`). Server-only and vendor-neutral: no payment provider is
 chosen (OD-W6-17), so this package imports no SDK, reads no configuration, holds no key and makes no
-network call. It is built to **ADR-0019 (Proposed)**, the provider-call protocol of OD-W6-24.
+network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, with PC-5a option B: a person confirms)**, the provider-call protocol of OD-W6-24.
 
 | Item         | Value                                                                                                                                                                                                                                           |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -233,7 +233,7 @@ export async function rejoinPaymentFact(
  * A reconciliation read of one object by its provider reference (ADR-0019 PC-5, PC-7): the fact the
  * provider's own record establishes, joined to the ask of the call that created the object, or
  * `null` when the read found nothing or a pending object. Origin `PROVIDER_READ`: the owning domain
- * applies it only after a person confirms it (ADR-0019 PC-5a placeholder B). Changes no call record; an
+ * applies it only after a person confirms it (ADR-0019 PC-5a option B). Changes no call record; an
  * unknown call is settled by `resolvePaymentCall`.
  */
 export async function observeProviderFact(
@@ -273,7 +273,7 @@ export async function observeProviderFact(
       kind: 'PROVIDER_READ',
       operationId: ask.kind === 'RECORDED' ? ask.operationId : null,
     },
-    // ADR-0019 PC-5a placeholder B: a read is applied only with a person's confirmation
+    // ADR-0019 PC-5a option B: a read is applied only with a person's confirmation
     needsConfirmation: true,
   });
 }

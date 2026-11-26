@@ -3,7 +3,7 @@
  *
  * The payments capability: the `PaymentGateway` and `MarketplacePayoutProvider` ports (Initial
  * Deployment Specification section 41), strict validation of every provider answer, the provider-call
- * record of ADR-0019 (Proposed; OD-W6-24), written only in transactions of this package's own, provider facts only this
+ * record of ADR-0019 (Accepted 2026-11-25; OD-W6-24), written only in transactions of this package's own, provider facts only this
  * package creates, and the normalisation of verified payment webhooks. Server-only and vendor-neutral:
  * no provider is selected (OD-W6-17), no SDK is imported, no configuration is read and no network call
  * is made here. The scripted fake and the test fact builder live on

@@ -1,7 +1,7 @@
 # FIX-COM-006 - Payments: provider port, scripted fake and webhook ingress
 
 **Status:** IN PROGRESS
-**Progress:** Part 1 on branch `req/FIX-COM-006-provider-port`, built to ADR-0019 (Proposed, drafted for OD-W6-24); plan `docs/implementation/FIX-COM-006-plan.md`.
+**Progress:** Part 1 on branch `req/FIX-COM-006-provider-port`, built to ADR-0019 (drafted for OD-W6-24; accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms); plan `docs/implementation/FIX-COM-006-plan.md`.
 **Wave:** 6 - Commerce
 **Sequence:** 03 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
 **Priority:** P0
@@ -114,8 +114,8 @@ As the Wave 0 platform requirement files and the Wave 3 to Wave 5 domain files: 
 
 ## Note 2026-11-25 (FIX-COM-006 Part 1, deviation recorded)
 
-- **Data Changes.** This file says "None in Part 1". Part 1 adds one migration, `0065_payment-provider-calls.sql` (the provider-call record of ADR-0019, Proposed: `platform.payment_provider_calls` and `platform.payment_provider_call_amounts`), and two deferred retention classes. The record is the content of the OD-W6-24 ADR this file names as Part 1's precondition and of the FIX-COM-003 hand-off items above, so it could not wait for Part 2. Expand only; nothing deleted. Recorded in `docs/implementation/FIX-COM-006-plan.md` (D-5, section 11).
-- **Order.** Part 1 was built to ADR-0019 while it is Proposed. The ADR asks the owner to accept that order; nothing merges before the decision.
+- **Data Changes.** This file says "None in Part 1". Part 1 adds one migration, `0067_payment-provider-calls.sql` (the provider-call record of ADR-0019, accepted by the owner on 2026-11-25: `platform.payment_provider_calls` and `platform.payment_provider_call_amounts`), and two deferred retention classes. The record is the content of the OD-W6-24 ADR this file names as Part 1's precondition and of the FIX-COM-003 hand-off items above, so it could not wait for Part 2. Expand only; nothing deleted. Recorded in `docs/implementation/FIX-COM-006-plan.md` (D-5, section 11).
+- **Order.** Part 1 was built to ADR-0019 while it was Proposed. The owner accepted the record on 2026-11-25, with that order of work and PC-5a option B (a person confirms), which is what Part 1 built; Part 1 may merge.
 
 ## Note 2026-11-25 (FIX-COM-006 Part 1, final check)
 

@@ -112,7 +112,7 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 ## Hand-off from FIX-COM-006 (2026-11-25, second review)
 
-Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, Proposed). They add to the criteria above.
+Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, accepted by the owner on 2026-11-25). They add to the criteria above.
 
 - [ ] The recorder of `paymentWebhookRoutes` writes `commerce.provider_events` with the fact's `occurredAt` as `occurred_at` and the provider's event id the `PROVIDER_EVENT` source names, in the receipt's transaction, and applies the fact; it never opens a second database transaction there (second review B1).
 - [ ] **Held facts (ADR-0019 PC-7; second review M3).** A fact whose ask is `HELD` (a webhook that arrived before the call's completion committed, the common case) is kept with its event record, not turned into a reconciliation item at once. When the call's completion has committed, the held fact is joined again with `rejoinPaymentFact` and, if it agrees with the answer, superseded (the rules answer `ALREADY_APPLIED`); only a fact still unjoined after the call is settled, or disagreeing with it, becomes a reconciliation item. Expected noise: one held fact per webhook that beats its call's completion, joined within one sweep.

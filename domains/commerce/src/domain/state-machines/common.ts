@@ -44,7 +44,7 @@ export type ProviderOutcome = (typeof PROVIDER_OUTCOMES)[number];
  * provider's own event id, which must be the evidence's), the answer to Fixora's own call (the
  * operation id, which must be the evidence's), or a reconciliation item whose provider read
  * established it. Who confirms a fact that settles a lost answer is the operation's `confirmer`
- * argument (ADR-0019 PC-5a placeholder B), never part of the source. A person's or a client's say-so
+ * argument (ADR-0019 PC-5a option B), never part of the source. A person's or a client's say-so
  * is none of these.
  */
 export type FactSource =
@@ -60,7 +60,7 @@ export type FactSource =
     };
 
 /**
- * ADR-0019 PC-5a placeholder B (second review Maj1): who confirms a fact that settles a call whose
+ * ADR-0019 PC-5a option B (second review Maj1): who confirms a fact that settles a call whose
  * answer was lost. The confirmer is an actor ARGUMENT of the operation, checked as an operator (a
  * person, never a job, never the payer) or, on a payout, as a person; never taken from the source.
  */
@@ -99,7 +99,7 @@ export interface EstablishedFact {
    * Fixora asked for (an unjoined fact never gets here), `NONE` for a dispute.
    */
   readonly ask: PaymentFactAsk;
-  /** The operator who confirmed a fact that settles a lost answer (PC-5a placeholder B). */
+  /** The operator who confirmed a fact that settles a lost answer (PC-5a option B). */
   readonly confirmedByUserId: string | null;
 }
 
@@ -113,7 +113,7 @@ export interface FactCause {
   readonly occurredAt: Date;
   readonly providerEventId?: string;
   readonly reconciliationItemId?: string;
-  /** FIX-COM-006 (PC-5a placeholder B): the operator who confirmed a fact that settled a lost answer. */
+  /** FIX-COM-006 (PC-5a option B): the operator who confirmed a fact that settled a lost answer. */
   readonly confirmedByUserId?: string;
   /** FIX-COM-006 (C6): the Fixora operation id of the call whose answer this is. */
   readonly operationId?: string;
@@ -275,7 +275,7 @@ export function requireFact(
     // third review Maj2: the ask is this move's own, whatever child rows the caller passes
     if (evidence.ask.operationId !== under) throw amountRefused('RECORDED_ASK_MISMATCH');
   }
-  // ADR-0019 PC-5a placeholder B: a fact that settles a lost answer needs an operator's confirmation
+  // ADR-0019 PC-5a option B: a fact that settles a lost answer needs an operator's confirmation
   let confirmedByUserId: string | null = null;
   if (evidence.needsConfirmation) {
     if (confirmation.confirmer === undefined) {
@@ -456,7 +456,7 @@ export function onProviderPath<T>(run: () => T): T {
 
 export function factCause(fact: EstablishedFact): FactCause {
   const { source } = fact;
-  // PC-5a placeholder B: the operator who confirmed, taken from the operation's actor argument
+  // PC-5a option B: the operator who confirmed, taken from the operation's actor argument
   const confirmed =
     fact.confirmedByUserId === null ? {} : { confirmedByUserId: fact.confirmedByUserId };
   if (source.kind === 'PROVIDER_EVENT') {

@@ -137,7 +137,7 @@ const READ_EVENTS = new WeakSet<object>();
  * label (the path segment of `/webhooks/payments/<provider>`).
  *
  * A fact joined to a call whose answer was lost (an `UNKNOWN` row, or one in flight past its lease)
- * needs a person's confirmation before the domain applies it (ADR-0019 PC-5a, placeholder B); the
+ * needs a person's confirmation before the domain applies it (ADR-0019 PC-5a, option B); the
  * settlement of that call record is not written here but by `settleCallFromWebhook`, after the
  * receipt has committed. A fact joined to a call that was answered (the ordinary pending-then-final
  * flow) needs no person: it is not a correction.

@@ -211,7 +211,7 @@ export interface ConfirmAuthorizationInput {
   readonly fact: unknown;
   /** Second review Maj2: the operation id Commerce asked the provider under (its own record). */
   readonly askedUnder: string;
-  /** ADR-0019 PC-5a placeholder B: the operator confirming a fact that settles a lost answer. */
+  /** ADR-0019 PC-5a option B: the operator confirming a fact that settles a lost answer. */
   readonly confirmer?: unknown;
   readonly appliedAt: Date;
 }
