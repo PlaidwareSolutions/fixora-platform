@@ -263,9 +263,15 @@ describe('the page carries the report content and navigation', () => {
       );
       assert.ok(!status.includes(`<strong>Wave ${shown.wave + 1}`));
       assert.ok(status.includes('<p class="tile-hint">Complete: every requirement merged</p>'));
+      // the wave after the completed one waits for its plan; when later waves are complete too,
+      // the hint names the wave the work continues in instead
+      const gateHint =
+        completed.next === shown.wave + 1
+          ? `Wave ${completed.next} code waits for its approved plan.`
+          : `Work continues in Wave ${completed.next}.`;
       assert.ok(
         status.includes(
-          `<p class="tile-hint">All criteria met. Wave ${shown.wave + 1} code waits for its approved plan. <a href="#wave-${shown.wave}-exit-gate">Gate</a>.</p>`,
+          `<p class="tile-hint">All criteria met. ${gateHint} <a href="#wave-${shown.wave}-exit-gate">Gate</a>.</p>`,
         ),
       );
     } else {

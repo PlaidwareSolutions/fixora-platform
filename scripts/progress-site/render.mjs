@@ -285,7 +285,9 @@ function renderStatus(model) {
     gateHint =
       nextWave === null
         ? `All criteria met. ${gateLink}.`
-        : `All criteria met. Wave ${nextWave} code waits for its approved plan. ${gateLink}.`;
+        : nextWave === wave + 1
+          ? `All criteria met. Wave ${nextWave} code waits for its approved plan. ${gateLink}.`
+          : `All criteria met. Work continues in Wave ${nextWave}. ${gateLink}.`;
   } else if (gate) {
     const waveEnd = gate.waveEnd
       ? ` Another ${waveEndCount(gate)} ${gate.waveEnd.checks.length === 1 ? 'is' : 'are'} checked at the wave’s final reconciliation.`
