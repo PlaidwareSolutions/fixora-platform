@@ -5,7 +5,7 @@
  * of the queries and commands it publishes, as types only (specification section 8). This
  * file is the domain's sole public entry point ("." in the exports map): other domains and
  * applications can import nothing else from this package. No repository, row, SQL, `Transaction`
- * or persistence type is exported, and no price, object key or bucket is named; the contract test
+ * or persistence type is exported, and no object key or bucket is named; the contract test
  * holds the runtime export list. The commands and queries are the composition-root entry
  * (`./application`), importable from `apps/` only.
  */
@@ -29,8 +29,10 @@ export type {
   CurrentScopeDto,
   CustomerApprovalStatusDto,
   InstalledPartDto,
+  InstalledPartsDto,
   PendingLiveness,
   PendingScopeChangeListDto,
+  RejectionPathLiveness,
   ScopeChangeDto,
   ScopeHistoryDto,
   ScopeVersionDto,
@@ -38,7 +40,17 @@ export type {
   ServiceOutcomeViewDto,
   TechnicianFindingDto,
   TechnicianFindingsDto,
+  UnconfirmedRejectionPathListDto,
   WorkOrderDto,
   WorkOrderListDto,
   WorkTaskDto,
 } from '../domain/aggregates/dto.js';
+// FIX-SVC-006 (review m2): the cross-domain facade (ADR-0011 S2, T2), with its one read
+// `getApprovedScopeVersion` (specification section 8, amendment of 2026-11-25), for Commerce's
+// composition-root adapter
+export { createServiceExecutionFacade } from '../application/queries/facade.js';
+export type {
+  ApprovedScopeVersion,
+  ServiceExecutionFacade,
+} from '../application/queries/facade.js';
+export type { ScopePrice, ScopePriceLine } from '../domain/value-objects/price.js';

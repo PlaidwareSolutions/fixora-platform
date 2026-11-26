@@ -16,11 +16,17 @@ import {
   deliveryEligibility,
 } from '../../domain/state-machines/delivery-rules.js';
 import {
+  abandonRetry,
   deliveryOutcomeStep,
   dispatchNotification,
+  failNotification,
+  failureStep,
   queueNotification,
   recordDelivered,
   recordDeliveryFailed,
+  resendNotification,
+  retryStep,
+  scheduleRetry,
 } from '../../domain/state-machines/notification-operations.js';
 import { NOTIFICATION_MACHINE } from '../../domain/state-machines/transitions.js';
 import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
@@ -37,6 +43,7 @@ import {
   type EngagementRuntime,
   auditChange,
   claimOperation,
+  creationRecord,
   handOver,
   handOverFlag,
   notParticipant,
@@ -146,6 +153,14 @@ export function createNotificationCommand(
       sourceEventId: input.sourceEventId as string,
     });
     if (!created) return resultOf('unchanged', notification);
+    // FIX-ENG-004 D-2: NOTIFICATION_CREATED in this transaction
+    await handOver(
+      runtime,
+      tx,
+      name,
+      [creationRecord('Notification', 'createNotification', notification.id)],
+      actor,
+    );
     await auditChange(runtime, tx, {
       actor,
       action: 'engagement.notification.created',
@@ -282,12 +297,21 @@ export function sendMessageCommand(
         marker,
         'SendMessageWithheld',
       );
+      let current = n;
       if (first.recorded) {
         await auditMove(runtime, tx, actor, 'engagement.notification.withheld', n, n, {
           reason: eligibility.reason,
         });
       }
-      return resultOf('withheld', n, { withheld_reason: eligibility.reason });
+      // FIX-ENG-004 D-8: the withheld mark, written once, so no job ever retries this notice
+      // (OD-ENG-003-01 placeholder C; retrying once consent returns is option B, the founder's)
+      if (n.withheldAt === null) {
+        current = await runtime.notifications.markNotificationWithheld(tx, n.id, n.version, {
+          reason: eligibility.reason,
+          withheldAt: runtime.clock(),
+        });
+      }
+      return resultOf('withheld', current, { withheld_reason: eligibility.reason });
     }
     const templateVersion = await runtime.templates.loadTemplateVersion(tx, n.templateVersionId);
     const { deliveryAttempt } = await runtime.notifications.appendDeliveryAttempt(
@@ -450,5 +474,121 @@ export function markNotificationReadCommand(
       after: { version: saved.version, read: true },
     });
     return answer('changed', saved);
+  });
+}
+
+// RetryDelivery's two steps (FIX-ENG-004 D-10; FIX-ENG-003 D-7, D-8 hand-off) --------------------
+
+export interface RetryStepInput extends NotificationCommandInput {
+  /** The engineering retry configuration `fixora-worker` binds (FIX-ENG-002 D-16); no number here. */
+  readonly retryPolicy: unknown;
+}
+
+/**
+ * A `FAILED` notice: the one step `failureStep` makes due (FIX-ENG-003 D-7): `scheduleRetry` when the
+ * latest attempt failed transiently, a policy is configured and the budget allows another attempt;
+ * otherwise `failNotification`, which ends it `FAILED_FINAL` with its reason, flagged for a person
+ * (invariant 6; OD-W7-19 option A). The job never chooses: the rule does.
+ */
+export function decideFailedNotificationCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: RetryStepInput,
+): Promise<Result> {
+  const name = 'RetryDelivery';
+  const actor = systemActor(runtime, input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const n = await loadForSystem(runtime, tx, id);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return resultOf('unchanged', n);
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    const attempts = await runtime.notifications.listDeliveryAttempts(tx, n.id);
+    const step = failureStep(n, { attempts, retryPolicy: input.retryPolicy });
+    const move = step.operation === 'scheduleRetry' ? scheduleRetry : failNotification;
+    const { change, transition } = move(n, { attempts, retryPolicy: input.retryPolicy });
+    const saved = await runtime.notifications.saveNotification(tx, change);
+    await handOver(runtime, tx, name, [transition], actor);
+    await auditMove(
+      runtime,
+      tx,
+      actor,
+      step.operation === 'scheduleRetry'
+        ? 'engagement.notification.retry-scheduled'
+        : 'engagement.notification.failed-final',
+      n,
+      saved,
+      step.operation === 'scheduleRetry'
+        ? { attempts: attempts.length }
+        : { reason: step.reason, escalate: true },
+    );
+    return resultOf('changed', saved);
+  });
+}
+
+/**
+ * A `RETRYING` notice whose backoff has passed: fresh facts read live, then the recheck decides
+ * (FIX-ENG-003 `retryStep`): eligible, a new attempt is appended under the version and
+ * `resendNotification` moves it to `SENT` (the channel call follows the commit, as for the first
+ * send); refused, `abandonRetry` ends it `FAILED_FINAL` with `NOT_ELIGIBLE`, flagged. A retry never
+ * changes channel or recipient ("never broaden contact eligibility").
+ */
+export function retryNotificationCommand(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  input: RetryStepInput,
+): Promise<Result> {
+  const name = 'RetryDelivery';
+  const actor = systemActor(runtime, input.actor, name);
+  const id = readId(input.notificationId, 'notification_id');
+  return observed(runtime, name, { type: 'Notification', id }, async () => {
+    const n = await loadForSystem(runtime, tx, id);
+    if (
+      !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
+    ) {
+      return resultOf('unchanged', n);
+    }
+    requireExpectedVersion(n.version, input.expectedVersion);
+    moveTarget(NOTIFICATION_MACHINE, n.state, 'resendNotification');
+    const entry = catalogueEntry(n.notificationType);
+    if (entry === undefined) throw requestInvalid(['notification_type']);
+    const facts = await deliveryFactsOf(runtime, tx, n, entry.topic);
+    if (retryStep(n, facts) === 'abandonRetry') {
+      const { change, transition } = abandonRetry(n, { facts });
+      const saved = await runtime.notifications.saveNotification(tx, change);
+      await handOver(runtime, tx, name, [transition], actor);
+      await auditMove(runtime, tx, actor, 'engagement.notification.failed-final', n, saved, {
+        reason: transition.finalReason ?? null,
+        eligibility_reason: transition.eligibilityReason ?? null,
+        escalate: true,
+      });
+      return resultOf('changed', saved);
+    }
+    const templateVersion = await runtime.templates.loadTemplateVersion(tx, n.templateVersionId);
+    const { deliveryAttempt } = await runtime.notifications.appendDeliveryAttempt(
+      tx,
+      n.id,
+      n.version,
+      { attemptedAt: runtime.clock() },
+    );
+    const appended = await reload(runtime, tx, n.id);
+    const attempts = await runtime.notifications.listDeliveryAttempts(tx, n.id);
+    const { change, transition } = resendNotification(appended, {
+      templateVersion,
+      attempts,
+      facts,
+      retryPolicy: input.retryPolicy,
+    });
+    const saved = await runtime.notifications.saveNotification(tx, change);
+    await handOver(runtime, tx, name, [transition], actor);
+    await auditMove(runtime, tx, actor, 'engagement.notification.sent', n, saved, {
+      channel: saved.channel,
+      consent_basis: transition.consentBasis ?? null,
+      attempt_number: attempts.length,
+    });
+    return resultOf('changed', saved, { delivery_attempt_id: deliveryAttempt.id });
   });
 }

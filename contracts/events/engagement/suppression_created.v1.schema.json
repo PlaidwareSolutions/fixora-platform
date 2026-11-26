@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:suppression_created:v1",
+  "title": "fixora.engagement.suppression_created payload, version 1",
+  "description": "A platform administrator recorded that a user must not be messaged on a channel (CreateSuppression); it stays in force, no lift exists (OD-ENG-001-03). Neither the user reference nor the opaque reason code is carried. Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["suppression_id", "channel", "effective_at"],
+  "properties": {
+    "suppression_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["IN_APP", "EMAIL"]
+    },
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

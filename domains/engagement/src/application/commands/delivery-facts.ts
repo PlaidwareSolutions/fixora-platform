@@ -104,3 +104,40 @@ export async function readContactFacts(
     }),
   });
 }
+
+/**
+ * FIX-ENG-004 D-6: whether the person can read in-app notices now (an `ACTIVE` account holding the
+ * reader permission: Customer & Identity answers a granted basis for `in_app` and the topic,
+ * OD-ENG-002-01). Read before a consumer creates a notice, so no notice is created for someone who
+ * can never list it. The preference is NOT read here: it is the send's recheck. Every failure is the
+ * port being unavailable (the delivery retries), never a pass.
+ */
+export async function canReadInApp(
+  port: ContactFactsPort | undefined,
+  userId: string,
+  topic: string,
+  log?: FactsLog,
+): Promise<boolean> {
+  if (port === undefined) throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE);
+  let answer: unknown;
+  try {
+    answer = await port.contactFacts({ userId, channel: 'IN_APP', topic });
+  } catch (error) {
+    try {
+      log?.logger.warn('engagement contact facts unavailable', {
+        operation: log.operation,
+        error_class: isAppError(error)
+          ? error.code
+          : error instanceof Error
+            ? error.name
+            : 'unknown',
+      });
+    } catch {
+      // logging never changes the answer
+    }
+    throw new AppError(ENGAGEMENT_PORT_UNAVAILABLE, { cause: error });
+  }
+  const record =
+    typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
+  return known(CONSENT, record.consent)?.granted === true;
+}

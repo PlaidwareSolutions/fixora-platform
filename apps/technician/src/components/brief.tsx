@@ -12,7 +12,7 @@ import {
   isRequestId,
   loadBrief,
 } from '../lib/brief';
-import { ROUTES } from '../lib/routes';
+import { ROUTES, findingsPath } from '../lib/routes';
 import { useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -192,13 +192,32 @@ function NoticeState({
   );
 }
 
+/**
+ * FIX-TECH-007 D-1: from the brief to the technician's own findings of the same job. The id is the
+ * route's, UUID-validated by `findingsPath`; the findings screen decides what the person may do.
+ */
+function FindingsLink({ requestId }: { readonly requestId: string }) {
+  const findingsHref = findingsPath(requestId);
+  if (findingsHref === undefined) return null;
+  return (
+    <p>
+      <Link href={findingsHref} data-testid="brief-findings">
+        Record findings
+      </Link>
+    </p>
+  );
+}
+
 /** The presentational body of the screen (static-markup testable). */
 export function BriefBody({
   answer,
   onRetry,
+  requestId = '',
 }: {
   readonly answer: BriefAnswer;
   readonly onRetry: () => void;
+  /** The route's request id, for the link to its findings (FIX-TECH-007 D-1); no link when not a UUID. */
+  readonly requestId?: string;
 }) {
   switch (answer.kind) {
     case 'stopped':
@@ -218,6 +237,7 @@ export function BriefBody({
               Check for an update
             </button>
           </p>
+          <FindingsLink requestId={requestId} />
           {BACK}
         </>
       );
@@ -232,6 +252,7 @@ export function BriefBody({
               </button>
             </p>
           </NoticeState>
+          <FindingsLink requestId={requestId} />
           {BACK}
         </>
       );
@@ -292,5 +313,5 @@ export function BriefScreen({ requestId }: { readonly requestId: string }) {
       </>
     );
   }
-  return <BriefBody answer={result.data} onRetry={retry} />;
+  return <BriefBody answer={result.data} onRetry={retry} requestId={requestId} />;
 }

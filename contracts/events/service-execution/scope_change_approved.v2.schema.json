@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:scope_change_approved:v2",
+  "title": "fixora.service_execution.scope_change_approved payload, version 2",
+  "description": "The request's creator approved the proposed scope version they saw (invariants 3 and 4; OD-W5-05), with the total of that version's technician-confirmed price, which the approval approves (founder round 18, correction W6-C4; OD-W6-04 option A); the decider is named by reference (Catalog section 17). Version 2, registered by FIX-SVC-006: version 1 plus approved_total; version 1 is no longer published. Identifiers, closed codes, instants and that one total only: never a work description, finding text, part description, make, model or serial number, summary, bucket or object key, price line or address (Service Execution specification sections 9 and 18 with the amendments of 2026-11-24 and 2026-11-25).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope_change_id",
+    "work_order_id",
+    "base_scope_version_id",
+    "proposed_scope_version_id",
+    "decided_by_user_id",
+    "decided_at",
+    "approved_total"
+  ],
+  "properties": {
+    "scope_change_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "base_scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "proposed_scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "decided_by_user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approved_total": {
+      "type": ["object", "null"],
+      "description": "The total of the technician-confirmed price of the scope version this event names (FIX-SVC-006; ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored; null when the version was recorded without a price. The total only: never the lines.",
+      "required": ["amount_minor", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    }
+  }
+}

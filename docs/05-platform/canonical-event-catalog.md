@@ -537,3 +537,10 @@ Claude MUST NOT use events as a hidden command channel with imperative semantics
 # 31. Definition of Done
 
 The event platform is ready when the envelope, registry, schemas, outbox dispatcher, consumer idempotency, failure visibility, metrics and initial catalog are implemented.
+
+# Amendment 2026-11-25: FIX-SVC-006 (version 2 of two Service Execution events; correction W6-C4)
+
+Recorded under founder round 18, OD-W6-01 option A, which approved correction W6-C4 in full ("the amount carried on `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (new event versions)"; `docs/01-business/founder-decisions/founder-round-18.md`; `docs/implementation/FIX-SVC-006-plan.md`, D-9). The tables above are unchanged and read together with this note.
+
+- `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (owner `service-execution`) gain version 2: the version 1 payload plus the total of the named scope version's technician-confirmed price as the ADR-0018 M-7 object, `null` when the version has no price. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
+- Section 26 applied: version 2 is published for every confirmation and approval; nothing consumed version 1, so no dual publishing was planned and version 1 is retired at once (it stays registered so delivered events still validate).

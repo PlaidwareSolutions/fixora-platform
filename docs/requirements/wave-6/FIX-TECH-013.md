@@ -74,6 +74,18 @@ Set by the plan against the Client Experience Standard and the Wave 5 offline de
 - [ ] Amounts are hidden unless the server returns them under OD-W6-20.
 - [ ] Another technician's or organization's job is never reachable.
 
+## Hand-off from FIX-SVC-006 (2026-11-25)
+
+Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
+
+- [ ] Parse the technician's typed amounts only with `@fixora/money` `parseDecimal` (ADR-0018 M-17: more decimals than the currency has is refused, never rounded) and show what was understood.
+- [ ] Send both the lines (`LABOR`, `MATERIALS`, at most one each) and the total the technician saw on `confirmScope` and `requestScopeChange`; the server refuses a total that is not the exact sum (`price.total`).
+- [ ] Always send a price (OD-SVC-006-02 recommends requiring it once this screen exists); never send `price: null`.
+
+## Note from FIX-TECH-008 (2026-11-25)
+
+No Wave 6 requirement builds the technician's price entry; this requirement is the earnings screen. The FIX-SVC-006 items above and the FIX-TECH-008 hand-off are held by gap G-TECH-008-1 in `docs/execution/wave-6/founder-decisions-needed.md` until the lead or owner assigns them.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

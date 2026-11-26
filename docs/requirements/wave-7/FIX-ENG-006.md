@@ -99,3 +99,5 @@ Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+> **Acceptance note 2026-11-25 (FIX-ENG-004 review m-5).** FIX-ENG-004's retry settings (`ENGAGEMENT_DELIVERY_SETTINGS` in `apps/worker/src/engagement-composition.ts`: three attempts, one minute doubling to fifteen) are engineering settings for the in-app channel, which does not fail in practice. They are not a contact cadence. How often a person may be contacted again by EMAIL after a failed delivery (attempts, spacing, and whether a retry is a fresh contact) is a product question the founder owns, decided with OD-W7-10 and counsel's OD-W7-12; this requirement must not inherit the in-app values for EMAIL. The retry rule records the settings it used under the name `engineering.in-app-delivery-retry`, which is not a governed policy.

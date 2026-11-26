@@ -204,7 +204,11 @@ test.describe('the brief screen (mocked server answers)', () => {
     expect(html).not.toMatch(/WS-HIDDEN|PLACEHOLDER|88888888|<img|<video|<audio/);
     expect(
       await main.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))),
-    ).toEqual(['/schedule']);
+    ).toEqual([
+      // FIX-TECH-007 D-1 (deliberate): the brief links to the findings of the same job
+      `/jobs/${REQUEST}/findings`,
+      '/schedule',
+    ]);
     await checkAccessibility();
   });
 

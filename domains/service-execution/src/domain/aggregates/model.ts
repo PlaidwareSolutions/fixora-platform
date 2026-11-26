@@ -12,6 +12,7 @@ import type {
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
+import type { ScopePrice } from '../value-objects/price.js';
 
 /**
  * The aggregates and repository interfaces of Service Execution (FIX-SVC-001 decisions D-1 to D-17).
@@ -87,15 +88,25 @@ export interface ScopeVersion {
   readonly workDescription: string;
   readonly authoredByTechnicianId: string;
   readonly createdAt: Date;
+  /**
+   * FIX-SVC-006 (OD-W6-04 option A): the technician-confirmed price, immutable with the version;
+   * `null` for a version recorded without one (before FIX-SVC-006, or OD-SVC-006-02's placeholder).
+   */
+  readonly price: ScopePrice | null;
 }
 
 /** Numbered by the repository as the next version of the work order (decision D-7). */
 export interface NewScopeVersion {
   /** Null exactly for the first version; otherwise an earlier version of the same work order. */
   readonly basedOnScopeVersionId: string | null;
-  /** The work authorised (OD-W5-04: never an amount). */
+  /** The work authorised, in words. */
   readonly workDescription: string;
   readonly authoredByTechnicianId: string;
+  /**
+   * FIX-SVC-006 D-1: the price written with the version in the same call, or none. Built by
+   * `scopePrice`/`scopePriceFromWire` only (the repository refuses any other value).
+   */
+  readonly price?: ScopePrice | null;
 }
 
 export interface ScopeConfirmation {
@@ -424,6 +435,16 @@ export interface PendingScopeChange {
   readonly workOrder: WorkOrder;
 }
 
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): a recorded path nobody confirmed yet, with its work order and
+ * every scope change of that work order (what `rejectionPathAwaitingConfirmation` reads).
+ */
+export interface UnconfirmedRejectionPath {
+  readonly choice: RejectionPathChoice;
+  readonly workOrder: WorkOrder;
+  readonly changes: readonly ScopeChange[];
+}
+
 export interface ScopeChangeRepository {
   /** A second pending change of the work order is `SERVICE_SCOPE_CHANGE_PENDING` (OD-W5-06). */
   createScopeChange(tx: Transaction, input: NewScopeChange): Promise<ScopeChange>;
@@ -442,6 +463,18 @@ export interface ScopeChangeRepository {
     /** Review m4: the keyset cursor, the id of the last change of the previous page. */
     after?: string,
   ): Promise<readonly PendingScopeChange[]>;
+  /**
+   * G-TECH-009-1: every recorded rejection path not yet confirmed whose work order waits in
+   * `CUSTOMER_REJECTED`, oldest choice first (`chosen_at`, then the change id), at most `limit`, each
+   * with its work order and that work order's scope changes; three set reads, none per row. The
+   * candidates only: the rule decides which await a person.
+   */
+  listUnconfirmedRejectionPaths(
+    tx: Transaction,
+    limit: number,
+    /** The keyset cursor: the scope change id of the last row of the previous page. */
+    after?: string,
+  ): Promise<readonly UnconfirmedRejectionPath[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

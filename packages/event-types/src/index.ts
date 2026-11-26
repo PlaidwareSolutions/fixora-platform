@@ -179,9 +179,11 @@ export type {
   CustomerSignedOffPayloadV1,
   PartInstalledPayloadV1,
   ScopeChangeApprovedPayloadV1,
+  ScopeChangeApprovedPayloadV2,
   ScopeChangeRejectedPayloadV1,
   ScopeChangeRequestedPayloadV1,
   ScopeConfirmedPayloadV1,
+  ScopeConfirmedPayloadV2,
   ServiceOutcomeRecordedPayloadV1,
   TechnicianFindingRecordedPayloadV1,
   WorkCompletedPayloadV1,
@@ -191,3 +193,14 @@ export type {
   WorkStartedPayloadV1,
   WorkTaskCompletedPayloadV1,
 } from './service-execution.js';
+
+// FIX-ENG-004 (plan section 3): the six registered Engagement payloads
+export type {
+  NotificationChannelV1,
+  NotificationCreatedPayloadV1,
+  NotificationDeliveredPayloadV1,
+  NotificationFailedPayloadV1,
+  NotificationSentPayloadV1,
+  ReviewRequestedPayloadV1,
+  SuppressionCreatedPayloadV1,
+} from './engagement.js';

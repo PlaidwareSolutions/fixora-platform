@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:review_requested:v1",
+  "title": "fixora.engagement.review_requested payload, version 1",
+  "description": "Private feedback to Fixora was requested for one work order (RequestReview; OD-W7-06 option A: no score, nothing published). The person asked is the review row's, never the event's. Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["review_id", "work_order_id", "requested_at"],
+  "properties": {
+    "review_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # FIX-ENG-004 - Engagement: canonical events and consumers
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 04 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Two parts: Part A for producers merged today, Part B for Service Execution's events after FIX-SVC-004.
 **Priority:** P0

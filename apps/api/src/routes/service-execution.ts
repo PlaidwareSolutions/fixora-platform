@@ -297,6 +297,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         ['/scope', 'getCurrentScopeAsTechnician', queries.getCurrentScope],
         ['/scope-history', 'getScopeHistoryAsTechnician', queries.getScopeHistory],
         ['/findings', 'getTechnicianFindings', queries.getTechnicianFindings],
+        // FIX-TECH-011 D-3: the installed parts and what RecordInstalledPart accepts now
+        ['/parts', 'getInstalledPartsAsTechnician', queries.getInstalledParts],
         ['/evidence', 'getCompletionEvidence', queries.getCompletionEvidence],
       ] as const
     ).map(([suffix, operationId, query]) =>
@@ -357,10 +359,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       versioned: true,
       errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'work_description']);
+        // FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)
+        const body = readBody(request.body, ['expected_version', 'work_description', 'price']);
         const result = await commands.confirmScope(transactionOf(request), {
           ...onWorkOrder(request),
           workDescription: body.work_description,
+          price: body.price,
         });
         return ok(result.data);
       },
@@ -374,10 +378,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       versioned: true,
       errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
       handle: async (request) => {
-        const body = readBody(request.body, ['expected_version', 'work_description']);
+        // FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)
+        const body = readBody(request.body, ['expected_version', 'work_description', 'price']);
         const result = await commands.requestScopeChange(transactionOf(request), {
           ...onWorkOrder(request),
           workDescription: body.work_description,
+          price: body.price,
         });
         return created(result.data);
       },
@@ -689,6 +695,22 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
             pathId(request, 'workOrderId', 'work_order_id'),
           ),
         ),
+    }),
+    // G-TECH-009-1 (FIX-TECH-009 H-2; OD-W5-06 option A): a recorded path surfaces to the person who
+    // must confirm it; built as listPendingScopeChanges (staff read key, not a power action)
+    route({
+      method: 'GET',
+      path: '/manage/unconfirmed-rejection-paths',
+      operationId: 'listUnconfirmedRejectionPaths',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      // one keyset page; `after` is the `next_after` of the previous page
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(await queries.listUnconfirmedRejectionPaths(after));
+      },
     }),
     route({
       method: 'POST',

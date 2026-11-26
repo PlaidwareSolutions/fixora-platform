@@ -68,6 +68,17 @@ export function createSuppressionRepository(): SuppressionRepository {
       );
       return Object.freeze(rows.map(toSuppression));
     },
+
+    async loadSuppression(tx: Transaction, id) {
+      assertTransaction(tx, 'loadSuppression');
+      assertThat(isUuid(id), 'loadSuppression', 'id', 'a lowercase uuid');
+      const { rows } = await tx.query<SuppressionRow>(
+        `SELECT ${COLUMNS} FROM engagement.suppressions WHERE id = $1`,
+        [id],
+      );
+      const row = rows[0];
+      return row === undefined ? undefined : toSuppression(row);
+    },
   });
 }
 

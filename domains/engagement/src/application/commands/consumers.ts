@@ -1,0 +1,325 @@
+import type { EventEnvelope } from '@fixora/event-types';
+import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
+import {
+  type ConsumerEffect,
+  type EventConsumer,
+  defineEventConsumer,
+} from '@fixora/platform-idempotency';
+
+import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { ENGAGEMENT_TEMPLATE_NOT_CONFIGURED } from '../../domain/errors/engagement-application-errors.js';
+import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
+import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
+import { isDeliveryChannel } from '../../domain/value-objects/vocabulary.js';
+import { canReadInApp } from './delivery-facts.js';
+import { createNotificationCommand, queueNotificationCommand } from './notification-commands.js';
+import type { EngagementRuntime } from './runtime.js';
+
+/**
+ * The Engagement consumers of the notice events and of the preference projection (FIX-ENG-004 plan
+ * section 4, D-6, D-7; specification section 10 and its amendment of 2026-11-25; ADR-0011 T3, E1,
+ * S4, S6). Each runs inside `consumeOnce` in the runner's transaction, as its OWN registered consumer
+ * actor (ADR-0012 R4), and writes only `engagement` rows through this domain's own commands and
+ * repositories (plus the platform audit row and the outbox). It reads other domains only through the
+ * declared ports on the decision pool: a failed read is retried, never a pass.
+ *
+ * A notice is created in the consumer's own transaction, after the producer's commit (invariant 3):
+ * nothing here can roll back or change the fact that triggered it. One event gives one notice (the
+ * source-event key of `createNotificationForEvent`, beside the platform marker). Only the OD-W7-18
+ * option A catalogue is used: in-app, the record's own person, no email, no marketing.
+ */
+
+export const NOTICE_CONSUMERS = Object.freeze({
+  DIAGNOSTIC_RESULT_READY: 'engagement.diagnostic-result-ready',
+  TECHNICIAN_ASSIGNED: 'engagement.technician-assigned',
+  APPOINTMENT_SCHEDULED: 'engagement.appointment-scheduled',
+  SCOPE_CHANGE_REQUESTED: 'engagement.scope-change-requested',
+  WORK_COMPLETED: 'engagement.work-completed',
+  PRIVACY_EXPORT_READY: 'engagement.privacy-export-ready',
+} as const);
+export const PREFERENCE_CHANGED_CONSUMER = 'engagement.preference-changed';
+
+/** The audit action of a consumer's refusal a person must look at (OD-W7-19 option A). */
+export const CONSUMER_NEEDS_PERSON_ACTION = 'engagement.consumer.needs-person';
+
+type NoticeType = keyof typeof NOTICE_CONSUMERS;
+
+interface NoticeSpec {
+  readonly type: NoticeType;
+  /** The payload field holding the related record of the catalogue entry. */
+  readonly related: string;
+  /** The record's own person, `null` for an unknown record; a rejection is retried. */
+  readonly recipient: (
+    runtime: EngagementRuntime,
+    payload: Readonly<Record<string, unknown>>,
+  ) => Promise<string | null>;
+}
+
+const lower = (value: unknown): unknown =>
+  typeof value === 'string' ? value.toLowerCase() : value;
+
+function uuidOf(name: string, payload: Readonly<Record<string, unknown>>, field: string): string {
+  const id = lower(payload[field]);
+  if (!isUuid(id)) throw new TypeError(`${name}: ${field} is not a uuid`);
+  return id;
+}
+
+function recipients(runtime: EngagementRuntime) {
+  // absent: every consumer that needs a recipient fails and is retried (S6), never "nobody"
+  if (runtime.recipients === undefined) {
+    throw new TypeError('engagement consumers: the recipient ports are not composed');
+  }
+  return runtime.recipients;
+}
+
+const requesterOf =
+  (field: string) => (runtime: EngagementRuntime, p: Readonly<Record<string, unknown>>) =>
+    recipients(runtime).serviceRequestRequester(uuidOf(field, p, field));
+
+const SPECS: readonly NoticeSpec[] = Object.freeze([
+  {
+    type: 'DIAGNOSTIC_RESULT_READY',
+    related: 'diagnostic_case_id',
+    recipient: (runtime, p) =>
+      recipients(runtime).diagnosticCaseOwner(uuidOf('case', p, 'diagnostic_case_id')),
+  },
+  {
+    type: 'TECHNICIAN_ASSIGNED',
+    related: 'service_request_id',
+    recipient: requesterOf('service_request_id'),
+  },
+  {
+    type: 'APPOINTMENT_SCHEDULED',
+    related: 'appointment_id',
+    recipient: requesterOf('service_request_id'),
+  },
+  {
+    // Part B: the event names only the work order, whose request names the homeowner
+    type: 'SCOPE_CHANGE_REQUESTED',
+    related: 'work_order_id',
+    recipient: async (runtime, p) => {
+      const ports = recipients(runtime);
+      const request = await ports.workOrderServiceRequest(uuidOf('work order', p, 'work_order_id'));
+      return request === null ? null : ports.serviceRequestRequester(request);
+    },
+  },
+  {
+    type: 'WORK_COMPLETED',
+    related: 'work_order_id',
+    recipient: requesterOf('service_request_id'),
+  },
+  {
+    type: 'PRIVACY_EXPORT_READY',
+    related: 'export_id',
+    recipient: (_runtime, p) => Promise.resolve(uuidOf('export', p, 'user_id')),
+  },
+] satisfies NoticeSpec[]);
+
+function eventIdOf(name: string, event: EventEnvelope): string {
+  const id = lower(event.event_id);
+  if (!isUuid(id)) throw new TypeError(`${name}: the event id is not a uuid`);
+  return id;
+}
+
+function payloadOf(name: string, event: EventEnvelope): Readonly<Record<string, unknown>> {
+  if (!isRecord(event.payload)) throw new TypeError(`${name}: the payload is not an object`);
+  return event.payload;
+}
+
+function logged(
+  runtime: EngagementRuntime,
+  consumer: string,
+  outcome: string,
+  fields: Readonly<Record<string, string>> = {},
+): void {
+  try {
+    runtime.logger.info('engagement consumer', { consumer, outcome, ...fields });
+  } catch {
+    // telemetry never fails the work
+  }
+}
+
+/**
+ * One audit row per event for a refusal a person must look at (OD-W7-19 option A), held by an
+ * operation key derived from the consumer and the event, so a redelivery without the platform marker
+ * writes no second row. The key lives in the Notification key space under a uuid derived from the
+ * event (no notice exists; a new aggregate type would widen the table's CHECK).
+ */
+async function recordNeedsPerson(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  name: string,
+  event: EventEnvelope,
+  eventId: string,
+  reason: string,
+): Promise<ConsumerEffect> {
+  const { recorded } = await runtime.operations.recordOperation(
+    tx,
+    { type: 'Notification', id: derivedOperationId(name, eventId, 'subject') },
+    derivedOperationId(name, eventId, 'needs-person'),
+    'RecordConsumerNeedsPerson',
+  );
+  if (recorded) {
+    await runtime.audit(tx, {
+      actor: { type: 'system', id: actorIdOf(runtime, name) },
+      action: CONSUMER_NEEDS_PERSON_ACTION,
+      resource: { type: 'event', id: eventId },
+      reason,
+      after: { consumer: name, event_type: event.event_type },
+    });
+    try {
+      runtime.logger.warn('engagement consumer needs a person', { consumer: name, reason });
+    } catch {
+      // telemetry never fails the work
+    }
+  }
+  return 'skipped';
+}
+
+/** The registered actor id of a consumer or job (ADR-0012 R4), or a `TypeError`. */
+export function actorIdOf(runtime: EngagementRuntime, key: string): string {
+  const entry = runtime.systemActors.entries.find((e) => e.key === key);
+  if (entry === undefined) throw new TypeError(`${key}: no registered system actor`);
+  return entry.actor_id;
+}
+
+async function onNoticeEvent(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+  spec: NoticeSpec,
+): Promise<ConsumerEffect> {
+  const name = NOTICE_CONSUMERS[spec.type];
+  const eventId = eventIdOf(name, event);
+  const payload = payloadOf(name, event);
+  const relatedId = uuidOf(name, payload, spec.related);
+  const entry = catalogueEntry(spec.type);
+  if (entry === undefined) throw new TypeError(`${name}: ${spec.type} is not in the catalogue`);
+  const actor = { type: 'system' as const, id: actorIdOf(runtime, name) };
+  // D-7: the record's own person; a rejection propagates (the delivery retries)
+  const recipient = lower(await spec.recipient(runtime, payload));
+  if (recipient === null)
+    return recordNeedsPerson(runtime, tx, name, event, eventId, 'RECORD_UNKNOWN');
+  if (!isUuid(recipient)) throw new TypeError(`${name}: the recipient port answered no uuid`);
+  // review M-3: nothing personal is written for a person whose erasure is cleared or done
+  if (await runtime.erasures.isErasureUnderway(tx, recipient)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
+  // D-6: only for a person who can read in-app notices now; the preference is the send's recheck
+  if (
+    !(await canReadInApp(runtime.contactFacts, recipient, entry.topic, {
+      logger: runtime.logger,
+      operation: name,
+    }))
+  ) {
+    logged(runtime, name, 'skipped', { reason: 'RECIPIENT_CANNOT_READ' });
+    return 'skipped';
+  }
+  let created;
+  try {
+    created = await createNotificationCommand(runtime, tx, {
+      actor,
+      recipientUserId: recipient,
+      notificationType: entry.notificationType,
+      channel: 'IN_APP',
+      relatedRecordId: relatedId,
+      sourceEventId: eventId,
+    });
+  } catch (error) {
+    // a decided refusal no redelivery changes: recorded for a person, never looped on; it is
+    // refused before any write, so the transaction is usable (a refusal with a database cause is not)
+    if (
+      isAppError(error) &&
+      error.cause === undefined &&
+      error.code === ENGAGEMENT_TEMPLATE_NOT_CONFIGURED.code
+    ) {
+      return recordNeedsPerson(runtime, tx, name, event, eventId, error.code);
+    }
+    throw error;
+  }
+  if (created.outcome !== 'created') {
+    logged(runtime, name, 'skipped', { notification_id: created.aggregateId });
+    return 'skipped';
+  }
+  await queueNotificationCommand(runtime, tx, {
+    actor,
+    operationId: derivedOperationId(name, eventId, 'queue'),
+    notificationId: created.aggregateId,
+  });
+  logged(runtime, name, 'applied', { notification_id: created.aggregateId });
+  return 'applied';
+}
+
+/** Customer & Identity's channel keys (migration 0006) in Engagement's vocabulary. */
+const CHANNEL_OF_KEY: Readonly<Record<string, string>> = Object.freeze({
+  in_app: 'IN_APP',
+  email: 'EMAIL',
+});
+
+/**
+ * `COMMUNICATION_PREFERENCE_CHANGED` -> the projection (FIX-ENG-001 D-8; invariant 1): only a strictly
+ * newer change applies (`source_occurred_at` is the event's own instant), so a late or replayed event
+ * never overwrites a newer one. The projection never decides a send: every send reads the preference
+ * live from Customer & Identity. A channel Engagement does not deliver on is not projected.
+ */
+async function onPreferenceChanged(
+  runtime: EngagementRuntime,
+  tx: Transaction,
+  event: EventEnvelope,
+): Promise<ConsumerEffect> {
+  const name = PREFERENCE_CHANGED_CONSUMER;
+  const payload = payloadOf(name, event);
+  const userId = uuidOf(name, payload, 'user_id');
+  // review M-3: a late preference event never brings back a projection the erasure removed
+  if (await runtime.erasures.isErasureUnderway(tx, userId)) {
+    logged(runtime, name, 'skipped', { reason: 'ERASURE_UNDERWAY' });
+    return 'skipped';
+  }
+  const channel = CHANNEL_OF_KEY[typeof payload.channel === 'string' ? payload.channel : ''];
+  if (channel === undefined || !isDeliveryChannel(channel)) {
+    logged(runtime, name, 'skipped', { reason: 'CHANNEL_NOT_DELIVERED' });
+    return 'skipped';
+  }
+  const occurredAt = new Date(
+    typeof event.occurred_at === 'string' ? event.occurred_at : Number.NaN,
+  );
+  if (
+    typeof payload.topic !== 'string' ||
+    typeof payload.enabled !== 'boolean' ||
+    !Number.isFinite(occurredAt.getTime())
+  ) {
+    throw new TypeError(`${name}: the payload is invalid`);
+  }
+  const { applied } = await runtime.projection.projectPreference(tx, {
+    userId,
+    channel,
+    topic: payload.topic,
+    enabled: payload.enabled,
+    sourceOccurredAt: occurredAt,
+  });
+  logged(runtime, name, applied ? 'applied' : 'skipped');
+  return applied ? 'applied' : 'skipped';
+}
+
+export function createEngagementConsumers(runtime: EngagementRuntime): readonly EventConsumer[] {
+  const notices = SPECS.map((spec) =>
+    defineEventConsumer({
+      name: NOTICE_CONSUMERS[spec.type],
+      eventType: CONSUMED_EVENT_TYPES[spec.type],
+      versions: [1],
+      handle: (tx, event) => onNoticeEvent(runtime, tx, event, spec),
+    }),
+  );
+  return Object.freeze([
+    ...notices,
+    defineEventConsumer({
+      name: PREFERENCE_CHANGED_CONSUMER,
+      eventType: CONSUMED_EVENT_TYPES.COMMUNICATION_PREFERENCE_CHANGED,
+      versions: [1],
+      handle: (tx, event) => onPreferenceChanged(runtime, tx, event),
+    }),
+  ]);
+}

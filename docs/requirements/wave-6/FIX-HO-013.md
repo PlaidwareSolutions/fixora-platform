@@ -79,6 +79,13 @@ Offline behaviour, realtime behaviour, accessibility, analytics (`payment_ui_ope
 - [ ] A non-payer is refused with the non-participant answer; a stale sign-in is asked to re-authenticate.
 - [ ] No card data appears in Fixora requests, logs or storage (a test inspects the traffic of the test run).
 
+## Hand-off from FIX-SVC-006 (2026-11-25)
+
+Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
+
+- [ ] The amount the homeowner authorizes is the `price.total` of the current approved scope version (Commerce reads it through `GetApprovedScopeVersion`); the screen shows `price`, `base_price`, `proposed_price` and `price_change` formatted by the client (ADR-0018 M-16) and never computes an amount itself.
+- [ ] Payment and price wording is marked not for release until counsel answers (OD-W6-12).
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

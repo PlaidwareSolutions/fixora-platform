@@ -13,7 +13,7 @@ import { useServices } from '../lib/app-context';
 import { type JobView, type JobWindow, type JobsAnswer, loadMyJobs } from '../lib/jobs';
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
-import { ROUTES, briefPath, visitTimePath } from '../lib/routes';
+import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
 import { type Zone, whenIn, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -59,6 +59,7 @@ export function JobCard({
 }) {
   const brief = briefPath(job.requestId);
   const visit = visitTimePath(job.requestId);
+  const findings = findingsPath(job.requestId);
   const heading = `job-${job.assignmentId}`;
   const zone = zoneOf(job.timeZone);
   return (
@@ -112,6 +113,14 @@ export function JobCard({
             {' '}
             <Link href={brief} data-testid="job-brief">
               Open the diagnostic brief
+            </Link>
+          </>
+        )}
+        {findings === undefined ? null : (
+          <>
+            {' '}
+            <Link href={findings} data-testid="job-findings">
+              Findings
             </Link>
           </>
         )}

@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "entries": [
     {
       "key": "anonymous",
@@ -352,6 +352,126 @@
       "owner": "FIX-SVC-004",
       "since": 21,
       "description": "The Marketplace Fulfillment consumer of WORK_COMPLETED (FIX-SVC-004 D-10, OD-W5-11 option A, ADR-0012 R4): ends the work order's live assignment with the end reason WORK_COMPLETED, so the technician's access to customer data ends with the work; writes only fulfillment rows (the end publishes no event)."
+    },
+    {
+      "key": "engagement.diagnostic-result-ready",
+      "actor_id": "49117bcd-7310-4cd6-a5ba-3e89169d49b6",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of DIAGNOSTIC_RESULT_READY (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one DIAGNOSTIC_RESULT_READY in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.technician-assigned",
+      "actor_id": "423e0bd0-a35d-4883-9d62-56baca07ab76",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of TECHNICIAN_ASSIGNED (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one TECHNICIAN_ASSIGNED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.appointment-scheduled",
+      "actor_id": "7589f951-2de5-45e4-898b-04611bd38f1d",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of APPOINTMENT_SCHEDULED (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one APPOINTMENT_SCHEDULED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.scope-change-requested",
+      "actor_id": "b21f1649-d34d-4e16-9193-7911f6b5bb4c",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of SCOPE_CHANGE_REQUESTED (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one SCOPE_CHANGE_REQUESTED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.work-completed",
+      "actor_id": "e88a9fc0-3f20-4424-8933-2d47e5815c58",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of WORK_COMPLETED (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one WORK_COMPLETED in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.privacy-export-ready",
+      "actor_id": "da5da9f5-792f-4b14-96cb-2b67c14e7443",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of PRIVACY_EXPORT_READY (FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one PRIVACY_EXPORT_READY in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+    },
+    {
+      "key": "engagement.preference-changed",
+      "actor_id": "1c5dd65b-27db-409f-9510-0e6e8e171bcb",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of COMMUNICATION_PREFERENCE_CHANGED (FIX-ENG-004 plan section 4, ADR-0012 R4): projects the preference when it is strictly newer; the projection never decides a send (invariant 1); writes only engagement.preference_projections."
+    },
+    {
+      "key": "engagement.privacy-export",
+      "actor_id": "ba26a47d-6d33-4e08-8385-f75b7d238aa5",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of PRIVACY_EXPORT_REQUESTED (FIX-ENG-004 D-11, FIX-ID-006 Part C, OD-ENG-001-02 option A): writes the requester's own engagement section as a private export object; reads only engagement rows; writes its audit row."
+    },
+    {
+      "key": "engagement.deletion-due",
+      "actor_id": "66cc00bc-8153-42d5-a879-9a5d111f06ab",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of USER_DELETION_DUE (FIX-ENG-004 D-12, ADR-0017 phase 1): records the Engagement erasure intent of the user; touches no data."
+    },
+    {
+      "key": "engagement.erasure-requested",
+      "actor_id": "b35ca195-a3d4-4fb4-b1ca-eb3bb96f0314",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of ACCOUNT_ERASURE_REQUESTED (FIX-ENG-004 D-12, ADR-0017): links the Engagement erasure intent to the account's intent and generation, re-opening a vetoed one on a new generation; touches no data."
+    },
+    {
+      "key": "engagement.deletion-cleared",
+      "actor_id": "546fd9a6-fb86-427b-a4cd-45e6ab676df7",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of TRUST_RISK_DELETION_CLEARED (FIX-ENG-004 D-12, ADR-0017 phase 2): stores the clearance and window end of the account intent it follows; another domain's decision is skipped."
+    },
+    {
+      "key": "engagement.deletion-vetoed",
+      "actor_id": "710979b3-911a-4b98-b5de-7cc3d3b6d3a3",
+      "kind": "consumer",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement consumer of TRUST_RISK_DELETION_VETOED (FIX-ENG-004 D-12, ADR-0017 phase 2): stores the veto of the account intent it follows, freezing the Engagement intent; another domain's decision is skipped."
+    },
+    {
+      "key": "engagement.send-notification",
+      "actor_id": "5a2022a0-9407-4572-8b36-c21067f4b70b",
+      "kind": "job",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The scheduled SendNotification job of fixora-worker (FIX-ENG-004 D-8, D-9): runs the first in-app send of queued notices that were never withheld, and records each stale SENT notice once for a person; never retries a withheld notice."
+    },
+    {
+      "key": "engagement.retry-delivery",
+      "actor_id": "c940df5c-1b20-4225-9044-5b4a1e08c5ff",
+      "kind": "job",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The scheduled RetryDelivery job of fixora-worker (FIX-ENG-004 D-10): decides retry or final failure for FAILED notices under the engineering retry configuration, and resends or abandons RETRYING ones after the recheck; every final failure is escalated."
+    },
+    {
+      "key": "engagement.erasure-hard-delete",
+      "actor_id": "8ccb1447-39fa-43f7-b653-016293ae22c0",
+      "kind": "job",
+      "owner": "FIX-ENG-004",
+      "since": 22,
+      "description": "The Engagement erasure pass (FIX-ENG-004 D-12, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's notifications, attempts, preference projections and review requests and marks the intent DELETED; suppressions and audit rows are kept."
     }
   ]
 }

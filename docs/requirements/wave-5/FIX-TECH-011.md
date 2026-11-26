@@ -1,6 +1,6 @@
 # FIX-TECH-011 - Parts recording
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 12 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -91,3 +91,12 @@ Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+
+## Note 2026-11-25 (planning, FIX-TECH-011 plan)
+
+Recorded by the plan (`docs/implementation/FIX-TECH-011-plan.md`) with the lead's ruling on its D-3; the text above is unchanged.
+
+- **Built:** the parts screen records installed parts (description, quantity, optional maker, model and serial number) through `RecordInstalledPart`, lists every part from a new technician read `GetInstalledParts` (`GET /api/v1/technician/work-orders/{workOrderId}/parts`), and corrects a part by a new entry that supersedes it.
+- **"Record 'none' explicitly" is not built:** no command or field records that no parts were used; the screen says "No parts are recorded on this job" as a statement of what the server holds (gap G-TECH-011-2).
+- **"Used or planned" is built as used only:** the server records installed parts only (gap G-TECH-011-3).
+- **`RecordWorkTask` is not built here:** no read of tasks exists and a part needs no task (gap G-TECH-011-4).

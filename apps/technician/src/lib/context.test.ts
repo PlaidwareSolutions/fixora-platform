@@ -90,7 +90,7 @@ describe('loadTechnicianContext (FIX-TECH-001 AC-1, AC-3)', () => {
   it('no organization at all is "no profile", with no further call', async () => {
     const s = scripted({ memberships: memberships() });
     const result = await loadTechnicianContext(s.api, 'c');
-    expect(result.ok && result.data).toEqual({ kind: 'none' });
+    expect(result.ok && result.data).toEqual({ kind: 'none', userId: 'u' });
     expect(s.calls).toEqual(['getOrganizationMemberships']);
   });
 
@@ -103,7 +103,7 @@ describe('loadTechnicianContext (FIX-TECH-001 AC-1, AC-3)', () => {
       },
     });
     const result = await loadTechnicianContext(s.api, 'c');
-    expect(result.ok && result.data).toEqual({ kind: 'none' });
+    expect(result.ok && result.data).toEqual({ kind: 'none', userId: 'u' });
   });
 
   it('keeps the profile when only the company name could not be read', async () => {
@@ -187,7 +187,7 @@ describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
       self: { [ORG_A]: api(404, 'SUPPLY_TECHNICIAN_NOT_FOUND') },
     });
     const result = await loadTechnicianContext(s.api, 'c');
-    expect(result.ok && result.data).toEqual({ kind: 'none' });
+    expect(result.ok && result.data).toEqual({ kind: 'none', userId: 'u' });
     expect(s.calls).toEqual(['getOrganizationMemberships', 'getMyTechnician']);
   });
 
@@ -203,6 +203,7 @@ describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
     const result = await loadTechnicianContext(s.api, 'c', { claimable: true });
     expect(result.ok && result.data).toEqual({
       kind: 'none',
+      userId: 'u',
       claimable: [
         {
           contractorId: ORG_A,
@@ -229,7 +230,7 @@ describe('the claimable slots (FIX-VS-003 section 7.5)', () => {
       claimable: { [ORG_A]: slots(ORG_A) },
     });
     const result = await loadTechnicianContext(s.api, 'c', { claimable: true });
-    expect(result.ok && result.data).toEqual({ kind: 'none', claimable: [] });
+    expect(result.ok && result.data).toEqual({ kind: 'none', userId: 'u', claimable: [] });
     expect(s.calls.filter((call) => call === 'listClaimableTechnicians')).toHaveLength(1);
   });
 

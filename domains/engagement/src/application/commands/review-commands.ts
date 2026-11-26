@@ -9,6 +9,8 @@ import {
   type CommandResult,
   type EngagementRuntime,
   auditChange,
+  creationRecord,
+  handOver,
   notParticipant,
   observed,
   readId,
@@ -60,6 +62,14 @@ export function requestReviewCommand(
       requestedOfUserId: input.requestedOfUserId as string,
       requestedAt: runtime.clock(),
     });
+    // FIX-ENG-004 D-2: REVIEW_REQUESTED in this transaction
+    await handOver(
+      runtime,
+      tx,
+      name,
+      [creationRecord('Review', 'requestReview', review.id)],
+      actor,
+    );
     await auditChange(runtime, tx, {
       actor,
       action: 'engagement.review.requested',

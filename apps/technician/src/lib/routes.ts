@@ -30,3 +30,31 @@ export const briefPath = (requestId: string): string | undefined =>
  */
 export const visitTimePath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/visit-time` : undefined;
+
+/**
+ * "Findings" of a job (FIX-TECH-007 D-1). The id comes from a server response or the route and is
+ * UUID-validated as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const findingsPath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/findings` : undefined;
+
+/**
+ * "Scope" of a job (FIX-TECH-008 D-1). The id comes from the route and is UUID-validated as
+ * `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const scopePath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/scope` : undefined;
+
+/**
+ * "Changes to the scope" of a job (FIX-TECH-009 D-1). The id comes from the route and is
+ * UUID-validated as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const scopeChangePath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/scope-change` : undefined;
+
+/**
+ * "Parts used on this job" (FIX-TECH-011 D-1). The id comes from the route and is UUID-validated as
+ * `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const partsPath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/parts` : undefined;

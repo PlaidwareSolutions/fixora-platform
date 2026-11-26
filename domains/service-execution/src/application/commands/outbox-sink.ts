@@ -164,9 +164,12 @@ async function eventOf(
     case 'SCOPE_CHANGE_REJECTED': {
       const change = await readers.scopeChanges.loadScopeChange(tx, record.aggregateId);
       if (change === undefined) throw missing(record, 'scope change');
-      return announced === 'SCOPE_CHANGE_REQUESTED'
-        ? scopeChangeRequestedEvent(context, change)
-        : scopeChangeDecidedEvent(context, change);
+      if (announced === 'SCOPE_CHANGE_REQUESTED') return scopeChangeRequestedEvent(context, change);
+      if (announced === 'SCOPE_CHANGE_REJECTED') return scopeChangeDecidedEvent(context, change);
+      // FIX-SVC-006: version 2 carries the approved version's price total, read as saved
+      const proposed = await workOrders.loadScopeVersion(tx, change.proposedScopeVersionId);
+      if (proposed === undefined) throw missing(record, 'proposed scope version');
+      return scopeChangeDecidedEvent(context, change, proposed);
     }
     case 'COMPLETION_EVIDENCE_ATTACHED': {
       const evidence = await readers.evidence.loadEvidence(tx, record.aggregateId);

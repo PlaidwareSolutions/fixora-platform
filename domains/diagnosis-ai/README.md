@@ -212,6 +212,13 @@ route's transaction, so a failed append rolls the change back and a replay appen
 
 Plan and decisions: `docs/implementation/FIX-DIAG-004-plan.md`.
 
+## The case-owner reader (FIX-ENG-004)
+
+`createDiagnosisCaseOwnerReader` (`src/application/queries/case-owner.ts`, the `./application`
+entry) is a system reader for Engagement's `DiagnosticCaseOwner` port: the id of the user who opened
+a case, nothing else, read in one transaction on the decision pool that `fixora-worker` passes in. It
+is not routed and authorises nobody (specification amendment of 2026-11-25).
+
 ## Tests
 
 `pnpm test` (unit and contract), `pnpm test:integration` (needs `DATABASE_URL` naming the dedicated

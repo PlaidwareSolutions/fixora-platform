@@ -101,6 +101,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
       actor: techOf(w),
       basedOnScopeVersionId: null,
       workDescription: 'Clear the condensate line.',
+      price: null,
       scope: await scopeOf(tx, w.id),
     });
     const { scopeVersion } = await repo.appendScopeVersion(
@@ -131,6 +132,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
       actor: techOf(w0),
       basedOnScopeVersionId: (await repo.listScopeVersions(tx, w0.id)).at(-1)?.id ?? null,
       workDescription: 'Also replace the trap.',
+      price: null,
       scope: await scopeOf(tx, w0.id),
     });
     const { scopeVersion } = await repo.appendScopeVersion(
@@ -370,6 +372,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
           actor: techOf(w0),
           basedOnScopeVersionId: (await repo.listScopeVersions(tx, w0.id)).at(-1)?.id ?? null,
           workDescription: 'Also replace the trap.',
+          price: null,
           scope: await scopeOf(tx, w0.id),
         });
         await repo.appendScopeVersion(tx, w0.id, proposal.expectedVersion, proposal.input);

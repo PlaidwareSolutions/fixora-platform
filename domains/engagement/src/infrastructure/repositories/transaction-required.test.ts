@@ -14,8 +14,9 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the six repositories and every method', () => {
+  test('the walk covers the seven repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
+      'erasureRepository',
       'notificationRepository',
       'operationRepository',
       'preferenceProjectionRepository',
@@ -23,8 +24,11 @@ describe('FIX-ENG-001: every repository method refuses a call outside a transact
       'suppressionRepository',
       'templateRepository',
     ]);
-    // FIX-ENG-002 adds listInbox, countUnread and markNotificationRead (23 -> 26)
-    expect(entries).toHaveLength(26);
+    // FIX-ENG-002 adds listInbox, countUnread and markNotificationRead (23 -> 26); FIX-ENG-004 adds
+    // markNotificationWithheld, listNotificationsInState, listStaleOpenAttempts, loadSuppression,
+    // expireOperations, oldestOverdueOperation and the eight of the erasure repository (26 -> 40);
+    // its review adds markStaleFlagged, isErasureUnderway and listRecentlyErased (40 -> 43)
+    expect(entries).toHaveLength(43);
   });
 
   test.each(entries)('$name', async ({ call }) => {

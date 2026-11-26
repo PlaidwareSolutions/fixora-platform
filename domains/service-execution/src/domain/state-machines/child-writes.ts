@@ -12,6 +12,7 @@ import type {
   NewServiceOutcome,
   NewTechnicianFinding,
   NewWorkTask,
+  ScopeVersion,
   ServiceOutcome,
   TechnicianCompletion,
   TechnicianFinding,
@@ -19,11 +20,15 @@ import type {
   WorkTask,
 } from '../aggregates/model.js';
 import {
+  SERVICE_INVALID_STATE_TRANSITION,
+  SERVICE_PRECONDITION_NOT_MET,
   SERVICE_SCOPE_APPROVAL_REQUIRED,
   SERVICE_SCOPE_VERSION_STALE,
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE,
 } from '../errors/service-rule-errors.js';
-import { SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
+import { SERVICE_SCOPE_CHANGE_PENDING, SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import { type ScopePrice, isScopePrice } from '../value-objects/price.js';
 import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
 import {
   type ServiceActor,
@@ -39,6 +44,7 @@ import {
   authorisedScopeVersion,
   latestScopeVersion,
 } from './scope.js';
+import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
 
 /**
  * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
@@ -78,6 +84,10 @@ const supersedesOf = (value: unknown, operation: string, field: string): string 
   return v as string | null;
 };
 
+/** The finding a finding corrects: the one link `prepareFinding` and `findingWriteOptions` both read. */
+const findingSupersedes = (finding: TechnicianFinding): string | null =>
+  finding.supersedesFindingId;
+
 /**
  * Invariant 1: a finding is the technician's own record, distinct from the AI preliminary diagnosis.
  * Only the work order's technician may record one (a person, an operator or any other actor is
@@ -100,7 +110,7 @@ export function prepareFinding(
   requireChildWriteState(workOrder, 'finding');
   assertOwnRows(input.findings, workOrder.id, operation, 'findings');
   const supersedes = supersedesOf(input.supersedesFindingId, operation, 'supersedesFindingId');
-  requireSupersedable(input.findings, supersedes, (f) => f.supersedesFindingId);
+  requireSupersedable(input.findings, supersedes, findingSupersedes);
   return childWrite(workOrder, {
     technicianId,
     description: input.description,
@@ -109,10 +119,60 @@ export function prepareFinding(
   });
 }
 
+/** What `prepareFinding` would accept now, for the work order's own technician (FIX-TECH-007 D-3). */
+export interface FindingWriteOptions {
+  /** `prepareFinding`'s state rule accepts a finding now. */
+  readonly canRecord: boolean;
+  /** The findings `prepareFinding` would accept as `supersedesFindingId`; empty when `canRecord` is false. */
+  readonly correctableIds: readonly string[];
+}
+
+/** True when `check` passes, false when it refuses with exactly `code`; any other failure propagates. */
+function accepts(check: () => void, code: string): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && failure.code === code) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-007 D-3: the read states what `RecordTechnicianFinding` enforces, through the SAME rules
+ * `prepareFinding` runs (`requireChildWriteState`, `requireSupersedable`), so the screen offers
+ * exactly what the command accepts and the two cannot drift (review lesson 7). The actor checks stay
+ * the caller's: the technician read that uses this has already applied the command's own.
+ */
+export function findingWriteOptions(
+  workOrder: WorkOrder,
+  findings: readonly TechnicianFinding[],
+): FindingWriteOptions {
+  const operation = 'findingWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  assertOwnRows(findings, workOrder.id, operation, 'findings');
+  const canRecord = accepts(() => {
+    requireChildWriteState(workOrder, 'finding');
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  const correctableIds = canRecord
+    ? findings
+        .filter((f) =>
+          accepts(() => {
+            requireSupersedable(findings, f.id, findingSupersedes);
+          }, SERVICE_PRECONDITION_NOT_MET.code),
+        )
+        .map((f) => f.id)
+    : [];
+  return Object.freeze({ canRecord, correctableIds: Object.freeze(correctableIds) });
+}
+
 /**
  * Decision D-8: a draft in `TECH_REVIEW` is based on the latest version (null for the first); a
  * proposal in `IN_PROGRESS` is based on the current authorised version. Anything else would branch
- * the history: `SERVICE_SCOPE_VERSION_STALE`. OD-W5-04: the input carries the work authorised only.
+ * the history: `SERVICE_SCOPE_VERSION_STALE`. FIX-SVC-006 D-4 (OD-W6-04 option A): the version
+ * carries the technician's price, or none (OD-SVC-006-02); once any version of the work order is
+ * priced, every later one must be (`PRICE_REQUIRED`), so a proposal never drops the price the
+ * homeowner approved. The price is immutable with the version: a changed price is a new version.
  */
 export function prepareScopeVersion(
   workOrder: WorkOrder,
@@ -120,6 +180,7 @@ export function prepareScopeVersion(
     readonly actor: ServiceActor;
     readonly basedOnScopeVersionId: string | null;
     readonly workDescription: string;
+    readonly price: ScopePrice | null;
     readonly scope: ScopeHistory;
   },
 ): ChildWrite<NewScopeVersion> {
@@ -129,6 +190,12 @@ export function prepareScopeVersion(
   const technicianId = requireOwnTechnician(workOrder, input.actor, operation);
   requireChildWriteState(workOrder, 'scopeVersion');
   assertScopeHistory(input.scope, workOrder.id, operation);
+  assertThat(
+    input.price === null || isScopePrice(input.price),
+    operation,
+    'price',
+    'a ScopePrice or null',
+  );
   const basedOn = supersedesOf(input.basedOnScopeVersionId, operation, 'basedOnScopeVersionId');
   const required =
     workOrder.state === 'TECH_REVIEW'
@@ -136,11 +203,183 @@ export function prepareScopeVersion(
       : authorisedScopeVersion(input.scope)?.id;
   if (required === undefined) throw precondition('NO_AUTHORISED_SCOPE');
   if (basedOn !== required) throw new AppError(SERVICE_SCOPE_VERSION_STALE);
+  if (input.price === null && input.scope.versions.some((v) => v.price !== null)) {
+    throw precondition('PRICE_REQUIRED');
+  }
   return childWrite(workOrder, {
     basedOnScopeVersionId: basedOn,
     workDescription: input.workDescription,
     authoredByTechnicianId: technicianId,
+    price: input.price,
   });
+}
+
+/** What `ConfirmScope` and `StartWork` would accept now, for the work order's own technician (FIX-TECH-008 D-3). */
+export interface ScopeCommandOptions {
+  /** `ConfirmScope` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  readonly canConfirm: boolean;
+  /** `StartWork` would be accepted now. */
+  readonly canStart: boolean;
+}
+
+/**
+ * The id the would-be version takes in `scopeCommandOptions`: never written, never returned. A
+ * lowercase uuid because `confirmScope` checks the shape of the id it is given.
+ */
+const WOULD_BE_VERSION_ID = '00000000-0000-4000-8000-000000000000';
+
+/** The refusals that mean "not now" to `scopeCommandOptions`; anything else is a defect. */
+const SCOPE_COMMAND_REFUSALS: readonly string[] = Object.freeze([
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code,
+  SERVICE_PRECONDITION_NOT_MET.code,
+  SERVICE_SCOPE_VERSION_STALE.code,
+  SERVICE_INVALID_STATE_TRANSITION.code,
+]);
+
+function answers(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && SCOPE_COMMAND_REFUSALS.includes(failure.code)) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-008 D-3: the read states what `ConfirmScope` and `StartWork` accept, by running THEIR
+ * OWN pure steps (review lesson 7), so the screen offers exactly what the commands accept and the
+ * two cannot drift. `ConfirmScope` runs `prepareScopeVersion` (based on the latest version, as the
+ * command computes it, with no price) and then `confirmScope` on the history with that version
+ * appended, exactly as the command does inside its transaction; `StartWork` runs `startWork`. A
+ * state refusal, a stale base, a missing authorised scope and `PRICE_REQUIRED` (a work order whose
+ * scope is priced: the Wave 5 screen sends no price, FIX-SVC-006 D-4) all answer false; any other
+ * failure is a defect and propagates. The actor checks (an ACTIVE own row, a live assignment) stay
+ * the caller's: the technician read that uses this has already applied the commands' own.
+ */
+export function scopeCommandOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+): ScopeCommandOptions {
+  const operation = 'scopeCommandOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const canConfirm = answers(() => {
+    const latest = latestScopeVersion(scope.versions);
+    const draft = prepareScopeVersion(workOrder, {
+      actor,
+      basedOnScopeVersionId: latest?.id ?? null,
+      workDescription: 'would-be',
+      price: null,
+      scope,
+    });
+    const appended: ScopeVersion = {
+      id: WOULD_BE_VERSION_ID,
+      workOrderId: workOrder.id,
+      versionNumber: (latest?.versionNumber ?? 0) + 1,
+      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+      workDescription: draft.input.workDescription,
+      authoredByTechnicianId: draft.input.authoredByTechnicianId,
+      createdAt: workOrder.stateChangedAt,
+      price: null,
+    };
+    confirmScope(workOrder, {
+      actor,
+      scopeVersionId: appended.id,
+      scope: { ...scope, versions: [...scope.versions, appended] },
+      confirmedAt: workOrder.stateChangedAt,
+    });
+  });
+  const canStart = answers(() => {
+    startWork(workOrder, { actor });
+  });
+  return Object.freeze({ canConfirm, canStart });
+}
+
+/** What `RequestScopeChange` and `RecordRejectionPathChoice` would accept now (FIX-TECH-009 D-3). */
+export interface ScopeChangeOptions {
+  /** `RequestScopeChange` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  readonly canRequestChange: boolean;
+  /** `RecordRejectionPathChoice` (either path) would be accepted now. */
+  readonly canRecordRejectionPath: boolean;
+}
+
+/** The refusals that mean "not now" to `scopeChangeOptions`; anything else is a defect. */
+const SCOPE_CHANGE_REFUSALS: readonly string[] = Object.freeze([
+  ...SCOPE_COMMAND_REFUSALS,
+  SERVICE_SCOPE_CHANGE_PENDING.code,
+  SERVICE_WRITE_CONFLICT.code,
+]);
+
+function changeAnswers(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (failure instanceof AppError && SCOPE_CHANGE_REFUSALS.includes(failure.code)) return false;
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-009 D-3: the read states what `RequestScopeChange` and `RecordRejectionPathChoice`
+ * accept, by running THEIR OWN pure steps (review lesson 7). `RequestScopeChange` runs
+ * `prepareScopeVersion` (based on the current authorised version, as the command computes it, with
+ * no price) and then `requestScopeChange` on the history with that would-be version appended, exactly
+ * as the command does inside its transaction (the would-be version is never written or returned);
+ * so a pending change (OD-W5-06: one per work order), a state outside work in progress, and a priced
+ * history (`PRICE_REQUIRED`: the Wave 5 screen sends no price, FIX-SVC-006 D-4) all answer false.
+ * `RecordRejectionPathChoice` runs `prepareRejectionPathChoice` with the choice already recorded for
+ * the latest rejection (`existing`, loaded by the caller as the command loads it): false outside
+ * `CUSTOMER_REJECTED`, with no rejection, and once a path is recorded. Any other failure is a defect
+ * and propagates. The actor checks stay the caller's, as for `scopeCommandOptions`.
+ */
+export function scopeChangeOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+  existing: RejectionPathChoice | undefined,
+): ScopeChangeOptions {
+  const operation = 'scopeChangeOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const canRequestChange = changeAnswers(() => {
+    const draft = prepareScopeVersion(workOrder, {
+      actor,
+      basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
+      workDescription: 'would-be',
+      price: null,
+      scope,
+    });
+    const latest = latestScopeVersion(scope.versions);
+    const appended: ScopeVersion = {
+      id: WOULD_BE_VERSION_ID,
+      workOrderId: workOrder.id,
+      versionNumber: (latest?.versionNumber ?? 0) + 1,
+      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+      workDescription: draft.input.workDescription,
+      authoredByTechnicianId: draft.input.authoredByTechnicianId,
+      createdAt: workOrder.stateChangedAt,
+      price: null,
+    };
+    requestScopeChange(workOrder, {
+      actor,
+      proposedScopeVersionId: appended.id,
+      scope: { ...scope, versions: [...scope.versions, appended] },
+      requestedAt: workOrder.stateChangedAt,
+    });
+  });
+  const canRecordRejectionPath = changeAnswers(() => {
+    prepareRejectionPathChoice(workOrder, {
+      actor,
+      choice: 'RESUME',
+      chosenAt: workOrder.stateChangedAt,
+      scope,
+      existing,
+    });
+  });
+  return Object.freeze({ canRequestChange, canRecordRejectionPath });
 }
 
 /**
@@ -228,6 +467,81 @@ export function prepareInstalledPart(
     installedAt: input.installedAt,
     supersedesInstalledPartId: supersedes,
   });
+}
+
+/** What `RecordInstalledPart` would accept now, for the work order's own technician (FIX-TECH-011 D-3). */
+export interface InstalledPartWriteOptions {
+  /** `prepareInstalledPart` accepts a part with no task now. */
+  readonly canRecord: boolean;
+  /** The parts `prepareInstalledPart` would accept as `supersedesInstalledPartId`; empty when `canRecord` is false. */
+  readonly correctableIds: readonly string[];
+}
+
+/** True when `check` passes, false only on exactly the precondition `name`; anything else propagates. */
+function acceptsUnless(check: () => void, name: string): boolean {
+  try {
+    check();
+    return true;
+  } catch (failure) {
+    if (
+      failure instanceof AppError &&
+      failure.code === SERVICE_PRECONDITION_NOT_MET.code &&
+      failure.details?.precondition === name
+    ) {
+      return false;
+    }
+    throw failure;
+  }
+}
+
+/**
+ * FIX-TECH-011 D-3: the parts read states what `RecordInstalledPart` accepts, by running
+ * `prepareInstalledPart` ITSELF (review lesson 7) on a would-be part with no task (the technician
+ * screen names none; a task is optional, FIX-SVC-002 D-10), once as a first record and once per part
+ * as the part it would correct. Only the state refusal (`SERVICE_WRITE_NOT_ALLOWED_IN_STATE`) answers
+ * "no part now", and only `ROW_ALREADY_SUPERSEDED` answers "this part cannot be corrected"; any other
+ * failure is a defect and propagates. The would-be part is never written or returned. The actor checks
+ * stay the caller's: the technician read that uses this has already applied the command's own.
+ */
+export function installedPartWriteOptions(
+  workOrder: WorkOrder,
+  parts: readonly InstalledPart[],
+  tasks: readonly WorkTask[],
+  scope: ScopeHistory,
+): InstalledPartWriteOptions {
+  const operation = 'installedPartWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  assertOwnRows(parts, workOrder.id, operation, 'parts');
+  const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
+  const attempt = (supersedes: string | null): void => {
+    prepareInstalledPart(workOrder, {
+      actor,
+      description: 'would-be',
+      quantity: 1,
+      installedAt: workOrder.stateChangedAt,
+      workTaskId: null,
+      manufacturer: null,
+      modelNumber: null,
+      serialNumber: null,
+      supersedesInstalledPartId: supersedes,
+      parts,
+      tasks,
+      scope,
+    });
+  };
+  const canRecord = accepts(() => {
+    attempt(null);
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  const correctableIds = canRecord
+    ? parts
+        .filter((p) =>
+          acceptsUnless(() => {
+            attempt(p.id);
+          }, 'ROW_ALREADY_SUPERSEDED'),
+        )
+        .map((p) => p.id)
+    : [];
+  return Object.freeze({ canRecord, correctableIds: Object.freeze(correctableIds) });
 }
 
 /**
@@ -356,8 +670,30 @@ export function prepareRejectionPathChoice(
   });
 }
 
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): the recorded path that waits for a person's confirmation, the
+ * per-work-order facts `ConfirmRejectionPath` checks before it moves anything: the work order is
+ * `CUSTOMER_REJECTED`, the choice belongs to the latest decided change of its history and that change
+ * is a rejection, and nobody confirmed the choice yet. Anything else answers `undefined`. Who may
+ * confirm (independence) and whether a `RESUME` still has a live assignment are the command's own
+ * checks on the actor and the ports. The confirm command and the staff list both call this rule.
+ */
+export function rejectionPathAwaitingConfirmation(
+  workOrder: WorkOrder,
+  scope: Pick<ScopeHistory, 'changes'>,
+  choice: RejectionPathChoice | undefined,
+): RejectionPathChoice | undefined {
+  if (workOrder.state !== 'CUSTOMER_REJECTED' || choice === undefined) return undefined;
+  const rejected = rejectedChange(scope);
+  if (rejected?.workOrderId !== workOrder.id) return undefined;
+  if (choice.scopeChangeId !== rejected.id || choice.workOrderId !== workOrder.id) return undefined;
+  return choice.confirmedAt === null ? choice : undefined;
+}
+
 /** The latest decided change of the history when it is a rejection, else `undefined`. */
-export function rejectedChange(scope: ScopeHistory): ScopeHistory['changes'][number] | undefined {
+export function rejectedChange(
+  scope: Pick<ScopeHistory, 'changes'>,
+): ScopeHistory['changes'][number] | undefined {
   let latest: ScopeHistory['changes'][number] | undefined;
   let latestAt = -Infinity;
   for (const c of scope.changes) {

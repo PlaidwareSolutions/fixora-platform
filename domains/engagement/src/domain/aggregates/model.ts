@@ -103,6 +103,11 @@ export interface Notification {
    * on a `DELIVERED` notice, never cleared (migration `engagement-notification-read`).
    */
   readonly readAt: Date | null;
+  /** FIX-ENG-004 D-8: when and why the first send was withheld (written once, while QUEUED). */
+  readonly withheldAt: Date | null;
+  readonly withheldReason: string | null;
+  /** Review m-1: when a stale SENT notice was surfaced for a person (written once). */
+  readonly staleFlaggedAt: Date | null;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -236,6 +241,42 @@ export interface NotificationRepository {
     expectedVersion: number,
     readAt: Date,
   ): Promise<Notification>;
+  /** FIX-ENG-004 D-8: the withheld mark, once, under the version (compare and bump). */
+  markNotificationWithheld(
+    tx: Transaction,
+    id: string,
+    expectedVersion: number,
+    input: { readonly reason: string; readonly withheldAt: Date },
+  ): Promise<Notification>;
+  /**
+   * FIX-ENG-004 D-9, D-10: up to `limit` notices in `state`, oldest state change first. In the
+   * sending state only notices never withheld are listed (D-8).
+   */
+  listNotificationsInState(
+    tx: Transaction,
+    state: NotificationState,
+    limit: number,
+  ): Promise<readonly Notification[]>;
+  /**
+   * Review m-1: marks a stale notice surfaced, once (compare-and-bump on the mark itself);
+   * `false` when it was already marked or is no longer in `state`.
+   */
+  markStaleFlagged(
+    tx: Transaction,
+    id: string,
+    state: NotificationState,
+    flaggedAt: Date,
+  ): Promise<boolean>;
+  /**
+   * FIX-ENG-004 D-9: notices in `state` never marked stale whose latest attempt is open and was made
+   * at or before `before`.
+   */
+  listStaleOpenAttempts(
+    tx: Transaction,
+    state: NotificationState,
+    before: Date,
+    limit: number,
+  ): Promise<readonly { readonly notification: Notification; readonly attempt: DeliveryAttempt }[]>;
 }
 
 // review aggregate (decision D-11) -------------------------------------------------------------
@@ -304,6 +345,8 @@ export interface NewSuppression {
 export interface SuppressionRepository {
   createSuppression(tx: Transaction, input: NewSuppression): Promise<Suppression>;
   listSuppressions(tx: Transaction, userId: string): Promise<readonly Suppression[]>;
+  /** FIX-ENG-004 D-2: the saved row the outbox writer announces. */
+  loadSuppression(tx: Transaction, id: string): Promise<Suppression | undefined>;
 }
 
 // preference projection (decision D-8) ---------------------------------------------------------
@@ -355,4 +398,99 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+  /** FIX-ENG-004 D-13: deletes up to `limit` keys recorded at or before `cutoff`; the count. */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** FIX-ENG-004 D-13: the oldest key recorded at or before `cutoff`, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
+}
+
+// erasure intent and the user's records (FIX-ENG-004 D-11, D-12; ADR-0017) ---------------------
+
+/** Where the Engagement tombstone of a user's account erasure stands (not a section 5 machine). */
+export type ErasurePhase = 'REQUESTED' | 'CLEARED' | 'VETOED' | 'DELETED';
+
+export interface ErasureIntent {
+  readonly id: string;
+  readonly userId: string;
+  /** The Customer & Identity deletion intent this one follows; `null` until it is known. */
+  readonly accountIntentId: string | null;
+  readonly generation: number;
+  readonly phase: ErasurePhase;
+  readonly requestedAt: Date;
+  readonly erasableFrom: Date | null;
+  readonly decidedAt: Date | null;
+  readonly deletedAt: Date | null;
+  readonly version: number;
+}
+
+/** One exported row: identifiers, closed codes, flags and ISO instants only. */
+export type ExportRow = Readonly<Record<string, string | number | boolean | null>>;
+
+/**
+ * What the export section holds of one user (FIX-ENG-004 D-11): the user's own records only; never
+ * a provider reference, template wording, a reason text or another person's record.
+ */
+export interface UserRecords {
+  readonly notifications: readonly ExportRow[];
+  readonly deliveryAttempts: readonly ExportRow[];
+  readonly preferences: readonly ExportRow[];
+  readonly suppressions: readonly ExportRow[];
+  readonly reviewRequests: readonly ExportRow[];
+}
+
+export interface ErasureRepository {
+  findOpenIntentOfUser(tx: Transaction, userId: string): Promise<ErasureIntent | undefined>;
+  findIntentByAccountIntent(
+    tx: Transaction,
+    accountIntentId: string,
+  ): Promise<ErasureIntent | undefined>;
+  /** Inserts the open intent of the user, or returns the one that exists (`created: false`). */
+  openIntent(
+    tx: Transaction,
+    input: {
+      readonly userId: string;
+      readonly accountIntentId: string | null;
+      readonly generation: number;
+      readonly requestedAt: Date;
+    },
+  ): Promise<{ readonly created: boolean; readonly intent: ErasureIntent }>;
+  /** Writes the given fields under the version (compare and bump); the guard decides the move. */
+  saveIntent(
+    tx: Transaction,
+    change: {
+      readonly id: string;
+      readonly version: number;
+      readonly phase: ErasurePhase;
+      readonly accountIntentId: string | null;
+      readonly generation: number;
+      readonly requestedAt: Date;
+      readonly erasableFrom: Date | null;
+      readonly decidedAt: Date | null;
+      readonly deletedAt: Date | null;
+    },
+  ): Promise<ErasureIntent>;
+  /** Locks and re-reads one intent (`FOR UPDATE`). */
+  lockIntent(tx: Transaction, id: string): Promise<ErasureIntent | undefined>;
+  /** Review M-3: whether the user's erasure is cleared or done, so nothing personal may be written. */
+  isErasureUnderway(tx: Transaction, userId: string): Promise<boolean>;
+  /** Review M-3: DELETED intents erased at or after `since` (the re-sweep horizon), newest first. */
+  listRecentlyErased(
+    tx: Transaction,
+    since: Date,
+    limit: number,
+  ): Promise<readonly ErasureIntent[]>;
+  /** Up to `limit` cleared intents whose window ended at or before `asOf`, oldest window first. */
+  listErasable(tx: Transaction, asOf: Date, limit: number): Promise<readonly ErasureIntent[]>;
+  /** Every engagement record of the user the export section names. */
+  readUserRecords(tx: Transaction, userId: string): Promise<UserRecords>;
+  /** Deletes the user's attempts, notifications, preference projections and review requests. */
+  deleteUserRecords(
+    tx: Transaction,
+    userId: string,
+  ): Promise<{
+    readonly notifications: number;
+    readonly attempts: number;
+    readonly preferences: number;
+    readonly reviews: number;
+  }>;
 }

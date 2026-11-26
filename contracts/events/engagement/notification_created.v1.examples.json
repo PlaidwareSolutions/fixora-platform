@@ -1,0 +1,30 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000007100",
+    "event_type": "fixora.engagement.notification_created",
+    "event_version": 1,
+    "aggregate_type": "Notification",
+    "aggregate_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+    "occurred_at": "2026-11-25T10:00:00.000Z",
+    "recorded_at": "2026-11-25T12:30:00.120Z",
+    "actor_type": "system",
+    "actor_id": "423e0bd0-a35d-4883-9d62-56baca07ab76",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000007100",
+    "causation_id": null,
+    "payload": {
+      "notification_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000101",
+      "notification_type": "TECHNICIAN_ASSIGNED",
+      "channel": "IN_APP",
+      "related_record_type": "SERVICE_REQUEST",
+      "related_record_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "source_event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000004101",
+      "template_version_id": "6d1e2f30-4a5b-4c6d-8e7f-000000000201",
+      "created_at": "2026-11-25T10:00:00.000Z"
+    },
+    "metadata": {
+      "producer": "engagement",
+      "schema": "fixora.engagement.notification_created.v1"
+    }
+  }
+]

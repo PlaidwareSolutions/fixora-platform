@@ -322,6 +322,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-ENG-001-02 Who builds the Engagement section of the privacy export (lead; raised by the FIX-ENG-001 review)
 
+**Lead-adopted 2026-11-25 (engineering lead, the FIX-ENG-004 brief; not a founder decision): option A.** FIX-ENG-004 builds the `engagement.privacy-export` consumer and Customer & Identity's expected-section list gains `engagement` in the same change (`docs/implementation/FIX-ENG-004-plan.md` D-11).
+
 - **Question.** FIX-ID-006 Part C builds the privacy export from one section per domain: each domain consumes `PRIVACY_EXPORT_REQUESTED` and writes its own section, and Identity's preparation job marks an export `FAILED` if an expected section is missing (FIX-ID-006 plan C2 to C4). From FIX-ENG-001 on, Engagement holds personal records by user id (notifications, delivery attempts, preference projections, suppressions, review requests). No Wave 7 row names the Engagement section: FIX-ENG-004 consumes `PRIVACY_EXPORT_READY` and `USER_DELETION_DUE` but not `PRIVACY_EXPORT_REQUESTED`.
 - **Blocks.** A complete privacy export once Engagement holds real users' rows. Not FIX-ENG-001 (no real user's row exists).
 - **Options.** (A) FIX-ENG-004 Part A adds the `PRIVACY_EXPORT_REQUESTED` consumer and the Engagement section, and Identity's expected-section list gains `engagement` in the same change. (B) A new row in Wave 7. (C) Defer to Wave 8.
@@ -373,6 +375,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) Not enforced: every topic can be switched off. (B) Enforced for `service_updates` while a job is open, once counsel defines essential. (C) An essential notice bypasses the preference instead (the recheck's "non-essential" wording).
 - **Engineering recommendation.** A until counsel answers OD-W7-12; then B or C with it.
 - **Placeholder until decided (fails closed).** A: every topic may be switched off (less contact, never more). Counsel's open M-1 question 4 covers it.
+
+### OD-ENG-004-01 Who is told about a job: the record's own person, or also household members who did not book (lead with counsel; raised by the FIX-ENG-004 plan)
+
+- **Question.** A service notice (diagnostic result, technician assigned, appointment, scope change, work completed) is about a record of a household's property. FIX-ENG-004 sends it to the record's own person only: the user who opened the diagnostic case, the homeowner who made the service request. Should other household members with access to the property be told too?
+- **Why.** OD-W7-12 question (vi) asks counsel whether household members who did not book may be messaged about a job; telling more people is broadening contact (specification section 17).
+- **Blocks.** Nothing (FIX-ENG-004 ships on the placeholder). FIX-HO-017's inbox shows each person only their own notices.
+- **Options.** (A) The record's own person only. (B) Every household member with access to the property, each with their own preference. (C) The booking person, plus members who opted in.
+- **Engineering recommendation.** A until counsel answers OD-W7-12 (vi).
+- **Placeholder until decided (fails closed).** A: one recipient per event, the record's own person, and only when that person can read in-app notices (an `ACTIVE` account holding `notification.read`).
+
+### OD-ENG-004-02 Engagement's erasure and holds on related records (owner with counsel; raised by the FIX-ENG-004 plan, re-filed by its review on 2026-11-25)
+
+- **Question.** When a person's account is erased, may Engagement delete the notices, delivery attempts and review requests about that person's jobs even while a claim or legal hold covers one of those jobs (a work order or a service request)?
+- **Why.** As built, Engagement follows the account's own erasure intent and Trust & Risk's answer to it. Trust & Risk checks holds only on the subject `{ type: 'user' }` (`domains/trust-risk/src/application/commands/deletion-protocol.ts`, the hold read in `recordDeletionRequest`), so a hold on the person stops the erasure, but **a hold on a work order or a service request does not**: the Engagement pass would delete that job's notices, attempts and review requests. (The first filing of this entry said a hold on the person would stop Engagement's erasure "so one hold decision per person" was enough; that reasoning missed holds on related records and is withdrawn.) ADR-0017's participant contract reads "one intent table, one intent publisher" per deleting domain.
+- **Blocks.** Scheduling the Engagement erasure pass (runbook gate, `docs/runbooks/account-erasure.md`). Not the build: the pass exists and nothing schedules it.
+- **Options.** (A) Follow the account's intent as built, accepting that holds on related records do not preserve Engagement rows. (B) Engagement publishes its own intent under ADR-0017's participant contract (a catalogued `ENGAGEMENT_ERASURE_REQUESTED` and a Trust & Risk consumer), so Trust & Risk can veto it on any subject it knows. (C) Before deleting, the pass checks holds on each related record (work order, service request) and keeps the rows a hold covers.
+- **Engineering recommendation.** B or C if any claim or legal hold could rest on a job's communications; A only if counsel says job communications are never evidence a hold must preserve. Engineering does not choose: it is a legal-preservation question.
+- **Placeholder until decided (fails closed).** The pass is not scheduled; nothing of Engagement is erased. When scheduled after the decision, it runs together with Identity's pass.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

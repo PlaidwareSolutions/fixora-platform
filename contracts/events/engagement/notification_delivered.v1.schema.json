@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:notification_delivered:v1",
+  "title": "fixora.engagement.notification_delivered payload, version 1",
+  "description": "The channel recorded the attempt as exactly DELIVERED (RecordDeliveryStatus); in-app, the notice is now listed in the recipient's inbox. Provider or network ambiguity never becomes this event (specification section 17). Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["notification_id", "delivery_attempt_id", "channel", "delivered_at"],
+  "properties": {
+    "notification_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "delivery_attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["IN_APP", "EMAIL"]
+    },
+    "delivered_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

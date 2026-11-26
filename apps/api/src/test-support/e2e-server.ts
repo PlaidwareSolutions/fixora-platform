@@ -814,6 +814,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: composeEngagementApplication({
               database,
               logger,
+              outbox, // FIX-ENG-004 D-3, as the bootstrap
               contactFacts: createEngagementContactFactsAdapter(identityFacade),
             }),
           },

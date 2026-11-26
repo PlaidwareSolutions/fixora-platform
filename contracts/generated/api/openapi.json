@@ -20300,7 +20300,7 @@
       "post": {
         "operationId": "confirmScope",
         "summary": "Confirm the scope",
-        "description": "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope.",
+        "description": "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The optional price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version; once a version of the work order is priced every later one must be (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope.",
         "security": [
           {
             "bearerAuth": []
@@ -20429,7 +20429,7 @@
       "post": {
         "operationId": "requestScopeChange",
         "summary": "Request a scope change",
-        "description": "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. No amount (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope.",
+        "description": "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves; after a priced version a proposal without a price is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope.",
         "security": [
           {
             "bearerAuth": []
@@ -20809,6 +20809,87 @@
       }
     },
     "/api/v1/technician/work-orders/{workOrderId}/parts": {
+      "get": {
+        "operationId": "getInstalledPartsAsTechnician",
+        "summary": "Get the installed parts",
+        "description": "GetInstalledParts (FIX-TECH-011 D-3): every installed part of the work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now, read in the same transaction and computed by the command's own rule. No price (OD-W5-04). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InstalledPartsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      },
       "post": {
         "operationId": "recordInstalledPart",
         "summary": "Record an installed part",
@@ -21379,7 +21460,7 @@
       "get": {
         "operationId": "getCurrentScope",
         "summary": "Get the current scope",
-        "description": "GetCurrentScope: the current authorised scope and the pending proposal, if any. No amount (OD-W5-04). Permission work-order.read.",
+        "description": "GetCurrentScope: the current authorised scope and the pending proposal, if any, with the technician-confirmed price of the version (FIX-SVC-006; never the AI estimate). Permission work-order.read.",
         "security": [
           {
             "bearerAuth": []
@@ -22714,6 +22795,88 @@
           "INTERNAL_UNEXPECTED",
           "SERVICE_REQUEST_INVALID",
           "SERVICE_WORK_ORDER_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/manage/unconfirmed-rejection-paths": {
+      "get": {
+        "operationId": "listUnconfirmedRejectionPaths",
+        "summary": "List the rejection paths awaiting confirmation (staff)",
+        "description": "Every work order waiting in CUSTOMER_REJECTED whose technician recorded the path after the homeowner's rejection (RESUME or CANCEL) and that no person has confirmed yet, oldest choice first, so the person who must confirm it finds it (OD-W5-06 option A: the outcome after rejection is recorded by the technician and confirmed by a person; OD-W5-02). Awaiting is decided by the same rule confirmRejectionPath applies. Per row only ids, the closed choice, its instant, the work order's version (send it as expected_version to confirmRejectionPath) and whether it can be confirmed today; no personal data, no work text, no price. One keyset page. No time limit or reminder applies. Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page. An id that names no recorded path yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UnconfirmedRejectionPathListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
         ]
       }
     },
@@ -31544,8 +31707,111 @@
           }
         }
       },
+      "Money": {
+        "description": "An amount of money (ADR-0018 M-7): a whole number of the currency's minor units (cents for USD) and the ISO 4217 code; never a fraction. The server refuses a currency it does not support (MONEY_CURRENCY_UNSUPPORTED, read as a field error).",
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        }
+      },
+      "SignedMoney": {
+        "description": "A signed difference of two amounts (ADR-0018 M-6, M-7), in minor units and the ISO 4217 code.",
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        }
+      },
+      "PositiveMoney": {
+        "description": "A positive amount of money (ADR-0018 M-6, M-7): at least one minor unit, a whole number of the currency's minor units and the ISO 4217 code. A price line and a price total are positive.",
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        }
+      },
+      "ScopePriceLine": {
+        "description": "One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.",
+        "type": "object",
+        "required": [
+          "kind",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "LABOR",
+              "MATERIALS"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/PositiveMoney"
+          }
+        }
+      },
+      "ScopePriceRequest": {
+        "description": "The technician-confirmed price of a scope version (FIX-SVC-006, OD-W6-04 option A): one or two lines of distinct kinds, each positive, all in one supported currency, and the total the technician saw, which must be their exact sum (never rounded). No fee, tax, minimum or default.",
+        "type": "object",
+        "required": [
+          "lines",
+          "total"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/ScopePriceLine"
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/PositiveMoney"
+          }
+        }
+      },
       "ScopeDescriptionRequest": {
-        "description": "The work authorised, in words (OD-W5-04: never an amount); the server computes which version it is based on.",
+        "description": "The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on.",
         "type": "object",
         "required": [
           "expected_version",
@@ -31561,6 +31827,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
+          },
+          "price": {
+            "$ref": "#/components/schemas/ScopePriceRequest"
           }
         }
       },
@@ -31813,6 +32082,81 @@
           }
         }
       },
+      "UnconfirmedRejectionPathListResponse": {
+        "description": "The recorded rejection paths a person must confirm, oldest choice first (OD-W5-06 option A). Ids, a closed choice, an instant and a version per row; no personal data, work text or price.",
+        "type": "object",
+        "required": [
+          "rejection_paths",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rejection_paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "work_order_id",
+                "service_request_id",
+                "scope_change_id",
+                "choice",
+                "chosen_at",
+                "work_order_version",
+                "liveness"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scope_change_id": {
+                  "description": "The rejected scope change the path was recorded for.",
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "choice": {
+                  "type": "string",
+                  "enum": [
+                    "RESUME",
+                    "CANCEL"
+                  ]
+                },
+                "chosen_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "work_order_version": {
+                  "description": "The work order's version; send it as expected_version to confirmRejectionPath.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "liveness": {
+                  "description": "AWAITING_PERSON: the facts the confirmation checks about the work order hold now. FROZEN_ASSIGNMENT_ENDED: a RESUME whose assignment is no longer live; the confirmation would refuse it. UNKNOWN: a fact could not be read now, or Marketplace Supply does not know the technician row.",
+                  "type": "string",
+                  "enum": [
+                    "AWAITING_PERSON",
+                    "FROZEN_ASSIGNMENT_ENDED",
+                    "UNKNOWN"
+                  ]
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The scope change id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "RejectionPathViewResponse": {
         "description": "A work order and the path recorded after its latest rejection, if any (staff).",
         "type": "object",
@@ -32022,7 +32366,7 @@
         }
       },
       "ScopeVersionResponse": {
-        "description": "An immutable scope version (invariant 2): the work authorised, in words. No amount (OD-W5-04).",
+        "description": "An immutable scope version (invariant 2): the work authorised, in words, and its technician-confirmed price (FIX-SVC-006), immutable with it.",
         "type": "object",
         "required": [
           "id",
@@ -32030,7 +32374,8 @@
           "version_number",
           "based_on_scope_version_id",
           "work_description",
-          "created_at"
+          "created_at",
+          "price"
         ],
         "additionalProperties": false,
         "properties": {
@@ -32059,6 +32404,31 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "price": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+            "required": [
+              "total",
+              "lines"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "total": {
+                "$ref": "#/components/schemas/PositiveMoney"
+              },
+              "lines": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/components/schemas/ScopePriceLine"
+                }
+              }
+            }
           }
         }
       },
@@ -32381,13 +32751,19 @@
         }
       },
       "CurrentScopeResponse": {
-        "description": "The current authorised scope version and the pending proposal, if any.",
+        "description": "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps).",
         "type": "object",
         "required": [
           "work_order_id",
           "work_order_state",
           "current",
-          "pending_change"
+          "pending_change",
+          "work_order_version",
+          "can_confirm_scope",
+          "can_start_work",
+          "can_request_scope_change",
+          "can_record_rejection_path",
+          "rejection_path"
         ],
         "additionalProperties": false,
         "properties": {
@@ -32409,7 +32785,8 @@
               "version_number",
               "based_on_scope_version_id",
               "work_description",
-              "created_at"
+              "created_at",
+              "price"
             ],
             "additionalProperties": false,
             "properties": {
@@ -32438,6 +32815,31 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "price": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "required": [
+                  "total",
+                  "lines"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "total": {
+                    "$ref": "#/components/schemas/PositiveMoney"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "$ref": "#/components/schemas/ScopePriceLine"
+                    }
+                  }
+                }
               }
             }
           },
@@ -32493,6 +32895,71 @@
                 "minimum": 1
               }
             }
+          },
+          "work_order_version": {
+            "description": "The work-order version ConfirmScope and StartWork compare (their expected_version).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "can_confirm_scope": {
+            "description": "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final.",
+            "type": "boolean"
+          },
+          "can_start_work": {
+            "description": "True only for the work order's technician while StartWork would be accepted now for a valid body at work_order_version, by the command's own step; the command's answer stays final.",
+            "type": "boolean"
+          },
+          "can_request_scope_change": {
+            "description": "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06, and once any version is priced: the price is FIX-SVC-006's); the command's answer stays final.",
+            "type": "boolean"
+          },
+          "can_record_rejection_path": {
+            "description": "True only for the work order's technician while RecordRejectionPathChoice would be accepted now for a valid body at work_order_version, by the command's own steps (after a rejection, until a path is recorded); the command's answer stays final.",
+            "type": "boolean"
+          },
+          "rejection_path": {
+            "description": "For the work order's technician: the path recorded after the latest rejected scope change, and whether a person confirmed it (OD-W5-06 option A); null when the latest decided change is not a rejection, when none is recorded yet, and for every other viewer.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "work_order_id",
+              "scope_change_id",
+              "choice",
+              "chosen_at",
+              "confirmed_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "work_order_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "scope_change_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "choice": {
+                "type": "string"
+              },
+              "chosen_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "confirmed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
           }
         }
       },
@@ -32532,12 +32999,57 @@
           }
         }
       },
-      "TechnicianFindingsResponse": {
-        "description": "The technician's findings of a work order, superseded ones included.",
+      "InstalledPartsResponse": {
+        "description": "The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04).",
         "type": "object",
         "required": [
           "work_order_id",
-          "findings"
+          "parts",
+          "work_order_version",
+          "can_record_part",
+          "correctable_part_ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InstalledPartResponse"
+            }
+          },
+          "work_order_version": {
+            "description": "The work-order version RecordInstalledPart compares (its expected_version).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "can_record_part": {
+            "description": "True only for the work order's technician while RecordInstalledPart would accept a part with no task for a valid body at work_order_version; the command's answer stays final.",
+            "type": "boolean"
+          },
+          "correctable_part_ids": {
+            "description": "The parts a correction may name as supersedes_installed_part_id (nothing supersedes them yet); empty when can_record_part is false.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "TechnicianFindingsResponse": {
+        "description": "The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules).",
+        "type": "object",
+        "required": [
+          "work_order_id",
+          "findings",
+          "work_order_version",
+          "can_record_finding",
+          "correctable_finding_ids",
+          "can_accept_work_order"
         ],
         "additionalProperties": false,
         "properties": {
@@ -32550,6 +33062,27 @@
             "items": {
               "$ref": "#/components/schemas/TechnicianFindingResponse"
             }
+          },
+          "work_order_version": {
+            "description": "The work-order version RecordTechnicianFinding compares (its expected_version).",
+            "type": "integer",
+            "minimum": 1
+          },
+          "can_record_finding": {
+            "description": "True only for the work order's technician while the command's state rule accepts a finding; the command's answer stays final.",
+            "type": "boolean"
+          },
+          "correctable_finding_ids": {
+            "description": "The findings a correction may name as supersedes_finding_id (none is corrected yet); empty when can_record_finding is false.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "can_accept_work_order": {
+            "description": "True only for the work order's technician while AcceptWorkOrder would accept it now (accepting also begins the technician's review), by the command's own steps; the command's answer stays final.",
+            "type": "boolean"
           }
         }
       },
@@ -32635,7 +33168,7 @@
         }
       },
       "CustomerApprovalStatusResponse": {
-        "description": "What the homeowner is asked to decide, with the version to send back (invariant 4), or the latest decision. No amount (OD-W5-04).",
+        "description": "What the homeowner is asked to decide, with the version to send back (invariant 4) and the technician-confirmed prices of both versions with the signed change between their totals (FIX-SVC-006), or the latest decision.",
         "type": "object",
         "required": [
           "work_order_id",
@@ -32664,7 +33197,10 @@
               "base_scope_version_id",
               "base_work_description",
               "proposed_scope_version_id",
-              "proposed_work_description"
+              "proposed_work_description",
+              "base_price",
+              "proposed_price",
+              "price_change"
             ],
             "additionalProperties": false,
             "properties": {
@@ -32693,6 +33229,79 @@
               },
               "proposed_work_description": {
                 "type": "string"
+              },
+              "base_price": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "required": [
+                  "total",
+                  "lines"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "total": {
+                    "$ref": "#/components/schemas/PositiveMoney"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "$ref": "#/components/schemas/ScopePriceLine"
+                    }
+                  }
+                }
+              },
+              "proposed_price": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "required": [
+                  "total",
+                  "lines"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "total": {
+                    "$ref": "#/components/schemas/PositiveMoney"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                      "$ref": "#/components/schemas/ScopePriceLine"
+                    }
+                  }
+                }
+              },
+              "price_change": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced.",
+                "required": [
+                  "amount_minor",
+                  "currency"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "amount_minor": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                }
               }
             }
           },

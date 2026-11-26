@@ -170,7 +170,9 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
     expect(delivered.outcome).toBe('changed');
     expect(delivered.data.notification.state).toBe('DELIVERED');
     expect((await attemptsOf(id)).map((x) => x.outcomeCode)).toEqual(['DELIVERED']);
+    // FIX-ENG-004 D-2: the creation record (no machine move: empty from and to) comes first
     expect(records.filter((r) => r.aggregateId === id).map((r) => r.to)).toEqual([
+      '',
       'QUEUED',
       'SENT',
       'DELIVERED',
@@ -395,6 +397,7 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
         identity: { service_name: 'fixora-api', service_version: 't', environment: 'development' },
         sink: createMemorySink(),
       }),
+      transitions: sink,
       systemActors: REGISTRY,
     });
     const { id } = await createQueued();

@@ -40,6 +40,16 @@ describe('a job (FIX-TECH-020 D-4)', () => {
     expect(out).not.toContain('job-appointment');
   });
 
+  it('FIX-TECH-007 D-1: every job links to its findings (the findings screen says what may be done)', () => {
+    for (const j of [
+      job(),
+      job({ appointmentId: APPT, canSchedule: false }),
+      job({ canSchedule: false }),
+    ]) {
+      expect(card(j)).toContain(`href="/jobs/${REQUEST}/findings"`);
+    }
+  });
+
   it('a job with an appointment links to the appointment page, never to the form', () => {
     const out = card(job({ appointmentId: APPT, canSchedule: false }));
     expect(out).toContain(`href="/schedule/${APPT}"`);

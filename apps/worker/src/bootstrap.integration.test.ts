@@ -289,8 +289,27 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
         'service-execution.technician-assigned',
         'service-execution.technician-arrived',
+        // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
+        'engagement.diagnostic-result-ready',
+        'engagement.technician-assigned',
+        'engagement.appointment-scheduled',
+        'engagement.scope-change-requested',
+        'engagement.work-completed',
+        'engagement.privacy-export-ready',
+        'engagement.preference-changed',
+        'engagement.deletion-due',
+        'engagement.erasure-requested',
+        'engagement.deletion-cleared',
+        'engagement.deletion-vetoed',
       ]) as string[],
     });
+    // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
+    // runbook gate: only after OD-ENG-004-02, and together with Identity's pass)
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => /erasure|hard-delete/.test(name)),
+    ).toEqual([]);
     // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
     expect(
       (
@@ -308,6 +327,9 @@ describe('fixora-worker bootstrap against real services', () => {
           'fulfillment-match-service-request',
           'fulfillment-dispatch-retry',
           'fulfillment-unfulfilled-request-escalation',
+          // FIX-ENG-004 D-9, D-10: the two Engagement delivery jobs
+          'engagement-send-notification',
+          'engagement-retry-delivery',
         ]) as string[],
       },
     );
@@ -317,7 +339,8 @@ describe('fixora-worker bootstrap against real services', () => {
     )?.consumers as string[];
     const defaultJobs = sink.records.find((r) => r.message === 'fixora-worker scheduler running')
       ?.jobs as string[];
-    expect(defaultConsumers.filter((name) => name.includes('privacy-export'))).toEqual([]);
+    // the section writers end in `.privacy-export` (`engagement.privacy-export-ready` is a notice)
+    expect(defaultConsumers.filter((name) => name.endsWith('.privacy-export'))).toEqual([]);
     expect(defaultJobs.filter((name) => name.includes('privacy-export'))).toEqual([]);
     // D11: start-up lists the active and the deferred classes, ids only
     expect(sink.records.find((r) => r.message === 'retention expiry job ready')).toMatchObject({
@@ -330,6 +353,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
+        'engagement-aggregate-operation', // FIX-ENG-004 D-13
       ],
       deferred_classes: [
         'webhook-receipt-marker',
@@ -348,6 +372,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-outcome',
         // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`)
         'service-rejection-path-choice',
+        // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`)
+        'service-scope-version-price',
+        'service-scope-version-price-line',
         // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
         'commerce-payment',
         'commerce-payment-authorization',
@@ -363,7 +390,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-event',
         'commerce-customer-payment-profile-reference',
         'commerce-aggregate-operation',
-        // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14; the key class until FIX-ENG-004)
+        // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
         'engagement-notification',
@@ -371,7 +398,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-preference-projection',
         'engagement-suppression',
         'engagement-review',
-        'engagement-aggregate-operation',
+        // FIX-ENG-004 D-12 (the key class active since FIX-ENG-004 D-13)
+        'engagement-erasure-intent',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
@@ -409,7 +437,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 8, // FIX-SVC-004 D-12: + service-aggregate-operation
+      batches: 9, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -420,6 +448,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment-aggregate-operation',
         'identity-privacy-export',
         'service-aggregate-operation',
+        'engagement-aggregate-operation',
       ].map((data_class) => ({
         data_class,
         outcome: 'completed',
@@ -486,6 +515,8 @@ describe('fixora-worker bootstrap against real services', () => {
       consumers: expect.arrayContaining([
         'home-intelligence.privacy-export',
         'diagnosis-ai.privacy-export',
+        // FIX-ENG-004 D-11: Identity now expects the engagement section
+        'engagement.privacy-export',
       ]) as string[],
     });
     expect(
@@ -830,6 +861,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'fulfillment-aggregate-operation',
           'identity-privacy-export',
           'service-aggregate-operation',
+          'engagement-aggregate-operation',
         ].map((data_class) => ({
           data_class,
           outcome: 'not_run',

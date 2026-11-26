@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -36,6 +37,7 @@ import {
   withChange,
   workOrder,
 } from './fixtures.test-support.js';
+import { scopePrice } from '../value-objects/price.js';
 import {
   approveScopeChange,
   completeWork,
@@ -142,6 +144,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
         actor: TECH,
         basedOnScopeVersionId: V2,
         workDescription: 'v3',
+        price: null,
         scope: draft,
       }).input.basedOnScopeVersionId,
     ).toBe(V2);
@@ -151,6 +154,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
           actor: TECH,
           basedOnScopeVersionId: V1,
           workDescription: 'branch',
+          price: null,
           scope: draft,
         }),
       ).code,
@@ -162,6 +166,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
         actor: TECH,
         basedOnScopeVersionId: V1,
         workDescription: 'v3',
+        price: null,
         scope: rejected,
       }).input.basedOnScopeVersionId,
     ).toBe(V1);
@@ -171,10 +176,74 @@ describe('invariant 2: every approved scope references an immutable scope versio
           actor: TECH,
           basedOnScopeVersionId: V2,
           workDescription: 'v3',
+          price: null,
           scope: rejected,
         }),
       ).code,
     ).toBe('SERVICE_SCOPE_VERSION_STALE');
+  });
+});
+
+describe('FIX-SVC-006 D-4: a price is immutable with its version; once priced, every later version is priced', () => {
+  const priced = (() => {
+    const outcome = scopePrice(
+      [{ kind: 'LABOR', amount: money(12550n, 'USD') }],
+      money(12550n, 'USD'),
+    );
+    if (!outcome.ok) throw new Error('fixture');
+    return outcome.price;
+  })();
+  const pricedConfirmed = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
+
+  test('a proposal carries its own price into the new version', () => {
+    const write = prepareScopeVersion(workOrder('IN_PROGRESS'), {
+      actor: TECH,
+      basedOnScopeVersionId: V1,
+      workDescription: 'v2',
+      price: priced,
+      scope: pricedConfirmed,
+    });
+    expect(write.input.price).toBe(priced);
+  });
+
+  test('after a priced version, a proposal without a price is PRICE_REQUIRED', () => {
+    const refusal = codeOf(() =>
+      prepareScopeVersion(workOrder('IN_PROGRESS'), {
+        actor: TECH,
+        basedOnScopeVersionId: V1,
+        workDescription: 'v2',
+        price: null,
+        scope: pricedConfirmed,
+      }),
+    );
+    expect(refusal).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'PRICE_REQUIRED' },
+    });
+  });
+
+  test('an unpriced history accepts a proposal without a price (OD-SVC-006-02 placeholder)', () => {
+    expect(
+      prepareScopeVersion(workOrder('IN_PROGRESS'), {
+        actor: TECH,
+        basedOnScopeVersionId: V1,
+        workDescription: 'v2',
+        price: null,
+        scope: confirmedScope(),
+      }).input.price,
+    ).toBeNull();
+  });
+
+  test('a price that the price rules did not build is a programming error', () => {
+    expect(() =>
+      prepareScopeVersion(workOrder('IN_PROGRESS'), {
+        actor: TECH,
+        basedOnScopeVersionId: V1,
+        workDescription: 'v2',
+        price: { total: money(1n, 'USD'), lines: [] },
+        scope: confirmedScope(),
+      }),
+    ).toThrow(TypeError);
   });
 });
 

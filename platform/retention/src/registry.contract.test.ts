@@ -186,6 +186,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.rejection_path_choices',
         'INTERNAL',
       ],
+      // FIX-SVC-006 D-13: the scope version price and its lines (OD-W6-04 option A)
+      [
+        'service-scope-version-price',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_version_prices',
+        'CONFIDENTIAL',
+      ],
+      [
+        'service-scope-version-price-line',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.scope_version_price_lines',
+        'CONFIDENTIAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -342,9 +357,17 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement.reviews',
         'CONFIDENTIAL',
       ],
+      // FIX-ENG-004 D-12, D-13: the erasure tombstones, deferred; the key class active
+      [
+        'engagement-erasure-intent',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.erasure_intents',
+        'CONFIDENTIAL',
+      ],
       [
         'engagement-aggregate-operation',
-        'deferred',
+        'active',
         '@fixora/domain-engagement',
         'engagement.aggregate_operations',
         'INTERNAL',
@@ -401,6 +424,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'FD-14 statement 8',
         'SERVICE_AGGREGATE_OPERATION_RETENTION',
       ],
+      // FIX-ENG-004 D-13 (FIX-ENG-001 section 7): activated with its expiry operation
+      [
+        'engagement-aggregate-operation',
+        { days: 30 },
+        'FD-14 statement 8',
+        'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
+      ],
     ]);
     expect(exportDecision).not.toBe('');
     for (const entry of active) {
@@ -432,6 +462,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-customer-signoff',
         'service-outcome',
         'service-rejection-path-choice',
+        'service-scope-version-price',
+        'service-scope-version-price-line',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
@@ -450,7 +482,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-customer-payment-profile-reference',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
-      // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period; the key for FIX-ENG-004
+      // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
       ...[
         'engagement-message-template',
         'engagement-template-version',
@@ -459,8 +491,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-preference-projection',
         'engagement-suppression',
         'engagement-review',
+        // FIX-ENG-004 D-12: the erasure tombstones
+        'engagement-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
-      ['engagement-aggregate-operation', expect.stringContaining('FIX-ENG-004')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -469,8 +502,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation' ||
-              entry.id === 'engagement-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation'
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')
               ? /OD-W5-11/

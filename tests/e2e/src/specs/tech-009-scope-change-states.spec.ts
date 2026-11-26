@@ -1,0 +1,454 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-TECH-009: the states of the scope-change screen that the real server cannot be driven to on
+ * demand (a lost response, each refusal, an outage, the PRICE_REQUIRED race, the device offline, a
+ * confirmed stop). Every one runs against a MOCKED API origin, and every 2xx body served is held to
+ * the published contract by the E2E control server (`checkMockedAnswer`; the spec fails on any
+ * violation). The journey itself (a request on the screen, the homeowner's approval and rejection
+ * through the real routes, the path recorded on the screen and confirmed by staff, the stale screen,
+ * a priced work order, a stranger) runs UNMOCKED in `tech-009-scope-change.spec.ts`.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const V1 = '11111111-1111-4111-8111-111111111111';
+const V2 = '22222222-2222-4222-8222-222222222222';
+const CHANGE = '77777777-7777-4777-8777-777777777777';
+const PATH = '88888888-8888-4888-8888-888888888888';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.scope-change-intents.v1';
+const WORDS = 'Clear the condensate line and replace the cracked trap.';
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string, details: Record<string, unknown> = {}) => ({
+  error: { code, message: 'x', retryable: false, details },
+});
+
+const version = (id: string, n: number, words: string) => ({
+  id,
+  work_order_id: WORK_ORDER,
+  version_number: n,
+  based_on_scope_version_id: n === 1 ? null : V1,
+  work_description: words,
+  created_at: '2030-01-05T15:00:00Z',
+  price: null,
+});
+const V1_ROW = version(V1, 1, 'Clear the condensate line.');
+const V2_ROW = version(V2, 2, WORDS);
+const change = (status: string) => ({
+  id: CHANGE,
+  work_order_id: WORK_ORDER,
+  base_scope_version_id: V1,
+  proposed_scope_version_id: V2,
+  status,
+  requested_at: '2030-01-05T16:00:00Z',
+  decided_at: status === 'PENDING' ? null : '2030-01-05T17:00:00Z',
+  version: status === 'PENDING' ? 1 : 2,
+});
+const scopeBody = (extra: Record<string, unknown> = {}) => ({
+  data: {
+    work_order_id: WORK_ORDER,
+    work_order_state: 'IN_PROGRESS',
+    current: V1_ROW,
+    pending_change: null,
+    work_order_version: 5,
+    can_confirm_scope: false,
+    can_start_work: false,
+    can_request_scope_change: true,
+    can_record_rejection_path: false,
+    rejection_path: null,
+    ...extra,
+  },
+});
+const historyBody = (versions: unknown[] = [V1_ROW], changes: unknown[] = []) => ({
+  data: { work_order_id: WORK_ORDER, current_scope_version_id: V1, versions, changes },
+});
+const workOrder = (v: number, state = 'IN_PROGRESS') => ({
+  id: WORK_ORDER,
+  service_request_id: REQUEST,
+  state,
+  state_changed_at: '2030-01-05T14:00:00Z',
+  version: v,
+});
+const requested = {
+  data: {
+    work_order: workOrder(6, 'SCOPE_CHANGE_PENDING'),
+    scope_version: V2_ROW,
+    scope_change: change('PENDING'),
+  },
+};
+const waitingScope = scopeBody({
+  work_order_state: 'SCOPE_CHANGE_PENDING',
+  pending_change: change('PENDING'),
+  work_order_version: 6,
+  can_request_scope_change: false,
+});
+const waitingHistory = historyBody([V1_ROW, V2_ROW], [change('PENDING')]);
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly scope?: Handler;
+  readonly history?: Handler;
+  readonly request?: Handler;
+  readonly path?: Handler;
+}
+
+/** One dispatcher over the API origin: the self reads, the work-order list, the scope reads and writes. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      return answer(route, 200, { data: { work_orders: [workOrder(5)] } });
+    }
+    const base = `/technician/work-orders/${WORK_ORDER}`;
+    if (path === `${base}/scope` && method === 'GET') {
+      return (mocks.scope ?? ((r) => answer(r, 200, scopeBody())))(route);
+    }
+    if (path === `${base}/scope-history`) {
+      return (mocks.history ?? ((r) => answer(r, 200, historyBody())))(route);
+    }
+    if (path === `${base}/scope-changes` && method === 'POST') {
+      return (mocks.request ?? ((r) => answer(r, 201, requested)))(route);
+    }
+    if (path === `${base}/rejection-path` && method === 'POST') {
+      return (mocks.path ?? ((r) => answer(r, 500, error('INTERNAL_UNEXPECTED'))))(route);
+    }
+    return answer(route, 500, error('INTERNAL_UNEXPECTED'));
+  });
+}
+
+interface Posted {
+  readonly path: string;
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+function changePosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() === 'POST' && request.url().includes(`/work-orders/${WORK_ORDER}/`)) {
+      posts.push({
+        path: new URL(request.url()).pathname.replace(
+          `/api/v1/technician/work-orders/${WORK_ORDER}`,
+          '',
+        ),
+        key: request.headers()['idempotency-key'],
+        body: request.postData(),
+      });
+    }
+  });
+  return posts;
+}
+
+async function openAndWrite(page: Page, words = WORDS): Promise<void> {
+  await page.goto(`/jobs/${REQUEST}/scope-change`);
+  await expect(page.getByTestId('change-form')).toBeVisible();
+  await page.getByTestId('change-input').fill(words);
+}
+const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+
+test('signed-out access to the scope-change screen redirects to sign-in and calls no API', async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(`${API_ORIGIN}/api/`)) calls.push(request.url());
+  });
+  await page.goto(`/jobs/${REQUEST}/scope-change`);
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(calls).toEqual([]);
+});
+
+test.describe('Scope change (mocked states)', () => {
+  test('a lost request is "may or may not"; a reload sends nothing by itself; the check resends the SAME key and words; then waiting', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let lost = true;
+    await mock(page, {
+      request: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await answer(route, 201, requested);
+      },
+      scope: (route) => answer(route, 200, lost ? scopeBody() : waitingScope),
+      history: (route) => answer(route, 200, lost ? historyBody() : waitingHistory),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('request-change').click();
+    const result = page.getByTestId('change-result');
+    await expect(result).toContainText('We could not confirm whether your change was saved');
+    await expect(result).toContainText('It may or may not have been saved.');
+    await expect(page.getByTestId('change-sent-text')).toHaveText(WORDS);
+    await expect(result).toBeFocused();
+    await expect(page.getByTestId('change-form')).toHaveCount(0);
+    await checkAccessibility();
+    const sentBefore = posts.length;
+    await page.reload();
+    await expect(page.getByTestId('change-sent-text')).toHaveText(WORDS);
+    expect(posts.length).toBe(sentBefore);
+    lost = false;
+    await page.getByTestId('change-check').click();
+    await expect(result).toContainText('Change requested. Fixora recorded it.');
+    await expect(page.getByTestId('change-status')).toHaveText(
+      "Waiting for the homeowner's decision",
+    );
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    // the words and the version only: no money field is ever sent (OD-W5-04)
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+      expected_version: 5,
+      work_description: WORDS,
+    });
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  test('SERVICE_SCOPE_CHANGE_PENDING (a race): "only one change can wait", nothing saved, the words kept, the waiting change shown', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      request: (route) => answer(route, 409, error('SERVICE_SCOPE_CHANGE_PENDING')),
+      scope: (route) => {
+        reads += 1;
+        return answer(route, 200, reads > 1 ? waitingScope : scopeBody());
+      },
+      history: (route) => answer(route, 200, reads > 1 ? waitingHistory : historyBody()),
+    });
+    await openAndWrite(page, 'My own words.');
+    await page.getByTestId('request-change').click();
+    const result = page.getByTestId('change-result');
+    await expect(result).toContainText('Another change is already waiting for a decision');
+    await expect(result).toContainText('Nothing was saved');
+    await expect(page.getByTestId('change-conflict-unsent')).toHaveText('My own words.');
+    await expect(page.getByTestId('change-conflict-waiting')).toBeVisible();
+    await expect(page.getByTestId('change-form')).toHaveCount(0);
+    await checkAccessibility();
+  });
+
+  test('D-10: PRICE_REQUIRED (a race) says only that the change cannot be requested here; no money is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      request: (route) =>
+        answer(
+          route,
+          409,
+          error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
+        ),
+      scope: (route) => {
+        reads += 1;
+        return answer(route, 200, scopeBody({ can_request_scope_change: reads === 1 }));
+      },
+    });
+    await openAndWrite(page, 'My own words for this job.');
+    await page.getByTestId('request-change').click();
+    const result = page.getByTestId('change-result');
+    await expect(result).toContainText('This change cannot be requested from this screen');
+    await expect(result).toContainText('Nothing was saved.');
+    await expect(page.getByTestId('change-unsaved-text')).toHaveText('My own words for this job.');
+    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'not-here');
+    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|labor|total/i);
+  });
+
+  for (const [name, status, body, title] of [
+    ['not permitted', 403, error('AUTH_FORBIDDEN'), 'Fixora did not let you request this change'],
+    [
+      'an outage',
+      503,
+      error('SERVICE_PORT_UNAVAILABLE'),
+      'Fixora could not take your change right now',
+    ],
+  ] as const) {
+    test(`a refusal (${name}) is truthful, claims no reason and keeps the words`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = changePosts(page);
+      await mock(page, { request: (route) => answer(route, status, body) });
+      await openAndWrite(page);
+      await page.getByTestId('request-change').click();
+      const result = page.getByTestId('change-result');
+      await expect(result).toContainText(title);
+      await expect(result).not.toContainText(/suspend|assign|ended|status/i);
+      if (status === 503) {
+        await expect(result).toContainText('It was not saved.');
+        await expect(page.getByTestId('change-check')).toHaveText('Try again');
+        await page.getByTestId('change-check').click();
+        await expect(result).toContainText(title);
+        expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+      } else {
+        await expect(result).toContainText('Nothing was saved.');
+        await expect(page.getByTestId('change-input')).toHaveValue(WORDS);
+      }
+      await checkAccessibility();
+    });
+  }
+
+  test('D-7: offline, nothing is stored or sent (never queued); the words stay; online again, it is requested', async ({
+    page,
+    signInAs,
+    context,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    await mock(page);
+    await openAndWrite(page);
+    await context.setOffline(true);
+    await page.getByTestId('request-change').click();
+    const result = page.getByTestId('change-result');
+    await expect(result).toContainText('You are offline, so nothing was sent');
+    await expect(result).toContainText('never kept to send later');
+    await expect(page.getByTestId('change-input')).toHaveValue(WORDS);
+    expect(posts).toHaveLength(0);
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+    await context.setOffline(false);
+    await page.getByTestId('request-change').click();
+    await expect(result).toContainText('Change requested.');
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a lost path record is "may or may not" and the check resends the SAME key and choice; a confirmed stop shows as Fixora holds it', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let lost = true;
+    let recorded = false;
+    const rejected = historyBody([V1_ROW, V2_ROW], [change('REJECTED')]);
+    const path = (confirmedAt: string | null) => ({
+      id: PATH,
+      work_order_id: WORK_ORDER,
+      scope_change_id: CHANGE,
+      choice: 'CANCEL',
+      chosen_at: '2030-01-05T18:00:00Z',
+      confirmed_at: confirmedAt,
+    });
+    await mock(page, {
+      scope: (route) =>
+        answer(
+          route,
+          200,
+          scopeBody({
+            work_order_state: recorded ? 'CANCELLED' : 'CUSTOMER_REJECTED',
+            work_order_version: 7,
+            can_request_scope_change: false,
+            can_record_rejection_path: !recorded,
+            rejection_path: recorded ? path('2030-01-05T19:00:00Z') : null,
+          }),
+        ),
+      history: (route) => answer(route, 200, rejected),
+      path: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        recorded = true;
+        await answer(route, 201, {
+          data: { work_order: workOrder(8, 'CUSTOMER_REJECTED'), rejection_path: path(null) },
+        });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/scope-change`);
+    await expect(page.getByTestId('change-status')).toHaveText('Rejected by the homeowner');
+    await page.getByTestId('path-cancel').check();
+    await page.getByTestId('record-path').click();
+    const result = page.getByTestId('change-result');
+    await expect(result).toContainText('We could not confirm whether your choice was recorded');
+    await expect(page.getByTestId('path-sent')).toContainText('Stop the job');
+    await expect(page.getByTestId('path-form')).toHaveCount(0);
+    await checkAccessibility();
+    lost = false;
+    await page.getByTestId('change-check').click();
+    await expect(result).toContainText('Your choice is recorded. Fixora recorded it.');
+    expect(posts.every((p) => p.path === '/rejection-path')).toBe(true);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({ expected_version: 7, choice: 'CANCEL' });
+    // the person at Fixora confirmed the stop (the mocked read): shown, and nothing is offered
+    await expect(page.getByTestId('path-recorded-choice')).toHaveText('Stop the job');
+    await expect(page.getByTestId('path-confirmed')).toContainText('Fixora confirmed it');
+    // review m5: a confirmed stop is said as such (display only, from the recorded path)
+    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'stopped');
+    await expect(page.getByTestId('change-closed')).toContainText(
+      'confirmed your choice to stop this job',
+    );
+    await expect(page.getByTestId('path-form')).toHaveCount(0);
+    await expect(page.getByTestId('change-form')).toHaveCount(0);
+    await checkAccessibility();
+  });
+});

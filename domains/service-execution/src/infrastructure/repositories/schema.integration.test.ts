@@ -8,6 +8,7 @@ import {
   EVIDENCE_RETENTION_POLICIES,
   FINDING_SOURCE_TYPES,
   OPERATION_AGGREGATES,
+  PRICE_LINE_KINDS,
   REJECTION_PATHS,
   SCOPE_CHANGE_STATUSES,
   WORK_ORDER_STATES,
@@ -34,7 +35,16 @@ const ENTITY_TABLES = Object.freeze({
   ServiceOutcome: 'service_outcomes',
   // FIX-SVC-002 review M3 (migration `_service-rejection-path-and-completion-decision.sql`; OD-W5-06): not a section 3 entity, a work-order child
   RejectionPathChoice: 'rejection_path_choices',
+  // FIX-SVC-006 (migration `_service-scope-price.sql`; OD-W6-04 option A): the price of a scope version and its lines
+  ScopeVersionPrice: 'scope_version_prices',
+  ScopeVersionPriceLine: 'scope_version_price_lines',
 } as const);
+
+/** FIX-SVC-006 D-1: the only money columns, and the only tables that hold them (ADR-0018 M-4, M-5). */
+const PRICE_COLUMNS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  scope_version_prices: ['total_minor', 'currency'],
+  scope_version_price_lines: ['amount_minor', 'currency'],
+});
 
 describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
   const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
@@ -82,10 +92,28 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
 
   // `reason` stays forbidden: OD-W5-06 option A decides no reason column (only its placeholder spoke of
   // recorded reasons), and the outcome after a rejection is a work-order fact for FIX-SVC-002
-  test('no column stores a price, a payment, an address, a role, a window or a policy value (D-15, OD-W5-04)', async () => {
+  // FIX-SVC-006 (OD-W6-04 option A lifts OD-W5-04 for technician-confirmed prices only): the price
+  // tables' amount and currency columns are the one exception; no fee, payment, tax, estimate or
+  // discount column exists anywhere, and no other table holds an amount or a currency
+  test('no column stores a price, a payment, an address, a role, a window or a policy value, except the technician-confirmed price (D-15, OD-W5-04, FIX-SVC-006)', async () => {
+    const located = await rows<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'service'`,
+    );
+    const allowed = (r: { table_name: string; column_name: string }) =>
+      PRICE_COLUMNS[r.table_name]?.includes(r.column_name) === true;
     const forbidden =
       /(^|_)(price|fee|fees|payment|payments|amount|currency|cents|charge|cost|quote|estimate|tax|discount|refund|payout|street|address|latitude|longitude|role|permission|membership|ttl|duration|window|deadline|reminder|retention_days|retention_period|expires|limit|max|reason|threshold|checklist)(_|$)/;
-    expect((await columnNames()).filter((name) => forbidden.test(name))).toEqual([]);
+    expect(
+      located
+        .filter((r) => !allowed(r))
+        .map((r) => r.column_name)
+        .filter((name) => forbidden.test(name) || name.endsWith('_minor')),
+    ).toEqual([]);
+    expect(
+      (await columnNames()).filter((name) =>
+        /(^|_)(fee|fees|payment|tax|estimate|discount|refund|payout)(_|$)/.test(name),
+      ),
+    ).toEqual([]);
   });
 
   test('a version column exists on the three aggregate roots and nowhere else (D-17)', async () => {
@@ -119,6 +147,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       ['completion_evidence_retention_policy_check', EVIDENCE_RETENTION_POLICIES],
       ['aggregate_operations_aggregate_type_check', OPERATION_AGGREGATES],
       ['rejection_path_choices_choice_check', REJECTION_PATHS],
+      ['scope_version_price_lines_line_kind_check', PRICE_LINE_KINDS],
     ];
     for (const [constraint, values] of pairs) {
       expect(await literalsOf(constraint), constraint).toEqual([...values].sort());
@@ -156,7 +185,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(13);
+    expect(comments).toHaveLength(15);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -190,6 +219,9 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'service_outcomes.summary',
         'rejection_path_choices.confirmed_by_user_id',
         'technician_completions.policy_decision_id',
+        // FIX-SVC-006: the amounts of a technician-confirmed price
+        'scope_version_prices.total_minor',
+        'scope_version_price_lines.amount_minor',
       ].sort(),
     );
     for (const row of columns) {
@@ -337,6 +369,22 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'recorded_by_actor_id',
         'recorded_at',
         'supersedes_outcome_id',
+        'created_at',
+      ],
+      // FIX-SVC-006 D-1: the price of a scope version and its lines (ADR-0018 M-4, M-5)
+      scope_version_prices: [
+        'scope_version_id',
+        'work_order_id',
+        'total_minor',
+        'currency',
+        'created_at',
+      ],
+      scope_version_price_lines: [
+        'id',
+        'scope_version_id',
+        'line_kind',
+        'amount_minor',
+        'currency',
         'created_at',
       ],
       aggregate_operations: [

@@ -46,6 +46,22 @@ routes in `apps/api` (`/notifications`, `/notifications/unread-count`, `/notific
 and three under `/manage`). Migration `engagement-notification-read` adds the inbox read mark. The
 transition records go to the pending sink until FIX-ENG-004.
 
+**FIX-ENG-004: canonical events, consumers and jobs** (implementation record
+`docs/implementation/FIX-ENG-004-plan.md`). The outbox writer (`application/commands/outbox-sink.ts`)
+replaces the pending sink: `NOTIFICATION_CREATED`, `_SENT` (with the consent basis, never a claimed
+consent), `_DELIVERED`, `_FAILED`, `SUPPRESSION_CREATED` and `REVIEW_REQUESTED` are written in the
+transaction of their state change, naming no person. Twelve consumers (`consumers.ts`, `erasure.ts`,
+`privacy-export-section.ts`): the six notice events of the catalogue (one in-app notice per event for
+the record's own person, only when that person can read in-app notices), the preference projection,
+the Engagement section of the privacy export, and the ADR-0017 erasure participant that follows the
+account's intent. Two jobs (`jobs.ts`): `SendNotification` (the first in-app send; a withheld notice
+is marked once and never retried; a stale `SENT` is recorded for a person) and `RetryDelivery` (the
+retry rule under engineering configuration bound in `fixora-worker`). The erasure pass is exposed,
+not scheduled. Not built, each with its reason in `deferred.ts`: `ProcessProviderDeliveryWebhook`,
+`RequestReview`, `ConversationRetention`, and the consumers of events with no producer or no notice.
+One migration (`engagement-events-and-erasure`): the withheld mark, `erasure_intents`, and delete
+guards that admit only the erasure path. The idempotency-key retention class is active (30 days).
+
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
 referrals move to Wave 9 with Growth). `manifest.yaml` still declares all ten entities because it
@@ -64,30 +80,31 @@ push. Email stays switched off until counsel answers and a provider is chosen.
 | `preference_projections` | (projection)                      | Customer & Identity preferences by user, channel and topic; only a strictly later change is applied (invariant 1)                                                                 | CONFIDENTIAL |
 | `suppressions`           | Suppression                       | append only, by user and channel, opaque reason; no lift operation yet (interim, fail-closed, OD-ENG-001-03); never an address                                                    | CONFIDENTIAL |
 | `reviews`                | Review (root, `version`)          | private feedback request per job (`reviews_work_order_key`, OD-W7-06); `REQUESTED`, `SUBMITTED`; no score, no publication; no answer column and no submission yet (OD-ENG-001-01) | CONFIDENTIAL |
-| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired by FIX-ENG-004                                                                      | INTERNAL     |
+| `aggregate_operations`   | (idempotency key)                 | `(aggregate_type, aggregate_id, operation_id)`; the one table without a delete guard, expired after 30 days (FIX-ENG-004)                                                         | INTERNAL     |
+| `erasure_intents`        | ErasureIntent (root, `version`)   | the ADR-0017 tombstone of a user's account erasure, following the account's intent; final once `DELETED` (FIX-ENG-004)                                                            | CONFIDENTIAL |
 
 User, work-order, related-record and event ids are bare references with no foreign key into
 another schema. Every child write is taken under its root's version (compared and bumped), so it
 cannot land after a state move the caller has not seen. No row of the seven entity tables can be
 deleted while OD-W7-14 is open, and no column holds a contact address, a score, rendered content, a
-schedule, a period or a price. Every table has a **deferred** retention class in
-`@fixora/platform-retention` (OD-W7-14); the idempotency-key class is activated by FIX-ENG-004.
+schedule, a period or a price. Every record table has a **deferred** retention class in
+`@fixora/platform-retention` (OD-W7-14); the idempotency-key class is active since FIX-ENG-004.
 
-## Erasure and export (not built here)
+## Erasure and export (FIX-ENG-004)
 
 Engagement keeps rows by user id. **Account erasure** (ADR-0017) is a separate path from the
-retention period of OD-W7-14: FIX-ENG-004 owns the erasure participant (it consumes
-`USER_DELETION_DUE`) and its expand migration relaxes the specific delete and update guards that
-path needs. Until it is merged, account erasure must not be activated for real users
-(`docs/runbooks/account-erasure.md`): erased users' ids would stay here, including
-`preference_projections`, a copy of the preferences Identity erases with the account. **The privacy
-export** has no Engagement section yet; who builds it is OD-ENG-001-02 (recommended: FIX-ENG-004).
+retention period of OD-W7-14: the participant follows the account's own intent (OD-ENG-004-02);
+`engagement.erasure_intents` holds its tombstones, and the delete guards of notifications, delivery
+attempts, preference projections and reviews admit a delete only for a user with a CLEARED
+tombstone past its window. Suppressions are kept (OD-W7-14). **The privacy export** has an
+Engagement section (`engagement.json`, OD-ENG-001-02 option A), and Customer & Identity expects it.
 
 ## Boundary
 
 - The public surface is the exports map only: `@fixora/domain-engagement` resolves to
   `src/contracts/public.ts` (the closed vocabularies; no DTO until FIX-ENG-002) and
-  `@fixora/domain-engagement/events` to `src/contracts/events.ts` (empty until FIX-ENG-004). The
+  `@fixora/domain-engagement/events` to `src/contracts/events.ts` (the six event identities since
+  FIX-ENG-004). The
   `domain/`, `application/` and `infrastructure/` layers are internal and cannot be imported by
   another package; the contract test holds the runtime export list.
 - Every repository method takes the caller's `Transaction` and opens none; a call outside one is a

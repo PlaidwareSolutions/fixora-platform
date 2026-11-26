@@ -513,8 +513,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM service.scope_versions))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'service'`,
         ),
-        // twelve from the service foundation, one from FIX-SVC-002's rejection-path migration
-      ).toEqual([{ tables: '13', rows: '0' }]);
+        // twelve from the service foundation, one from FIX-SVC-002's rejection-path migration, two
+        // from FIX-SVC-006's scope-price migration (nothing backfilled: no version gains a price)
+      ).toEqual([{ tables: '15', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -696,6 +697,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
+      // (nine tables since FIX-ENG-004's engagement.erasure_intents)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -704,7 +706,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM engagement.reviews))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'engagement'`,
         ),
-      ).toEqual([{ tables: '8', rows: '0' }]);
+      ).toEqual([{ tables: '9', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
