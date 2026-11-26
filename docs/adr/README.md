@@ -11,5 +11,6 @@ Approved/proposed Fixora ADRs belong here. Material architecture changes must no
 | [ADR-0014](ADR-0014-authentication-time-and-recent-sign-in.md) | Authentication time, factors and recent sign-in | Accepted 2026-11-03 |
 | [ADR-0015](ADR-0015-staff-edge-access.md) | Staff web application edge access | Accepted 2026-11-08 |
 | [ADR-0018](ADR-0018-money-representation.md) | Money representation | Accepted 2026-11-24 |
+| [ADR-0019](ADR-0019-provider-call-idempotency.md) | Provider-call idempotency and unknown outcomes (OD-W6-24) | Accepted 2026-11-25 by the owner, with PC-5a option B (a person confirms); drafted by FIX-COM-006 |
 
 Numbering follows the Revised Roadmap's planned list (`docs/02-architecture/revised-roadmap.md`, section on ADRs): ADR-0001 to ADR-0009 stay reserved for its other planned records, and new records continue from ADR-0013. Each record carries exactly one `**Status:**` line (Proposed, Accepted, Rejected or Superseded), which the planning-document check and the progress tooling read; a Wave 1 requirement that depends on an ADR becomes eligible only once that ADR is Accepted on `main`.
