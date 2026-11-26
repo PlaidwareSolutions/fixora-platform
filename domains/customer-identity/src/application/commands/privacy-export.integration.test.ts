@@ -198,6 +198,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
       waitlist_entries: [],
     });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai', cases: [], media: [] });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     now = new Date(T0.getTime() + HOUR);
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
@@ -208,6 +209,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
       'customer-identity.json',
       'home-intelligence.json',
       'diagnosis-ai.json',
+      'engagement.json',
     ]);
     const index = JSON.parse(new TextDecoder().decode(files[0]?.bytes)) as {
       format: string;
@@ -301,6 +303,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     const id = valueOf(await request(user.userId)).data.export_id;
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
     const { PRIVACY_EXPORT_RETENTION } = await import('../../contracts/application.js');
@@ -428,6 +431,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     await erase(user.userId);
     expect(await states(user.userId)).toEqual(['FAILED']);
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     await runJob();
     expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(false);
     expect((await cleanup()).deleted).toBeGreaterThanOrEqual(1);
@@ -441,6 +445,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     const id = valueOf(await request(user.userId)).data.export_id;
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     // erased without the command's layer (b): the repository erase leaves the request open
     await db().transaction(async (tx) => {
       const { userAccountRepository } =
@@ -464,6 +469,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     const id = valueOf(await request(user.userId)).data.export_id;
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     await runJob();
     expect(await states(user.userId)).toEqual(['READY']);
     expect(await storage.exists(id, 'bundle.zip', CONTEXT)).toBe(true);
@@ -517,6 +523,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     );
     await writeSection(id, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     await runJob();
     const [row] = (
       await db().transaction((tx) =>
@@ -551,6 +558,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     // past the window it is no longer visited (the lifecycle rule is the backstop)
     now = new Date(T0.getTime() + 31 * 24 * HOUR);
     await writeSection(id, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(id, 'engagement', { section: 'engagement' });
     await cleanup();
     expect(await storage.exists(id, 'diagnosis-ai.json', CONTEXT)).toBe(true);
     now = T0;
@@ -559,6 +567,7 @@ describe('FIX-ID-006 Part C privacy export', () => {
     const readyId = valueOf(await request(ready.userId)).data.export_id;
     await writeSection(readyId, 'home-intelligence', { section: 'home-intelligence' });
     await writeSection(readyId, 'diagnosis-ai', { section: 'diagnosis-ai' });
+    await writeSection(readyId, 'engagement', { section: 'engagement' });
     await runJob();
     const attempt = (text: string) =>
       db()

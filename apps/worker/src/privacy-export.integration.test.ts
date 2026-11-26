@@ -4,6 +4,7 @@ import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { createCustomerIdentityWorker } from '@fixora/domain-customer-identity/application';
 import { createPrivacyExportConsumer as createDiagnosisExportConsumer } from '@fixora/domain-diagnosis-ai/application';
 import { createPrivacyExportConsumer as createHomeExportConsumer } from '@fixora/domain-home-intelligence/application';
+import { createEngagementWorker } from '@fixora/domain-engagement/application';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, createDatabase } from '@fixora/platform-database';
 import {
@@ -26,6 +27,7 @@ import { createMemoryObjectBytesStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createConsumerRouter } from './consumers.js';
+import { ENGAGEMENT_DELIVERY_SETTINGS } from './engagement-composition.js';
 
 /**
  * FIX-ID-006 Part C end to end across the three domains (plan C2, C3, C10; founder round 15): a
@@ -89,7 +91,18 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     createConsumerRouter({
       database: db(),
       contracts,
-      consumers: [createHomeExportConsumer(section), createDiagnosisExportConsumer(section)],
+      consumers: [
+        createHomeExportConsumer(section),
+        createDiagnosisExportConsumer(section),
+        // FIX-ENG-004 D-11: Engagement's section (Identity's expected-section list names it)
+        createEngagementWorker({
+          database: db(),
+          logger,
+          outbox,
+          jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
+          retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,
+        }).privacyExportConsumer(section),
+      ],
       logger,
       telemetry: NOOP_TELEMETRY,
       statementTimeoutMs: 5_000,
@@ -175,7 +188,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     }
   });
 
-  test("AC-04: the bundle carries Identity, Home and Diagnosis sections of the requester only, with a media list and no other person's record", async () => {
+  test("AC-04: the bundle carries Identity, Home, Diagnosis and (FIX-ENG-004) Engagement sections of the requester only, with a media list and no other person's record", async () => {
     const me = randomUUID();
     const other = randomUUID();
     for (const id of [me, other]) {
@@ -201,6 +214,12 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
             uploaded_by, uploaded_at, verified_at, processing_status)
          VALUES ($1, $2, 'test-bucket', $3, 'video/mp4', 500, 'DIAGNOSTIC_RAW_MEDIA', $4, now(), now(), 'PROCESSED')`,
         [assetId, caseId, `diagnostics/${caseId}/original/${assetId}`, id],
+      );
+      // FIX-ENG-004 D-11: one engagement record each
+      await ta().rows(
+        `INSERT INTO engagement.preference_projections (user_id, channel, topic, enabled, source_occurred_at)
+         VALUES ($1, 'IN_APP', 'service_updates', true, now())`,
+        [id],
       );
     }
     const exportId = randomUUID();
@@ -232,6 +251,7 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     expect(await deliverRequested()).toBe(1);
     expect(await storage.exists(exportId, 'home-intelligence.json', CONTEXT)).toBe(true);
     expect(await storage.exists(exportId, 'diagnosis-ai.json', CONTEXT)).toBe(true);
+    expect(await storage.exists(exportId, 'engagement.json', CONTEXT)).toBe(true);
     await runJob();
     const [row] = await ta().rows<{ state: string }>(
       'SELECT state FROM identity.export_requests WHERE id = $1',
@@ -247,6 +267,8 @@ describe('FIX-ID-006 Part C privacy export, three domains end to end', () => {
     expect(text).not.toContain('77407'); // another user's waitlist entry
     expect(text).toContain('"section": "diagnosis-ai"');
     expect(text).toContain('video/mp4');
+    expect(text).toContain('"section": "engagement"');
+    expect(text).toContain('"topic": "service_updates"');
     expect(text).toContain(`"user_id": "${me}"`);
     expect(text).not.toContain(other);
     // no object key, no bucket, no link in any section

@@ -1,4 +1,5 @@
 import * as identity from '@fixora/domain-customer-identity/application';
+import * as engagement from '@fixora/domain-engagement/application';
 import * as fulfillment from '@fixora/domain-marketplace-fulfillment/application';
 import * as supply from '@fixora/domain-marketplace-supply/application';
 import * as serviceExecution from '@fixora/domain-service-execution/application';
@@ -23,6 +24,7 @@ import { activeRetentionBindings } from './retention.js';
 /** The owner packages whose exports the registry names, by the registry's `owner`. */
 const OWNER_EXPORTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   '@fixora/domain-customer-identity': identity,
+  '@fixora/domain-engagement': engagement,
   '@fixora/domain-marketplace-fulfillment': fulfillment,
   '@fixora/domain-marketplace-supply': supply,
   '@fixora/domain-service-execution': serviceExecution,
@@ -46,6 +48,7 @@ describe('fixora-worker retention bindings (FIX-DATA-007 AC-01, D2, D4)', () => 
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
       'service-aggregate-operation', // FIX-SVC-004 D-12
+      'engagement-aggregate-operation', // FIX-ENG-004 D-13
     ]);
     expect(Object.keys(RETENTION_BINDINGS).sort()).toEqual(active.map((entry) => entry.id).sort());
     for (const entry of active) {

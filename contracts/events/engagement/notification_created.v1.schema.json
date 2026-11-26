@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:engagement:notification_created:v1",
+  "title": "fixora.engagement.notification_created payload, version 1",
+  "description": "A transactional notification was created for one recipient from the catalogue of OD-W7-18 option A (CreateNotification), naming the template version it renders. The recipient is the notification row's, never the event's. Registered by FIX-ENG-004 (plan section 3). Identifiers, closed codes and instants only: never a recipient id, a subject or body, template wording, a provider reference, an address or free text (Engagement specification sections 9 and 18; Canonical Event Catalog section 20).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "notification_id",
+    "notification_type",
+    "channel",
+    "related_record_type",
+    "related_record_id",
+    "source_event_id",
+    "template_version_id",
+    "created_at"
+  ],
+  "properties": {
+    "notification_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "notification_type": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$",
+      "maxLength": 64
+    },
+    "channel": {
+      "type": "string",
+      "enum": ["IN_APP", "EMAIL"]
+    },
+    "related_record_type": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$",
+      "maxLength": 64
+    },
+    "related_record_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "source_event_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "template_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

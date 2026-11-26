@@ -945,6 +945,7 @@ export async function startIdentityApi(
   const engagementApplication = composeEngagementApplication({
     database: faults,
     logger,
+    outbox, // FIX-ENG-004 D-3, as the bootstrap
     contactFacts: {
       contactFacts(request) {
         contactReads += 1;

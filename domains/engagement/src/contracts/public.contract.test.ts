@@ -41,8 +41,27 @@ describe('FIX-ENG-001 public contract surface (AC-3, AC-4)', () => {
     expect(source).not.toMatch(/application\/|Permission|Port\b|Command/);
   });
 
-  test('the events entry exports nothing: events arrive with FIX-ENG-004', async () => {
+  test('FIX-ENG-004: the events entry exports the six registered identities and the consumed types only', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(Object.keys(events).sort()).toEqual([
+      'CONSUMED_EVENT_TYPES',
+      'ENGAGEMENT_EVENTS',
+      'ENGAGEMENT_EVENT_AGGREGATES',
+      'ENGAGEMENT_PRODUCER',
+      'NOTIFICATION_CREATED',
+      'NOTIFICATION_DELIVERED',
+      'NOTIFICATION_FAILED',
+      'NOTIFICATION_SENT',
+      'REVIEW_REQUESTED',
+      'SUPPRESSION_CREATED',
+    ]);
+    expect(events.ENGAGEMENT_EVENTS.map((e) => e.eventType)).toEqual([
+      'fixora.engagement.notification_created',
+      'fixora.engagement.notification_sent',
+      'fixora.engagement.notification_delivered',
+      'fixora.engagement.notification_failed',
+      'fixora.engagement.review_requested',
+      'fixora.engagement.suppression_created',
+    ]);
   });
 });

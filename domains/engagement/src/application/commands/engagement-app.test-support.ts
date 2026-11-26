@@ -1,0 +1,199 @@
+import { randomUUID } from 'node:crypto';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { EventEnvelope } from '@fixora/event-types';
+import type { Database, Transaction } from '@fixora/platform-database';
+import {
+  SYSTEM_ACTORS,
+  findRepositoryRoot,
+  loadEventContracts,
+  systemActorId,
+} from '@fixora/platform-events';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { type Outbox, createOutbox } from '@fixora/platform-outbox';
+
+import {
+  type ContactFactsAnswer,
+  type EngagementApplication,
+  type EngagementWorker,
+  type NoticeRecipientsPort,
+  composeEngagementApplication,
+  createEngagementWorker,
+  validateDeliverySettings,
+} from '../../contracts/application.js';
+import { NOTIFICATION_CATALOGUE } from '../../domain/value-objects/catalogue.js';
+
+/**
+ * Shared support of the FIX-ENG-004 integration suites (test-only): the application and the worker
+ * composed as `fixora-worker` composes them, with the REAL outbox over the repository's event
+ * contracts and the real system-actor registry, and scripted Customer & Identity and recipient
+ * ports (the real adapters are proven by the worker suite).
+ */
+const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
+if (root === undefined) throw new Error('no repository root');
+export const contracts = loadEventContracts({ repositoryRoot: root });
+
+export const newId = (): string => randomUUID();
+export const actorOf = (key: string) =>
+  Object.freeze({ type: 'system' as const, id: systemActorId(key, SYSTEM_ACTORS) });
+export const STAFF = Object.freeze({ type: 'user' as const, userId: newId() });
+
+export const SETTINGS = validateDeliverySettings(
+  { intervalMs: 60_000, runBoundMs: 45_000, pageSize: 100 },
+  {
+    maxAttempts: 3,
+    settingsVersion: 1,
+    backoffBaseMs: 60_000,
+    backoffMaxMs: 900_000,
+    staleSentAfterMs: 900_000,
+  },
+);
+
+/** Runs as a request or a job does: with a correlation context (the audit writer needs it). */
+export const inContext = <T>(fn: () => Promise<T>): Promise<T> =>
+  runWithContext({ correlation_id: newId(), request_id: `job-${newId()}` }, fn);
+
+export interface World {
+  readonly app: EngagementApplication;
+  readonly worker: EngagementWorker;
+  /** The scripted Customer & Identity answer per user; absent: the in-app basis, enabled. */
+  readonly answers: Map<string, ContactFactsAnswer | Error>;
+  /** The scripted owners: case -> user, request -> user, work order -> request. */
+  readonly owners: Map<string, string | Error>;
+  /** The worker's clock, which a test moves. */
+  now: Date;
+  readonly outbox: Outbox;
+}
+
+export function newWorld(
+  database: () => Database,
+  options: { readonly outbox?: Outbox; readonly pageSize?: number } = {},
+): World {
+  const answers = new Map<string, ContactFactsAnswer | Error>();
+  const owners = new Map<string, string | Error>();
+  const outbox = options.outbox ?? createOutbox({ contracts });
+  const lookup = (id: string): Promise<string | null> => {
+    const owner = owners.get(id);
+    if (owner instanceof Error) return Promise.reject(owner);
+    return Promise.resolve(owner ?? null);
+  };
+  const recipients: NoticeRecipientsPort = {
+    diagnosticCaseOwner: lookup,
+    serviceRequestRequester: lookup,
+    workOrderServiceRequest: lookup,
+  };
+  // a minute ahead of the database clock, so every instant the commands stamp is after created_at
+  const world = { answers, owners, now: new Date(Date.now() + 60_000), outbox } as World;
+  const deps = {
+    logger: createLogger({
+      identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
+      sink: createMemorySink(),
+    }),
+    outbox,
+    clock: () => world.now,
+    contactFacts: {
+      contactFacts(request: { readonly userId: string }) {
+        const answer = answers.get(request.userId);
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve(answer ?? { consent: 'NOT_REQUIRED', preference: 'ENABLED' });
+      },
+    },
+    recipients,
+  };
+  Object.assign(world, {
+    app: composeEngagementApplication({ ...deps, database: database() }),
+    worker: createEngagementWorker({
+      ...deps,
+      database: database(),
+      jobs:
+        options.pageSize === undefined
+          ? SETTINGS.jobs
+          : { ...SETTINGS.jobs, pageSize: options.pageSize },
+      retry: SETTINGS.retry,
+    }),
+  });
+  return world;
+}
+
+/** The catalogue templates on in-app, created once per database (each with one version). */
+export async function ensureCatalogueTemplates(
+  app: EngagementApplication,
+  inTx: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
+): Promise<void> {
+  for (const entry of NOTIFICATION_CATALOGUE) {
+    try {
+      await inContext(() =>
+        inTx((tx) =>
+          app.commands.createTemplateVersion(tx, {
+            actor: STAFF,
+            operationId: newId(),
+            templateKey: entry.templateKey,
+            channel: 'IN_APP',
+            subject: 'You have an update in Fixora',
+            body: 'You have an update in Fixora.',
+          }),
+        ),
+      );
+    } catch {
+      // already created by an earlier suite run on this database: one version is enough
+    }
+  }
+}
+
+export function envelope(
+  eventType: string,
+  payload: Record<string, unknown>,
+  fields: Partial<EventEnvelope> = {},
+): EventEnvelope {
+  return {
+    event_id: newId(),
+    event_type: eventType,
+    event_version: 1,
+    aggregate_type: 'Fixture',
+    aggregate_id: newId(),
+    occurred_at: '2026-11-25T12:00:00.000Z',
+    recorded_at: '2026-11-25T12:00:00.100Z',
+    actor_type: 'user',
+    actor_id: newId(),
+    market_id: null,
+    correlation_id: newId(),
+    causation_id: null,
+    payload,
+    metadata: { producer: 'fixture', schema: `${eventType}.v1` },
+    ...fields,
+  };
+}
+
+/** One delivery through the platform marker, in one transaction, as the runner does. */
+export function deliver(
+  database: () => Database,
+  consumer: EventConsumer,
+  event: EventEnvelope,
+): ReturnType<typeof consumeOnce> {
+  return inContext(() =>
+    database().transaction((tx) =>
+      consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+        consumer.handle(handlerTx, event),
+      ),
+    ),
+  );
+}
+
+export const consumerNamed = (list: readonly EventConsumer[], name: string): EventConsumer => {
+  const found = list.find((c) => c.name === name);
+  if (found === undefined) throw new Error(`no consumer ${name}`);
+  return found;
+};
+
+/** A job run as the scheduler would start it. */
+export const runJob = (job: { run: EngagementWorker['sendNotificationJob']['run'] }) =>
+  inContext(() =>
+    job.run({
+      signal: new AbortController().signal,
+      correlationId: newId(),
+      runBoundMs: 45_000,
+      boundReached: () => false,
+    }),
+  );

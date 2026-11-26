@@ -1527,7 +1527,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/notification_created.v1.schema.json",
+      "examples": "engagement/notification_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "NOTIFICATION_SENT",
@@ -1535,7 +1539,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/notification_sent.v1.schema.json",
+      "examples": "engagement/notification_sent.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "NOTIFICATION_DELIVERED",
@@ -1543,7 +1551,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/notification_delivered.v1.schema.json",
+      "examples": "engagement/notification_delivered.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "NOTIFICATION_FAILED",
@@ -1551,7 +1563,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/notification_failed.v1.schema.json",
+      "examples": "engagement/notification_failed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MESSAGE_SENT",
@@ -1575,7 +1591,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/review_requested.v1.schema.json",
+      "examples": "engagement/review_requested.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "REVIEW_SUBMITTED",
@@ -1607,7 +1627,11 @@
       "owner": "engagement",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "engagement/suppression_created.v1.schema.json",
+      "examples": "engagement/suppression_created.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CAMPAIGN_CREATED",

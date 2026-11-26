@@ -659,6 +659,9 @@ importers:
       '@fixora/domain-diagnosis-ai':
         specifier: workspace:*
         version: link:../../domains/diagnosis-ai
+      '@fixora/domain-engagement':
+        specifier: workspace:*
+        version: link:../../domains/engagement
       '@fixora/domain-home-intelligence':
         specifier: workspace:*
         version: link:../../domains/home-intelligence
@@ -945,6 +948,9 @@ importers:
 
   domains/engagement:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
       '@fixora/platform-audit':
         specifier: workspace:*
         version: link:../../platform/audit
@@ -960,9 +966,24 @@ importers:
       '@fixora/platform-events':
         specifier: workspace:*
         version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
+      '@fixora/platform-outbox':
+        specifier: workspace:*
+        version: link:../../platform/outbox
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
+      '@fixora/platform-storage':
+        specifier: workspace:*
+        version: link:../../platform/storage
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -973,9 +994,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-retention':
-        specifier: workspace:*
-        version: link:../../platform/retention
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

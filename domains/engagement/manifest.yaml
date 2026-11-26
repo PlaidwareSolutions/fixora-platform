@@ -83,6 +83,15 @@ consumes:
   - PAYMENT_CAPTURED
   - PAYOUT_FAILED
   - CAMPAIGN_SEND_REQUESTED
+  # Amendment 2026-11-25 (FIX-ENG-004 plan section 4): the export notice (FIX-ID-006 C11), the
+  # projection, the export section (OD-ENG-001-02 option A) and the ADR-0017 erasure participant
+  - PRIVACY_EXPORT_READY
+  - COMMUNICATION_PREFERENCE_CHANGED
+  - PRIVACY_EXPORT_REQUESTED
+  - USER_DELETION_DUE
+  - ACCOUNT_ERASURE_REQUESTED
+  - TRUST_RISK_DELETION_CLEARED
+  - TRUST_RISK_DELETION_VETOED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
@@ -90,13 +99,27 @@ sync_dependencies:
   - Notification provider adapters.
   - Trust & Risk for complaint/abuse moderation where needed.
 # ADR-0011 S2 and Verification ("Declared ports"): the synchronous cross-domain call this domain makes
-# (FIX-ENG-002 plan D-5), through a port under src/application/ports/ that the composition root
-# implements over the provider's public facade on the decision pool. Customer & Identity declares no
-# port on Engagement.
+# (FIX-ENG-002 plan D-5; FIX-ENG-004 plan D-7), through a port under src/application/ports/ that the
+# composition root implements over the provider's public facade or lookups on the decision pool. No
+# provider declares a port on Engagement.
 ports:
   - port: ContactFacts
     provider: customer-identity
     operation: GetContactFacts
+    kind: query
+  # FIX-ENG-004 plan D-7: the one person a notice is for, read from the record's owner on the
+  # decision pool (Diagnosis, Fulfillment and Service Execution declare no port on Engagement)
+  - port: DiagnosticCaseOwner
+    provider: diagnosis-ai
+    operation: GetDiagnosticCase
+    kind: query
+  - port: ServiceRequestParties
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
+    kind: query
+  - port: WorkOrderRequest
+    provider: service-execution
+    operation: GetWorkOrder
     kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.

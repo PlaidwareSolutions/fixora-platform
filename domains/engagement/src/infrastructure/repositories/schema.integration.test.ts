@@ -24,6 +24,8 @@ const ENTITY_TABLES = Object.freeze({
   PreferenceProjection: 'preference_projections',
   Suppression: 'suppressions',
   Review: 'reviews',
+  // FIX-ENG-004 D-12: the erasure tombstones (the engagement-events-and-erasure migration)
+  ErasureIntent: 'erasure_intents',
 } as const);
 
 describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
@@ -84,7 +86,13 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
          WHERE table_schema = 'engagement' AND column_name = 'version'`,
       )
     ).map((r) => r.table_name);
-    expect(withVersion.sort()).toEqual(['message_templates', 'notifications', 'reviews']);
+    // FIX-ENG-004 D-12: the erasure tombstone is a versioned root too
+    expect(withVersion.sort()).toEqual([
+      'erasure_intents',
+      'message_templates',
+      'notifications',
+      'reviews',
+    ]);
   });
 
   test('no row is seeded: no template, no catalogue, no preference', async () => {
@@ -190,7 +198,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'engagement'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(8);
+    expect(comments).toHaveLength(9);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -204,6 +212,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       'preference_projections',
       'suppressions',
       'reviews',
+      'erasure_intents',
     ]) {
       expect(level(name), name).toBe('CONFIDENTIAL');
     }
@@ -220,6 +229,12 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'notifications.recipient_user_id',
         // FIX-ENG-002 D-9 (the engagement-notification-read migration)
         'notifications.read_at',
+        // FIX-ENG-004 D-8, D-12 (the engagement-events-and-erasure migration)
+        'notifications.withheld_at',
+        'notifications.withheld_reason',
+        'notifications.stale_flagged_at',
+        'erasure_intents.user_id',
+        'erasure_intents.account_intent_id',
         'delivery_attempts.provider_reference',
         'preference_projections.user_id',
         'suppressions.user_id',
@@ -259,6 +274,26 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
         'state_changed_at',
         // FIX-ENG-002 D-9: the inbox read mark (the engagement-notification-read migration)
         'read_at',
+        // FIX-ENG-004 D-8: the withheld mark
+        'withheld_at',
+        'withheld_reason',
+        // FIX-ENG-004 review m-1: the stale mark
+        'stale_flagged_at',
+        'version',
+        'created_at',
+        'updated_at',
+      ],
+      // FIX-ENG-004 D-12: the erasure tombstone
+      erasure_intents: [
+        'id',
+        'user_id',
+        'account_intent_id',
+        'generation',
+        'phase',
+        'requested_at',
+        'erasable_from',
+        'decided_at',
+        'deleted_at',
         'version',
         'created_at',
         'updated_at',
@@ -345,6 +380,7 @@ describe('FIX-ENG-001 AC-1, AC-2, AC-4: the engagement schema', () => {
       preference_projections: 'preference_projections_no_delete',
       suppressions: 'suppressions_append_only',
       reviews: 'reviews_no_delete',
+      erasure_intents: 'erasure_intents_no_delete',
     };
     for (const [table, guard] of Object.entries(guards)) {
       // CASCADE reaches the referencing tables, but the named table's trigger fires first

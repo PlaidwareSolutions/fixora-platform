@@ -74,4 +74,17 @@ describe('D-18: the fact builder reads Customer & Identity through its port only
       /CUSTOMER_IDENTITY/,
     );
   });
+
+  test('FIX-ENG-004: the projection is written by its consumer alone and read by no application source', () => {
+    for (const { name, code } of sources) {
+      expect(code, name).not.toMatch(/listPreferences/);
+      // the writer's one type declaration (runtime.ts) and its one call (consumers.ts)
+      if (name !== 'commands/consumers.ts' && name !== 'commands/runtime.ts') {
+        expect(code, name).not.toMatch(/projectPreference\(/);
+      }
+    }
+    expect(sources.find((s) => s.name === 'commands/consumers.ts')?.code).toMatch(
+      /projection\.projectPreference\(/,
+    );
+  });
 });

@@ -45,6 +45,7 @@ describe('fixora-worker with http-idempotency-key deferred (FIX-DATA-007 Ops Fal
     expect(Object.keys(DEFAULT_WORKER_RETENTION.bindings).sort()).toEqual([
       'consumer-dedupe-marker',
       'delivered-outbox-event',
+      'engagement-aggregate-operation', // FIX-ENG-004 D-13
       'fulfillment-aggregate-operation',
       'identity-privacy-export',
       'resolved-job-failure',

@@ -1,9 +1,67 @@
 /**
  * @fixora/domain-engagement - domain event contract (`contracts/events.ts`).
  *
- * The "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered (pending) in the canonical event registry; their
- * schemas and TypeScript types arrive with FIX-ENG-004. FIX-ENG-001 publishes nothing, so nothing
- * is exported.
+ * The "./events" entry point of the exports map. Since FIX-ENG-004 (plan section 3) the domain
+ * publishes six registered events, version 1, written through the transactional outbox in the
+ * transaction of their state change; their payloads are typed in `@fixora/event-types`
+ * (`engagement.ts`) and their contracts are `contracts/events/engagement/*.v1.schema.json`. The
+ * other five events of specification section 9 stay `pending`: `REVIEW_SUBMITTED` (no submission can
+ * exist, OD-ENG-001-01), `MESSAGE_SENT`, `MESSAGE_DELIVERED` (OD-W7-11) and `REFERRAL_CREATED`,
+ * `REFERRAL_QUALIFIED` (Wave 9, OD-W7-06). The event types of the events Engagement consumes are
+ * declared here too, as the consumers name them.
  */
-export {};
+
+export interface EngagementEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: 1;
+}
+
+const identity = (constant: string): EngagementEventIdentity =>
+  Object.freeze({
+    constant,
+    eventType: `fixora.engagement.${constant.toLowerCase()}`,
+    version: 1 as const,
+  });
+
+export const ENGAGEMENT_PRODUCER = 'engagement';
+
+export const NOTIFICATION_CREATED = identity('NOTIFICATION_CREATED');
+export const NOTIFICATION_SENT = identity('NOTIFICATION_SENT');
+export const NOTIFICATION_DELIVERED = identity('NOTIFICATION_DELIVERED');
+export const NOTIFICATION_FAILED = identity('NOTIFICATION_FAILED');
+export const SUPPRESSION_CREATED = identity('SUPPRESSION_CREATED');
+export const REVIEW_REQUESTED = identity('REVIEW_REQUESTED');
+
+/** The six registered events, in the specification's order. */
+export const ENGAGEMENT_EVENTS: readonly EngagementEventIdentity[] = Object.freeze([
+  NOTIFICATION_CREATED,
+  NOTIFICATION_SENT,
+  NOTIFICATION_DELIVERED,
+  NOTIFICATION_FAILED,
+  REVIEW_REQUESTED,
+  SUPPRESSION_CREATED,
+]);
+
+/** The aggregate types the events name. */
+export const ENGAGEMENT_EVENT_AGGREGATES = Object.freeze({
+  notification: 'Notification',
+  suppression: 'Suppression',
+  review: 'Review',
+} as const);
+
+/** The events the consumers read (registered by their producers). */
+export const CONSUMED_EVENT_TYPES = Object.freeze({
+  DIAGNOSTIC_RESULT_READY: 'fixora.diagnosis_ai.diagnostic_result_ready',
+  TECHNICIAN_ASSIGNED: 'fixora.marketplace_fulfillment.technician_assigned',
+  APPOINTMENT_SCHEDULED: 'fixora.marketplace_fulfillment.appointment_scheduled',
+  SCOPE_CHANGE_REQUESTED: 'fixora.service_execution.scope_change_requested',
+  WORK_COMPLETED: 'fixora.service_execution.work_completed',
+  PRIVACY_EXPORT_READY: 'fixora.customer_identity.privacy_export_ready',
+  PRIVACY_EXPORT_REQUESTED: 'fixora.customer_identity.privacy_export_requested',
+  COMMUNICATION_PREFERENCE_CHANGED: 'fixora.customer_identity.communication_preference_changed',
+  USER_DELETION_DUE: 'fixora.customer_identity.user_deletion_due',
+  ACCOUNT_ERASURE_REQUESTED: 'fixora.customer_identity.account_erasure_requested',
+  TRUST_RISK_DELETION_CLEARED: 'fixora.trust_risk.trust_risk_deletion_cleared',
+  TRUST_RISK_DELETION_VETOED: 'fixora.trust_risk.trust_risk_deletion_vetoed',
+} as const);

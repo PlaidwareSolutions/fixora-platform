@@ -1,7 +1,9 @@
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import {
   type ContactFactsPort,
+  IDENTITY_CHANNEL_KEYS,
   composeEngagementApplication,
+  createContactFactsAdapter,
 } from '@fixora/domain-engagement/application';
 
 /**
@@ -13,21 +15,16 @@ import {
  * call of its own (depth 1, P2). Only the public facade (`.`) of Customer & Identity is imported,
  * never its `./application` entry (`composition/engagement.test.ts`). Nothing is cached.
  *
- * Engagement's channels are its own vocabulary (`IN_APP`, `EMAIL`); Customer & Identity stores a
- * preference under a free channel key (`0006`): the mapping is fixed here and nowhere else.
+ * Since FIX-ENG-004 (D-16) the channel mapping lives in Engagement's application entry
+ * (`createContactFactsAdapter`), so `fixora-api` and `fixora-worker` use one mapping; this module
+ * keeps its name and types it to the Customer & Identity facade.
  */
-export const IDENTITY_CHANNEL_KEYS = Object.freeze({ IN_APP: 'in_app', EMAIL: 'email' } as const);
+export { IDENTITY_CHANNEL_KEYS };
 
 export type ContactFactsReader = Pick<CustomerIdentityFacade, 'getContactFacts'>;
 
 export function createEngagementContactFactsAdapter(facade: ContactFactsReader): ContactFactsPort {
-  return Object.freeze({
-    async contactFacts(request: Parameters<ContactFactsPort['contactFacts']>[0]) {
-      const channel = IDENTITY_CHANNEL_KEYS[request.channel];
-      const view = await facade.getContactFacts(request.userId, { channel, topic: request.topic });
-      return Object.freeze({ consent: view.consent, preference: view.preference });
-    },
-  });
+  return createContactFactsAdapter(facade);
 }
 
 export { composeEngagementApplication };

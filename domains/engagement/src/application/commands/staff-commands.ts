@@ -15,6 +15,8 @@ import {
   type CommandResult,
   type EngagementRuntime,
   auditChange,
+  creationRecord,
+  handOver,
   claimOperation,
   observed,
   readId,
@@ -161,6 +163,14 @@ export function createSuppressionCommand(
       reasonCode: input.reasonCode as string,
       effectiveAt: runtime.clock(),
     });
+    // FIX-ENG-004 D-2: SUPPRESSION_CREATED in this transaction
+    await handOver(
+      runtime,
+      tx,
+      name,
+      [creationRecord('Suppression', 'createSuppression', id)],
+      actor,
+    );
     await auditChange(runtime, tx, {
       actor,
       action: 'engagement.suppression.created',

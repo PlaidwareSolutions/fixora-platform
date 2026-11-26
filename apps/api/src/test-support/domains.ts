@@ -17,7 +17,10 @@ import {
   PENDING_TRANSITION_SINK,
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
-import { composeEngagementApplication } from '@fixora/domain-engagement/application';
+import {
+  PENDING_TRANSITION_SINK as ENGAGEMENT_PENDING_SINK,
+  composeEngagementApplication,
+} from '@fixora/domain-engagement/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -124,7 +127,12 @@ export function stubEngagementRoutes(): ApiDomains['engagement'] {
     sink: createMemorySink(),
   });
   return Object.freeze({
-    application: composeEngagementApplication({ logger, database: NO_DATABASE }),
+    // the route-table stub runs no command: the pending sink stands in for the outbox (FIX-ENG-004 D-3)
+    application: composeEngagementApplication({
+      logger,
+      database: NO_DATABASE,
+      transitions: ENGAGEMENT_PENDING_SINK,
+    }),
   });
 }
 
