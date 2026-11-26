@@ -61,6 +61,7 @@ const CANONICAL_PACKAGES = [
   'platform/idempotency',
   'platform/observability',
   'platform/outbox',
+  'platform/payments',
   'platform/policy',
   'platform/queues',
   'platform/realtime',

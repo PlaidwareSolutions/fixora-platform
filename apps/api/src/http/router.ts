@@ -224,7 +224,8 @@ export interface ApiRequest {
    */
   readonly transaction?: Transaction;
   /**
-   * On an idempotent route only: registers work to run once `transaction` has committed and the
+   * On an idempotent route and, since FIX-COM-006 (review B1), on a webhook route: registers work to
+   * run once `transaction` has committed and the
    * handler's result was applied (FIX-HOME-006 R2): a metric read from committed rows, for example.
    * A hook never runs on a rollback or a replay, runs after the response is written, and a failure
    * is logged and changes nothing. It is not covered by the idempotency record: nothing that must

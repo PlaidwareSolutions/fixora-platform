@@ -1,0 +1,97 @@
+/**
+ * @fixora/platform-payments (FIX-COM-006 Part 1).
+ *
+ * The payments capability: the `PaymentGateway` and `MarketplacePayoutProvider` ports (Initial
+ * Deployment Specification section 41), strict validation of every provider answer, the provider-call
+ * record of ADR-0019 (Accepted 2026-11-25; OD-W6-24), written only in transactions of this package's own, provider facts only this
+ * package creates, and the normalisation of verified payment webhooks. Server-only and vendor-neutral:
+ * no provider is selected (OD-W6-17), no SDK is imported, no configuration is read and no network call
+ * is made here. The scripted fake and the test fact builder live on
+ * `@fixora/platform-payments/testing`.
+ */
+export {
+  MONEY_OPERATION_SUBJECT,
+  MUTATING_OPERATIONS,
+  PAYEE_STATUSES,
+  PAYMENT_FACT_SUBJECTS,
+  PAYMENT_GATEWAY_METHODS,
+  PAYOUT_PROVIDER_METHODS,
+  isMoneyOperation,
+  isMutatingOperation,
+} from './ports.js';
+export type {
+  AdjustAuthorizationInput,
+  AuthorizeInput,
+  CaptureInput,
+  CreateCustomerReferenceInput,
+  CreatePaymentEntryInput,
+  CreatePayoutInput,
+  CustomerReferenceAnswer,
+  MarketplacePayoutProvider,
+  MoneyCallAnswer,
+  MoneyCallStatus,
+  MoneyOperation,
+  MutatingAnswers,
+  MutatingInputs,
+  MutatingOperation,
+  OnboardPayeeInput,
+  PayeeOnboardingAnswer,
+  PayeeStatus,
+  PayeeStatusAnswer,
+  PaymentEntry,
+  PaymentFactSubject,
+  PaymentGateway,
+  PaymentGatewayMethod,
+  PaymentProviders,
+  PaymentStatusQuery,
+  PayoutProviderMethod,
+  ProviderReference,
+  RefundInput,
+  StatusAnswer,
+  StatusQuery,
+} from './ports.js';
+export { PROVIDER_REFERENCE_PATTERN, isProviderReference } from './answers.js';
+export { FIXORA_INITIATED_SUBJECT_OPERATION, isFixoraInitiatedSubject } from './ports.js';
+export type { FixoraInitiatedSubject } from './ports.js';
+export { FACT_OUTCOMES, isPaymentProviderFact } from './facts.js';
+export type {
+  PaymentFactAsk,
+  PaymentFactOrigin,
+  PaymentFactOriginKind,
+  PaymentFactOutcome,
+  PaymentProviderFact,
+} from './facts.js';
+/*
+ * Review C2: composed ports are registered once, by a deployable's composition root; every function
+ * that calls a provider takes only registered ports.
+ */
+export { isRegisteredPaymentProviders, registerPaymentProviders } from './providers.js';
+export type { RegisteredPaymentProviders } from './providers.js';
+/*
+ * Review C5: the one way to call the provider is the orchestrator, whose claim, dispatch and completion
+ * commit in transactions of their own (ADR-0019 PC-3, PC-4); the step functions are not exported.
+ */
+export {
+  COMPLETION_ATTEMPTS,
+  PAYMENT_CALL_LEASE_SECONDS,
+  callPaymentProvider,
+  paymentCallFingerprint,
+  readPaymentCall,
+  resolvePaymentCall,
+} from './calls.js';
+export type {
+  CallOutcome,
+  PaymentCallRequest,
+  PaymentCallResult,
+  PaymentCallState,
+  ResolveOutcome,
+} from './calls.js';
+export { observeProviderFact, readPayeeStatus, rejoinPaymentFact } from './reads.js';
+export {
+  PAYMENT_WEBHOOK_OUTCOMES,
+  readPaymentWebhook,
+  settleCallFromWebhook,
+  settleFromRecordedEvent,
+} from './webhook-facts.js';
+export type { PaymentWebhookFact, WebhookSettlementOutcome } from './webhook-facts.js';
+export { PAYMENT_CALLS_TABLE, PAYMENT_CALL_AMOUNTS_TABLE } from './sql.js';

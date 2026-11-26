@@ -1,0 +1,61 @@
+/**
+ * The statements of the provider-call record (ADR-0019; migration `*_payment-provider-calls.sql` of
+ * `@fixora/platform-database`). Internal: the record is written only through `calls.ts` and
+ * `webhook-facts.ts`, each in a transaction of this package's own (ADR-0019 PC-4; ADR-0011 T1
+ * unchanged). Every time this package writes is the database's clock (`clock_timestamp()`, so a lease
+ * is measured from the statement, not from the start of its transaction); the provider's own time is
+ * a parameter and is never compared with it.
+ */
+export const PAYMENT_CALLS_TABLE = 'platform.payment_provider_calls';
+export const PAYMENT_CALL_AMOUNTS_TABLE = 'platform.payment_provider_call_amounts';
+
+const COLUMNS =
+  "operation_id::text AS operation_id, operation, provider, request_fingerprint, state, attempt, failure_code, provider_reference, provider_occurred_at, settled_by, settled_event_source, settled_event_id, (state = 'IN_FLIGHT' AND lease_expires_at < clock_timestamp()) AS lease_lapsed";
+
+/** The row of an operation id, locked for the rest of the claiming transaction. */
+export const LOCK_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1 FOR UPDATE`;
+
+/** The row of an operation id, read without a lock (also the join by an echoed operation id). */
+export const READ_CALL_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE operation_id = $1`;
+
+/**
+ * The join of a fact to the call that created its object (review A1): by the provider reference the
+ * row holds, for one provider and the operations that create the subject's object. A plain read
+ * (second review B1): it runs on the webhook receipt's own connection and locks nothing; a settlement
+ * happens later, in a transaction of its own, by compare-and-set.
+ */
+export const JOIN_BY_REFERENCE_SQL = `SELECT ${COLUMNS} FROM platform.payment_provider_calls WHERE provider = $1 AND provider_reference = $2 AND operation = ANY($3::text[]) ORDER BY created_at LIMIT 2`;
+
+/** The amounts of an operation id, as text (ADR-0018 M-8: a bigint is read as text and parsed once). */
+export const READ_AMOUNTS_SQL =
+  'SELECT role, currency, amount_minor::text AS amount_minor FROM platform.payment_provider_call_amounts WHERE operation_id = $1';
+
+/** A new claim: attempt 1, in flight, leased for `$5` seconds; nothing when the id exists already. */
+export const INSERT_CLAIM_SQL =
+  "INSERT INTO platform.payment_provider_calls (operation_id, operation, provider, request_fingerprint, state, attempt, lease_expires_at) VALUES ($1::uuid, $2, $3, $4, 'IN_FLIGHT', 1, clock_timestamp() + make_interval(secs => $5::int)) ON CONFLICT (operation_id) DO NOTHING";
+
+/** A retry after `PROVIDER_UNAVAILABLE` (PC-3): the next attempt under the same operation id. */
+export const RECLAIM_SQL =
+  "UPDATE platform.payment_provider_calls SET state = 'IN_FLIGHT', attempt = attempt + 1, failure_code = NULL, lease_expires_at = clock_timestamp() + make_interval(secs => $3::int), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'NOT_APPLIED' AND failure_code = 'PROVIDER_UNAVAILABLE' AND attempt = $2 RETURNING attempt";
+
+/** An amount; nothing when the role is recorded already (the caller then compares, review minor). */
+export const INSERT_AMOUNT_SQL =
+  'INSERT INTO platform.payment_provider_call_amounts (operation_id, role, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, role) DO NOTHING';
+
+/**
+ * The completion (PC-4): compare-and-set on the state and the attempt, so a stale or repeated
+ * completion changes nothing. `$3` state, `$4` failure code, `$5` provider reference, `$6` the
+ * provider's own time.
+ */
+export const COMPLETE_CALL_SQL =
+  "UPDATE platform.payment_provider_calls SET state = $3, failure_code = $4, provider_reference = $5, provider_occurred_at = $6, settled_by = CASE WHEN $3 IN ('SUCCEEDED', 'DECLINED', 'PENDING') THEN 'ANSWER' ELSE NULL END, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND state = 'IN_FLIGHT' AND attempt = $2";
+
+/**
+ * The settlement of an unknown outcome (PC-5, PC-7): a row `UNKNOWN`, or `IN_FLIGHT` past its lease;
+ * with `$8` true (a webhook naming the row's operation id, final check), also an `IN_FLIGHT` row
+ * within its lease. `$2` state, `$3` provider reference (a decline without one never erases a recorded
+ * one; third review minor 7), `$4` the provider's own time, `$5` how (`READ`, `EVENT` or
+ * `EARLY_EVENT`), `$6` and `$7` the webhook's source and event id when an event.
+ */
+export const SETTLE_OPEN_CALL_SQL =
+  "UPDATE platform.payment_provider_calls SET state = $2, failure_code = NULL, provider_reference = COALESCE($3, provider_reference), provider_occurred_at = $4, settled_by = $5, settled_event_source = $6, settled_event_id = $7, answered_at = clock_timestamp(), updated_at = clock_timestamp() WHERE operation_id = $1::uuid AND (state = 'UNKNOWN' OR (state = 'IN_FLIGHT' AND (lease_expires_at < clock_timestamp() OR $8::boolean)))";

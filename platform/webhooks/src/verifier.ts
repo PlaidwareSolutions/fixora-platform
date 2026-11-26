@@ -131,3 +131,47 @@ export function readVerifiedWebhook(value: unknown): VerifiedWebhook {
     payload: value.payload as JsonValue,
   });
 }
+
+/**
+ * Verified deliveries (FIX-COM-006 review C2): the event `verifyDelivery` returned is registered here,
+ * so a consumer such as `@fixora/platform-payments` can accept only what a verifier really produced,
+ * never a hand-built object of the same shape. `readVerifiedWebhook` alone does not register: it only
+ * checks a shape.
+ */
+const VERIFIED = new WeakSet<object>();
+
+/**
+ * Runs the provider adapter's verifier on a delivery and checks what it returned
+ * (`readVerifiedWebhook`); the frozen event is registered as verified. The API pipeline is its one
+ * production caller (a source scan of `@fixora/platform-payments` holds it).
+ */
+export async function verifyDelivery(
+  verifier: WebhookVerifier,
+  delivery: WebhookDelivery,
+  context: ProviderCallContext,
+): Promise<VerifiedWebhook> {
+  if (!isWebhookVerifier(verifier)) {
+    throw new TypeError('verifyDelivery: verifier must be a WebhookVerifier');
+  }
+  const event = readVerifiedWebhook(await verifier.verify(delivery, context));
+  // review m6: what a consumer reads from a verified event can no longer change
+  deepFreeze(event.payload);
+  VERIFIED.add(event);
+  return event;
+}
+
+/**
+ * Freezes a value to its leaves (third review minor 3): an object that is already frozen is still
+ * walked, because its children may not be; a visited set stops at shared or cyclic references.
+ */
+function deepFreeze(value: unknown, visited = new WeakSet<object>()): void {
+  if (typeof value !== 'object' || value === null || visited.has(value)) return;
+  visited.add(value);
+  Object.freeze(value);
+  for (const item of Object.values(value)) deepFreeze(item, visited);
+}
+
+/** True only for an event `verifyDelivery` returned, unchanged. */
+export function isVerifiedWebhook(value: unknown): value is VerifiedWebhook {
+  return typeof value === 'object' && value !== null && VERIFIED.has(value);
+}

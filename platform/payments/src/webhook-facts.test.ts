@@ -1,0 +1,129 @@
+import { money } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
+import { describe, expect, test } from 'vitest';
+
+import { isPaymentProviderFact } from './facts.js';
+import { paymentWebhookData, verifiedPaymentWebhook } from './testing.js';
+import { readPaymentWebhook } from './webhook-facts.js';
+
+/**
+ * FIX-COM-006 plan D-6 and D-9 without a database: a verified payment webhook becomes a minted fact,
+ * or is refused. The join to the provider-call record (review A1) is proven against PostgreSQL in
+ * `calls.integration.test.ts`; here a stub transaction finds no record, so a fact about an object
+ * Fixora asked for is `HELD` and a dispute has no ask.
+ */
+const AT = new Date('2026-11-25T10:00:00.000Z');
+/** The receipt's transaction, as the route hands it: a stub that finds no call record. */
+const empty = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Transaction;
+
+async function code(run: () => Promise<unknown>): Promise<string | undefined> {
+  try {
+    await run();
+  } catch (error) {
+    return isAppError(error) ? error.code : error instanceof TypeError ? 'TypeError' : 'other';
+  }
+  return undefined;
+}
+
+describe('readPaymentWebhook', () => {
+  test('a verified dispute becomes a minted fact with no ask, the provider time and its origin', async () => {
+    const data = paymentWebhookData({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: 'dp_1',
+      amount: money(12_550n, 'USD'),
+      occurredAt: AT,
+    });
+    const { eventId, fact } = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook('evt_1', data),
+      'acme',
+    );
+    expect(eventId).toBe('evt_1');
+    expect(isPaymentProviderFact(fact)).toBe(true);
+    expect(fact).toMatchObject({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      ask: { kind: 'NONE' },
+      origin: { kind: 'PROVIDER_EVENT', source: 'payments.acme', eventId: 'evt_1' },
+    });
+    expect(fact.occurredAt).toEqual(AT);
+  });
+
+  test('a fact about an object Fixora asked for that joins no record is HELD (second review M3)', async () => {
+    const data = paymentWebhookData({
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_unknown',
+      amount: money(1n, 'USD'),
+      occurredAt: AT,
+    });
+    const { fact } = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook('evt_2', data),
+      'acme',
+    );
+    expect(fact.ask).toEqual({ kind: 'HELD' });
+    expect(fact.needsConfirmation).toBe(false);
+  });
+
+  test('a confirmed payload without the amount is ambiguous: an UNKNOWN fact, not a refusal', async () => {
+    const data = paymentWebhookData({
+      subject: 'PAYOUT_PAID',
+      outcome: 'CONFIRMED',
+      providerReference: 'po_1',
+      occurredAt: AT,
+    });
+    const { fact } = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook('evt_3', data),
+      'acme',
+    );
+    expect(fact.outcome).toBe('UNKNOWN');
+    expect(fact.occurredAt).toEqual(AT);
+  });
+
+  test('a hand-built event is refused: only what the verifier produced is read (review C2)', async () => {
+    const data = paymentWebhookData({ subject: 'DISPUTE', outcome: 'DECLINED', occurredAt: AT });
+    expect(
+      await code(() =>
+        readPaymentWebhook(empty, { eventId: 'evt_4', eventType: 'x', payload: data }, 'acme'),
+      ),
+    ).toBe('TypeError');
+    const verified = await verifiedPaymentWebhook('evt_4', data);
+    expect(await code(() => readPaymentWebhook(empty, { ...verified }, 'acme'))).toBe('TypeError');
+    expect(await code(() => readPaymentWebhook(empty, verified, 'Acme'))).toBe('TypeError');
+    // review m6: a verified event is read once
+    await readPaymentWebhook(empty, verified, 'acme');
+    expect(await code(() => readPaymentWebhook(empty, verified, 'acme'))).toBe('TypeError');
+  });
+
+  test('a malformed payload is WEBHOOK_PAYLOAD_INVALID', async () => {
+    const good = paymentWebhookData({
+      subject: 'REFUND',
+      outcome: 'CONFIRMED',
+      amount: money(1n, 'USD'),
+      occurredAt: AT,
+    });
+    for (const payload of [
+      null,
+      [],
+      { ...good, subject: 'CHARGE' },
+      { ...good, outcome: 'SUCCEEDED' },
+      { ...good, outcome: 'UNKNOWN' },
+      { ...good, amount: 1 },
+      { ...good, amount: { amount_minor: 1.5, currency: 'USD' } },
+      { ...good, amount: { amount_minor: 1, currency: 'EUR' } },
+      { ...good, occurred_at: 'yesterday' },
+      { ...good, occurred_at: null },
+      { ...good, provider_reference: 'has space' },
+      { ...good, operation_id: 'not-a-uuid' },
+    ]) {
+      const verified = await verifiedPaymentWebhook('evt_5', payload);
+      expect(await code(() => readPaymentWebhook(empty, verified, 'acme'))).toBe(
+        'WEBHOOK_PAYLOAD_INVALID',
+      );
+    }
+  });
+});

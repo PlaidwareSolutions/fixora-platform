@@ -372,6 +372,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement.aggregate_operations',
         'INTERNAL',
       ],
+      // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred to OD-W6-14
+      [
+        'payment-provider-call',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_provider_calls',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-provider-call-amount',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_provider_call_amounts',
+        'CONFIDENTIAL',
+      ],
     ]);
   });
 
@@ -479,6 +494,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         // FIX-ENG-004 D-12: the erasure tombstones
         'engagement-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
+      // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
+      ['payment-provider-call', expect.stringContaining('OD-W6-14')],
+      ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
@@ -488,7 +506,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
             ? /FD-14 statement 8/
             : entry.id.startsWith('service-')
               ? /OD-W5-11/
-              : entry.id.startsWith('commerce-')
+              : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
                 ? /OD-W6-14/
                 : entry.id.startsWith('engagement-')
                   ? /OD-W7-14[\s\S]*never purged automatically/

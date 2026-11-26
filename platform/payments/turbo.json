@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../database/migrations/*_payment-provider-calls.sql",
+        "../../apps/*/src/**/*.ts",
+        "../../domains/*/src/**/*.ts",
+        "../*/src/**/*.ts"
+      ]
+    }
+  }
+}

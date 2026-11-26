@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { type Logger, describeError } from '@fixora/platform-observability';
@@ -12,6 +14,18 @@ import { provisionSchemas } from './provision.js';
 import { elapsedMs, now } from './timing.js';
 import { type Transaction, runTransaction } from './transaction/transaction.js';
 import { type SchemaVerification, assertSchemas, verifySchemas } from './verify.js';
+
+/**
+ * FIX-COM-006 (review m1): marks the asynchronous scope of every `Database.transaction` callback, so
+ * code that must never run inside a caller's transaction (a call to an external provider, ADR-0019
+ * PC-4) can refuse. It changes nothing about the transaction itself.
+ */
+const insideTransaction = new AsyncLocalStorage<true>();
+
+/** True while the current asynchronous scope is inside a `Database.transaction` callback. */
+export function isInsideTransaction(): boolean {
+  return insideTransaction.getStore() === true;
+}
 
 export interface CreateDatabaseOptions {
   /** The loaded `database` section (`config.database` of `loadServerConfig`). */
@@ -178,7 +192,8 @@ export function createDatabaseWithDriver(driver: Driver, log: Logger): Database 
 
     async transaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T> {
       assertOpen();
-      return runTransaction(driver, log, fn);
+      // FIX-COM-006 review m1: the unit of work knows it runs inside a transaction
+      return insideTransaction.run(true, () => runTransaction(driver, log, fn));
     },
 
     async close(): Promise<void> {

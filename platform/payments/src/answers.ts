@@ -1,0 +1,203 @@
+import { type Money, isMoney } from '@fixora/money';
+import { PROVIDER_INVALID_RESPONSE, providerFailure } from '@fixora/platform-adapters';
+import type { AppError } from '@fixora/platform-errors';
+import { isRecord } from '@fixora/shared-types';
+
+import {
+  type CustomerReferenceAnswer,
+  type MoneyCallAnswer,
+  type MoneyCallStatus,
+  PAYEE_STATUSES,
+  PAYMENT_FACT_SUBJECTS,
+  type PayeeOnboardingAnswer,
+  type PayeeStatusAnswer,
+  type PaymentEntry,
+  type PaymentFactSubject,
+  type StatusAnswer,
+} from './ports.js';
+
+/**
+ * Strict validation of every adapter answer (FIX-COM-006 plan D-4). The port package does not trust
+ * the shape an adapter returns: an answer is copied field by field into a frozen value, and anything
+ * that cannot be read exactly as the port contract states is `PROVIDER_INVALID_RESPONSE` (the
+ * provider answered, may have acted, the outcome is unknown). In particular a `SUCCEEDED` money
+ * answer without the provider's reference or amount is ambiguous and therefore unknown, never a
+ * success (FIX-COM-003 hand-off: amounts mandatory on every money confirmation).
+ */
+
+/** The provider's opaque reference grammar, the same as the Commerce schema's provider columns. */
+export const PROVIDER_REFERENCE_PATTERN = /^[\x21-\x7e]{1,255}$/;
+const CLIENT_TOKEN_PATTERN = /^[\x21-\x7e]{1,2048}$/;
+const MAX_URL_LENGTH = 2048;
+const MONEY_STATUSES: readonly MoneyCallStatus[] = Object.freeze([
+  'SUCCEEDED',
+  'DECLINED',
+  'PENDING',
+]);
+
+export function isProviderReference(value: unknown): value is string {
+  return typeof value === 'string' && PROVIDER_REFERENCE_PATTERN.test(value);
+}
+
+export function isValidInstant(value: unknown): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+/** Thrown when an answer is unusable; the labels are the port's static provider label and method. */
+export class InvalidAnswer extends Error {
+  constructor() {
+    super('the provider answer does not satisfy the port contract');
+  }
+}
+
+function invalid(): never {
+  throw new InvalidAnswer();
+}
+
+function reference(value: unknown): string {
+  return isProviderReference(value) ? value : invalid();
+}
+
+function optionalReference(value: unknown): string | null {
+  return value === null || value === undefined ? null : reference(value);
+}
+
+function instant(value: unknown): Date {
+  return isValidInstant(value) ? new Date(value.getTime()) : invalid();
+}
+
+function optionalAmount(value: unknown): Money | null {
+  if (value === null || value === undefined) return null;
+  return isMoney(value) ? value : invalid();
+}
+
+function httpsUrl(value: unknown): string {
+  if (typeof value !== 'string' || value.length > MAX_URL_LENGTH) return invalid();
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return invalid();
+  }
+  // an address with credentials in it is refused: the entry must never carry a secret
+  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+    return invalid();
+  }
+  return value;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : invalid();
+}
+
+export function readMoneyCallAnswer(value: unknown): MoneyCallAnswer {
+  const answer = record(value);
+  const status = answer.status;
+  if (typeof status !== 'string' || !(MONEY_STATUSES as readonly string[]).includes(status)) {
+    return invalid();
+  }
+  const providerReference = optionalReference(answer.providerReference);
+  const amount = optionalAmount(answer.amount);
+  const occurredAt = instant(answer.occurredAt);
+  if (status === 'SUCCEEDED' && (providerReference === null || amount === null)) return invalid();
+  if (status === 'PENDING' && providerReference === null) return invalid();
+  return Object.freeze({
+    status: status as MoneyCallStatus,
+    providerReference,
+    amount,
+    occurredAt,
+  });
+}
+
+export function readCustomerReferenceAnswer(value: unknown): CustomerReferenceAnswer {
+  const answer = record(value);
+  return Object.freeze({
+    customerReference: reference(answer.customerReference),
+    occurredAt: instant(answer.occurredAt),
+  });
+}
+
+export function readPaymentEntry(value: unknown): PaymentEntry {
+  const answer = record(value);
+  const entryReference = reference(answer.entryReference);
+  const expiresAt = instant(answer.expiresAt);
+  if (answer.kind === 'PROVIDER_HOSTED_PAGE') {
+    return Object.freeze({
+      kind: 'PROVIDER_HOSTED_PAGE',
+      entryReference,
+      url: httpsUrl(answer.url),
+      expiresAt,
+    });
+  }
+  if (answer.kind === 'PROVIDER_HOSTED_FIELDS') {
+    const token = answer.clientToken;
+    if (typeof token !== 'string' || !CLIENT_TOKEN_PATTERN.test(token)) return invalid();
+    return Object.freeze({
+      kind: 'PROVIDER_HOSTED_FIELDS',
+      entryReference,
+      clientToken: token,
+      expiresAt,
+    });
+  }
+  return invalid();
+}
+
+export function readPayeeOnboardingAnswer(value: unknown): PayeeOnboardingAnswer {
+  const answer = record(value);
+  const onboarding = answer.onboarding;
+  let page: PayeeOnboardingAnswer['onboarding'] = null;
+  if (onboarding !== null && onboarding !== undefined) {
+    const o = record(onboarding);
+    page = Object.freeze({ url: httpsUrl(o.url), expiresAt: instant(o.expiresAt) });
+  }
+  return Object.freeze({
+    payeeReference: reference(answer.payeeReference),
+    onboarding: page,
+    occurredAt: instant(answer.occurredAt),
+  });
+}
+
+export function readPayeeStatusAnswer(value: unknown): PayeeStatusAnswer {
+  const answer = record(value);
+  const status = answer.status;
+  if (typeof status !== 'string' || !(PAYEE_STATUSES as readonly string[]).includes(status)) {
+    return invalid();
+  }
+  return Object.freeze({
+    status: status as PayeeStatusAnswer['status'],
+    occurredAt: instant(answer.occurredAt),
+  });
+}
+
+/** A status read; a found `SUCCEEDED` operation, like a call's answer, must name its amount. */
+export function readStatusAnswer(
+  value: unknown,
+  allowed: readonly PaymentFactSubject[] = PAYMENT_FACT_SUBJECTS,
+): StatusAnswer {
+  const answer = record(value);
+  if (answer.found === false) return Object.freeze({ found: false });
+  if (answer.found !== true) return invalid();
+  const subject = answer.subject;
+  if (typeof subject !== 'string' || !(allowed as readonly string[]).includes(subject)) {
+    return invalid();
+  }
+  const status = answer.status;
+  if (typeof status !== 'string' || !(MONEY_STATUSES as readonly string[]).includes(status)) {
+    return invalid();
+  }
+  const amount = optionalAmount(answer.amount);
+  if (status === 'SUCCEEDED' && amount === null) return invalid();
+  return Object.freeze({
+    found: true,
+    subject: subject as PaymentFactSubject,
+    status: status as MoneyCallStatus,
+    providerReference: reference(answer.providerReference),
+    amount,
+    occurredAt: instant(answer.occurredAt),
+  });
+}
+
+/** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */
+export function invalidResponse(provider: string, operation: string): AppError {
+  return providerFailure(PROVIDER_INVALID_RESPONSE, { provider, operation });
+}

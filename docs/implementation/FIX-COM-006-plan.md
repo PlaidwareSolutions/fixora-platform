@@ -1,0 +1,262 @@
+# FIX-COM-006 - Implementation Record (Part 1)
+
+**Requirement:** `docs/requirements/wave-6/FIX-COM-006.md` (READY; IN PROGRESS on this branch). Part 1 only: the ports, the provider-call record, the scripted fake and the webhook ingress. Part 2 (the chosen provider's adapter) waits for OD-W6-17. Review tier HIGH (security-relevant: it decides what counts as a provider fact and how money calls are made once).
+**Branch:** `req/FIX-COM-006-provider-port`, worktree `/Users/nawaz/projects/fixora-com006`, from `origin/main` at `7a9fdf89` (FIX-COM-003 and FIX-SVC-004 merged). Committed locally; not pushed.
+**Decisions that bind (not reopened):** ADR-0018 (money, Accepted); ADR-0010, ADR-0011, ADR-0012 Accepted; founder round 18: OD-W6-09 (test money only), OD-W6-02 / FD-11 (the payee is the contractor company), OD-W6-17 process only (**no provider chosen**: no SDK, key, account, endpoint or network call); lead-adopted OD-W6-21 (a person starts hosted payee onboarding) and OD-W6-25 (every mismatch reaches a person). FIX-COM-003 hand-offs (plan section 8; requirement section "Hand-off from FIX-COM-003").
+**ADR owed and drafted:** the requirement's precondition reads "the provider-call ADR (OD-W6-24) is Accepted before Part 1 is planned for build". It was not accepted when Part 1 was built. Part 1 cannot be built correctly without it: the claim-then-complete record, the operation id on every mutating call and the recorded ask are that ADR's content. **`docs/adr/ADR-0019-provider-call-idempotency.md` was drafted with Status: Proposed and this requirement is built to it.** The owner accepted it on 2026-11-25, with PC-5a option B (a person confirms), which is what this branch built.
+
+## 1. Check before building (facts read on the branch)
+
+| Step | Finding |
+| --- | --- |
+| `platform/adapters` (FIX-PLAT-008) | `ProviderCallContext`, the four provider failure codes with outcome `not-applied` or `unknown`, `providerFailure`, `createScriptedFake` on `./testing` (lint keeps `/testing` entries out of non-test code). "The port lives in the platform capability that owns the integration (payments, ...)" |
+| `platform/webhooks` (FIX-API-005) | `WebhookVerifier`, `VerifiedWebhook { eventId, eventType, payload }`, `WEBHOOK_SIGNATURE_INVALID` (401), `WEBHOOK_PAYLOAD_INVALID` (400), `webhookPath('payments', provider)`, `createTestWebhookVerifier` on `./testing` |
+| `apps/api` webhook pipeline | A `signature` route: verify before any statement, then `receiveOnce` in one transaction with the handler; every accepted delivery answered `202 { event_id, duplicate }`. `bootstrap.ts` composes no webhook route; `api.contract.test.ts` holds every `/webhooks/` route to `auth: signature` and every composed route to the contract |
+| `platform/idempotency` | `receiveOnce` keyed by `<namespace>.<provider>` and the provider's event id; README: an external effect "needs the claim-then-complete protocol with a lease that FIX-EVT-004 decision D4 recorded", undefined until now |
+| `domains/commerce` (FIX-COM-001, FIX-COM-003) | `ProviderFact` is a plain object today (`common.ts`); `requireFact` checks its shape; `requireFactAmount` checks the provider's amount against a caller-supplied ask; `onProviderPath` marks every refusal `reconciliation_required`; `commerce.provider_events.occurred_at` is the provider's time of a webhook; `commerce.aggregate_operations` is "not the provider-call record of OD-W6-24". The rules import only own modules, `@fixora/money` and `@fixora/platform-errors` (`sources.test.ts`) |
+| Precedent for unforgeable values | `domains/commerce/src/domain/state-machines/changes.ts` (`mintChange` into a `WeakSet`, a source scan holding the callers, a `*.test-support.ts` helper the build excludes) |
+| House adapter pattern | `platform/auth-stytch` (adapter package beside its port package, config section with `.secret()`), `platform/storage` (port, adapter, `./testing` fake in one package) |
+| Deployment specification | Section 4 lists `platform/payments`; section 41 names `PaymentGateway` (`createCustomerReference`, `authorize`, `adjustAuthorization`, `capture`, `refund`, `getPaymentStatus`) and `MarketplacePayoutProvider` (`onboardPayee`, `getPayeeStatus`, `createPayout`, `getPayoutStatus`) |
+| Migrations | Latest on `main` is `0062`; this branch adds `0067_payment-provider-calls.sql` (validated locally as `0063` at planning; numbered `0065` at merge, `0067` at the resync of 2026-11-25) |
+| Claude prompt | None exists for Wave 6 |
+
+## 2. Decisions
+
+| # | Decision | Rejected alternatives |
+| --- | --- | --- |
+| D-1 | New package `platform/payments` (`@fixora/platform-payments`), Node.js preset (it holds SQL statements run in the caller's transaction, as `@fixora/platform-idempotency` does). Dependencies: `@fixora/money`, `@fixora/platform-adapters`, `@fixora/platform-database` (the `Transaction` type), `@fixora/platform-errors`, `@fixora/platform-webhooks`, `@fixora/shared-types`; no third-party module | Ports inside Commerce (the adapters README puts the port in the platform capability); a browser-safe package (it has statements) |
+| D-2 | The two ports with the section 41 names, each method taking a Fixora-shaped input and a `ProviderCallContext`, plus `createPaymentEntry` for flow step 4. Every mutating input carries `operationId` (ADR-0019 PC-1); reads carry none. Amounts are `Money` (ADR-0018). Each port names its `provider` label | A generic `execute()` (refused by the adapters convention); section 41's names changed |
+| D-3 | **Payment entry (flow step 4).** `createPaymentEntry` returns a provider-hosted page (`PROVIDER_HOSTED_PAGE`, an `https` address) or provider-hosted fields (`PROVIDER_HOSTED_FIELDS`, an opaque client token), each with the provider's entry reference and an expiry; the homeowner's card is entered only there, and `authorize` takes the provider's opaque payment-method reference. No port type carries a card number, security code, bank account, tax identifier or secret (a scan of the port types holds it). Which of the two kinds a provider offers is the provider ADR's (G-13) | A Fixora card form (PCI scope; Commerce section 18) |
+| D-4 | **Answers.** A money call answers `SUCCEEDED`, `DECLINED` or `PENDING` with the provider's reference, amount and own time. The port package validates every answer strictly: `SUCCEEDED` without a reference or an amount, `PENDING` without a reference, an invalid time or anything else is `PROVIDER_INVALID_RESPONSE`, so **an ambiguous answer is unknown** (FIX-COM-003 hand-off). A thrown value that is not one of the four provider failures is treated as `PROVIDER_OUTCOME_UNKNOWN` (ADR-0019 PC-4) | Trusting the adapter's shape; reporting an adapter defect as not applied |
+| D-5 | **The provider-call record (ADR-0019 PC-2 to PC-6, PC-8), structural since the review (C5, A5, A6).** Migration `0067_payment-provider-calls.sql`, owner `platform`: `platform.payment_provider_calls` (operation id, operation, provider, request fingerprint, state `IN_FLIGHT`/`SUCCEEDED`/`DECLINED`/`PENDING`/`NOT_APPLIED`/`UNKNOWN`, attempt, lease, failure code, provider reference, **the provider's own time of the answer** `provider_occurred_at`, Fixora's `answered_at`, `settled_by` `ANSWER`/`READ`/`EVENT` with the settling webhook's source and id) and `platform.payment_provider_call_amounts` (`ASKED` and `ANSWERED`, ADR-0018 M-4/M-5 columns); CHECKs that a settled success or a pending answer names the provider's reference and that an `EVENT` settlement names its webhook; an index on `(provider, provider_reference)` for the join. **One exported way to call the provider:** `callPaymentProvider(database, providers, call, context)` claims in a transaction of its own that commits before anything is sent, sends with no transaction open, and completes by compare-and-set in another transaction of its own; the domain applies the returned fact in its own later transaction and reads it back with `readPaymentCall` after a crash (PC-8). The step functions are not exported (a scan holds it). A repeated completion is harmless (the dispatched answer is not consumed). `resolvePaymentCall(database, providers, operationId, context)` settles an unknown money call from a read bound to that operation (the recorded reference, else the operation id) of its own subject and exactly the asked amount; a call that moves no money is `NOT_RESOLVABLE`. Lease 120 s measured with `clock_timestamp()`. A second `ANSWERED` amount that differs fails loudly. Outcomes are values, not new error codes | The record in `commerce` (a platform protocol); completing in the domain's transaction (would widen ADR-0011 T1; review A5); exported step functions a caller could misorder (review C5); new error codes for claim outcomes; an automatic retry of an unknown outcome (PC-5) |
+| D-6 | **Provider facts are minted and joined (hand-off; ADR-0019 PC-7; review A1, C1, C2).** `PaymentProviderFact` is a frozen value registered in a module-private `WeakSet`; `isPaymentProviderFact` recognises it. It is created only by the record (`record.ts`), the bound reads (`reads.ts`) and the webhook reader (`webhook-facts.ts`), from: a completed or settled call record; a webhook the API pipeline's `verifyDelivery` registered as verified (`isVerifiedWebhook` of `@fixora/platform-webhooks`); a status read through **registered** ports (`registerPaymentProviders`, which only a composition root calls). A fact names `subject` (`AUTHORIZATION`, `AUTHORIZATION_ADJUSTMENT`, `CAPTURE`, `REFUND`, `DISPUTE`, `PAYOUT_RELEASE`, `PAYOUT_PAID`), `outcome`, `providerReference`, `amount`, `occurredAt` (the provider's time), `origin` and `ask`: for a subject Fixora asked for, the record joined by the operation id the webhook echoes or the provider reference the record holds gives `RECORDED` (operation id and asked amount); no unique join is `UNJOINED` (not applicable); a dispute is `NONE`. A joined verified webhook settles a record left unknown when it declines or confirms exactly the asked amount, in a transaction of the package's own. **A confirmed fact always carries the provider's amount**; from a call its absence is `PROVIDER_INVALID_RESPONSE`, from a webhook it makes the fact `UNKNOWN`. The pure `./facts` entry exports the type and the recogniser only (no SQL, no `node:crypto`) | A shape check only; a fact about an ask that is not joined to it (review A1); any object shaped like a provider minting facts (review C2) |
+| D-7 | **Test-only builder.** `testPaymentFact(...)` and the scripted fake live on `@fixora/platform-payments/testing`. That entry is built (every platform `./testing` entry is, so other packages' tests resolve it) and is kept out of every deployable by the house pattern: `@fixora/eslint-config` refuses a `/testing` import outside test code, `ARCH_DEPLOYABLE_TESTING_IMPORT` refuses it under `apps/*/src`, and a new source scan (`platform/payments/src/sources.test.ts`) holds that no production source in `apps/`, `domains/` or `platform/` names `mintPaymentFact`, `testPaymentFact`, the scripted fake or the testing entry, and that only `platform/payments`' own modules mint. **Deviation, stated:** the brief asked for a builder "excluded from builds"; a `*.test-support.ts` file in this package could not be imported by Commerce's tests, so the house `./testing` pattern is used and the scan replaces the build exclusion | A `*.test-support.ts` builder (unreachable from Commerce); a runtime test-runner check (would block the E2E composition's `src/test-support/` later) |
+| D-8 | **Commerce accepts only minted, joined, bound facts (review A1, A4, C3, C6).** `ProviderFact` is `{ outcome: 'UNKNOWN' }` or `{ evidence, source }`. `requireFact` (importing `@fixora/platform-payments/facts` only) refuses: anything not minted, evidence about another subject than the move (a raised hold has its own subject, so it is never a first hold), and a source not bound to the evidence (`PROVIDER_RESPONSE` names the answer's operation id, `PROVIDER_EVENT` the provider's event id beside Commerce's row id, `RECONCILIATION` a read), each `COMMERCE_PROVIDER_FACT_REQUIRED`; a Fixora-initiated fact whose ask is not `RECORDED` (`COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED`, `missing: RECORDED_ASK`); and, under ADR-0019 PC-5a option B, a read-resolved fact without the confirming person (`missing: PERSON_CONFIRMATION`). A decline needs no provider reference. `requireRecordedAsk` (`RECORDED_ASK_MISMATCH`) runs before any already-applied answer; `requireFactAmount` then checks the provider's amount. No error code is added | Branding Commerce's own type; a source a caller could pair with any evidence (review C6) |
+| D-9 | **Webhook ingress.** `apps/api/src/routes/payments-webhook.ts`: `paymentWebhookRoutes(composition)` gives one `signature` route at `webhookPath('payments', provider)` when a composition (provider label, `WebhookVerifier`, the owning domain's recorder and the database the join uses) is given, and **none when it is not**. Its handler runs inside `receiveOnce`; it reads the event the pipeline's `verifyDelivery` registered with `readPaymentWebhook`, whose join runs in a transaction of the payments package's own, and hands the fact to the recorder in the receipt's transaction (FIX-COM-004). `bootstrap.ts` composes no payments composition in Part 1, so **every delivery under `/webhooks/payments/` is refused `404` before any statement**; `routes/payments-webhook.test.ts` asserts it on the composed routes and lexically on `bootstrap.ts` (review minor). A composition without a recorder or database is refused (`TypeError`) | A no-op handler (the receipt would swallow every event); a configuration variable with no valid value until Part 2 |
+| D-10 | **Contract.** The API contract records the operations the deployable composes; Part 1 composes no payments route, so `contracts/api/openapi.yaml` is unchanged. Part 2 adds the provider's webhook operation with its path | Publishing a path whose provider segment does not exist |
+| D-11 | **Architecture rule.** New `ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL`: no file of `platform/payments` imports a third-party module (test files may import `vitest`). With `ARCH_DOMAIN_EXTERNAL_IMPORT` (domains) and `ARCH_APP_EXTERNAL_IMPORT` (deployables) this refuses a vendor SDK anywhere a payment flows except a future adapter package; Part 2 governs the chosen SDK by `ARCH_VENDOR_SDK_SINGLE_MODULE` | A list of payment vendor names (it would rank or name candidates before OD-W6-17) |
+| D-12 | **Retention.** Two deferred classes, `payment-provider-call` and `payment-provider-call-amount`, owner `@fixora/platform-payments`, blocked by OD-W6-14 (ADR-0019 PC-10). `webhook-receipt-marker` stays deferred (Part 2) | Activating anything (no window is decided) |
+| D-13 | **Configuration.** None in Part 1. `PAYMENT_PROVIDER_SECRET` and `PAYMENT_WEBHOOK_SECRET` arrive as `.secret()` fields of the Part 2 adapter's section, sealed by the owner; live-mode refusal in Development and Staging (OD-W6-09) is Part 2's | A selector with only "unselected" |
+| D-14 | **Logs, errors, privacy.** The package logs nothing; failures stay the four provider codes with static labels; the record and facts hold ids, states, codes, amounts and times only. Provider references and tokens are CONFIDENTIAL in the migration comments | |
+| D-15 | **Specification note.** A dated amendment in `docs/04-domains/07-commerce.md` (sections 13 and 17) records the protocol by reference to ADR-0019 (accepted by the owner on 2026-11-25) | Editing sections 13 and 17 |
+
+## 3. Idempotency, concurrency, audit, observability, security, ops fallback
+
+- **Idempotency:** ADR-0019 (accepted by the owner on 2026-11-25, PC-5a option B): one record per operation id; claim, send and completion in that order, each committing in a transaction of the payments package's own; replays answer from the record; an unknown outcome is settled only by a bound read or a joined verified webhook. The webhook receipt stays `receiveOnce` (once per provider event id). ADR-0011 T1 is unchanged: no domain transaction writes the record (`T1_PLATFORM_TABLES` stays at three).
+- **Concurrency:** the claim inserts by the operation id (a concurrent insert waits for the first and sees the conflict), then reads with `FOR UPDATE`; two claims racing on two connections give one `DISPATCH` and one `IN_PROGRESS` (tested); a completion or settlement whose row moved updates nothing and returns the recorded outcome; the join locks the row a webhook may settle.
+- **Audit:** none written here; FIX-COM-002 audits each money command. The record itself is the evidence of each call.
+- **Observability:** no log line or metric added (the caller logs with its correlation).
+- **Security:** no secret, card, bank or tax data in any type, record, fact or error; no vendor import (D-11); the webhook route is authenticated by its verifier only.
+- **Ops fallback:** an unresolved call reaches a person through Commerce's reconciliation item (OD-W6-25, FIX-COM-002); the staff script of OD-W6-08 starts any new operation.
+
+## 4. Test matrix (acceptance criteria to tests)
+
+| Criterion | Test |
+| --- | --- |
+| Ports compile with no vendor import; the suite refuses a vendor import | `pnpm typecheck`; `tests/architecture/src/lib/rules/payments-vendor.test.ts`; the repository suite |
+| The fake scripts every outcome incl. `PROVIDER_OUTCOME_UNKNOWN` for every method | `platform/payments/src/testing.test.ts` (every method x success and the four codes) |
+| A test webhook verified once, duplicate answered duplicate, bad signature refused | `apps/api/src/payments-webhook.integration.test.ts` (real pipeline and database) |
+| Facts only from the port, branded, with a test-only builder | `platform/payments/src/facts.test.ts`, `sources.test.ts`; Commerce `invariants.test.ts` (a hand-built fact refused) |
+| Amount mandatory on every money confirmation; ambiguous is unknown | `platform/payments/src/answers.test.ts`, `webhook-facts.test.ts` |
+| Provider's own time stored durably (synchronous answer) | `platform/payments/src/calls.integration.test.ts` (`provider_occurred_at`) |
+| A fact delivered twice reaches the rules as the same fact, answered `ALREADY_APPLIED` | `domains/commerce/src/infrastructure/repositories/provider-facts.integration.test.ts` |
+| The recorded ask persisted and checked | `calls.integration.test.ts`; Commerce `provider-path.test.ts` (`RECORDED_ASK_MISMATCH`) |
+| No webhook route without a provider (fail closed) | `apps/api/src/routes/payments-webhook.test.ts` (the composed routes, a `404` before any statement, and a lexical check of `bootstrap.ts`; the first draft wrongly cited `bootstrap.test.ts`) |
+| Review A1, C1: a webhook or read about an ask is joined to it, else not applicable | `calls.integration.test.ts` (join, settlement, payout paid, dispute `NONE`); Commerce `provider-path.test.ts` (`RECORDED_ASK`) |
+| Review A4: a read-settled fact needs a person | Commerce `provider-path.test.ts` (`PERSON_CONFIRMATION`) |
+| Review C2: only registered ports and verified webhooks produce facts | `calls.test.ts` (the reviewer's probe), `webhook-facts.test.ts`, `platform/webhooks` `webhooks.test.ts`, `sources.test.ts` |
+| Review C3: bound reads; the adjustment's own subject | `calls.integration.test.ts` (bound to the operation id; amount and subject), `testing.test.ts`; Commerce `provider-path.test.ts` |
+| Review C5: claim, send, complete in order, in the package's own transactions | `calls.integration.test.ts` (orchestrator, race), `sources.test.ts` (steps not exported) |
+| Review C6: source bound to evidence | Commerce `provider-path.test.ts`, `invariants.test.ts` |
+
+## 5. Open decisions
+
+- **OD-W6-24 (ADR-0019): decided 2026-11-25 by the owner.** The record is accepted with the build order and PC-5a option B (only after a person confirms), which is what was built.
+- **OD-W6-17 criteria 12 to 14 (added by the review):** webhook and answer agree; lookup by Fixora's key; key retention or recent-operations list. Each has its stated fallback.
+- **OD-W6-17:** the provider, its payment-entry kind and its idempotency-key behaviour (Part 2).
+- **OD-W6-14:** retention of the provider-call record (two deferred classes).
+- No new founder decision is raised by Part 1.
+
+## 6. Hand-offs
+
+- **FIX-COM-002:** every provider call through `callPaymentProvider` (never inside its own transaction); apply the returned fact in its own later transaction and read it back with `readPaymentCall` after a crash; map `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, `UNRESOLVED`, `NOT_RESOLVABLE` and any `UNJOINED` fact to its own codes and a reconciliation item; pass the fact as `{ evidence, source }` with the source bound to its origin; a read-settled fact only with the confirming person (PC-5a option B); never retry an unknown call; compose providers only through `registerPaymentProviders` in a composition root.
+- **FIX-COM-004:** the Commerce recorder of `paymentWebhookRoutes` writes `provider_events` (with the fact's `occurredAt` as `occurred_at`, and the provider's event id the `PROVIDER_EVENT` source names) and applies the fact (an `UNJOINED` one becomes a reconciliation item); compose the route in `bootstrap.ts` with the provider of Part 2; the `payments` queue jobs (PC-11).
+- **FIX-COM-006 Part 2:** the adapter and verifier; the section with `PAYMENT_PROVIDER_SECRET` and `PAYMENT_WEBHOOK_SECRET`; live keys refused in Development and Staging; the adapter's deadline below the 120 s lease; the webhook operation in the contract; `webhook-receipt-marker` activated with the provider's horizon; the vendor SDK governed by `ARCH_VENDOR_SDK_SINGLE_MODULE`.
+- **FIX-HO-013:** the payment entry is `createPaymentEntry`'s hosted page or fields; no Fixora page reads card data.
+
+## 7. Validation (real numbers, 2026-11-25, after the final check, on this worktree)
+
+Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `0063` and `0064`, six more API operations; one conflict in `apps/api/src/routes/index.ts`, both members kept). The migration was therefore validated locally under the uncommitted name `0065_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name; every database step with `0065`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only. **At merge the lead numbered the migration `0065_payment-provider-calls.sql`; the placeholder name no longer exists. Renumbered `0067_payment-provider-calls.sql` at the resync of 2026-11-25 (main took `0065`, FIX-ENG-004 `0066`; section 10).**
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | consistent ("Already up to date"; its supply-chain check read package metadata from the registry, which the coordinator permitted) |
+| `pnpm build` / `pnpm lint` / `pnpm format:check` / `pnpm typecheck` | pass (lint: one warning already on main) |
+| `pnpm test:architecture` | 33 tests |
+| `pnpm run contracts:validate` | OK, 221 operations (none added here) |
+| `pnpm run test:contract` | passes |
+| `pnpm run events:validate` | OK, 180 catalogued, 103 registered |
+| `pnpm run db:validate` | OK, 65 migrations (0001..0065) |
+| `pnpm run workspace:test` | 1,445 pass, 0 fail |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK |
+| Whole unit step `pnpm exec turbo run test --concurrency=1` | 81 of 81 tasks |
+| `@fixora/platform-payments` unit / integration | 65 / 28 |
+| `@fixora/domain-commerce` unit / integration | 445 / 68 |
+| `@fixora/platform-webhooks`, `@fixora/platform-adapters` unit | 12, 27 |
+| `tests/architecture` library | 257 |
+| `apps/api` `routes/payments-webhook.test.ts` + `http/webhook.test.ts` | 17 |
+| `apps/api` integration: `payments-webhook` (B1 saturation and the third-review after-commit suite), `webhook`, `bootstrap` | 14 |
+| `apps/worker` `bootstrap.integration.test.ts` | 7 |
+| `platform/database` `migrations-gate.integration.test.ts` | 10 |
+
+Not run: the repository-wide `test:integration` and `test:e2e` (by instruction). The earlier unexplained `500` of the payments-webhook suite: the second reviewer traced it to the suite's own probe table (a stale `dist` or a concurrent run on the same database); the suite now names its probe table per process, and it has not recurred.
+
+## 8. Pins moved (old to new, measured on this branch against `origin/main`)
+
+| Pin | Old | New |
+| --- | --- | --- |
+| Workspace packages | 56 | 57 (`platform/payments`) |
+| Architecture codes / rules / suite tests | 30 / 30 / 31 | 32 / 32 / 33 |
+| Retention classes | as on main | +2 (deferred, OD-W6-14); worker start-up deferred list +2 |
+| `BUNDLED_MIGRATION_TABLES` | as on main | +2 |
+| `T1_PLATFORM_TABLES` | 3 | 3 |
+| `@fixora/platform-database` public entry | 30 names | 31 (`isInsideTransaction`) |
+| `@fixora/platform-webhooks` public entry | 18 names | 20 |
+| Commerce `AMOUNT_RULES` | 7 | 8 |
+| `apps/api` devDependencies | as on main | +1 (`@fixora/money`, for the after-commit suite's amounts: `Money` is a branded value no dependency of `apps/api` constructs; lockfile entry confirmed by a frozen install) |
+| API routes, operations, webhook routes, staff routes, permissions, policies, events, manifest ports, domain-cycle list, Railway configuration variables | unchanged | unchanged |
+
+## 9. Break-by-hand record (each restored; the named test failed)
+
+Earlier rounds B1 to B13, P1 to P3, R1 to R15, P4, P5, S1 to S16 (all caught). Third review round:
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| T1 | confirmation only while the call is open (Maj1) | `calls.integration.test.ts` |
+| T2 | the re-join copies the held fact's value (Maj1) | `calls.integration.test.ts` |
+| T3 | the asked operation not compared (Maj2) | Commerce `provider-path.test.ts` (2 tests) |
+| T4 | the capture's holds not checked (Maj2; the first test survived because a later check also throws; sharpened with a foreign hold of another amount and re-run) | Commerce `provider-path.test.ts` |
+| T5 | the re-settle not idempotent (Maj3) | `calls.integration.test.ts` (3 tests) |
+| T6 | hooks not run on commit (Maj3) | `payments-webhook.integration.test.ts` (3 tests) |
+| T8, T8b | a duplicate, or a rollback, runs the hooks: **survived**. The route registers its hook only after the recorder has succeeded, and a duplicate runs no handler, so the pipeline's own guard is a second layer no test can isolate without forcing a commit failure; the property itself is held by the throwing-recorder and redelivery tests | (none: recorded) |
+| T9 | an unknown answer reported as a conflict (minor 2) | `calls.integration.test.ts` |
+| T10 | already-frozen objects not walked (minor 3) | `platform/webhooks` `webhooks.test.ts` |
+| T11 | a programming error retried (minor 4) | `calls.test.ts` |
+| T12 | an unresolved relative `*.test-support` import not refused by its text: **survived**, because the resolved-path check already covers a relative import whose file is missing (the scanner still gives it a relative target); the text check is a second layer | (none: recorded) |
+| T13 | only `@fixora` testing entries refused (minor 6) | `domain-testing-import.test.ts` |
+| T14 | a decline erases a recorded reference (minor 7) | `calls.integration.test.ts` |
+| T15 | `isInsideTransaction` never true (minor 5) | `calls.integration.test.ts` (2 tests) |
+
+Final check round:
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| F1 | a webhook naming the operation id during the call needs a person | `calls.integration.test.ts` (3 tests) |
+| F2 | an in-flight call not settled by the early event | `calls.integration.test.ts` (3 tests) |
+| F3 | the answer after an early event never compared | `calls.integration.test.ts` (2 tests) |
+| F4 | an already-unknown call settled without a person | `calls.integration.test.ts` (3 tests) |
+| F5 | `replayed` always false after a retried completion | `calls.test.ts` |
+| F6 | the shutdown does not drain the after-commit steps | `http/webhook.test.ts` |
+
+## 10. Completion
+
+Part 1 built to ADR-0019 (drafted as Proposed, revised twice; accepted by the owner on 2026-11-25 with PC-5a option B). DONE only after review at tier HIGH, merge and reconciliation; Part 2 waits for OD-W6-17.
+
+### Resync with main (2026-11-25)
+
+A stacked merge: the branch merged `req/FIX-ENG-004-engagement-events` (`origin/main` at `b8d36cdf` plus FIX-ENG-004, pull request #436), so it merges right after FIX-ENG-004. What moved:
+
+- **Migration renumbered `0065` to `0067`** (`0067_payment-provider-calls.sql`): `main` holds `0065_service-scope-price.sql` (FIX-SVC-006) and FIX-ENG-004 takes `0066`. Changed: the file name, its first header line, the `BUNDLED_MIGRATION_TABLES` comment in `platform/database/src/testing.ts`, sections 1, 2 (D-5) and 7 of this plan, and the Data Changes note of `docs/requirements/wave-6/FIX-COM-006.md`. The section 7 validation rows stay as measured then.
+- **ADR-0019 accepted** by the owner on 2026-11-25 with PC-5a option B (a person confirms), which is what this branch built; `main`'s accepted text differs from the branch's copy only in the status line, the decided note heading the question box and the PC-5a heading (PC-1 to PC-12 unchanged). The ADR file and `docs/adr/README.md` are `main`'s. This lane's documents and comments now say so ("Proposed" and "PC-5a placeholder B" replaced); OD-W6-17 criteria 12 to 14 remain proposed, as the ADR says.
+- **Conflicts (three, test and harness lists):** the worker start-up deferred classes and the retention registry contract test (`engagement-aggregate-operation` is active since FIX-ENG-004 D-13 and `engagement-erasure-intent` deferred; the two provider-call classes follow it), and `BUNDLED_MIGRATION_TABLES` (the provider-call tables first, newest migration first). No other pin moved.
+
+Re-run on the merged tree (local PostgreSQL 16 `fixora_resync_com006`, Redis database 5): build 55/55; lint, format, typecheck clean; `test:architecture` 33; `db:validate` 67 migrations (0001..0067); `contracts:validate` 223 operations; `test:contract` passes; `events:validate` 182 types, 111 contracts; planning docs 160 files; `workspace:test` 1447. Unit: `platform/payments` 65, Commerce 445, `platform/webhooks` 12, `platform/adapters` 27, architecture library 224, `apps/worker` 95, `apps/api` 1040, `platform/database` 403, `platform/retention` 61 (contract 4), Engagement 225. Integration: `platform/payments` 28, Commerce 6 files 68, `apps/api` `payments-webhook`, `webhook`, `bootstrap` 3 files 14, and every file 78 files, 746 passed, 1 todo, `apps/worker` 14 files 75, `platform/retention` 11, `platform/database` 6 files 57. Not run: repository-wide `test:integration` and `test:e2e`, PostgreSQL 18, the break-by-hand rows.
+
+## 11. Review record (tier HIGH, one independent reviewer, 2026-11-25)
+
+ADR edits (all made in `docs/adr/ADR-0019-provider-call-idempotency.md`):
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| A1 | The recorded ask was claimed for facts it did not reach (webhooks, reads) | PC-7 (lead ruling): every fact about an object Fixora asked for is joined inside the port to its call record (operation id, else the recorded provider reference) and carries the ask; an unjoined fact is not applicable and becomes a reconciliation item; a dispute has no ask. Same wording in the Commerce amendment and D-6, D-8 |
+| A2 | PC-9 asserted provider behaviour | Now a requirement on the adapter and OD-W6-17 criterion 12, with the fallback (a difference reaches a person); criterion added to the register |
+| A3 | Reads were not bound to the operation | PC-5: a read settles only when bound (operation id or recorded reference); lookup by Fixora's key is criterion 13, without which every lost answer goes to a person; the raise has its own subject |
+| A4 | PC-5 vs OD-W6-25 | PC-5a: an explicit owner choice (A automatic, B a person confirms), recommendation B; built: B |
+| A5 | ADR-0011 T1 was widened | Withdrawn: the record commits only in the payments package's own transactions; the domain applies the fact later through PC-8; ADR-0011 unchanged; `T1_PLATFORM_TABLES` back to 3 |
+| A6 | Completion must commit whatever the domain decides | PC-4 says so; the dispatched answer is no longer consumed, a repeated completion is harmless |
+| A7 | PC-12 claimed every external effect | Limited to payment-provider calls; a later ADR may adopt it |
+| Minors | PC-6 basis, clock and gap; the person's wait after "nothing found"; webhook settlement; strict `PROVIDER_UNAVAILABLE`; non-money operations; Consequences by part; the owner question box | All written into PC-3 to PC-6 and Consequences; the question box heads the record; OD-W6-17 criterion 14 added |
+
+Code:
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| C1 | No join | `joinAsk` in `reads.ts`; index `(provider, provider_reference)`; facts carry `ask`; Commerce requires `RECORDED` for Fixora-initiated subjects |
+| C2 | Facts mintable through any provider-shaped object | `registerPaymentProviders` (composition roots only, scan); every call and read requires it; `verifyDelivery`/`isVerifiedWebhook` in `@fixora/platform-webhooks`, used by the pipeline, required by `readPaymentWebhook`; scans over every caller; the reviewer's probe is a test |
+| C3 | Unbound reads; the raise shared a subject | Reads keep the bound query; a different amount is `UNRESOLVED`; `AUTHORIZATION_ADJUSTMENT` |
+| C4/A6 | The answer was consumed before commit | Fixed (see A6) |
+| C5 | Steps could be misordered | `callPaymentProvider` runs claim, send, complete in its own transactions; the steps are not exported (scan) |
+| C6 | Source not bound to evidence | `PROVIDER_RESPONSE` names the operation id, `PROVIDER_EVENT` the provider's event id; a decline needs no reference |
+| C7/A5 | T1 widened | Reverted |
+| Minors | race test; `clock_timestamp()`; reference and event CHECKs and the reference index (the `ASKED` row cannot be a CHECK across tables: stated in the migration and asserted in the suite); loud `ANSWERED` conflict; ask before already-applied; `canonical()` skips undefined; any validation error is `PROVIDER_INVALID_RESPONSE`; the bootstrap assertion (the plan's earlier `bootstrap.test.ts` citation corrected); the Data Changes deviation (dated note in the requirement; D-5); the `./facts` entry | All done |
+
+Deviation kept: `docs/requirements/wave-6/FIX-COM-006.md` "Data Changes: None in Part 1" is contradicted by the migration this record needs; recorded there as a dated note.
+
+### Second review (tier HIGH, 2026-11-25)
+
+ADR-0019:
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| M1 | PC-5a covered reads only | PC-5a now covers every way a lost answer is settled (a bound read and a matched verified webhook); A says it amends OD-W6-25; B recommended and built for both; why the ordinary pending-then-final webhook is not a correction |
+| M2 | Criteria 12 to 14 added to a founder list | Marked in the register "proposed with ADR-0019, pending the founder"; the question box lists them, PC-5a, the build order and the Data Changes deviation |
+| M3 | A webhook ahead of the completion | RULING applied as "otherwise": the held state is stated in PC-7; the port builds the re-join (`rejoinPaymentFact`); the holding and its sweep go to FIX-COM-004 (dated acceptance item) with the expected noise; the held state cannot live in the port without writing in Commerce's transaction (T1) or after it with a gap Commerce's record already covers. PC-5 states that without criterion 13 no webhook can settle an unknown row |
+| M4 | The PC-4 to PC-8 gap had no owner | PC-4: Commerce records its intent under the operation id before calling; `ReconcilePayments` finds an answered call with no Commerce transition; acceptance items in FIX-COM-002 and FIX-COM-004 |
+| Minors | dashboard refunds; criterion 14's fallback in "starting again"; PENDING; PC-9's fallback; PC-8 replays; the glossary | All written; a "Words used" section glosses T1, invariant 6, Constitution section 10.6, fingerprint and lease before first use |
+
+Code:
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| B1 | A second pool connection inside the receipt | The join is a plain read on the receipt's transaction (`readPaymentWebhook(tx, ...)`); the settlement of a lost answer is `settleCallFromWebhook(database, delivery)`, registered as an after-commit step of the webhook route (the pipeline gained after-commit hooks for webhook routes, as idempotent routes have); the saturation test sends 8 deliveries with 2 connections |
+| Maj1 | Self-asserted confirmation | `requireFact` takes the operation's `confirmer` argument and checks it with `requireOperator` (payment moves) or `requirePerson` (payout moves, which carry no payer); the source no longer carries a confirmer; the transition record carries the operator; tests for a job, the payer, an operator, and a source naming its own confirmer |
+| Maj2 | The ask was not bound to Commerce's operation | Every confirmation takes `askedUnder` (the operation id Commerce recorded in `commerce.aggregate_operations`; no migration needed) and `requireRecordedAsk` compares it as well as the amount; the port refuses a reference-only join for a raise and a capture |
+| Maj3 | The lint exemption let production import test support | `ARCH_DOMAIN_TESTING_IMPORT` with fixtures, README row and pins; the eslint comment corrected |
+| m1 | `callPaymentProvider` inside a transaction | `isInsideTransaction()` in `@fixora/platform-database` (an `AsyncLocalStorage` mark on each `Database.transaction` scope; changes nothing else); `callPaymentProvider` refuses; FIX-COM-002 acceptance item for its own scan |
+| m2 | No in-process retry | `COMPLETION_ATTEMPTS = 3` (named engineering constant) |
+| m3 | A lost conflict on a missed compare-and-set | The answer is compared with a read- or event-settled row; a difference is `conflict: true`; PC-9's fallback says so |
+| m4 | Context validated late | Validated before claiming |
+| m5 | Stale wording | Fixed in the package entry, its description, the migration header and the old A4 comments |
+| m6 | Mutable payload; repeat reads; scan limits | `verifyDelivery` deep-freezes the payload; a verified event is read once; the scan headers state their lexical limits |
+| 500 | The unexplained failure | Reviewer's conclusion recorded (section 7); the suite names its probe per process |
+
+### Third review (tier HIGH, focused, 2026-11-25)
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| Maj1 | A later webhook skipped the person | `needsConfirmationFor(row)`: open, or settled by a read or a webhook; used by `readPaymentWebhook` and recomputed by `rejoinPaymentFact` from the row it joins; tests: after a read, a second webhook, a re-joined held fact |
+| Maj2 | The asked-operation check was skippable | The comparison moved into `requireFact` for every confirmation and decline about an ask, before any already-applied answer; `failAuthorization` and `failPayoutRelease` take `askedUnder`; `confirmCapture` checks its holds with `assertOwnRows`; tests with `authorizations: []`, both declines and an already-failed payout |
+| Maj3 | A lost after-commit settlement | `settleFromRecordedEvent(database, fact)` is idempotent and redoable by a sweep; the pipeline runs webhook hooks when the receipt commits, independent of the request deadline (contained change); FIX-COM-004 acceptance items (re-settle from recorded events; never offer a new operation while a Commerce transition exists); ADR PC-5 and PC-7 sentences |
+| Maj4 | Who may confirm | Acceptance items in FIX-COM-002 and FIX-COM-005 (staff, recent step-up, not the payer, not a member of the payee organization; `confirmedByUserId` persisted); the domain cannot know payee membership without a new cross-domain read, so it stays with the hand-off; ADR PC-5a option B sentence |
+| minor 1 | Tests of the settlement under load and failure | API suite: 8 lost answers settled by 8 deliveries on 2 connections; a throwing recorder runs no hook; a redelivery runs no hook; a throwing hook is logged and the delivery is accepted |
+| minor 2 | Unknown answer reported as conflict | Guarded, with a test |
+| minor 3 | Deep-freeze stopped at frozen objects | Visited set; a test with a frozen payload and a mutable child |
+| minor 4 | Retried on any error | Only database failure codes; a test that a programming error is not retried |
+| minor 5 | No positive `isInsideTransaction` test | True inside, true in a nested transaction on a second database, false after |
+| minor 6 | Narrow rule matching | Re-exports, dynamic imports, any package's testing entry, an unresolved relative import; fixtures and README row |
+| minor 7 | A decline could erase a reference | `COALESCE($3, provider_reference)`, with a test |
+| Note | Held captures and raises without an echoed id | Recorded in FIX-COM-004 and ADR-0019 PC-7: they always become reconciliation items |
+| Registry | A `pnpm exec` supply-chain check read registry metadata | Stopped and reported; the coordinator permitted that check for this lane; the `@fixora/money` devDependency kept with a lockfile entry confirmed by `pnpm install --frozen-lockfile` |
+
+### Final check (tier HIGH, 2026-11-25)
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| Major | A webhook during the call left the record to go unknown after Commerce applied it | RULING applied: a verified webhook joined by the operation id while the call is in flight (lease lapsed or not) and agreeing with the ask, or declining, needs no person and settles the record as `EARLY_EVENT` (new value of `settled_by`, in the migration's CHECKs); the call's own answer then misses the compare-and-set and is compared (`conflict` on a difference, including decline then success); an already-`UNKNOWN` call keeps the lost-answer rule (`EVENT`, a person confirms); a reference-only join to an in-flight call is as before. `needsConfirmationFor(row, joinedByOperationId)` states the rule; facts carry `ask.joinedBy`. Four tests |
+| ADR | One sentence in PC-5a "Not a correction" | Added; nothing else changed |
+| m2 | `askedUnder` optional in the type | Required (`askedUnder: unknown`); disputes pass it as `undefined` explicitly |
+| m3 | Where a refund's `askedUnder` comes from | FIX-COM-002 dated acceptance item |
+| m4 | A retried completion's answer | `replayed: true` when the update missed (a retry after a commit that landed, or a row settled meanwhile); documented on the result type; unit test |
+| m5 | Lost hooks on shutdown | `RequestListener.drainAfterCommit(graceMs)`; `ApiServer.close` waits for running steps within the grace; two unit tests; the sweep as a hard dependency before Part 2 switches on the webhook address: dated items in FIX-COM-006.md and FIX-COM-004.md |
+| m1 | Decline then success | Covered by the Major; FIX-COM-002 item: the refused confirmation becomes a reconciliation item |
+| STATEMENT_FAILED | Deterministic, retried | Dropped from the completion's retry set |

@@ -377,6 +377,9 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../../platform/outbox
+      '@fixora/platform-payments':
+        specifier: workspace:*
+        version: link:../../platform/payments
       '@fixora/platform-realtime':
         specifier: workspace:*
         version: link:../../platform/realtime
@@ -399,6 +402,9 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
@@ -753,6 +759,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-payments':
+        specifier: workspace:*
+        version: link:../../platform/payments
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -2077,6 +2086,55 @@ importers:
       '@fixora/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/payments:
+    dependencies:
+      '@fixora/money':
+        specifier: workspace:*
+        version: link:../../packages/money
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@fixora/platform-database':
+        specifier: workspace:*
+        version: link:../database
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/platform-webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../observability
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

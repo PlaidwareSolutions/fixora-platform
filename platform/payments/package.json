@@ -1,0 +1,50 @@
+{
+  "name": "@fixora/platform-payments",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The payments capability of the Fixora platform (FIX-COM-006 Part 1): the PaymentGateway and MarketplacePayoutProvider ports, strict validation of every provider answer, the provider-call record of ADR-0019 (claim before dispatch, complete from the answer, resolve an unknown outcome by a provider read) in transactions of its own, never a caller's, the provider facts only this package can create, the normalisation of verified payment webhooks, and a scripted fake on a test-only entry. Server-only and vendor-neutral: it selects no provider, imports no SDK, reads no configuration and makes no network call.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./facts": {
+      "types": "./dist/facts-entry.d.ts",
+      "default": "./dist/facts-entry.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@fixora/money": "workspace:*",
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-database": "workspace:*",
+    "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-webhooks": "workspace:*",
+    "@fixora/shared-types": "workspace:*"
+  },
+  "devDependencies": {
+    "@fixora/eslint-config": "workspace:*",
+    "@fixora/platform-config": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
+    "@fixora/test-utils": "workspace:*",
+    "@fixora/tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -109,3 +109,22 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+
+## Hand-off from FIX-COM-006 (2026-11-25, second review)
+
+Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, accepted by the owner on 2026-11-25). They add to the criteria above.
+
+- [ ] The recorder of `paymentWebhookRoutes` writes `commerce.provider_events` with the fact's `occurredAt` as `occurred_at` and the provider's event id the `PROVIDER_EVENT` source names, in the receipt's transaction, and applies the fact; it never opens a second database transaction there (second review B1).
+- [ ] **Held facts (ADR-0019 PC-7; second review M3).** A fact whose ask is `HELD` (a webhook that arrived before the call's completion committed, the common case) is kept with its event record, not turned into a reconciliation item at once. When the call's completion has committed, the held fact is joined again with `rejoinPaymentFact` and, if it agrees with the answer, superseded (the rules answer `ALREADY_APPLIED`); only a fact still unjoined after the call is settled, or disagreeing with it, becomes a reconciliation item. Expected noise: one held fact per webhook that beats its call's completion, joined within one sweep.
+- [ ] **The sweep `ReconcilePayments` (ADR-0019 PC-4, M4).** It finds a provider-call record that is answered but has no Commerce transition (the command crashed between the completion and its own transaction), and applies or reconciles it through `readPaymentCall`; it also re-joins held facts and calls `resolvePaymentCall` for unknown calls. It runs on the `payments` queue (PC-11).
+- [ ] A refund or reversal made directly on the provider's own dashboard is never recorded automatically: its webhook joins no Fixora ask and always reaches a person (ADR-0019 PC-7).
+
+## Hand-off from FIX-COM-006 (2026-11-25, third review)
+
+- [ ] **Re-settling a lost settlement (ADR-0019 PC-7, third review Maj3).** The after-commit settlement of a lost answer can be lost (Fixora stops between the receipt's commit and the step, or the step fails). The sweep `ReconcilePayments` runs `settleFromRecordedEvent` of `@fixora/platform-payments` again for every recorded provider event whose fact is matched to a call still open; it is idempotent (`NOT_OPEN` once done).
+- [ ] **Never a new operation over a recorded step (ADR-0019 PC-5).** The sweep and the staff procedure never offer "start a new operation" for a call while a Commerce transition exists for that operation id.
+- [ ] **Held captures and raises.** A held fact about a capture or a raised authorization whose webhook did not echo Fixora's operation id can never re-join (a reference alone is refused for these subjects); it always becomes a reconciliation item. Expected until criterion 13 (OD-W6-17) is confirmed for the chosen provider.
+
+## Hand-off from FIX-COM-006 (2026-11-25, final check)
+
+- [ ] **The reconciliation sweep before the webhook address (FIX-COM-006 final check m5).** The `ReconcilePayments` sweep (re-settling from recorded provider events, re-joining held facts, resolving unknown calls) is a hard dependency: FIX-COM-006 Part 2 does not switch on `/webhooks/payments/<provider>` until it is DONE, because an after-commit settlement cut off by a crash or a shutdown is redone only by it.

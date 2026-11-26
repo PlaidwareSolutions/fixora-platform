@@ -20,8 +20,10 @@ import { fulfillmentEligibilityAssemblyRule } from './fulfillment-eligibility-as
 import { moneyColumnTypeRule } from './money-column-type.js';
 import { moneyFloatArithmeticRule, moneyNumberFieldRule } from './money-typescript.js';
 import { deployableTestingImportRule } from './deployable-testing-import.js';
+import { domainTestingImportRule } from './domain-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
+import { paymentsVendorNeutralRule } from './payments-vendor.js';
 import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
@@ -109,6 +111,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     run: deployableTestingImportRule,
   },
   {
+    code: 'ARCH_DOMAIN_TESTING_IMPORT',
+    title:
+      'no shipped domain module imports a /testing entry or a *.test-support module (FIX-COM-006)',
+    run: domainTestingImportRule,
+  },
+  {
     code: 'ARCH_POLICY_BACKDOOR_WRITE',
     title: 'no migration, seed or script writes a risk policy table (ADR-0010 PE-21)',
     run: policyBackdoorWriteRule,
@@ -155,6 +163,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'the committed policy-definition snapshot and context schemas equal the code definitions (ADR-0010 PE-17, PE-25)',
     run: policyDefinitionSnapshotRule,
+  },
+  {
+    code: 'ARCH_PAYMENTS_PORT_VENDOR_NEUTRAL',
+    title:
+      'the payments port package imports no third-party module; a payment vendor SDK belongs only in its adapter (FIX-COM-006)',
+    run: paymentsVendorNeutralRule,
   },
   {
     code: 'ARCH_BULLMQ_IMPORT',

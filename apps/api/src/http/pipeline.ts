@@ -40,7 +40,7 @@ import {
   type RateLimitDecision,
   type RateLimiter,
 } from '@fixora/platform-security';
-import { bodyFingerprint, readVerifiedWebhook } from '@fixora/platform-webhooks';
+import { bodyFingerprint, verifyDelivery } from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
 import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
@@ -164,6 +164,12 @@ export interface RequestListener {
   (request: IncomingMessage, response: ServerResponse): void;
   /** Ends every open status stream (FIX-API-006 D6), so a shutdown converges without waiting for them. */
   closeStreams(): void;
+  /**
+   * FIX-COM-006 final check m5: waits, at most `graceMs`, for the webhook after-commit steps still
+   * running, so a graceful shutdown does not close the database under them. What the bound cuts off
+   * is redone by the owner's sweep (ADR-0019 PC-7).
+   */
+  drainAfterCommit(graceMs: number): Promise<void>;
 }
 
 /**
@@ -397,6 +403,8 @@ function rateLimitUnavailable(cause: unknown): AppError {
  * itself never throws and never rejects.
  */
 export function createRequestListener(deps: PipelineDependencies): RequestListener {
+  // FIX-COM-006 final check m5: webhook after-commit steps still running, for the shutdown drain
+  const afterCommitInFlight = new Set<Promise<void>>();
   const { router, logger, provider, settings } = deps;
   const { database, actorResolver, accountVerifier } = deps;
   const wallClock = deps.wallClock ?? ((): Date => new Date());
@@ -807,25 +815,51 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
         // The fingerprint is taken before the verifier sees the bytes, so nothing it does can change it.
         const fingerprint = bodyFingerprint(rawBody);
         // Verified before any statement: a refused delivery records and applies nothing (D5, D7).
-        const event = readVerifiedWebhook(
-          await underDeadline(
-            webhook.verifier.verify(Object.freeze({ rawBody, header }), {
-              correlationId: context.correlation_id,
-              cancellation: controller.signal,
-            }),
-            controller.signal,
-          ),
+        // FIX-COM-006 review C2: verifyDelivery registers the event as verified, for its consumers
+        const event = await underDeadline(
+          verifyDelivery(webhook.verifier, Object.freeze({ rawBody, header }), {
+            correlationId: context.correlation_id,
+            cancellation: controller.signal,
+          }),
+          controller.signal,
         );
         const handle = route.handle;
         const receipt = { source: webhook.source, eventId: event.eventId, fingerprint };
-        const outcome = await underDeadline(
-          database.transaction((transaction) =>
-            receiveOnce(transaction, receipt, () =>
-              handle(Object.freeze({ ...apiRequest, webhook: event, transaction })),
-            ),
+        // FIX-COM-006 review B1: work a webhook handler asks to run once the receipt has committed
+        // (never a second connection inside the receipt's transaction); dropped on a rollback
+        const webhookHooks: (() => Promise<void> | void)[] = [];
+        const afterCommit = (hook: () => Promise<void> | void): void => {
+          webhookHooks.push(hook);
+        };
+        const receiving = database.transaction((transaction) =>
+          receiveOnce(transaction, receipt, () =>
+            handle(Object.freeze({ ...apiRequest, webhook: event, transaction, afterCommit })),
           ),
-          controller.signal,
         );
+        // FIX-COM-006 third review Maj3: the hooks follow the COMMIT, not the answer, so a request
+        // deadline that fires while the receipt is still committing never drops them; a rollback or a
+        // duplicate runs none. A failure is logged and changes nothing (the owner's sweep redoes it).
+        const pending = receiving.then(
+          async (received) => {
+            if (received.outcome !== 'applied') return;
+            for (const hook of webhookHooks) {
+              try {
+                await hook();
+              } catch (error) {
+                logger.warn('api after-commit hook failed', {
+                  request_id: context.request_id,
+                  correlation_id: context.correlation_id,
+                  operation_id: route.operationId,
+                  ...describeError(error),
+                });
+              }
+            }
+          },
+          () => undefined,
+        );
+        afterCommitInFlight.add(pending);
+        void pending.finally(() => afterCommitInFlight.delete(pending));
+        const outcome = await underDeadline(receiving, controller.signal);
         // One acknowledgement for every accepted delivery, first or repeated, so a provider sees the
         // same answer whatever the timing; the handler's own result is not sent (D8, amended in review).
         const duplicate = outcome.outcome === 'duplicate';
@@ -967,6 +1001,17 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
   return Object.assign(listener, {
     closeStreams(): void {
       streams.endAll('shutdown');
+    },
+    async drainAfterCommit(graceMs: number): Promise<void> {
+      if (afterCommitInFlight.size === 0) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled([...afterCommitInFlight]),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, Math.max(0, graceMs));
+        }),
+      ]);
+      clearTimeout(timer);
     },
   });
 }

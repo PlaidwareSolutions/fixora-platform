@@ -41,6 +41,7 @@
     "@fixora/money": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-payments": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

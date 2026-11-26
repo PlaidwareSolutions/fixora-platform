@@ -19,8 +19,10 @@ export {
   WEBHOOK_PROVIDER_PATTERN,
   isWebhookNamespace,
   isWebhookProvider,
+  isVerifiedWebhook,
   isWebhookVerifier,
   readVerifiedWebhook,
+  verifyDelivery,
   webhookPath,
   webhookSource,
 } from './verifier.js';

@@ -26,6 +26,7 @@ import {
   payment,
   refund,
   usd,
+  OPERATION_ID,
 } from './fixtures.test-support.js';
 import {
   completeRefund,
@@ -157,10 +158,15 @@ describe('D-6: the payer asks for the hold of the approved price', () => {
   test('the confirmed hold is the first authorization row, from the fact', () => {
     const result = applied(
       confirmAuthorization(payment('AUTHORIZATION_PENDING'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [],
         approvedPrice: PRICE_1,
-        fact: confirmed({ providerReference: 'au_TEST_1', amount: PRICE_1.amount }),
+        fact: confirmed({
+          subject: 'AUTHORIZATION',
+          providerReference: 'au_TEST_1',
+          amount: PRICE_1.amount,
+        }),
       }),
     );
     expect(result.authorization).toEqual({
@@ -185,10 +191,11 @@ describe('D-7: the hold rises when extra work is approved (OD-W6-03)', () => {
     );
     const confirmedRaise = applied(
       confirmAuthorizationAdjustment(payment('AUTHORIZED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: [authorization(1)],
         approvedPrice: PRICE_2,
-        fact: confirmed({ amount: PRICE_2.amount }),
+        fact: confirmed({ subject: 'AUTHORIZATION_ADJUSTMENT', amount: PRICE_2.amount }),
       }),
     );
     expect(confirmedRaise.change).toMatchObject({ from: 'AUTHORIZED', state: 'AUTHORIZED' });
@@ -304,10 +311,11 @@ describe('D-8: a person charges exactly the current held approved price (OD-W6-0
     expect(request.capture.paymentAuthorizationId).toBe(AUTH_2);
     const done = applied(
       confirmCapture(payment('CAPTURE_PENDING'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         authorizations: two,
         captures: [],
-        fact: confirmed({ amount: PRICE_2.amount }),
+        fact: confirmed({ subject: 'CAPTURE', amount: PRICE_2.amount }),
       }),
     );
     expect(done.capture.amount).toEqual(PRICE_2.amount);
@@ -374,11 +382,12 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     ).toEqual(usd(6_000n));
     const done = applied(
       completeRefund(payment('PARTIALLY_REFUNDED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(4_000n), 'COMPLETED', REFUND_2), refund(usd(6_000n))],
         refundId: REFUND_1,
-        fact: confirmed({ providerReference: 're_TEST_1', amount: usd(6_000n) }),
+        fact: confirmed({ subject: 'REFUND', providerReference: 're_TEST_1', amount: usd(6_000n) }),
       }),
     );
     expect(done.change.state).toBe('REFUNDED');
@@ -395,11 +404,12 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     ).toEqual(usd(5_000n));
     const first = applied(
       completeRefund(payment('CAPTURED'), {
+        askedUnder: OPERATION_ID,
         appliedAt: APPLIED_AT,
         captures: [capture()],
         refunds: [refund(usd(5_000n), 'REQUESTED', REFUND_2), refund(usd(5_000n))],
         refundId: REFUND_2,
-        fact: confirmed({ amount: usd(5_000n) }),
+        fact: confirmed({ subject: 'REFUND', amount: usd(5_000n) }),
       }),
     );
     expect(first.change.state).toBe('PARTIALLY_REFUNDED');
@@ -409,11 +419,12 @@ describe('D-9: refunds by a person, never above the capture, never a full refund
     const run = (refunds: ReturnType<typeof refund>[], refundId: string) =>
       refusal(() =>
         completeRefund(payment('CAPTURED'), {
+          askedUnder: OPERATION_ID,
           appliedAt: APPLIED_AT,
           captures: [capture()],
           refunds,
           refundId,
-          fact: confirmed({ amount: usd(2_000n) }),
+          fact: confirmed({ subject: 'REFUND', amount: usd(2_000n), askedAmount: usd(1_000n) }),
         }),
       );
     expect(run([], REFUND_1)).toEqual({
@@ -451,7 +462,7 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
           captures: [capture()],
           amount: usd(10_001n),
           providerReference: 'dp_TEST_1',
-          fact: confirmed({ amount: usd(10_001n) }),
+          fact: confirmed({ subject: 'DISPUTE', amount: usd(10_001n) }),
         }),
       ),
     ).toEqual({
@@ -469,7 +480,7 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
           captures: [capture()],
           amount: usd(1_000n),
           providerReference: 'dp_TEST_1',
-          fact: confirmed({ amount: usd(1_000n) }),
+          fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
         }),
       ).code,
     ).toBe('COMMERCE_INVALID_STATE_TRANSITION');
@@ -481,7 +492,7 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
         appliedAt: APPLIED_AT,
         disputes: [dispute()],
         disputeId: dispute().id,
-        fact: confirmed(),
+        fact: confirmed({ subject: 'DISPUTE' }),
       }),
     );
     expect(done.change).toMatchObject({ from: 'DISPUTED', state: 'DISPUTED' });
@@ -492,7 +503,7 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
         appliedAt: APPLIED_AT,
         disputes: [dispute('RESOLVED')],
         disputeId: dispute().id,
-        fact: confirmed(),
+        fact: confirmed({ subject: 'DISPUTE' }),
       }),
     ).toEqual({ outcome: 'ALREADY_APPLIED' });
     expect(
@@ -501,7 +512,7 @@ describe('D-10: disputes from the provider, only on a captured payment', () => {
           appliedAt: APPLIED_AT,
           disputes: [],
           disputeId: dispute().id,
-          fact: confirmed(),
+          fact: confirmed({ subject: 'DISPUTE' }),
         }),
       ),
     ).toEqual({

@@ -7,8 +7,10 @@ import {
   WEBHOOK_ERRORS,
   bodyFingerprint,
   hmacSha256,
+  isVerifiedWebhook,
   readVerifiedWebhook,
   signaturesEqual,
+  verifyDelivery,
   webhookPath,
   webhookSource,
 } from './index.js';
@@ -44,10 +46,12 @@ describe('the entry point and the errors', () => {
         'bodyFingerprint',
         'hmacSha256',
         'isWebhookNamespace',
+        'isVerifiedWebhook',
         'isWebhookProvider',
         'isWebhookVerifier',
         'readVerifiedWebhook',
         'signaturesEqual',
+        'verifyDelivery',
         'webhookPath',
         'webhookSource',
       ].sort(),
@@ -168,5 +172,61 @@ describe('the test verifier', () => {
       ),
     ).toBe('WEBHOOK_PAYLOAD_INVALID');
     expect(() => createTestWebhookVerifier({ secret: '' })).toThrow(TypeError);
+  });
+});
+
+describe('verifyDelivery registers what the verifier produced (FIX-COM-006 review C2)', () => {
+  test('a verified event is registered; a copy, a hand-built event and readVerifiedWebhook alone are not', async () => {
+    const secret = 'verify-delivery-secret';
+    const body = JSON.stringify({
+      id: 'evt_1',
+      type: 'payment.fact',
+      data: { a: 1, nested: { leaf: [{ b: 2 }] } },
+    });
+    const signature = signTestWebhook(secret, body);
+    const event = await verifyDelivery(
+      createTestWebhookVerifier({ secret }),
+      {
+        rawBody: new TextEncoder().encode(body),
+        header: (name: string) => (name === TEST_SIGNATURE_HEADER ? signature : undefined),
+      },
+      { correlationId: 'c', cancellation: { aborted: false } },
+    );
+    expect(isVerifiedWebhook(event)).toBe(true);
+    // review m6: the payload is frozen to its leaves
+    expect(Object.isFrozen(event.payload)).toBe(true);
+    const nested = (event.payload as { nested: { leaf: { b: number }[] } }).nested;
+    expect(Object.isFrozen(nested.leaf[0])).toBe(true);
+    expect(isVerifiedWebhook({ ...event })).toBe(false);
+    expect(
+      isVerifiedWebhook(readVerifiedWebhook({ eventId: 'e', eventType: 't', payload: null })),
+    ).toBe(false);
+    await expect(
+      verifyDelivery(
+        {} as never,
+        { rawBody: new Uint8Array(), header: () => undefined },
+        {
+          correlationId: 'c',
+          cancellation: { aborted: false },
+        },
+      ),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('verifyDelivery deep-freezes into already-frozen objects (FIX-COM-006 third review minor 3)', () => {
+  test('a frozen payload with a mutable child is frozen to its leaves', async () => {
+    const child = { leaf: { b: 2 } };
+    const verifier = {
+      verify: () =>
+        Promise.resolve({ eventId: 'evt_f', eventType: 't', payload: Object.freeze({ child }) }),
+    };
+    const event = await verifyDelivery(
+      verifier,
+      { rawBody: new Uint8Array(), header: () => undefined },
+      { correlationId: 'c', cancellation: { aborted: false } },
+    );
+    expect(Object.isFrozen(event.payload)).toBe(true);
+    expect(Object.isFrozen(child.leaf)).toBe(true);
   });
 });

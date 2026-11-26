@@ -1,0 +1,267 @@
+import { type Money, fromWire } from '@fixora/money';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import {
+  type VerifiedWebhook,
+  WEBHOOK_PAYLOAD_INVALID,
+  isVerifiedWebhook,
+  isWebhookProvider,
+  webhookSource,
+} from '@fixora/platform-webhooks';
+import { isRecord } from '@fixora/shared-types';
+
+import { isProviderReference } from './answers.js';
+import { type PaymentProviderFact, isPaymentProviderFact, mintPaymentFact } from './facts.js';
+import {
+  MONEY_OPERATION_SUBJECT,
+  PAYMENT_FACT_SUBJECTS,
+  type PaymentFactSubject,
+  isMoneyOperation,
+} from './ports.js';
+import { HELD_OPERATION, joinAsk } from './reads.js';
+import { type CallRow, needsConfirmationFor, recordAmount, sameMoney } from './record.js';
+import { READ_CALL_SQL, SETTLE_OPEN_CALL_SQL } from './sql.js';
+
+/**
+ * Payment webhooks become provider facts here (FIX-COM-006 plan D-6, D-9; ADR-0019 PC-7, PC-9). The
+ * provider's adapter verifies a delivery and normalises its payload into the shape below; the API
+ * pipeline registers the verified event (`verifyDelivery` of `@fixora/platform-webhooks`, review C2)
+ * and deduplicates it by the provider's event id (`receiveOnce`); the route handler then calls
+ * `readPaymentWebhook`, its one production caller (a source scan holds it), and hands the fact to the
+ * owning domain's record.
+ *
+ * The normalised payload, snake case as JSON:
+ *
+ * ```json
+ * { "subject": "CAPTURE", "outcome": "CONFIRMED", "provider_reference": "ch_1",
+ *   "amount": { "amount_minor": 12550, "currency": "USD" }, "occurred_at": "2026-11-25T10:00:00.000Z",
+ *   "operation_id": null }
+ * ```
+ *
+ * `operation_id` is the Fixora operation id, when the provider echoes the idempotency key Fixora sent
+ * (whether it does is an OD-W6-17 criterion); it lets a webhook join a record whose call never
+ * learned the provider's reference.
+ *
+ * Review A1: a fact about an object Fixora asked for is joined to the provider-call record that holds
+ * its provider reference and carries that record's ask; one that cannot be joined yet is `HELD` and
+ * not applicable now (the owning domain joins it again later, `rejoinPaymentFact`). A joined webhook
+ * about the record's own subject settles a record left unknown (PC-5), when it declines or confirms
+ * exactly the asked amount. The join is a plain read on the receipt's transaction; the settlement is
+ * written after the receipt commits, in a transaction of this package's own, never in the domain's
+ * (ADR-0011 T1 unchanged; second review B1).
+ *
+ * A malformed payload is `WEBHOOK_PAYLOAD_INVALID` (nothing is recorded; the provider may resend). A
+ * well-formed `CONFIRMED` payload without the provider's amount is ambiguous: an `UNKNOWN` fact, which
+ * moves nothing and asks for reconciliation, rather than a refusal the provider would retry forever.
+ */
+export const PAYMENT_WEBHOOK_OUTCOMES = Object.freeze(['CONFIRMED', 'DECLINED'] as const);
+
+export interface PaymentWebhookFact {
+  /** The provider's own event id, which the receipt deduplicated on. */
+  readonly eventId: string;
+  readonly fact: PaymentProviderFact;
+}
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+
+function refuse(): never {
+  throw new AppError(WEBHOOK_PAYLOAD_INVALID);
+}
+
+function instant(value: unknown): Date {
+  if (typeof value !== 'string' || !ISO_INSTANT.test(value)) return refuse();
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time) : refuse();
+}
+
+function amountOf(value: unknown): Money | null {
+  if (value === null || value === undefined) return null;
+  try {
+    return fromWire(value);
+  } catch {
+    return refuse();
+  }
+}
+
+interface Normalised {
+  readonly subject: PaymentFactSubject;
+  readonly outcome: 'CONFIRMED' | 'DECLINED';
+  readonly providerReference: string | null;
+  readonly amount: Money | null;
+  readonly occurredAt: Date;
+  readonly operationId: string | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function normalised(payload: unknown): Normalised {
+  if (!isRecord(payload)) return refuse();
+  const subject = payload.subject;
+  if (
+    typeof subject !== 'string' ||
+    !(PAYMENT_FACT_SUBJECTS as readonly string[]).includes(subject)
+  ) {
+    return refuse();
+  }
+  const outcome = payload.outcome;
+  if (outcome !== 'CONFIRMED' && outcome !== 'DECLINED') return refuse();
+  const reference = payload.provider_reference;
+  if (reference !== null && reference !== undefined && !isProviderReference(reference)) {
+    return refuse();
+  }
+  const operationId = payload.operation_id;
+  if (
+    operationId !== null &&
+    operationId !== undefined &&
+    !(typeof operationId === 'string' && UUID.test(operationId))
+  ) {
+    return refuse();
+  }
+  return {
+    operationId: operationId ?? null,
+    subject: subject as PaymentFactSubject,
+    outcome,
+    providerReference: reference ?? null,
+    amount: amountOf(payload.amount),
+    occurredAt: instant(payload.occurred_at),
+  };
+}
+
+const READ_EVENTS = new WeakSet<object>();
+
+/**
+ * The fact of a verified payment webhook (second review B1). `tx` is the webhook receipt's own
+ * transaction: the join to the provider-call record is a plain read on it, so a delivery never waits
+ * for a second pool connection. `event` must be one `verifyDelivery` returned, and is read once (a
+ * second read of the same event is a `TypeError`, review m6); `provider` is the composed provider
+ * label (the path segment of `/webhooks/payments/<provider>`).
+ *
+ * A fact joined to a call whose answer was lost (an `UNKNOWN` row, or one in flight past its lease)
+ * needs a person's confirmation before the domain applies it (ADR-0019 PC-5a, option B); the
+ * settlement of that call record is not written here but by `settleCallFromWebhook`, after the
+ * receipt has committed. A fact joined to a call that was answered (the ordinary pending-then-final
+ * flow) needs no person: it is not a correction.
+ */
+export async function readPaymentWebhook(
+  tx: Transaction,
+  event: VerifiedWebhook,
+  provider: string,
+): Promise<PaymentWebhookFact> {
+  if (!isWebhookProvider(provider)) {
+    throw new TypeError('readPaymentWebhook: provider must be a lower-case provider label');
+  }
+  if (!isRecord(tx) || typeof tx.query !== 'function') {
+    throw new TypeError("readPaymentWebhook: tx must be the receipt's Transaction");
+  }
+  if (!isVerifiedWebhook(event)) {
+    throw new TypeError('readPaymentWebhook: event must be one verifyDelivery returned');
+  }
+  if (READ_EVENTS.has(event)) {
+    throw new TypeError('readPaymentWebhook: this verified event was read already');
+  }
+  READ_EVENTS.add(event);
+  const parsed = normalised(event.payload);
+  const source = webhookSource('payments', provider);
+  // ambiguous: the provider's time and reference are still its statement, kept for the event record
+  const outcome =
+    parsed.outcome === 'CONFIRMED' && parsed.amount === null ? 'UNKNOWN' : parsed.outcome;
+  const joined = await joinAsk(
+    tx,
+    provider,
+    parsed.subject,
+    parsed.providerReference,
+    parsed.operationId,
+  );
+  const row = joined.row;
+  const fact = mintPaymentFact({
+    subject: parsed.subject,
+    outcome,
+    providerReference: parsed.providerReference,
+    amount: parsed.amount,
+    ask: joined.ask,
+    occurredAt: parsed.occurredAt,
+    origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },
+    // third review Maj1: open, or settled other than by its own answer, needs a person
+    needsConfirmation:
+      joined.ask.kind === 'RECORDED' &&
+      needsConfirmationFor(row, joined.ask.joinedBy === 'OPERATION_ID'),
+  });
+  if (joined.ask.kind === 'HELD' && parsed.operationId !== null) {
+    HELD_OPERATION.set(fact, parsed.operationId);
+  }
+  const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact });
+  return delivery;
+}
+
+export type WebhookSettlementOutcome = 'NONE' | 'SETTLED' | 'NOT_OPEN';
+
+/**
+ * ADR-0019 PC-5 (second review B1, third review Maj3): writes the settlement a webhook fact brings to
+ * a call whose answer was lost, in a transaction of this package's own, by compare-and-set on the row
+ * still being open. Idempotent, and given only the fact, so the API route's after-commit step and a
+ * later sweep over Commerce's recorded provider events (FIX-COM-004) can both run it: a lost
+ * after-commit step is redone by the sweep. A fact that settles nothing (not an event, not joined,
+ * not its call's own subject, another amount, no reference on a confirmation) is `NONE`; a row
+ * settled meanwhile is `NOT_OPEN`.
+ */
+export async function settleFromRecordedEvent(
+  database: Database,
+  fact: PaymentProviderFact,
+): Promise<WebhookSettlementOutcome> {
+  if (!isRecord(database) || typeof database.transaction !== 'function') {
+    throw new TypeError('settleFromRecordedEvent: database must be a Database');
+  }
+  if (!isPaymentProviderFact(fact)) {
+    throw new TypeError('settleFromRecordedEvent: fact must be one this package minted');
+  }
+  const origin = fact.origin;
+  if (
+    origin.kind !== 'PROVIDER_EVENT' ||
+    fact.ask.kind !== 'RECORDED' ||
+    (fact.outcome !== 'CONFIRMED' && fact.outcome !== 'DECLINED') ||
+    fact.occurredAt === null ||
+    (fact.outcome === 'CONFIRMED' &&
+      (fact.providerReference === null || !sameMoney(fact.amount, fact.ask.amount)))
+  ) {
+    return 'NONE';
+  }
+  const { operationId, joinedBy } = fact.ask;
+  const occurredAt = fact.occurredAt;
+  return database.transaction(async (tx) => {
+    const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
+    if (
+      row === undefined ||
+      !isMoneyOperation(row.operation) ||
+      MONEY_OPERATION_SUBJECT[row.operation] !== fact.subject ||
+      `payments.${row.provider}` !== origin.source
+    ) {
+      return 'NONE';
+    }
+    // final check: a webhook naming the call's operation id that needed no person is the ordinary
+    // flow (its news beat the call's own answer): it settles the call even while in flight, as an
+    // early event; the answer arriving afterwards is compared with it (a difference is a conflict).
+    // Otherwise it settles only a call whose answer was lost, and a person confirms (PC-5a).
+    const early = joinedBy === 'OPERATION_ID' && !fact.needsConfirmation;
+    const settled = await tx.query(SETTLE_OPEN_CALL_SQL, [
+      operationId,
+      fact.outcome === 'CONFIRMED' ? 'SUCCEEDED' : 'DECLINED',
+      fact.providerReference,
+      occurredAt,
+      early ? 'EARLY_EVENT' : 'EVENT',
+      origin.source,
+      origin.eventId,
+      early,
+    ]);
+    if (settled.rowCount !== 1) return 'NOT_OPEN';
+    if (fact.amount !== null) await recordAmount(tx, operationId, 'ANSWERED', fact.amount);
+    return 'SETTLED';
+  });
+}
+
+/** The API route's after-commit step: `settleFromRecordedEvent` on the delivery's fact. */
+export function settleCallFromWebhook(
+  database: Database,
+  delivery: PaymentWebhookFact,
+): Promise<WebhookSettlementOutcome> {
+  return settleFromRecordedEvent(database, delivery.fact);
+}
