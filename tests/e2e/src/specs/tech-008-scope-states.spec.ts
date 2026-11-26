@@ -460,4 +460,28 @@ test.describe('Scope (mocked states)', () => {
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({ expected_version: 5 });
   });
+
+  test('FIX-HO-011 review m2: a 4000-character version with no break point reflows at phone width (no horizontal scroll)', async ({
+    page,
+    signInAs,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await signInAs('homeowner');
+    const long = 'x'.repeat(4000);
+    await mock(page, {
+      scope: (route) =>
+        answer(
+          route,
+          200,
+          scopeBody({ current: version({ work_description: long }), can_confirm_scope: false }),
+        ),
+      history: (route) => answer(route, 200, historyBody([version({ work_description: long })])),
+    });
+    await page.goto(`/jobs/${REQUEST}/scope`);
+    await expect(page.getByTestId('scope-version-text').first()).toHaveText(long);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
 });
