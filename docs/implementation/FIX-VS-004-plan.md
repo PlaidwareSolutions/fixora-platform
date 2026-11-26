@@ -206,3 +206,87 @@ No blocker; two majors and five minors, all fixed:
 - **m5:** the run sheet's evidence list and R-9 name what only Staging proves (the scheduled job lines, the unfulfilled-request escalation job, the consumers over Redis); the README states the stand-in's differences from the worker and the port 3101 need of the mocked homeowner specs; the technician seed is safe to call twice (role assignment and technician row not duplicated).
 
 Re-run after the fixes (`apps/api/dist/e2e` rebuilt by hand): the journey three times in a row gave fail, pass, pass. The failure was the phase 1 booking page under a machine load average of about 10: the "Requests are not available for this result" view took longer than the default five-second wait. That one wait is now 20 seconds; three more runs in a row passed (8 of 8 each, about 25 s). The whole `technician` project with `chromium` on port 3101: 394 passed. `pnpm build`, `lint`, `format:check`, `typecheck`, `workspace:test` (1445 passed, 0 failed) and `check-planning-docs`: all exit 0.
+
+## 10. Part 2b: the Staging run record (2026-11-26)
+
+The run of `docs/runbooks/dispatch-staging-run.md` on Staging, at `main` `5ee19002` (API and worker `service_version` `5ee1900230a3`). The owner signed every identity in and sent every staff command from their own terminals through `scripts/staff/staff-call.mjs` (audit files `run-vs004-staff-a.jsonl`, 49 calls, and `run-vs004-staff-b.jsonl`, 28 calls); the lead drove the homeowner and technician screens in the owner's browser and read Staging's database read-only. All records are synthetic. Times are UTC.
+
+### 10.1 Identities and records
+
+| What | Id | Note |
+| --- | --- | --- |
+| Staff A | `d7f95450` | authored the fixture versions, dispatch and Supply decisions |
+| Staff B | `91b77da4` | approved, activated and retired the fixture versions; concluded the case; onboarded technician 2 |
+| Homeowner | `41b92734` | home `ee600bb7` (ZIP 77407), case `b3206272`, concluded HVAC by Staff B |
+| Technician 1 | `865ab3af` (user `25df2da8`) | suspended in phase 11, for good |
+| Technician 2 | `8df04bf5` (user `7e5f8a45`) | onboarded in this session; availability given only in phase 11 |
+| Request M | `90607e54` | appointment `2a2ee197`, Sat 28 Nov 9 to 11 AM CST |
+| Request F | `18d3b56f` | the forced failure |
+| Request R | `16e47f68` | the two accepts, then the takeover (it stands in for the run sheet's request T) |
+| Fixture versions | scheduling `7127918b`, booking-blocks `dbf97f30`, matching `bfaa417f`, eligibility-freshness `f8567496` | active 15:00 to 15:17, retired 21:45 to 21:47 |
+
+### 10.2 Checklist of section 8
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| 1 Identities, result, versions | PASS | trades and skills created by Staff A (`createTrade`, `createSkill`); four fixture versions created and validated by A, approved and activated by B (the matching version's first activation answered `VERSION_CONFLICT`, repeated at 15:17:05) |
+| 2 The journey on the screens | PASS | M: booked 15:29:31, offered by the worker 15:30:21, accepted 15:30:55, scheduled 15:32:04, en route 15:32:31, arrived 15:32:57; each homeowner card followed |
+| 3 Forced failure | PASS | F offered 15:32:21, left unanswered, `job_offer_expired` 17:32:23, `manual_dispatch_required` (`CANDIDATES_EXHAUSTED`) 17:33:23; `listOpenDispatchExceptions` listed it; `assignTechnician` by Staff A 21:11:03, 200 (correlation `4e95985c`); the technician found it in My jobs and set Mon 30 Nov 9 to 11 AM CST |
+| 4 Two accepts, one assignment | PASS (D-10: one technician, two tabs) | R offered 21:12:28; "Accept this job" pressed in two tabs; both settled on "Accepted. Fixora confirmed it."; one `fulfillment.assignments` row, one `job_accepted`, one `technician_assigned` (correlation `40cfee29`) |
+| 5 Jobs on their schedule | PASS | the worker matched M, F and R within a minute of each booking; expiry and retry ran one minute apart (17:32:23, 17:33:23); after closing the jobs log `fulfillment job deferred`, reason `MATCHING_SWITCHED_OFF`. No eligibility block arose, so the block consumer did not fire |
+| 6 GAP-1 and GAP-2 | PASS, one row not shown | see 10.4 |
+| 7 Gaps for later waves | recorded | no notification of an offer or an arrival (Wave 7); no payment (Wave 6); a work order is created at each assignment (`work_order_created`) but nothing of the visit after arrival was exercised here (Wave 5 screens are merged, their Staging run is FIX-VS-005's) |
+| 8 Cleanup | done as far as routes allow | four fixture versions `RETIRED`; `FULFILLMENT_MATCHING_ENABLED` false; `https://localhost:3003` removed from the API's origins; `apply.mjs verify --environment staging` passes (10 services); the booking page again says "Requests are not available for this result". What stays, all synthetic: M, F, R with their offers, assignments, appointments and work orders; the case and review; both technicians and the company; the trade and skill rows |
+
+Fail closed first (phase 1): no active Fulfillment version in `listPolicies`, no "Request a technician", an empty dispatch-exception list, "No offers right now".
+
+### 10.3 Outbox events per hop (read from `platform.outbox_events`; every row published, none unpublished at the end)
+
+| Request | Hop | Event types | Actor | Correlation |
+| --- | --- | --- | --- | --- |
+| M | booking | `service_requested` | homeowner | `32d87926` |
+| M | matching job | `matching_started`, `match_candidates_generated`, `job_offered` | system | `e41bc4cd` |
+| M | accept | `job_accepted`, `technician_assigned`, then `work_order_created` | technician 1 | `b6ff5f32` |
+| M | schedule, en route, arrived | `appointment_scheduled`, `technician_en_route`, `technician_arrived` | technician 1 | `eaebeb1d`, `512a9fc8`, `38be4bc4` |
+| F | booking and matching | as M | | `5a7e499a`, `48daeb8d` |
+| F | expiry, retry | `job_offer_expired`; `manual_dispatch_required` | system | `0cc3b9b7`, `8fbba1c9` |
+| F | staff assignment | `technician_assigned`, `work_order_created` | Staff A | `4e95985c` |
+| R | booking, matching, accept, schedule | as M | | `1b7b43bd`, `4cb2cbb8`, `40cfee29`, `5cb6e816` |
+| R | takeover | `manual_dispatch_required`, `appointment_cancelled` | Staff A | `af28ad67` |
+| R | reassignment | `technician_assigned`, `work_order_created` (the earlier work order superseded) | Staff A | `b6a551a0` |
+| R | new visit time | `appointment_scheduled` | technician 2 | `1ff02119` |
+
+The hops match the Part 2a table, with `work_order_created` added by Wave 5's consumer. Audit rows: `service_request.assign` (twice), `technician.suspend`, `service_request.take_over`, `work-order.create`, `work-order.supersede`, each under the staff call's correlation id.
+
+### 10.4 Phase 11 (irreversible; the owner approved it by sending the command)
+
+| Step | Time | Outcome |
+| --- | --- | --- |
+| `suspendTechnician` technician 1, Staff A | 21:31:09 | 200, `SUSPENDED` version 13 (correlation `8df56b47`) |
+| Worker flags | within about a minute | `listOpenDispatchExceptions`: M, F and R, each `SCHEDULED`, `TECHNICIAN_SUSPENDED` |
+| GAP-1, the suspended technician's screen | | profile "Suspended ... you cannot take work"; R's appointment page shows the visit and "No change can be made from here.", with none of the three buttons it had before |
+| `takeOverServiceRequest` R, Staff A (fresh sign-in) | 21:39:16 | 200: `MANUAL_DISPATCH`, ended assignment `33344e3a` `STAFF_TAKEOVER`, appointment `3806e325` cancelled (correlation `af28ad67`); the homeowner's page says "A person is looking at your request" |
+| `assignTechnician` R to technician 2, Staff A | 21:40:42 | 200, `ASSIGNED` (correlation `b6a551a0`) |
+| Technician 2 | 21:42:24 | R in My jobs; visit set Tue 1 Dec 10 AM to 12 PM CST; the homeowner's page says "Your appointment is scheduled" with that window |
+
+**Not shown on Staging:** that R is gone from the suspended technician's My jobs after the takeover (the tab's session had ended; the local proofs stand: Part 1 test 6c and `ful-008-takeover.spec.ts`). **Left as they are:** M (arrived: a takeover would be refused `VISIT_UNDER_WAY`, OD-FUL-008-01) and F stay flagged `TECHNICIAN_SUSPENDED` with the suspended technician; nothing resolves M today.
+
+### 10.5 Deviations from the run sheet
+
+- The offer for F was resolved about three and a half hours after its expiry, not at once (the session paused).
+- R served as request T; no fourth request was booked.
+- Technician 2 was onboarded in the session (not before it) and got availability only in phase 11, so matching could not offer M, F or R to them.
+- The first case (`fad3bff6`, home `9d9bbe34`) could not be booked; a new home and case were used (finding 1).
+
+### 10.6 Findings
+
+1. **A home created before its ZIP was covered never gets a market.** The market is resolved only when the address is saved, and no screen edits an address, so the booking offer is null for good and nothing tells the homeowner why. Needs a re-resolution on coverage change and an address edit.
+2. **Run sheet, phase 3:** the held case is routed to review by the AI worker itself, so `listHeldCases` is empty and `routeHeldCaseToReview` is not needed.
+3. **Run sheet, phase 3:** `startHumanReview` and `concludeHeldCaseWithResult` take the case's version as `expected_version`, not the review's.
+4. The result page shows the "booking not available" placeholder text beside "Request a technician".
+5. Two staff identities signed in to one browser end each other's sessions; each needs its own browser application.
+6. The technician app's session ended when a staff identity signed in at `https://localhost:3003` in the same browser; the same care applies.
+7. A suspension flags every request the technician holds, including one whose visit is under way (M), which no operation can then resolve (OD-FUL-008-01).
+8. The staff script's commands are slow to drive by hand (version numbers and power-action sign-ins); the Operations workbench (FIX-OPSW-006) removes this.
+
+No finding blocks the acceptance criteria.
