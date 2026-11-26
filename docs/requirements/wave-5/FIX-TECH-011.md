@@ -1,6 +1,6 @@
 # FIX-TECH-011 - Parts recording
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 12 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
