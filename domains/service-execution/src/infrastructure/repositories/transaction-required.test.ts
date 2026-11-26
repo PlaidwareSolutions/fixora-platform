@@ -23,7 +23,8 @@ describe('FIX-SVC-001: every repository method refuses a call outside a transact
     ]);
     // FIX-SVC-004 D-12: + expireOperations and oldestOverdueOperation (36 -> 38)
     // FIX-SVC-005 F-4: + listPendingScopeChanges (38 -> 39)
-    expect(entries).toHaveLength(39);
+    // G-TECH-009-1: + listUnconfirmedRejectionPaths (39 -> 40)
+    expect(entries).toHaveLength(40);
   });
 
   test.each(entries)('$name', async ({ call }) => {

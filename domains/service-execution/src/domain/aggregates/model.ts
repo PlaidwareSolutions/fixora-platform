@@ -435,6 +435,16 @@ export interface PendingScopeChange {
   readonly workOrder: WorkOrder;
 }
 
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): a recorded path nobody confirmed yet, with its work order and
+ * every scope change of that work order (what `rejectionPathAwaitingConfirmation` reads).
+ */
+export interface UnconfirmedRejectionPath {
+  readonly choice: RejectionPathChoice;
+  readonly workOrder: WorkOrder;
+  readonly changes: readonly ScopeChange[];
+}
+
 export interface ScopeChangeRepository {
   /** A second pending change of the work order is `SERVICE_SCOPE_CHANGE_PENDING` (OD-W5-06). */
   createScopeChange(tx: Transaction, input: NewScopeChange): Promise<ScopeChange>;
@@ -453,6 +463,18 @@ export interface ScopeChangeRepository {
     /** Review m4: the keyset cursor, the id of the last change of the previous page. */
     after?: string,
   ): Promise<readonly PendingScopeChange[]>;
+  /**
+   * G-TECH-009-1: every recorded rejection path not yet confirmed whose work order waits in
+   * `CUSTOMER_REJECTED`, oldest choice first (`chosen_at`, then the change id), at most `limit`, each
+   * with its work order and that work order's scope changes; three set reads, none per row. The
+   * candidates only: the rule decides which await a person.
+   */
+  listUnconfirmedRejectionPaths(
+    tx: Transaction,
+    limit: number,
+    /** The keyset cursor: the scope change id of the last row of the previous page. */
+    after?: string,
+  ): Promise<readonly UnconfirmedRejectionPath[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

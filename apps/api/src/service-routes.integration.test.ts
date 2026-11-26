@@ -198,9 +198,13 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
   const codeOf = (response: { body: unknown }): unknown =>
     (response.body as { error?: { code?: unknown } }).error?.code;
-  /** Status and the error block, without the request ids of `meta`: what a caller can compare. */
+  /**
+   * Status, the error block and the body's top-level keys (FIX-TECH-011 review m5: a refusal that also
+   * carried `data` would differ), without the request ids of `meta`: what a caller can compare.
+   */
   const answer = (response: { status: number; body: unknown }) => ({
     status: response.status,
+    keys: Object.keys(response.body as object).sort(),
     error: (response.body as { error?: unknown }).error,
   });
   const workOrder = (response: { body: unknown }) =>
@@ -392,11 +396,104 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     });
     expect(stale.status).toBe(409);
     expect(codeOf(stale)).toBe('VERSION_CONFLICT');
+    // FIX-TECH-007 D-3: the read states what the command accepts, by its own rules
+    const findingsRead = async () => {
+      const read = await call(
+        'getTechnicianFindings',
+        'GET',
+        `${base}/findings`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            findings: { id: string }[];
+            work_order_version: number;
+            can_record_finding: boolean;
+            correctable_finding_ids: string[];
+            can_accept_work_order: boolean;
+          };
+        }
+      ).data;
+    };
+    expect(await findingsRead()).toMatchObject({
+      findings: [],
+      work_order_version: version,
+      can_record_finding: false, // CREATED: the state rule refuses a finding
+      correctable_finding_ids: [],
+      can_accept_work_order: true, // CREATED: AcceptWorkOrder would accept it
+    });
+    // another technician of the same company reads nothing (the non-participant answer)
+    const colleagueRead = await call(
+      'getTechnicianFindings',
+      'GET',
+      `${base}/findings`,
+      colleague.principal,
+    );
+    expect(colleagueRead.status).toBe(403);
+    // FIX-TECH-008 D-3: the scope read states what ConfirmScope and StartWork accept, by their own steps
+    const scopeRead = async () => {
+      const read = await call(
+        'getCurrentScopeAsTechnician',
+        'GET',
+        `${base}/scope`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            current: { id: string } | null;
+            work_order_version: number;
+            can_confirm_scope: boolean;
+            can_start_work: boolean;
+          };
+        }
+      ).data;
+    };
+    expect(await scopeRead()).toMatchObject({
+      current: null,
+      work_order_version: version,
+      can_confirm_scope: false, // CREATED: ConfirmScope's move refuses
+      can_start_work: false,
+    });
     expect(workOrder(await step('acceptWorkOrder', `${base}/accept`)).state).toBe('TECH_REVIEW');
-    await step('recordTechnicianFinding', `${base}/findings`, {
+    expect(await scopeRead()).toMatchObject({
+      current: null,
+      work_order_version: version,
+      can_confirm_scope: true, // the review has begun: a scope may be confirmed
+      can_start_work: false, // no valid scope: work cannot start
+    });
+    // FIX-TECH-008 AC-2 over HTTP: the server refuses to start work while no scope is confirmed
+    const early = await call('startWork', 'POST', `${base}/start`, technician.principal, {
+      expected_version: version,
+    });
+    expect([early.status, codeOf(early)]).toEqual([409, 'SERVICE_INVALID_STATE_TRANSITION']);
+    expect(await findingsRead()).toMatchObject({
+      work_order_version: version,
+      can_record_finding: true,
+      can_accept_work_order: false, // accepted: the review has begun
+    });
+    const recorded = await step('recordTechnicianFinding', `${base}/findings`, {
       description: 'Blocked condensate line.',
       observed_at: new Date().toISOString(),
     });
+    const firstId = (recorded.body as { data: { finding: { id: string } } }).data.finding.id;
+    expect(await findingsRead()).toMatchObject({
+      findings: [{ id: firstId }],
+      work_order_version: version,
+      can_record_finding: true,
+      correctable_finding_ids: [firstId],
+    });
+    const corrected = await step('recordTechnicianFinding', `${base}/findings`, {
+      description: 'Blocked condensate line and a cracked trap.',
+      observed_at: new Date().toISOString(),
+      supersedes_finding_id: firstId,
+    });
+    const secondId = (corrected.body as { data: { finding: { id: string } } }).data.finding.id;
+    // a corrected finding is no longer offered for correction; the correction is
+    expect((await findingsRead()).correctable_finding_ids).toEqual([secondId]);
     // FIX-SVC-006: an invalid price is refused with its field paths, after the actor check passed
     const badPrice = await call(
       'confirmScope',
@@ -434,7 +531,43 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(
       (confirmed.body as { data: { scope_version: { price: unknown } } }).data.scope_version.price,
     ).toEqual(FIRST_PRICE);
+    const confirmedId = (confirmed.body as { data: { scope_version: { id: string } } }).data
+      .scope_version.id;
+    expect(await scopeRead()).toMatchObject({
+      current: { id: confirmedId },
+      work_order_version: version,
+      can_confirm_scope: false, // confirmed: ConfirmScope's move refuses a second confirmation
+      can_start_work: true, // caught up to the visit: StartWork would accept
+    });
+    // the household reads the same scope and is never offered a technician command
+    const household = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${workOrderId}/scope`,
+      owner.principal,
+    );
+    expect(household.status).toBe(200);
+    expect(household.body).toMatchObject({
+      data: {
+        work_order_version: version,
+        can_confirm_scope: false,
+        can_start_work: false,
+        can_request_scope_change: false,
+        can_record_rejection_path: false,
+        rejection_path: null,
+      },
+    });
     expect(workOrder(await step('startWork', `${base}/start`)).state).toBe('IN_PROGRESS');
+    expect(await scopeRead()).toMatchObject({
+      work_order_version: version,
+      can_confirm_scope: false,
+      can_start_work: false, // started: StartWork's move refuses
+      // FIX-TECH-009 D-3: in progress, but the scope is priced: a change WITHOUT a price (all the
+      // Wave 5 screen sends) would be PRICE_REQUIRED, so it is not offered (proved just below)
+      can_request_scope_change: false,
+      can_record_rejection_path: false,
+      rejection_path: null,
+    });
     // D-4: after a priced version a proposal without a price is refused
     const unpriced = await call(
       'requestScopeChange',
@@ -673,10 +806,54 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     await step('acceptWorkOrder', `${base}/accept`);
     await step('confirmScope', `${base}/scope/confirm`, { work_description: 'Clear the line.' });
     await step('startWork', `${base}/start`);
+    // FIX-TECH-009 D-3: the technician's scope read states what the two commands accept now
+    const changeRead = async () => {
+      const read = await call(
+        'getCurrentScopeAsTechnician',
+        'GET',
+        `${base}/scope`,
+        technician.principal,
+      );
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      return (
+        read.body as {
+          data: {
+            work_order_version: number;
+            can_request_scope_change: boolean;
+            can_record_rejection_path: boolean;
+            rejection_path: {
+              scope_change_id: string;
+              choice: string;
+              confirmed_at: string | null;
+            } | null;
+          };
+        }
+      ).data;
+    };
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: true, // in progress on an unpriced authorised scope
+      can_record_rejection_path: false,
+      rejection_path: null,
+    });
     const changed = await step('requestScopeChange', `${base}/scope-changes`, {
       work_description: 'And the trap.',
     });
     const change = (changed.body as { data: { scope_change: Change } }).data.scope_change;
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false, // OD-W5-06: one pending change per work order
+      can_record_rejection_path: false,
+    });
+    // FIX-TECH-009 AC-2 over HTTP: a second proposal at the current version is refused with its reason
+    const second = await call(
+      'requestScopeChange',
+      'POST',
+      `${base}/scope-changes`,
+      technician.principal,
+      { expected_version: version, work_description: 'And the valve.' },
+    );
+    expect([second.status, codeOf(second)]).toEqual([409, 'SERVICE_SCOPE_CHANGE_PENDING']);
     const rejected = await call(
       'rejectScopeChange',
       'POST',
@@ -689,6 +866,12 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     );
     expect(workOrder(rejected).state).toBe('CUSTOMER_REJECTED');
     version = workOrder(rejected).version;
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false,
+      can_record_rejection_path: true, // rejected, nothing recorded yet
+      rejection_path: null,
+    });
     // the homeowner and staff cannot record the technician's choice
     for (const who of [owner.principal, staff.principal]) {
       expect(
@@ -704,6 +887,27 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       choice: 'RESUME',
     });
     expect(recorded.status).toBe(201);
+    expect(await changeRead()).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: false,
+      can_record_rejection_path: false, // once per rejected change
+      rejection_path: { scope_change_id: change.id, choice: 'RESUME', confirmed_at: null },
+    });
+    // review m6: after a rejection with a recorded path, the household is still told nothing of it
+    const householdRead = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${made.id}/scope`,
+      owner.principal,
+    );
+    expect(householdRead.status).toBe(200);
+    expect(householdRead.body).toMatchObject({
+      data: {
+        can_request_scope_change: false,
+        can_record_rejection_path: false,
+        rejection_path: null,
+      },
+    });
     const read = await call(
       'getRejectionPath',
       'GET',
@@ -733,6 +937,14 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       staff.principal,
     );
     expect(workOrder(confirmed).state).toBe('IN_PROGRESS');
+    const afterConfirm = await changeRead();
+    expect(afterConfirm).toMatchObject({
+      work_order_version: version,
+      can_request_scope_change: true, // work resumed on the last authorised scope
+      can_record_rejection_path: false,
+      rejection_path: { scope_change_id: change.id, choice: 'RESUME' },
+    });
+    expect(afterConfirm.rejection_path?.confirmed_at).toEqual(expect.any(String));
 
     // the sign-off: staff only, a power action (a sign-in within 15 minutes), a cited instruction
     const signoffPath = `/manage/work-orders/${workOrderId}/customer-signoff`;
@@ -811,6 +1023,111 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
         )
       ).status,
     ).toBe(403);
+  });
+
+  test('FIX-TECH-011 D-3: the parts read over HTTP lists every part with no price, states what the record accepts, and every non-participant answers exactly like the Authorizer deny', async () => {
+    const own = await create((await seedAssigned(technicianId)).assignmentId);
+    const base = `/technician/work-orders/${own.id}`;
+    let v = own.version;
+    const move = async (operationId: string, path: string, body: Record<string, unknown> = {}) => {
+      const response = await call(operationId, 'POST', `${base}${path}`, technician.principal, {
+        expected_version: v,
+        ...body,
+      });
+      expect(response.status, `${operationId} ${JSON.stringify(response.body)}`).toBeLessThan(300);
+      v = workOrder(response).version;
+      return response;
+    };
+    const partsRead = async (who: Principal = technician.principal, id = own.id) =>
+      call('getInstalledPartsAsTechnician', 'GET', `/technician/work-orders/${id}/parts`, who);
+    interface Parts {
+      parts: Record<string, unknown>[];
+      work_order_version: number;
+      can_record_part: boolean;
+      correctable_part_ids: string[];
+    }
+    const data = (response: { body: unknown }) => (response.body as { data: Parts }).data;
+    const created = await partsRead();
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(data(created)).toEqual({
+      work_order_id: own.id,
+      parts: [],
+      work_order_version: v,
+      can_record_part: false, // CREATED: the state rule refuses a part
+      correctable_part_ids: [],
+    });
+    await move('acceptWorkOrder', '/accept');
+    await move('confirmScope', '/scope/confirm', { work_description: 'Replace the trap.' });
+    await move('startWork', '/start');
+    expect(data(await partsRead())).toMatchObject({
+      work_order_version: v,
+      can_record_part: true,
+      correctable_part_ids: [],
+    });
+    const first = await move('recordInstalledPart', '/parts', {
+      description: 'P-trap',
+      quantity: 2,
+      installed_at: new Date().toISOString(),
+      manufacturer: 'Acme',
+    });
+    const a = (first.body as { data: { installed_part: { id: string } } }).data.installed_part;
+    const second = await move('recordInstalledPart', '/parts', {
+      description: 'P-trap, 1.5 inch',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+      supersedes_installed_part_id: a.id,
+    });
+    const b = (second.body as { data: { installed_part: { id: string } } }).data.installed_part;
+    const read = data(await partsRead());
+    expect(read.parts).toEqual([
+      (first.body as { data: { installed_part: unknown } }).data.installed_part,
+      (second.body as { data: { installed_part: unknown } }).data.installed_part,
+    ]);
+    expect(read).toMatchObject({ work_order_version: v, can_record_part: true });
+    expect(read.correctable_part_ids).toEqual([b.id]);
+    // OD-W5-04: no money field anywhere in the read
+    expect(JSON.stringify(read)).not.toMatch(/price|amount|cost|currency|minor/i);
+    // a second correction of the same part is refused by the command the read follows
+    const again = await call('recordInstalledPart', 'POST', `${base}/parts`, technician.principal, {
+      expected_version: v,
+      description: 'Again',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+      supersedes_installed_part_id: a.id,
+    });
+    expect([again.status, codeOf(again)]).toEqual([409, 'SERVICE_PRECONDITION_NOT_MET']);
+
+    // lesson 1: one byte-identical refusal for every non-participant
+    const deny = answer(await partsRead(rival.principal));
+    expect(deny.status).toBe(403);
+    // review m5: a refusal carries the error and the request ids only, never data
+    expect(deny.keys).toEqual(['error', 'meta']);
+    expect((deny.error as { code: string }).code).toBe('AUTH_FORBIDDEN');
+    const answers = [
+      answer(await partsRead(technician.principal, randomUUID())),
+      answer(await partsRead(colleague.principal)),
+      answer(await partsRead(owner.principal)),
+      answer(await partsRead(stranger)),
+    ];
+    const suspendedRow = randomUUID();
+    const suspendedUser = await world.member(company.id, 'technician');
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'SUSPENDED')",
+      [suspendedRow, company.id, suspendedUser.userId],
+    );
+    const suspended = await create((await seedAssigned(suspendedRow)).assignmentId);
+    answers.push(answer(await partsRead(suspendedUser.principal, suspended.id)));
+    const ended = await seedAssigned(colleagueTechnicianId);
+    const endedWorkOrder = await create(ended.assignmentId);
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'REQUEST_CANCELLED' WHERE id = $1",
+      [ended.assignmentId],
+    );
+    answers.push(answer(await partsRead(colleague.principal, endedWorkOrder.id)));
+    for (const one of answers) expect(one).toEqual(deny);
+    expect(
+      (await call('getInstalledPartsAsTechnician', 'GET', `${base}/parts`, undefined)).status,
+    ).toBe(401);
   });
 
   test('FIX-FUL-008 D-11 against the REAL Fulfillment lookup: superseded only after the staff takeover and a reassignment made after the end', async () => {

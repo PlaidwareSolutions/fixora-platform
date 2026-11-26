@@ -19,6 +19,10 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { clearFindingIntentsOnSignOut } from './finding-intents';
+import { clearPartIntentsOnSignOut } from './part-intents';
+import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
+import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
@@ -61,6 +65,14 @@ function build(settings: ClientSettings): AppServices {
   });
   const destinations = createDestinationStore(storage);
   const session = createSessionController({ provider, destinations });
+  // FIX-TECH-007 review M1 (OD-W5-12 option A): this device's finding sends clear at every sign-out
+  clearFindingIntentsOnSignOut(session);
+  // FIX-TECH-008 D-6 (OD-W5-12 option A): and so do its scope sends
+  clearScopeIntentsOnSignOut(session);
+  // FIX-TECH-009 D-8 (OD-W5-12 option A): and so do its scope-change sends
+  clearScopeChangeIntentsOnSignOut(session);
+  // FIX-TECH-011 D-6 (OD-W5-12 option A): and so do its part sends
+  clearPartIntentsOnSignOut(session);
   const api = createApiClient({
     baseUrl: settings.apiBaseUrl,
     client: settings.client,

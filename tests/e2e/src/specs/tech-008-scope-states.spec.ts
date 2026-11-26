@@ -1,0 +1,463 @@
+import type { Page, Request, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-TECH-008: the states of the scope screen that the real server cannot be driven to on demand (a
+ * lost response, each refusal of `confirmScope` and `startWork`, an outage, the PRICE_REQUIRED
+ * refusal of a priced work order, the device offline, a second tab). Every one runs against a MOCKED
+ * API origin, and every 2xx body served is held to the published contract by the E2E control server
+ * (`checkMockedAnswer`; the spec fails on any violation). The journey itself (from a recorded finding
+ * to a confirmed scope to started work, the stale-version conflict, the start refused before a
+ * confirmed scope, a stranger) runs UNMOCKED in `tech-008-scope.spec.ts`.
+ */
+const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
+const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const V1 = '11111111-1111-4111-8111-111111111111';
+const CORS = {
+  'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
+};
+const INTENTS_KEY = 'fixora.technician.scope-intents.v1';
+const WORDS = 'Clear the condensate line and flush the trap.';
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  await checkMockedAnswer(route.request(), status, body);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+const error = (code: string, details: Record<string, unknown> = {}) => ({
+  error: { code, message: 'x', retryable: false, details },
+});
+
+const PRICE = {
+  total: { amount_minor: 12550, currency: 'USD' },
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+};
+const version = (extra: Record<string, unknown> = {}) => ({
+  id: V1,
+  work_order_id: WORK_ORDER,
+  version_number: 1,
+  based_on_scope_version_id: null,
+  work_description: WORDS,
+  created_at: '2030-01-05T15:00:00Z',
+  price: null,
+  ...extra,
+});
+const scopeBody = (extra: Record<string, unknown> = {}) => ({
+  data: {
+    work_order_id: WORK_ORDER,
+    work_order_state: 'TECH_REVIEW',
+    current: null,
+    pending_change: null,
+    work_order_version: 3,
+    can_confirm_scope: true,
+    can_start_work: false,
+    // FIX-TECH-009 D-3: required by the contract; this screen reads none of them
+    can_request_scope_change: false,
+    can_record_rejection_path: false,
+    rejection_path: null,
+    ...extra,
+  },
+});
+const historyBody = (versions: unknown[] = []) => ({
+  data: {
+    work_order_id: WORK_ORDER,
+    current_scope_version_id: versions.length > 0 ? V1 : null,
+    versions,
+    changes: [],
+  },
+});
+const workOrder = (version: number, state = 'TECH_REVIEW') => ({
+  id: WORK_ORDER,
+  service_request_id: REQUEST,
+  state,
+  state_changed_at: '2030-01-05T14:00:00Z',
+  version,
+});
+const confirmed = { data: { work_order: workOrder(5, 'ARRIVED'), scope_version: version() } };
+const started = { data: { work_order: workOrder(6, 'IN_PROGRESS') } };
+
+type Handler = (route: Route) => Promise<void>;
+interface Mocks {
+  readonly scope?: Handler;
+  readonly history?: Handler;
+  readonly confirm?: Handler;
+  readonly start?: Handler;
+}
+
+/** One dispatcher over the API origin: the self reads, the work-order list, the scope reads and writes. */
+async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
+  await page.route(`${API_ORIGIN}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (path === '/me/organization-memberships') {
+      return answer(route, 200, {
+        data: {
+          user_id: '44444444-4444-4444-8444-444444444444',
+          memberships: [
+            {
+              organization_membership_id: '55555555-5555-4555-8555-555555555555',
+              organization_id: CONTRACTOR,
+              started_at: '2026-11-01T00:00:00Z',
+              role_keys: ['opaque'],
+            },
+          ],
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+\/technicians\/me$/.test(path)) {
+      return answer(route, 200, {
+        data: {
+          id: TECHNICIAN,
+          contractor_id: CONTRACTOR,
+          status: 'ACTIVE',
+          status_changed_at: '2026-11-02T00:00:00Z',
+          version: 3,
+          service_profile_approved: true,
+        },
+      });
+    }
+    if (/^\/contractors\/[^/]+$/.test(path)) {
+      return answer(route, 200, {
+        data: { id: CONTRACTOR, legal_name: 'Acme Heating LLC', version: 1 },
+      });
+    }
+    if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
+      return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
+    }
+    const base = `/technician/work-orders/${WORK_ORDER}`;
+    if (path === `${base}/scope` && method === 'GET') {
+      return (mocks.scope ?? ((r) => answer(r, 200, scopeBody())))(route);
+    }
+    if (path === `${base}/scope-history`) {
+      return (mocks.history ?? ((r) => answer(r, 200, historyBody())))(route);
+    }
+    if (path === `${base}/scope/confirm` && method === 'POST') {
+      return (mocks.confirm ?? ((r) => answer(r, 200, confirmed)))(route);
+    }
+    if (path === `${base}/start` && method === 'POST') {
+      return (mocks.start ?? ((r) => answer(r, 200, started)))(route);
+    }
+    return answer(route, 500, error('INTERNAL_UNEXPECTED'));
+  });
+}
+
+interface Posted {
+  readonly path: string;
+  readonly key: string | undefined;
+  readonly body: string | null;
+}
+function scopePosts(page: Page): Posted[] {
+  const posts: Posted[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() === 'POST' && request.url().includes(`/work-orders/${WORK_ORDER}/`)) {
+      posts.push({
+        path: new URL(request.url()).pathname.replace(
+          `/api/v1/technician/work-orders/${WORK_ORDER}`,
+          '',
+        ),
+        key: request.headers()['idempotency-key'],
+        body: request.postData(),
+      });
+    }
+  });
+  return posts;
+}
+
+async function openAndWrite(page: Page, words = WORDS): Promise<void> {
+  await page.goto(`/jobs/${REQUEST}/scope`);
+  await expect(page.getByTestId('scope-form')).toBeVisible();
+  await page.getByTestId('scope-input').fill(words);
+}
+const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+
+test('signed-out access to the scope redirects to sign-in and calls no API', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith(`${API_ORIGIN}/api/`)) calls.push(request.url());
+  });
+  await page.goto(`/jobs/${REQUEST}/scope`);
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect(calls).toEqual([]);
+});
+
+test.describe('Scope (mocked states)', () => {
+  test('a lost confirmation is "may or may not"; a reload sends nothing by itself; the check resends the SAME key and words; then confirmed', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    let lost = true;
+    let reads = 0;
+    await mock(page, {
+      confirm: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await answer(route, 200, confirmed);
+      },
+      scope: (route) => {
+        reads += 1;
+        return answer(
+          route,
+          200,
+          lost
+            ? scopeBody()
+            : scopeBody({ current: version(), can_confirm_scope: false, can_start_work: true }),
+        );
+      },
+      history: (route) => answer(route, 200, historyBody(lost ? [] : [version()])),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('confirm-scope').click();
+    const result = page.getByTestId('scope-result');
+    await expect(result).toContainText('We could not confirm whether your scope was confirmed');
+    await expect(result).toContainText('It may or may not have been confirmed.');
+    await expect(page.getByTestId('scope-sent-text')).toHaveText(WORDS);
+    await expect(result).toBeFocused();
+    await expect(page.getByTestId('scope-form')).toHaveCount(0);
+    await checkAccessibility();
+    const sentBefore = posts.length;
+    await page.reload();
+    await expect(page.getByTestId('scope-sent-text')).toHaveText(WORDS);
+    expect(posts.length).toBe(sentBefore);
+    lost = false;
+    await page.getByTestId('scope-check').click();
+    await expect(result).toContainText('Scope confirmed. Fixora confirmed it.');
+    await expect(page.getByTestId('scope-current-number')).toHaveText('Current scope: version 1');
+    await expect(page.getByTestId('start-work')).toBeVisible();
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+    // the words and the version only: no money field is ever sent (OD-W5-04)
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
+      expected_version: 3,
+      work_description: WORDS,
+    });
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+    expect(reads).toBeGreaterThan(1);
+  });
+
+  test('a stale version (mocked): what Fixora holds now beside the unsent words, kept in the form to re-apply by hand; nothing resent', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    let reads = 0;
+    await mock(page, {
+      confirm: (route) => answer(route, 409, error('VERSION_CONFLICT')),
+      // the job changed in another way (another finding): still no scope, still confirmable
+      scope: (route) => {
+        reads += 1;
+        return answer(route, 200, scopeBody({ work_order_version: reads > 1 ? 4 : 3 }));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-result')).toContainText(
+      'The job changed, so this request saved nothing',
+    );
+    const conflict = page.getByTestId('scope-conflict');
+    await expect(conflict.getByTestId('scope-conflict-none')).toBeVisible();
+    await expect(conflict.getByTestId('scope-conflict-unsent')).toHaveText(WORDS);
+    await expect(page.getByTestId('scope-input')).toHaveValue(WORDS);
+    await checkAccessibility();
+    expect(posts).toHaveLength(1);
+    // re-applied by hand: a new key, at the version the server holds now
+    await page.unroute(`${API_ORIGIN}/api/v1/**`);
+    await mock(page, {
+      scope: (route) => answer(route, 200, scopeBody({ work_order_version: 4 })),
+    });
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.key).not.toBe(posts[0]?.key);
+    expect(JSON.parse(posts[1]?.body ?? '{}')).toEqual({
+      expected_version: 4,
+      work_description: WORDS,
+    });
+  });
+
+  test('D-10: on a priced work order the screen shows no money, and PRICE_REQUIRED says plainly this version cannot be confirmed here', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      confirm: (route) =>
+        answer(
+          route,
+          409,
+          error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
+        ),
+      scope: (route) => {
+        reads += 1;
+        return answer(
+          route,
+          200,
+          scopeBody(
+            reads > 1
+              ? { current: version({ price: PRICE }), can_confirm_scope: false }
+              : { can_confirm_scope: true },
+          ),
+        );
+      },
+      history: (route) =>
+        answer(route, 200, historyBody(reads > 1 ? [version({ price: PRICE })] : [])),
+    });
+    await openAndWrite(page, 'My own words for this job.');
+    await page.getByTestId('confirm-scope').click();
+    const result = page.getByTestId('scope-result');
+    await expect(result).toContainText('This scope cannot be confirmed from this screen');
+    await expect(result).toContainText('Nothing was saved.');
+    await expect(page.getByTestId('scope-unsaved-text')).toHaveText('My own words for this job.');
+    await expect(page.getByTestId('scope-current-number')).toHaveText('Current scope: version 1');
+    await expect(page.locator('main')).not.toContainText(/price|amount|125|\$|USD|labor|total/i);
+    await checkAccessibility();
+  });
+
+  for (const [name, status, body, title] of [
+    ['not permitted', 403, error('AUTH_FORBIDDEN'), 'Fixora did not let you confirm this scope'],
+    [
+      'the body',
+      400,
+      error('SERVICE_REQUEST_INVALID', { fields: ['work_description'] }),
+      'Fixora did not accept this scope as written',
+    ],
+    [
+      'an outage',
+      503,
+      error('SERVICE_PORT_UNAVAILABLE'),
+      'Fixora could not take your scope right now',
+    ],
+  ] as const) {
+    test(`a refusal (${name}) says nothing was saved, claims no reason and keeps the words`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = scopePosts(page);
+      await mock(page, { confirm: (route) => answer(route, status, body) });
+      await openAndWrite(page);
+      await page.getByTestId('confirm-scope').click();
+      const result = page.getByTestId('scope-result');
+      await expect(result).toContainText(title);
+      await expect(result).not.toContainText(/suspend|assign|ended|status/i);
+      await expect(result).toBeFocused();
+      if (status === 503) {
+        await expect(page.getByTestId('scope-check')).toHaveText('Try again');
+        await page.getByTestId('scope-check').click();
+        await expect(result).toContainText('Fixora could not take your scope right now');
+        expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+      } else {
+        await expect(page.getByTestId('scope-input')).toHaveValue(WORDS);
+      }
+      await checkAccessibility();
+    });
+  }
+
+  test('D-7: offline, nothing is stored or sent (never queued); the words stay; online again, it is confirmed', async ({
+    page,
+    signInAs,
+    context,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    await mock(page);
+    await openAndWrite(page);
+    await context.setOffline(true);
+    await page.getByTestId('confirm-scope').click();
+    const result = page.getByTestId('scope-result');
+    await expect(result).toContainText('You are offline, so nothing was sent');
+    await expect(result).toContainText('never kept to send later');
+    await expect(page.getByTestId('scope-input')).toHaveValue(WORDS);
+    expect(posts).toHaveLength(0);
+    expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
+    await context.setOffline(false);
+    await page.getByTestId('confirm-scope').click();
+    await expect(result).toContainText('Scope confirmed.');
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a lost start of work is "may or may not"; the check resends the SAME key and version; a second tab sees it and sends nothing by itself', async ({
+    page,
+    signInAs,
+  }) => {
+    const principal = await signInAs('homeowner');
+    const posts = scopePosts(page);
+    let lost = true;
+    const arrived = {
+      current: version(),
+      can_confirm_scope: false,
+      can_start_work: true,
+      work_order_version: 5,
+    };
+    await mock(page, {
+      scope: (route) =>
+        answer(route, 200, scopeBody(lost ? arrived : { ...arrived, can_start_work: false })),
+      history: (route) => answer(route, 200, historyBody([version()])),
+      start: async (route) => {
+        if (lost) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await answer(route, 200, started);
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/scope`);
+    await page.getByTestId('start-work').click();
+    await expect(page.getByTestId('scope-result')).toContainText(
+      'We could not confirm whether work was started',
+    );
+    await expect(page.getByTestId('start-work')).toHaveCount(0);
+    const tab = await page.context().newPage();
+    const tabPosts = scopePosts(tab);
+    await tab.goto(`${TECHNICIAN_WEB_ORIGIN}/health`);
+    await tab.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      ['fixora.fixture-session', principal.token] as const,
+    );
+    await mock(tab);
+    await tab.goto(`/jobs/${REQUEST}/scope`);
+    await expect(tab.getByTestId('start-sent')).toBeVisible();
+    expect(tabPosts).toHaveLength(0);
+    await tab.close();
+    lost = false;
+    await page.getByTestId('scope-check').click();
+    await expect(page.getByTestId('scope-result')).toContainText(
+      'Work started. Fixora confirmed it.',
+    );
+    expect(posts.every((p) => p.path === '/start')).toBe(true);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({ expected_version: 5 });
+  });
+});

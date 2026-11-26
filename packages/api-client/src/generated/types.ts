@@ -2056,6 +2056,20 @@ export type RejectionPathChoiceResponse = {
   readonly confirmed_at: string | null;
 };
 
+/** The recorded rejection paths a person must confirm, oldest choice first (OD-W5-06 option A). Ids, a closed choice, an instant and a version per row; no personal data, work text or price. */
+export type UnconfirmedRejectionPathListResponse = {
+  readonly rejection_paths: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly scope_change_id: string;
+    readonly choice: "RESUME" | "CANCEL";
+    readonly chosen_at: string;
+    readonly work_order_version: number;
+    readonly liveness: "AWAITING_PERSON" | "FROZEN_ASSIGNMENT_ENDED" | "UNKNOWN";
+  }>;
+  readonly next_after: string | null;
+};
+
 /** A work order and the path recorded after its latest rejection, if any (staff). */
 export type RejectionPathViewResponse = {
   readonly work_order_id: string;
@@ -2198,7 +2212,7 @@ export type WorkOrderCommandResponse = {
   readonly rejection_path?: RejectionPathChoiceResponse;
 };
 
-/** The current authorised scope version and the pending proposal, if any. */
+/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps). */
 export type CurrentScopeResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
@@ -2224,6 +2238,19 @@ export type CurrentScopeResponse = {
     readonly decided_at: string | null;
     readonly version: number;
   } | null;
+  readonly work_order_version: number;
+  readonly can_confirm_scope: boolean;
+  readonly can_start_work: boolean;
+  readonly can_request_scope_change: boolean;
+  readonly can_record_rejection_path: boolean;
+  readonly rejection_path: {
+    readonly id: string;
+    readonly work_order_id: string;
+    readonly scope_change_id: string;
+    readonly choice: string;
+    readonly chosen_at: string;
+    readonly confirmed_at: string | null;
+  } | null;
 };
 
 /** Every scope version and change of a work order, oldest first, and which version is current. */
@@ -2234,10 +2261,23 @@ export type ScopeHistoryResponse = {
   readonly changes: readonly ScopeChangeResponse[];
 };
 
-/** The technician's findings of a work order, superseded ones included. */
+/** The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
+export type InstalledPartsResponse = {
+  readonly work_order_id: string;
+  readonly parts: readonly InstalledPartResponse[];
+  readonly work_order_version: number;
+  readonly can_record_part: boolean;
+  readonly correctable_part_ids: readonly string[];
+};
+
+/** The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules). */
 export type TechnicianFindingsResponse = {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingResponse[];
+  readonly work_order_version: number;
+  readonly can_record_finding: boolean;
+  readonly correctable_finding_ids: readonly string[];
+  readonly can_accept_work_order: boolean;
 };
 
 /** The evidence metadata of a work order. */
@@ -2997,6 +3037,12 @@ export interface OperationTypes {
     readonly body: CreateSkillRequest;
     readonly data: SkillResponse;
   };
+  readonly listUnconfirmedRejectionPaths: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnconfirmedRejectionPathListResponse;
+  };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };
     readonly query: undefined;
@@ -3506,6 +3552,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: TechnicianFindingRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly getInstalledPartsAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: InstalledPartsResponse;
   };
   readonly recordInstalledPart: {
     readonly params: { readonly workOrderId: string; };

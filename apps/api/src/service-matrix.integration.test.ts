@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (32). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (34; FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -165,7 +165,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14 actor kinds)', () => {
+describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -498,6 +498,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
         ['getCurrentScopeAsTechnician', '/scope'],
         ['getScopeHistoryAsTechnician', '/scope-history'],
         ['getTechnicianFindings', '/findings'],
+        // FIX-TECH-011 D-3
+        ['getInstalledPartsAsTechnician', '/parts'],
         ['getCompletionEvidence', '/evidence'],
       ] as const
     ).map(([operationId, suffix]): Row => ({
@@ -726,6 +728,16 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       path: () => '/manage/pending-scope-changes',
       allow: { who: ['staff'], status: 200 },
     },
+    // G-TECH-009-1: the recorded paths awaiting a person (the sibling's key and session rules)
+    {
+      operationId: 'listUnconfirmedRejectionPaths',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'REJECTED_WITH_CHOICE',
+      path: () => '/manage/unconfirmed-rejection-paths',
+      allow: { who: ['staff'], status: 200 },
+    },
     {
       operationId: 'recordCustomerSignoff',
       permission: 'work-order.homeowner-instruction',
@@ -769,7 +781,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 32 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 34 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -777,7 +789,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    expect(ROWS).toHaveLength(32);
+    // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34
+    expect(ROWS).toHaveLength(34);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1060,6 +1073,11 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
     expect(
       (await get('listPendingScopeChanges', '/manage/pending-scope-changes', stale)).status,
     ).toBe(200);
+    // G-TECH-009-1: the awaiting-path list is a routine staff read too (its sibling's precedent)
+    expect(
+      (await get('listUnconfirmedRejectionPaths', '/manage/unconfirmed-rejection-paths', stale))
+        .status,
+    ).toBe(200);
   });
 
   test('the same Idempotency-Key replays the stored answer once; the same key with another body is refused; one audit row', async () => {
@@ -1305,6 +1323,104 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (32 routes x 14
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ actor_id: person('staff').userId });
       expect(rows[0]?.request_id).not.toBeNull();
+    });
+
+    /** G-TECH-009-1: every page of the awaiting-path list, as `who` reads it. */
+    interface AwaitingRow {
+      work_order_id: string;
+      service_request_id: string;
+      scope_change_id: string;
+      choice: string;
+      chosen_at: string;
+      work_order_version: number;
+      liveness: string;
+    }
+    const awaiting = async (who: Principal = person('staff').principal) => {
+      const rows: AwaitingRow[] = [];
+      let after: string | null = null;
+      do {
+        const got = await get(
+          'listUnconfirmedRejectionPaths',
+          `/manage/unconfirmed-rejection-paths${after === null ? '' : `?after=${after}`}`,
+          who,
+        );
+        expect(got.status, JSON.stringify(got.body)).toBe(200);
+        const data = got.data as { rejection_paths: AwaitingRow[]; next_after: string | null };
+        rows.push(...data.rejection_paths);
+        after = data.next_after;
+      } while (after !== null);
+      return rows;
+    };
+
+    test('G-TECH-009-1 journey: the technician records the path; an independent person finds it through the staff list and confirms it with the version the row carries; it leaves the list; a malformed cursor is refused', async () => {
+      const r = await seed('CUSTOMER_REJECTED');
+      // nothing recorded yet: nothing for a person to confirm
+      expect((await awaiting()).some((row) => row.work_order_id === r.workOrderId)).toBe(false);
+      const chose = await post(
+        'recordRejectionPathChoice',
+        `${wo(r)}/rejection-path`,
+        person('tech').principal,
+        { expected_version: r.version, choice: 'RESUME' },
+      );
+      expect(chose.status).toBe(201);
+      const found = (await awaiting()).find((row) => row.work_order_id === r.workOrderId);
+      expect(found).toEqual({
+        work_order_id: r.workOrderId,
+        service_request_id: r.requestId,
+        scope_change_id: r.changeId,
+        choice: 'RESUME',
+        chosen_at: found?.chosen_at,
+        work_order_version: workOrderOf(chose).version,
+        liveness: 'AWAITING_PERSON',
+      });
+      expect(Number.isNaN(Date.parse(String(found?.chosen_at)))).toBe(false);
+      const confirmed = await post(
+        'confirmRejectionPath',
+        `/manage/work-orders/${String(found?.work_order_id)}/rejection-path/confirm`,
+        person('staff').principal,
+        { expected_version: found?.work_order_version },
+      );
+      expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+      expect(workOrderOf(confirmed).state).toBe('IN_PROGRESS');
+      expect((await awaiting()).some((row) => row.work_order_id === r.workOrderId)).toBe(false);
+      const bad = await get(
+        'listUnconfirmedRejectionPaths',
+        '/manage/unconfirmed-rejection-paths?after=not-a-uuid',
+        person('staff').principal,
+      );
+      expect([bad.status, bad.code]).toEqual([400, 'SERVICE_REQUEST_INVALID']);
+    });
+
+    test("G-TECH-009-1 independence (FIX-SVC-005 D-11): the staff member who is the work order's technician sees the row, as every staff caller does, and the confirmation refuses them with the non-participant answer; another person confirms it", async () => {
+      const staffTech = await world.staffUser();
+      await world.enroll(staffTech, companyA.id, 'technician');
+      const ownRow = randomUUID();
+      await sql(
+        "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+        [ownRow, companyA.id, staffTech.userId],
+      );
+      const s = await seed('REJECTED_WITH_CHOICE', { row: ownRow, tech: staffTech.principal });
+      const seen = (await awaiting(staffTech.principal)).find(
+        (row) => row.work_order_id === s.workOrderId,
+      );
+      expect(seen?.liveness).toBe('AWAITING_PERSON');
+      const before = await fingerprint(s);
+      const refused = await post(
+        'confirmRejectionPath',
+        `/manage/work-orders/${s.workOrderId}/rejection-path/confirm`,
+        staffTech.principal,
+        { expected_version: seen?.work_order_version },
+      );
+      expect(answer(refused)).toBe(await forbiddenAnswer());
+      expect(await fingerprint(s)).toBe(before);
+      const other = await post(
+        'confirmRejectionPath',
+        `/manage/work-orders/${s.workOrderId}/rejection-path/confirm`,
+        person('staff').principal,
+        { expected_version: seen?.work_order_version },
+      );
+      expect(other.status).toBe(200);
+      expect((await awaiting()).some((row) => row.work_order_id === s.workOrderId)).toBe(false);
     });
 
     test('a live assignment with no work order (the Wave 4 backfill, FIX-SVC-002 D-4): the person creates it through the staff route, once', async () => {

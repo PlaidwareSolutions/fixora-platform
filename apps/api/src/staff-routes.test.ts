@@ -91,7 +91,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 70 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 71 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -100,7 +100,8 @@ describe('the staff-route declaration (AC-01)', () => {
     // FIX-SVC-005 F-4 adds one: listPendingScopeChanges (66 -> 67)
     // FIX-ENG-002 adds three: createMessageTemplateVersion, createSuppression,
     // getNotificationDeliveryStatus (67 -> 70)
-    expect(staff).toHaveLength(70);
+    // G-TECH-009-1 adds one: listUnconfirmedRejectionPaths (70 -> 71)
+    expect(staff).toHaveLength(71);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

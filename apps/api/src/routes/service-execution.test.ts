@@ -23,6 +23,8 @@ const EXPECTED: Record<string, string> = {
   getCurrentScopeAsTechnician: 'technician.work-order.read',
   getScopeHistoryAsTechnician: 'technician.work-order.read',
   getTechnicianFindings: 'technician.work-order.read',
+  // FIX-TECH-011 D-3
+  getInstalledPartsAsTechnician: 'technician.work-order.read',
   getCompletionEvidence: 'technician.work-order.read',
   acceptWorkOrder: 'technician.work-order.progress',
   startWork: 'technician.work-order.progress',
@@ -54,13 +56,16 @@ const EXPECTED: Record<string, string> = {
   confirmRejectionPath: 'work-order.rejection-path.confirm',
   // FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change surfaces to a person)
   listPendingScopeChanges: 'work-order.staff-read',
+  // G-TECH-009-1
+  listUnconfirmedRejectionPaths: 'work-order.staff-read',
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty-two operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the thirty-four operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
-    // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges)
-    expect(ROUTES).toHaveLength(32);
+    // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
+    // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
+    expect(ROUTES).toHaveLength(34);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -102,9 +107,10 @@ describe('serviceExecutionRoutes', () => {
         expect(route.access?.organization, route.operationId).toBeUndefined();
       }
     }
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(17);
-    // FIX-SVC-005 F-4: 6 -> 7
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(7);
+    // FIX-TECH-011 D-3: 17 -> 18
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(18);
+    // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(8);
   });
 
   test('the creator decision routes need a recent sign-in (OD-W5-05, ADR-0014 decision 2), and so does the staff-recorded sign-off (review M5, the stricter rule)', () => {

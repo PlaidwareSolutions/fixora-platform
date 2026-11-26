@@ -40,12 +40,18 @@ export interface ClaimableProfile {
 export type TechnicianContext =
   | {
       readonly kind: 'profiles';
+      /** The signed-in person as the server names them (FIX-TECH-007 review M1: the owner of device data). */
+      readonly userId?: string;
       readonly profiles: readonly TechnicianProfile[];
       /** Present only when the caller asked for claimable slots. */
       readonly claimable?: readonly ClaimableProfile[];
     }
   /** The person is signed in and registered but no technician record is theirs in any organization. */
-  | { readonly kind: 'none'; readonly claimable?: readonly ClaimableProfile[] };
+  | {
+      readonly kind: 'none';
+      readonly userId?: string;
+      readonly claimable?: readonly ClaimableProfile[];
+    };
 
 export interface ContextOptions {
   /**
@@ -113,6 +119,8 @@ export async function loadTechnicianContext(
     replayed: false,
     correlationId,
     data:
-      profiles.length === 0 ? { kind: 'none', ...extra } : { kind: 'profiles', profiles, ...extra },
+      profiles.length === 0
+        ? { kind: 'none', userId: memberships.data.user_id, ...extra }
+        : { kind: 'profiles', userId: memberships.data.user_id, profiles, ...extra },
   };
 }

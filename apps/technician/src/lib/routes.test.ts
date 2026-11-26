@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { briefPath, visitTimePath } from './routes';
+import {
+  briefPath,
+  findingsPath,
+  partsPath,
+  scopeChangePath,
+  scopePath,
+  visitTimePath,
+} from './routes';
 
 const ID = '99999999-9999-4999-8999-999999999999';
 
@@ -30,5 +37,45 @@ describe('visitTimePath (FIX-TECH-020 D-1): the same guard as the brief link', (
   it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
     expect(() => visitTimePath(value)).not.toThrow();
     expect(visitTimePath(value)).toBeUndefined();
+  });
+});
+
+describe('findingsPath (FIX-TECH-007 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(findingsPath(ID)).toBe(`/jobs/${ID}/findings`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => findingsPath(value)).not.toThrow();
+    expect(findingsPath(value)).toBeUndefined();
+  });
+});
+
+describe('scopePath (FIX-TECH-008 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(scopePath(ID)).toBe(`/jobs/${ID}/scope`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => scopePath(value)).not.toThrow();
+    expect(scopePath(value)).toBeUndefined();
+  });
+});
+
+describe('scopeChangePath (FIX-TECH-009 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(scopeChangePath(ID)).toBe(`/jobs/${ID}/scope-change`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => scopeChangePath(value)).not.toThrow();
+    expect(scopeChangePath(value)).toBeUndefined();
+  });
+});
+
+describe('partsPath (FIX-TECH-011 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(partsPath(ID)).toBe(`/jobs/${ID}/parts`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => partsPath(value)).not.toThrow();
+    expect(partsPath(value)).toBeUndefined();
   });
 });

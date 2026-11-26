@@ -15,6 +15,7 @@ import type {
   EvidenceKind,
   EvidenceProcessingStatus,
   FindingSourceType,
+  RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
 } from '../value-objects/vocabulary.js';
@@ -211,6 +212,24 @@ export interface CurrentScopeDto {
   readonly work_order_state: WorkOrderState;
   readonly current: ScopeVersionDto | null;
   readonly pending_change: ScopeChangeDto | null;
+  /**
+   * FIX-TECH-008 D-3: what `ConfirmScope` (with no price) and `StartWork` accept now, read in the
+   * same transaction as the scope and computed by the commands' own steps (`scopeCommandOptions`).
+   * The version is the one both commands compare; both flags are true only for the work order's
+   * technician (false for every other viewer); the commands' answers stay final.
+   */
+  readonly work_order_version: number;
+  readonly can_confirm_scope: boolean;
+  readonly can_start_work: boolean;
+  /**
+   * FIX-TECH-009 D-3: what `RequestScopeChange` (with no price) and `RecordRejectionPathChoice`
+   * accept now, computed by the commands' own steps (`scopeChangeOptions`), and the path recorded
+   * after the latest rejection with whether a person confirmed it (OD-W5-06 option A). True or set
+   * only for the work order's technician: false and null for every other viewer.
+   */
+  readonly can_request_scope_change: boolean;
+  readonly can_record_rejection_path: boolean;
+  readonly rejection_path: RejectionPathChoiceDto | null;
 }
 
 /** `GetScopeHistory`: every version and change, oldest first, and which version is current. */
@@ -221,9 +240,39 @@ export interface ScopeHistoryDto {
   readonly changes: readonly ScopeChangeDto[];
 }
 
+/**
+ * `GetInstalledParts` (FIX-TECH-011 D-3): every installed part of a work order, superseded ones
+ * included, in the repository's order (installed time, then id), and what `RecordInstalledPart`
+ * accepts now, read in the same transaction and computed by the command's own rule
+ * (`installedPartWriteOptions`). No price (OD-W5-04). Technician only.
+ */
+export interface InstalledPartsDto {
+  readonly work_order_id: string;
+  readonly parts: readonly InstalledPartDto[];
+  readonly work_order_version: number;
+  readonly can_record_part: boolean;
+  readonly correctable_part_ids: readonly string[];
+}
+
 export interface TechnicianFindingsDto {
   readonly work_order_id: string;
   readonly findings: readonly TechnicianFindingDto[];
+  /**
+   * FIX-TECH-007 D-3: what `RecordTechnicianFinding` accepts now, read in the same transaction as the
+   * findings and computed by the command's own rules (`findingWriteOptions`). The version is the one
+   * the command compares; `can_record_finding` is true only for the work order's technician while
+   * the state rule accepts a finding; `correctable_finding_ids` are the findings a correction may
+   * name (empty when no finding may be recorded).
+   */
+  readonly work_order_version: number;
+  readonly can_record_finding: boolean;
+  readonly correctable_finding_ids: readonly string[];
+  /**
+   * FIX-TECH-007 (lead ruling, G-TECH-007-1): true only for the work order's technician while
+   * `AcceptWorkOrder` would accept it now (and so begin the technician's review), by the command's
+   * own steps (`mayAcceptWorkOrder`).
+   */
+  readonly can_accept_work_order: boolean;
 }
 
 export interface CompletionEvidenceListDto {
@@ -295,6 +344,33 @@ export interface PendingScopeChangeListDto {
 
 export type PendingLiveness =
   'AWAITING_HOMEOWNER' | 'FROZEN_ASSIGNMENT_ENDED' | 'FROZEN_CREATOR_IS_TECHNICIAN' | 'UNKNOWN';
+
+/**
+ * G-TECH-009-1 (OD-W5-06 option A): the recorded rejection paths a person must confirm, oldest choice
+ * first; per row only what the person needs to act (the confirm route takes `work_order_version` as
+ * `expected_version`). No user, technician row or assignment, no work text, no price.
+ */
+export interface UnconfirmedRejectionPathListDto {
+  readonly rejection_paths: readonly {
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly scope_change_id: string;
+    readonly choice: RejectionPath;
+    readonly chosen_at: string;
+    readonly work_order_version: number;
+    /**
+     * `AWAITING_PERSON`: the confirmation's facts about the work order hold now. `FROZEN_ASSIGNMENT_ENDED`:
+     * a `RESUME` whose assignment is no longer live (the confirmation would refuse). `UNKNOWN`: the
+     * technician row's owner or the assignment could not be read now, or Supply does not know the
+     * row (never guessed).
+     */
+    readonly liveness: RejectionPathLiveness;
+  }[];
+  /** The scope change id to pass as `after` for the next page; `null` on the last page. */
+  readonly next_after: string | null;
+}
+
+export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
 
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {

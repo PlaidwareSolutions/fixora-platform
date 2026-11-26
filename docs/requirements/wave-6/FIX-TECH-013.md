@@ -82,6 +82,10 @@ Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-0
 - [ ] Send both the lines (`LABOR`, `MATERIALS`, at most one each) and the total the technician saw on `confirmScope` and `requestScopeChange`; the server refuses a total that is not the exact sum (`price.total`).
 - [ ] Always send a price (OD-SVC-006-02 recommends requiring it once this screen exists); never send `price: null`.
 
+## Note from FIX-TECH-008 (2026-11-25)
+
+No Wave 6 requirement builds the technician's price entry; this requirement is the earnings screen. The FIX-SVC-006 items above and the FIX-TECH-008 hand-off are held by gap G-TECH-008-1 in `docs/execution/wave-6/founder-decisions-needed.md` until the lead or owner assigns them.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

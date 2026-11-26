@@ -109,4 +109,14 @@ Per-trade licence, credential and insurance requirements are counsel's (OD-W3-02
 
 Run the takeover with `--dry-run` first and read the printed body: it cannot be undone (the ended assignment stays ended; the request is assigned again, not restored).
 
+**Rejection paths awaiting a person (G-TECH-009-1; OD-W5-06 option A, OD-W5-02 option A).** After the homeowner rejects a scope change, the work order's technician records the path (resume on the last approved scope, or cancel) and the work order waits until a person confirms it. **Nothing prompts anyone**: during a controlled run the named engineer polls this list (no reminder or time limit is decided). Confirm only as a staff member who is **not** the work order's technician; the confirmation is not a power action.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| List what waits | `listUnconfirmedRejectionPaths` | none; while `next_after` is not `null`, repeat with `--query after=<next_after>` | rows oldest first: `work_order_id`, `service_request_id`, `scope_change_id`, `choice`, `chosen_at`, `work_order_version`, `liveness`. Act only on `AWAITING_PERSON`. `FROZEN_ASSIGNMENT_ENDED` (a resume whose assignment ended) cannot be confirmed and no operation resolves it today: record it for the lead. `UNKNOWN`: a fact could not be read, or Marketplace Supply does not know the technician row; list again later |
+| Read one (optional) | `getRejectionPath` | `workOrderId` | the work order's state and the recorded path |
+| Confirm | `confirmRejectionPath` | `workOrderId`; body `{"expected_version": n}` with the row's `work_order_version` | 200: the work order back `IN_PROGRESS` (resume) or `CANCELLED` (cancel); it leaves the list. `409 VERSION_CONFLICT`: list again. `403 AUTH_FORBIDDEN`: you are the work order's technician (another person confirms), Supply does not know the row, or a resume whose assignment ended (nobody can confirm) |
+
+A work order whose assignment ended while it waited, before its technician recorded a path, is on no list (this one or `listPendingScopeChanges`); it is read from the records until the Operations surface exists (OD-W5-02 option B).
+
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.

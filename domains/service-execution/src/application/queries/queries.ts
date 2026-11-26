@@ -6,15 +6,19 @@ import {
   type CompletionEvidenceListDto,
   type CurrentScopeDto,
   type CustomerApprovalStatusDto,
+  type InstalledPartsDto,
   type PendingLiveness,
   type PendingScopeChangeListDto,
+  type RejectionPathLiveness,
   type ScopeHistoryDto,
+  type UnconfirmedRejectionPathListDto,
   type ServiceOutcomeViewDto,
   type TechnicianFindingsDto,
   type WorkOrderDto,
   type RejectionPathViewDto,
   type WorkOrderListDto,
   toRejectionPathChoiceDto,
+  toInstalledPartDto,
   toCompletionEvidenceDto,
   toScopeChangeDto,
   toScopeVersionDto,
@@ -22,15 +26,29 @@ import {
   toTechnicianFindingDto,
   toWorkOrderDto,
 } from '../../domain/aggregates/dto.js';
-import type { PendingScopeChange, ScopeVersion, WorkOrder } from '../../domain/aggregates/model.js';
+import type {
+  PendingScopeChange,
+  ScopeVersion,
+  UnconfirmedRejectionPath,
+  WorkOrder,
+} from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
-import { rejectedChange } from '../../domain/state-machines/child-writes.js';
+import {
+  findingWriteOptions,
+  installedPartWriteOptions,
+  rejectedChange,
+  rejectionPathAwaitingConfirmation,
+  scopeChangeOptions,
+  scopeCommandOptions,
+} from '../../domain/state-machines/child-writes.js';
+import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
 import {
   type ServiceRuntime,
+  isLiveAssignmentOf,
   notParticipant,
   portUnavailable,
   requestInvalid,
@@ -100,11 +118,33 @@ export async function getCurrentScope(
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const current = authorisedScopeVersion(scope);
   const pending = pendingScopeChange(scope);
+  const technicianViewer = viewer.kind === 'TECHNICIAN';
+  // FIX-TECH-008 D-3: the commands' own steps, for the technician the read has just admitted
+  const options = technicianViewer
+    ? scopeCommandOptions(workOrder, scope)
+    : { canConfirm: false, canStart: false };
+  // FIX-TECH-009 D-3: the path recorded after the latest rejection, loaded exactly as
+  // `RecordRejectionPathChoice` loads it (same transaction, same domain; no call elsewhere), and
+  // what that command and `RequestScopeChange` accept now, by their own steps. Technician only.
+  const rejected = technicianViewer ? rejectedChange(scope) : undefined;
+  const recordedPath =
+    rejected === undefined
+      ? undefined
+      : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
+  const changeOptions = technicianViewer
+    ? scopeChangeOptions(workOrder, scope, recordedPath)
+    : { canRequestChange: false, canRecordRejectionPath: false };
   return Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
     current: current === undefined ? null : toScopeVersionDto(current),
     pending_change: pending === undefined ? null : toScopeChangeDto(pending),
+    work_order_version: workOrder.version,
+    can_confirm_scope: options.canConfirm,
+    can_start_work: options.canStart,
+    can_request_scope_change: changeOptions.canRequestChange,
+    can_record_rejection_path: changeOptions.canRecordRejectionPath,
+    rejection_path: recordedPath === undefined ? null : toRejectionPathChoiceDto(recordedPath),
   });
 }
 
@@ -135,9 +175,53 @@ export async function getTechnicianFindings(
   if (viewer.kind === 'HOMEOWNER') throw notParticipant();
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const findings = await runtime.workOrders.listFindings(tx, workOrder.id);
+  // FIX-TECH-007 D-3: the command's own rules, for the technician the read has just admitted
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? findingWriteOptions(workOrder, findings)
+      : { canRecord: false, correctableIds: [] };
   return Object.freeze({
     work_order_id: workOrder.id,
     findings: Object.freeze(findings.map(toTechnicianFindingDto)),
+    work_order_version: workOrder.version,
+    can_record_finding: options.canRecord,
+    correctable_finding_ids: Object.freeze([...options.correctableIds]),
+    can_accept_work_order: viewer.kind === 'TECHNICIAN' && mayAcceptWorkOrder(workOrder),
+  });
+}
+
+/**
+ * `GetInstalledParts` (FIX-TECH-011 D-3): the work order's installed parts, superseded ones
+ * included (invariant 6), and what `RecordInstalledPart` accepts now, by the command's own rule.
+ * One set query per record kind (parts, tasks, scope), the same ones the command loads, in this
+ * read's transaction; no call to another domain beyond the technician checks every sibling read
+ * makes before it. Not paged, as the sibling findings and evidence reads: the command itself reads
+ * every part of the work order, so the read never shows fewer than the rule sees.
+ */
+export async function getInstalledParts(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  viewer: WorkOrderViewer,
+  workOrderId: string,
+): Promise<InstalledPartsDto> {
+  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+  const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  const parts = await runtime.workOrders.listInstalledParts(tx, workOrder.id);
+  const options =
+    viewer.kind === 'TECHNICIAN'
+      ? installedPartWriteOptions(
+          workOrder,
+          parts,
+          await runtime.workOrders.listWorkTasks(tx, workOrder.id),
+          await scopeHistoryOf(runtime, tx, workOrder.id),
+        )
+      : { canRecord: false, correctableIds: [] };
+  return Object.freeze({
+    work_order_id: workOrder.id,
+    parts: Object.freeze(parts.map(toInstalledPartDto)),
+    work_order_version: workOrder.version,
+    can_record_part: options.canRecord,
+    correctable_part_ids: Object.freeze([...options.correctableIds]),
   });
 }
 
@@ -368,4 +452,88 @@ export async function withLiveness(
     );
   }
   return Object.freeze({ pending: Object.freeze(pending), next_after: page.nextAfter });
+}
+
+/**
+ * G-TECH-009-1 (FIX-TECH-009 F8 and H-2; OD-W5-06 option A, "the outcome after rejection is recorded
+ * by the technician and confirmed by a person"; OD-W5-02 option A): every recorded rejection path
+ * that waits for a person's confirmation, oldest choice first, built as `listPendingScopeChanges`.
+ * Staff only (the route's `work-order.staff-read`). One keyset page of at most `LIST_LIMIT` with
+ * `next_after` while more candidates follow. The repository's candidates are decided by
+ * `rejectionPathAwaitingConfirmation`, the rule `ConfirmRejectionPath` itself applies (lesson 7);
+ * `next_after` comes from the candidates, so a row the rule refuses never hides a later one. No time
+ * limit, reminder or age: none is decided. This is the read inside the transaction; each row's
+ * liveness is asked after it closed.
+ */
+export async function listUnconfirmedRejectionPaths(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  after?: string,
+): Promise<{
+  readonly rows: readonly UnconfirmedRejectionPath[];
+  readonly nextAfter: string | null;
+}> {
+  if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
+  const candidates = await runtime.scopeChanges.listUnconfirmedRejectionPaths(
+    tx,
+    LIST_LIMIT + 1,
+    after,
+  );
+  const page = candidates.slice(0, LIST_LIMIT);
+  const rows = page.filter(
+    (row) =>
+      rejectionPathAwaitingConfirmation(row.workOrder, { changes: row.changes }, row.choice) !==
+      undefined,
+  );
+  return Object.freeze({
+    rows: Object.freeze(rows),
+    nextAfter: candidates.length > LIST_LIMIT ? (page.at(-1)?.choice.scopeChangeId ?? null) : null,
+  });
+}
+
+/**
+ * G-TECH-009-1: whether each awaiting path can be confirmed today, read through the ports AFTER the
+ * transaction closed (never a read transaction held across another domain's call), as
+ * `withLiveness`. The facts are the confirm command's own: the technician row's owner must be known
+ * (`requireIndependentOf` refuses everyone otherwise), and a `RESUME` needs the assignment to be
+ * live (`isLiveAssignmentOf`, the test of `requireLiveAssignment`). A failed or missing read is
+ * `UNKNOWN`, never a guess. Who the viewer is plays no part (the sibling list's behaviour; the
+ * command refuses the work order's own technician).
+ */
+export async function withRejectionPathLiveness(
+  runtime: ServiceRuntime,
+  page: { readonly rows: readonly UnconfirmedRejectionPath[]; readonly nextAfter: string | null },
+): Promise<UnconfirmedRejectionPathListDto> {
+  const liveness = async (row: UnconfirmedRejectionPath): Promise<RejectionPathLiveness> => {
+    const { workOrder } = row;
+    if (runtime.technicians === undefined) return 'UNKNOWN';
+    try {
+      const owner = await runtime.technicians.ownerOfTechnician(workOrder.technicianId);
+      if (owner === null) return 'UNKNOWN';
+      if (row.choice.choice !== 'RESUME') return 'AWAITING_PERSON';
+      if (runtime.fulfillment === undefined) return 'UNKNOWN';
+      const assignment = await runtime.fulfillment.assignment(workOrder.assignmentId);
+      if (assignment === null) return 'UNKNOWN';
+      return isLiveAssignmentOf(assignment, workOrder)
+        ? 'AWAITING_PERSON'
+        : 'FROZEN_ASSIGNMENT_ENDED';
+    } catch {
+      return 'UNKNOWN';
+    }
+  };
+  const rows = [];
+  for (const row of page.rows) {
+    rows.push(
+      Object.freeze({
+        work_order_id: row.workOrder.id,
+        service_request_id: row.workOrder.serviceRequestId,
+        scope_change_id: row.choice.scopeChangeId,
+        choice: row.choice.choice,
+        chosen_at: row.choice.chosenAt.toISOString(),
+        work_order_version: row.workOrder.version,
+        liveness: await liveness(row),
+      }),
+    );
+  }
+  return Object.freeze({ rejection_paths: Object.freeze(rows), next_after: page.nextAfter });
 }
