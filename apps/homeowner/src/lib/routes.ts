@@ -58,4 +58,6 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-008: where a service request stands, from the server's state. */
   diagnoseRequest: (requestId: string) =>
     `/diagnose/request?request=${encodeURIComponent(requestId)}`,
+  /** FIX-HO-011: the technician-confirmed scope and the work status of a request's current work order. */
+  serviceScope: (requestId: string) => `/service/${encodeURIComponent(requestId)}/scope`,
 });
