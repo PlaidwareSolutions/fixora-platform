@@ -9,7 +9,7 @@ import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { ROUTES, findingsPath, scopeChangePath } from '../lib/routes';
+import { ROUTES, findingsPath, partsPath, scopeChangePath } from '../lib/routes';
 import {
   type NamedField,
   type ScopeSettled,
@@ -524,6 +524,7 @@ export function ScopeRegion({
     (outcome.settled.kind === 'confirm_conflict' || outcome.settled.kind === 'confirm_key_reused');
   const findings = findingsPath(requestId);
   const changes = scopeChangePath(requestId);
+  const parts = partsPath(requestId);
   let confirmPart: ReactNode = null;
   if (!busy && view.canConfirm) {
     confirmPart = (
@@ -593,6 +594,14 @@ export function ScopeRegion({
           <p>
             <Link href={changes} data-testid="scope-change-link">
               Changes to this scope
+            </Link>
+          </p>
+        )}
+        {/* FIX-TECH-011 D-1: below the scope's controls, and not drawn while a send or re-read is in flight */}
+        {parts === undefined || busy ? null : (
+          <p>
+            <Link href={parts} data-testid="scope-parts-link">
+              Parts used on this job
             </Link>
           </p>
         )}

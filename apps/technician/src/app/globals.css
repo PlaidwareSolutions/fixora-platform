@@ -201,3 +201,10 @@ blockquote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* FIX-TECH-011 D-11: the server's words of a part (its description, maker, model and serial number)
+   keep their line breaks and never widen the page (a long unbroken word wraps) */
+.part-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

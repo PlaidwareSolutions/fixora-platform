@@ -17,6 +17,7 @@ import {
   prepareCustomerSignoff,
   prepareServiceOutcome,
   rejectedChange,
+  rejectionPathAwaitingConfirmation,
 } from '../../domain/state-machines/child-writes.js';
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
@@ -476,10 +477,14 @@ export const confirmRejectionPathCommand = (
     }
     const scope = await scopeHistoryOf(runtime, tx, c.workOrder.id);
     const rejected = rejectedChange(scope);
-    const choice =
+    // G-TECH-009-1: the same rule the staff list of awaiting paths applies (lesson 7)
+    const choice = rejectionPathAwaitingConfirmation(
+      c.workOrder,
+      scope,
       rejected === undefined
         ? undefined
-        : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
+        : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id),
+    );
     if (choice === undefined) throw precondition('NO_REJECTION_PATH_CHOICE');
     if (choice.choice === 'RESUME') await requireLiveAssignment(runtime, c.workOrder);
     const actors = {

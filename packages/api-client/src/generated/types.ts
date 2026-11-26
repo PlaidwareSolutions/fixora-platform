@@ -2056,6 +2056,20 @@ export type RejectionPathChoiceResponse = {
   readonly confirmed_at: string | null;
 };
 
+/** The recorded rejection paths a person must confirm, oldest choice first (OD-W5-06 option A). Ids, a closed choice, an instant and a version per row; no personal data, work text or price. */
+export type UnconfirmedRejectionPathListResponse = {
+  readonly rejection_paths: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly scope_change_id: string;
+    readonly choice: "RESUME" | "CANCEL";
+    readonly chosen_at: string;
+    readonly work_order_version: number;
+    readonly liveness: "AWAITING_PERSON" | "FROZEN_ASSIGNMENT_ENDED" | "UNKNOWN";
+  }>;
+  readonly next_after: string | null;
+};
+
 /** A work order and the path recorded after its latest rejection, if any (staff). */
 export type RejectionPathViewResponse = {
   readonly work_order_id: string;
@@ -2245,6 +2259,15 @@ export type ScopeHistoryResponse = {
   readonly current_scope_version_id: string | null;
   readonly versions: readonly ScopeVersionResponse[];
   readonly changes: readonly ScopeChangeResponse[];
+};
+
+/** The installed parts of a work order, superseded ones included (invariant 6), and what RecordInstalledPart accepts now (FIX-TECH-011 D-3: read in the same transaction and computed by the command's own rule). No price (OD-W5-04). */
+export type InstalledPartsResponse = {
+  readonly work_order_id: string;
+  readonly parts: readonly InstalledPartResponse[];
+  readonly work_order_version: number;
+  readonly can_record_part: boolean;
+  readonly correctable_part_ids: readonly string[];
 };
 
 /** The technician's findings of a work order, superseded ones included, and what RecordTechnicianFinding accepts now (FIX-TECH-007 D-3: read in the same transaction and computed by the command's own rules). */
@@ -3014,6 +3037,12 @@ export interface OperationTypes {
     readonly body: CreateSkillRequest;
     readonly data: SkillResponse;
   };
+  readonly listUnconfirmedRejectionPaths: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: UnconfirmedRejectionPathListResponse;
+  };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };
     readonly query: undefined;
@@ -3523,6 +3552,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: TechnicianFindingRequest;
     readonly data: WorkOrderCommandResponse;
+  };
+  readonly getInstalledPartsAsTechnician: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: InstalledPartsResponse;
   };
   readonly recordInstalledPart: {
     readonly params: { readonly workOrderId: string; };

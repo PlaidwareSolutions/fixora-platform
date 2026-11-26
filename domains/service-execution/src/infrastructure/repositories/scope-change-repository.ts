@@ -6,6 +6,7 @@ import type {
   PendingScopeChange,
   ScopeChange,
   ScopeChangeRepository,
+  UnconfirmedRejectionPath,
 } from '../../domain/aggregates/model.js';
 import { SERVICE_SCOPE_CHANGE_NOT_FOUND } from '../../domain/errors/service-errors.js';
 import {
@@ -21,7 +22,14 @@ import {
   isScopeChangeDecision,
 } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, insertOne, saveVersioned } from './sql.js';
-import { WORK_ORDER_COLUMNS, type WorkOrderRow, toWorkOrder } from './work-order-rows.js';
+import {
+  REJECTION_PATH_COLUMNS,
+  type RejectionPathRow,
+  WORK_ORDER_COLUMNS,
+  type WorkOrderRow,
+  toRejectionPathChoice,
+  toWorkOrder,
+} from './work-order-rows.js';
 
 /**
  * The ScopeChange repository (FIX-SVC-001 decisions D-1, D-8, D-17; invariants 3 and 4), saved by
@@ -83,6 +91,22 @@ const SELECT_PENDING_SQL = `SELECT ${COLUMNS} FROM service.scope_changes WHERE s
   ORDER BY requested_at, id LIMIT $1`;
 const SELECT_WORK_ORDERS_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE id = ANY($1::uuid[])`;
+// G-TECH-009-1: the candidates, unconfirmed choices of work orders in the state `$2` (a bind
+// parameter, as above), keyset after the choice of the change `$3` whatever its state now (so a row
+// confirmed between two pages does not break the next); `chosen_at` and the change id are fixed
+// after insert (migration 0057), so the order cannot move under a cursor
+const CHOICE_COLUMNS = REJECTION_PATH_COLUMNS.split(',')
+  .map((column) => `c.${column.trim()}`)
+  .join(', ');
+const SELECT_UNCONFIRMED_SQL = `SELECT ${CHOICE_COLUMNS} FROM service.rejection_path_choices c
+  JOIN service.work_orders w ON w.id = c.work_order_id
+  WHERE c.confirmed_at IS NULL AND w.state = $2
+  AND ($3::uuid IS NULL OR (c.chosen_at, c.scope_change_id) >
+    (SELECT k.chosen_at, k.scope_change_id FROM service.rejection_path_choices k
+      WHERE k.scope_change_id = $3::uuid))
+  ORDER BY c.chosen_at, c.scope_change_id LIMIT $1`;
+const SELECT_CHANGES_OF_SQL = `SELECT ${COLUMNS} FROM service.scope_changes
+  WHERE work_order_id = ANY($1::uuid[]) ORDER BY requested_at, id`;
 
 export function createScopeChangeRepository(): ScopeChangeRepository {
   return Object.freeze<ScopeChangeRepository>({
@@ -194,6 +218,48 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
           if (workOrder === undefined)
             throw new Error(`${operation}: a change without its work order`);
           return Object.freeze({ change, workOrder });
+        }),
+      );
+    },
+
+    async listUnconfirmedRejectionPaths(tx: Transaction, limit, after) {
+      const operation = 'listUnconfirmedRejectionPaths';
+      assertTransaction(tx, operation);
+      assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
+      const choices = (
+        await tx.query<RejectionPathRow>(SELECT_UNCONFIRMED_SQL, [
+          limit,
+          'CUSTOMER_REJECTED',
+          after ?? null,
+        ])
+      ).rows.map(toRejectionPathChoice);
+      if (choices.length === 0) return Object.freeze([]);
+      const ids = [...new Set(choices.map((c) => c.workOrderId))];
+      const workOrders = new Map(
+        (await tx.query<WorkOrderRow>(SELECT_WORK_ORDERS_SQL, [ids])).rows.map((row) => [
+          row.id,
+          toWorkOrder(row),
+        ]),
+      );
+      const changes = new Map<string, ScopeChange[]>();
+      for (const row of (await tx.query<ScopeChangeRow>(SELECT_CHANGES_OF_SQL, [ids])).rows) {
+        const change = toScopeChange(row);
+        const list = changes.get(change.workOrderId) ?? [];
+        list.push(change);
+        changes.set(change.workOrderId, list);
+      }
+      return Object.freeze(
+        choices.map((choice): UnconfirmedRejectionPath => {
+          const workOrder = workOrders.get(choice.workOrderId);
+          // the foreign key holds every choice to its work order: a miss is a broken read
+          if (workOrder === undefined)
+            throw new Error(`${operation}: a choice without its work order`);
+          return Object.freeze({
+            choice,
+            workOrder,
+            changes: Object.freeze([...(changes.get(choice.workOrderId) ?? [])]),
+          });
         }),
       );
     },

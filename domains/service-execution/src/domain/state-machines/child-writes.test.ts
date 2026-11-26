@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
 import {
   findingWriteOptions,
+  installedPartWriteOptions,
   prepareCustomerSignoff,
   prepareEvidence,
   prepareFinding,
@@ -12,6 +13,7 @@ import {
   prepareScopeVersion,
   prepareServiceOutcome,
   prepareWorkTask,
+  rejectionPathAwaitingConfirmation,
   scopeChangeOptions,
   scopeCommandOptions,
 } from './child-writes.js';
@@ -29,7 +31,9 @@ import {
   V1,
   V2,
   V3,
+  V4,
   WORK_ORDER_ID,
+  change,
   codeOf,
   completion,
   confirmation,
@@ -37,6 +41,7 @@ import {
   draftScope,
   finding,
   history,
+  part,
   signoff,
   task,
   version,
@@ -712,5 +717,170 @@ describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRe
     expect(() =>
       scopeChangeOptions({ ...workOrder('IN_PROGRESS'), technicianId: 'x' }, empty, undefined),
     ).toThrow();
+  });
+});
+
+describe('FIX-TECH-011 D-3: the parts read states what RecordInstalledPart accepts, by its own rule', () => {
+  /** `prepareInstalledPart` run here as the command runs it for a task-less part from the screen. */
+  const accepted = (
+    state: WorkOrderState,
+    parts: readonly ReturnType<typeof part>[],
+    scope: ScopeHistory,
+    supersedes: string | null,
+  ): boolean => {
+    try {
+      prepareInstalledPart(workOrder(state), {
+        actor: TECH,
+        description: 'x',
+        quantity: 1,
+        installedAt: T1,
+        workTaskId: null,
+        supersedesInstalledPartId: supersedes,
+        parts,
+        tasks: [task(70)],
+        scope,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const p1 = part(60);
+  const p2 = part(61, p1.id);
+  const p3 = part(62);
+  const histories = [[], [p1], [p1, p2], [p1, p2, p3]] as const;
+  const scopes = [
+    draftScope(),
+    confirmedScope(),
+    withChange('PENDING'),
+    withChange('APPROVED'),
+    withChange('REJECTED'),
+  ];
+
+  test('the state cross-product: every state, part history and scope answers without a defect, exactly as the command would', () => {
+    for (const state of WORK_ORDER_STATES) {
+      for (const parts of histories) {
+        for (const scope of scopes) {
+          const options = installedPartWriteOptions(workOrder(state), parts, [task(70)], scope);
+          expect(options.canRecord, state).toBe(accepted(state, parts, scope, null));
+          const correctable = options.canRecord
+            ? parts.filter((p) => accepted(state, parts, scope, p.id)).map((p) => p.id)
+            : [];
+          expect(options.correctableIds, state).toEqual(correctable);
+        }
+      }
+    }
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => installedPartWriteOptions(workOrder(s), [], [], confirmedScope()).canRecord,
+      ),
+    ).toEqual([...CHILD_WRITE_STATES.installedPart]);
+  });
+
+  test('invariant 6: a part is correctable exactly once; the corrected one is not offered again', () => {
+    const options = installedPartWriteOptions(
+      workOrder('IN_PROGRESS'),
+      [p1, p2, p3],
+      [],
+      confirmedScope(),
+    );
+    expect(options).toEqual({ canRecord: true, correctableIds: [p2.id, p3.id] });
+  });
+
+  test('nothing is correctable when no part may be recorded', () => {
+    expect(installedPartWriteOptions(workOrder('COMPLETED'), [p1], [], confirmedScope())).toEqual({
+      canRecord: false,
+      correctableIds: [],
+    });
+  });
+
+  test('a defect propagates: rows of another work order, a malformed work order', () => {
+    expect(() =>
+      installedPartWriteOptions(
+        workOrder('IN_PROGRESS'),
+        [{ ...p1, workOrderId: OTHER_WORK_ORDER_ID }],
+        [],
+        confirmedScope(),
+      ),
+    ).toThrow(TypeError);
+    // a malformed work order is a programming error, never a false
+    expect(() =>
+      installedPartWriteOptions(
+        { ...workOrder('IN_PROGRESS'), technicianId: 'x' },
+        [],
+        [],
+        confirmedScope(),
+      ),
+    ).toThrow();
+  });
+});
+
+describe('G-TECH-009-1: the recorded path awaiting a person, the rule ConfirmRejectionPath and the staff list share', () => {
+  const recorded = (overrides: Partial<RejectionPathChoice> = {}): RejectionPathChoice =>
+    Object.freeze({
+      id: V3,
+      workOrderId: WORK_ORDER_ID,
+      scopeChangeId: CHANGE_ID,
+      choice: 'RESUME',
+      chosenByTechnicianId: TECH_ID,
+      chosenAt: T2,
+      confirmedByUserId: null,
+      confirmedAt: null,
+      createdAt: T2,
+      ...overrides,
+    });
+  const awaiting = (
+    state: WorkOrderState,
+    scope: ScopeHistory,
+    choice: RejectionPathChoice | undefined,
+  ) => rejectionPathAwaitingConfirmation(workOrder(state), scope, choice);
+
+  test('a recorded, unconfirmed choice for the latest change, a rejection, of a CUSTOMER_REJECTED work order awaits (either path)', () => {
+    for (const path of ['RESUME', 'CANCEL'] as const) {
+      const choice = recorded({ choice: path });
+      expect(awaiting('CUSTOMER_REJECTED', withChange('REJECTED'), choice)).toBe(choice);
+    }
+  });
+
+  test('in every other state nothing awaits', () => {
+    for (const state of WORK_ORDER_STATES.filter((s) => s !== 'CUSTOMER_REJECTED')) {
+      expect(awaiting(state, withChange('REJECTED'), recorded()), state).toBeUndefined();
+    }
+  });
+
+  test('no choice, a confirmed choice, a choice for another change or of another work order: nothing awaits', () => {
+    const scope = withChange('REJECTED');
+    expect(awaiting('CUSTOMER_REJECTED', scope, undefined)).toBeUndefined();
+    expect(
+      awaiting(
+        'CUSTOMER_REJECTED',
+        scope,
+        recorded({ confirmedAt: T2, confirmedByUserId: STAFF_ID }),
+      ),
+    ).toBeUndefined();
+    expect(awaiting('CUSTOMER_REJECTED', scope, recorded({ scopeChangeId: V4 }))).toBeUndefined();
+    expect(
+      awaiting('CUSTOMER_REJECTED', scope, recorded({ workOrderId: OTHER_WORK_ORDER_ID })),
+    ).toBeUndefined();
+  });
+
+  test('a pending or approved change, a later approval after the rejection, or a history of another work order: nothing awaits', () => {
+    expect(awaiting('CUSTOMER_REJECTED', withChange('PENDING'), recorded())).toBeUndefined();
+    expect(awaiting('CUSTOMER_REJECTED', withChange('APPROVED'), recorded())).toBeUndefined();
+    const later = history(
+      [version(V1, 1, null), version(V2, 2, V1), version(V3, 3, V1)],
+      [confirmation(V1)],
+      [
+        change('REJECTED', V1, V2),
+        change('APPROVED', V1, V3, { id: V4, requestedAt: T1, decidedAt: T2 }),
+      ],
+    );
+    expect(awaiting('CUSTOMER_REJECTED', later, recorded())).toBeUndefined();
+    const foreign = history(
+      [version(V1, 1, null), version(V2, 2, V1)],
+      [confirmation(V1)],
+      [change('REJECTED', V1, V2, { workOrderId: OTHER_WORK_ORDER_ID })],
+    );
+    expect(awaiting('CUSTOMER_REJECTED', foreign, recorded())).toBeUndefined();
   });
 });
