@@ -86,7 +86,7 @@
 
 ## 7. Validation (real numbers, 2026-11-25, after the final check, on this worktree)
 
-Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `0063` and `0064`, six more API operations; one conflict in `apps/api/src/routes/index.ts`, both members kept). The migration was therefore validated locally under the uncommitted name `0065_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name; every database step with `0065`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only. **At merge the lead numbered the migration `0065_payment-provider-calls.sql`; the placeholder name no longer exists. Renumbered `0067_payment-provider-calls.sql` at the resync of 2026-11-25 (main took `0065`, FIX-ENG-004 `0066`; section 12).**
+Base after merging `origin/main` at `d54a475a` (FIX-ENG-002 merged: migrations `0063` and `0064`, six more API operations; one conflict in `apps/api/src/routes/index.ts`, both members kept). The migration was therefore validated locally under the uncommitted name `0065_payment-provider-calls.sql` (header line with it) and restored to `00XX`; the placeholder appears only in the file name and its first header line. `pnpm lint` and `pnpm run workspace:test` ran with the `00XX` name; every database step with `0065`. Database `fixora_com006` (local PostgreSQL 16); Redis database 13 for the worker bootstrap suite only. **At merge the lead numbered the migration `0065_payment-provider-calls.sql`; the placeholder name no longer exists. Renumbered `0067_payment-provider-calls.sql` at the resync of 2026-11-25 (main took `0065`, FIX-ENG-004 `0066`; section 10).**
 
 | Check | Result |
 | --- | --- |
@@ -161,6 +161,16 @@ Final check round:
 ## 10. Completion
 
 Part 1 built to ADR-0019 (drafted as Proposed, revised twice; accepted by the owner on 2026-11-25 with PC-5a option B). DONE only after review at tier HIGH, merge and reconciliation; Part 2 waits for OD-W6-17.
+
+### Resync with main (2026-11-25)
+
+A stacked merge: the branch merged `req/FIX-ENG-004-engagement-events` (`origin/main` at `b8d36cdf` plus FIX-ENG-004, pull request #436), so it merges right after FIX-ENG-004. What moved:
+
+- **Migration renumbered `0065` to `0067`** (`0067_payment-provider-calls.sql`): `main` holds `0065_service-scope-price.sql` (FIX-SVC-006) and FIX-ENG-004 takes `0066`. Changed: the file name, its first header line, the `BUNDLED_MIGRATION_TABLES` comment in `platform/database/src/testing.ts`, sections 1, 2 (D-5) and 7 of this plan, and the Data Changes note of `docs/requirements/wave-6/FIX-COM-006.md`. The section 7 validation rows stay as measured then.
+- **ADR-0019 accepted** by the owner on 2026-11-25 with PC-5a option B (a person confirms), which is what this branch built; `main`'s accepted text differs from the branch's copy only in the status line, the decided note heading the question box and the PC-5a heading (PC-1 to PC-12 unchanged). The ADR file and `docs/adr/README.md` are `main`'s. This lane's documents and comments now say so ("Proposed" and "PC-5a placeholder B" replaced); OD-W6-17 criteria 12 to 14 remain proposed, as the ADR says.
+- **Conflicts (three, test and harness lists):** the worker start-up deferred classes and the retention registry contract test (`engagement-aggregate-operation` is active since FIX-ENG-004 D-13 and `engagement-erasure-intent` deferred; the two provider-call classes follow it), and `BUNDLED_MIGRATION_TABLES` (the provider-call tables first, newest migration first). No other pin moved.
+
+Re-run on the merged tree (local PostgreSQL 16 `fixora_resync_com006`, Redis database 5): build 55/55; lint, format, typecheck clean; `test:architecture` 33; `db:validate` 67 migrations (0001..0067); `contracts:validate` 223 operations; `test:contract` passes; `events:validate` 182 types, 111 contracts; planning docs 160 files; `workspace:test` 1447. Unit: `platform/payments` 65, Commerce 445, `platform/webhooks` 12, `platform/adapters` 27, architecture library 224, `apps/worker` 95, `apps/api` 1040, `platform/database` 403, `platform/retention` 61 (contract 4), Engagement 225. Integration: `platform/payments` 28, Commerce 6 files 68, `apps/api` `payments-webhook`, `webhook`, `bootstrap` 3 files 14, and every file 78 files, 746 passed, 1 todo, `apps/worker` 14 files 75, `platform/retention` 11, `platform/database` 6 files 57. Not run: repository-wide `test:integration` and `test:e2e`, PostgreSQL 18, the break-by-hand rows.
 
 ## 11. Review record (tier HIGH, one independent reviewer, 2026-11-25)
 
