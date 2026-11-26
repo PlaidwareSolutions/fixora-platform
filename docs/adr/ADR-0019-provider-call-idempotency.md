@@ -1,12 +1,14 @@
 # ADR-0019: Payment-provider calls are written down before they are sent, and never repeated blind
 
-**Status:** Proposed (drafted 2026-11-25 by engineering for OD-W6-24 of the Wave 6 planning package, inside FIX-COM-006 Part 1, and revised twice the same day after its independent reviews; only the owner accepts an ADR)
+**Status:** Accepted (2026-11-25, by the owner, in a question round the same day: "Accept, person confirms"; the lead recorded the acceptance and merged the proposing pull request #422 at the owner's instruction; drafted by engineering for OD-W6-24 of the Wave 6 planning package, inside FIX-COM-006 Part 1, and revised twice after its independent reviews)
 **Date:** 2026-11-25
 **Deciders:** Owner (acceptance, and the choices listed below); engineering drafted the options and recommends the decision below
 
 Rules are cited as PC-1, PC-2 and so on, so they do not collide with the rule numbers of other decision records (ADR-0010, ADR-0011, ADR-0012, ADR-0018).
 
-> **Question for the owner: what accepting this record accepts.**
+> **Decided 2026-11-25 (owner).** This record is accepted. **PC-5a is decided: option B, a person confirms** before a payment whose call's answer was lost moves on; OD-W6-25 stands unchanged. The order of work in item 1 below is accepted with the record (FIX-COM-006 Part 1 may merge). The three provider-choice criteria of item 3 (OD-W6-17 criteria 12 to 14) were not put to the owner in that round and remain proposed.
+>
+> **The question as it was put to the owner: what accepting this record accepts.**
 >
 > 1. **The order of work.** The requirement (FIX-COM-006) says this record is accepted before Part 1 is planned for build. Part 1 was built to this proposed text instead, because it could not be built correctly without it. Nothing from Part 1 merges until you have decided.
 > 2. **PC-5a: may a call whose answer was lost be settled without a person?** Recommended and built: **B, a person confirms** before the payment moves on. Choosing A instead also changes OD-W6-25 ("nothing is corrected automatically"), which the lead adopted and you may overrule.
@@ -87,7 +89,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
   - **Every unsettled call reaches a person** through a reconciliation item (OD-W6-25 option A, lead-adopted: every mismatch reaches a person).
   - **Starting again.** A person may start a NEW operation under a new id only once the provider can no longer act on the old one: after the provider's stated memory of Fixora's id has passed, or once its list of recent operations shows the old one absent (criteria 4 and 14). If the provider offers neither, no new operation is started until the provider confirms in writing that the old one cannot act. The person follows the staff procedure of OD-W6-08 (a named engineer's audited script, test money only). Starting again is never offered while Commerce has already recorded a step for that operation id: then the call did happen as far as Fixora's books go, and only the reconciliation of that step applies. Nobody sets a payment state by hand (invariant 6).
   - **Operations that move no money** (creating a customer reference, onboarding a payee, creating a payment entry) cannot be settled by a read. An unclear one goes to a person, who starts a new operation when the condition above holds.
-- **PC-5a Choice for the owner: may a call whose answer was lost be settled without a person?** This choice covers every way such a call can be settled: a bound status read, and a joined verified webhook.
+- **PC-5a (decided 2026-11-25 by the owner: option B). May a call whose answer was lost be settled without a person?** This choice covers every way such a call can be settled: a bound status read, and a joined verified webhook.
   - **(A)** Either settles the call record, and the payment moves on by itself. Choosing A changes OD-W6-25, which says nothing is corrected automatically.
   - **(B)** Either settles the call record, but Commerce applies the resulting payment step only after a named staff member confirms it. That person must be a person, never a system job, and never the homeowner who pays. The confirming person is Fixora staff, never the payer and never a member of the company being paid.
   - **Recommendation: B** for the alpha. It keeps a person in the loop while volumes are small. A may be chosen later, once the provider's behaviour is confirmed in writing.
