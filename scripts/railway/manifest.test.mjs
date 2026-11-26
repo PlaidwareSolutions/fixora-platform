@@ -116,9 +116,23 @@ after(() => rmSync(configDir, { recursive: true, force: true }));
 let configFiles = 0;
 let createdIds = 0;
 
+/**
+ * The apply-flow tests start from the switched-off AI worker whatever the committed value is: the
+ * switch state is set per environment at the owner's cue (FIX-DIAG-009 section 7), and the tests of
+ * the switch itself (`switchedOn`) turn it on explicitly. The committed value has its own test.
+ */
+function withProcessingOff(manifest) {
+  const worker = manifest.services.find((service) => service.name === 'fixora-ai-worker');
+  if (worker?.variables?.DIAGNOSIS_PROCESSING !== undefined) {
+    worker.variables.DIAGNOSIS_PROCESSING = 'off';
+  }
+  return manifest;
+}
+
 /** A fresh copy of the committed manifest, with test IDs when `ids` is given. */
 function copy(ids) {
   const manifest = JSON.parse(manifestText);
+  withProcessingOff(manifest);
   if (ids) {
     for (const field of Object.keys(ids)) manifest[field].id = ids[field];
   }
@@ -2904,7 +2918,7 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
   const stagingText = readFileSync(join(repoRoot, 'deploy/railway/staging.json'), 'utf8');
   const stagingContext = loadContext(repoRoot, { environment: 'staging' });
   const staging = (ids) => {
-    const manifest = JSON.parse(stagingText);
+    const manifest = withProcessingOff(JSON.parse(stagingText));
     if (ids) for (const field of Object.keys(ids)) manifest[field].id = ids[field];
     return manifest;
   };
@@ -3506,4 +3520,17 @@ test("fixora-api names its environment's private R2 bucket and account, the cred
     assert.equal(api.variables.R2_ACCESS_KEY, undefined, environment);
     assert.equal(api.variables.R2_SECRET_KEY, undefined, environment);
   }
+});
+
+describe('the AI worker processing switch as committed (FIX-DIAG-009)', () => {
+  test('both manifests carry the same switch state, and only off or on', () => {
+    const states = ['development', 'staging'].map((environment) => {
+      const manifest = JSON.parse(
+        readFileSync(join(repoRoot, 'deploy/railway', `${environment}.json`), 'utf8'),
+      );
+      return byName(manifest, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING;
+    });
+    assert.equal(states[0], states[1]);
+    assert.ok(['off', 'on'].includes(states[0]));
+  });
 });
