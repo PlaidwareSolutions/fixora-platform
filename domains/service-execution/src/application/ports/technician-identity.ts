@@ -13,7 +13,17 @@ export interface TechnicianRow {
 }
 
 export interface ServiceTechnicianPort {
+  /**
+   * The user's WORKING technician rows only: Supply's `techniciansOfUser` returns `ACTIVE` and
+   * `SUSPENDED` rows and omits every other status. Never a test of affiliation.
+   */
   techniciansOfUser(userId: string): Promise<readonly TechnicianRow[]>;
+  /**
+   * OD-SVC-003-02 review MAJOR-1: whether the user holds ANY technician row at the contractor,
+   * whatever its status (Supply's `isTechnicianOfContractor`, no status filter; the FIX-RISK-012
+   * colleague test). The staff close's independence check reads it.
+   */
+  isTechnicianOfContractor(contractorId: string, userId: string): Promise<boolean>;
   /**
    * FIX-SVC-005 review M1: the user a technician row belongs to, whatever the row's status (the
    * Supply facade's `technicianAffiliation`); `null` when Supply knows no such row. `userId` is

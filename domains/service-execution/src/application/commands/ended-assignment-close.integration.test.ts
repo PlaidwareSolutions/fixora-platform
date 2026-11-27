@@ -45,6 +45,23 @@ type Row = Awaited<
   ReturnType<ServiceApplication['queries']['listWorkOrdersWithEndedAssignment']>
 >['work_orders'][number];
 
+/** Marketplace Supply's technician statuses (its vocabulary; another domain's module is not imported). */
+const SUPPLY_STATUSES = [
+  'INVITED',
+  'PROFILE_STARTED',
+  'IDENTITY_PENDING',
+  'DOCUMENTS_PENDING',
+  'PAYMENT_PENDING',
+  'TRAINING_PENDING',
+  'SANDBOX_TEST',
+  'REVIEW',
+  'APPROVED',
+  'ACTIVE',
+  'REJECTED',
+  'SUSPENDED',
+  'INACTIVE',
+] as const;
+
 const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
 if (root === undefined) throw new Error('no repository root');
 const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
@@ -252,20 +269,38 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     expect(await state(cancel)).toBe('CANCELLED');
   });
 
-  test('independence of the job: the technician, the request creator and a same-contractor technician are refused like strangers, nothing written', async () => {
+  test('independence of the job: the technician, the request creator and a same-contractor technician of EVERY status are refused like strangers, nothing written', async () => {
     fresh();
     const s = await stranded();
-    const colleague = randomUUID();
-    world.technicians.set(colleague, [
-      { technicianId: randomUUID(), contractorId: s.party.contractorId, status: 'INACTIVE' },
-    ]);
-    const before = await print(s, [colleague]);
-    for (const actor of [s.party.technicianUserId, s.party.homeownerUserId, colleague]) {
+    // review MAJOR-1: Supply's working-rows read omits all but ACTIVE and SUSPENDED (the stub
+    // filters as production does); the affiliation test must still see every one of these
+    const colleagues = SUPPLY_STATUSES.map((status) => {
+      const colleague = randomUUID();
+      world.technicians.set(colleague, [
+        { technicianId: randomUUID(), contractorId: s.party.contractorId, status },
+      ]);
+      return [status, colleague] as const;
+    });
+    const before = await print(
+      s,
+      colleagues.map(([, id]) => id),
+    );
+    for (const actor of [s.party.technicianUserId, s.party.homeownerUserId]) {
       expect(await codeOf(close(s, { actor: user(actor) })), actor).toBe(
         'SERVICE_ACTOR_NOT_PERMITTED',
       );
     }
-    expect(await print(s, [colleague])).toBe(before);
+    for (const [status, colleague] of colleagues) {
+      expect(await codeOf(close(s, { actor: user(colleague) })), status).toBe(
+        'SERVICE_ACTOR_NOT_PERMITTED',
+      );
+    }
+    expect(
+      await print(
+        s,
+        colleagues.map(([, id]) => id),
+      ),
+    ).toBe(before);
     // a technician of ANOTHER contractor is independent of this job
     const other = randomUUID();
     world.technicians.set(other, [

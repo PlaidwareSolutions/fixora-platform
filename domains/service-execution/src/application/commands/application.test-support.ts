@@ -87,6 +87,9 @@ export const OUTCOME_CODES: ServiceOutcomeCodes = Object.freeze({
   codes: Object.freeze(['TEST_RESOLVED']),
 });
 
+/** The statuses Supply's `techniciansOfUser` returns (`findWorkingTechniciansOfUser`). */
+export const WORKING_STATUSES = Object.freeze(['ACTIVE', 'SUSPENDED'] as const);
+
 /** The contractor of every unclaimed technician row in the world (a fixed test id). */
 export const UNCLAIMED_CONTRACTOR = '00000000-0000-4000-8000-00000000c0de';
 
@@ -176,10 +179,22 @@ export function composeFor(
     logger: TEST_LOGGER(),
     fulfillment: fulfillmentOf(world),
     technicians: {
+      // as Supply's `techniciansOfUser`: the WORKING rows only (ACTIVE and SUSPENDED)
       techniciansOfUser: (userId) =>
         world.failTechnicians
           ? Promise.reject(new Error('supply down'))
-          : Promise.resolve(world.technicians.get(userId) ?? []),
+          : Promise.resolve(
+              (world.technicians.get(userId) ?? []).filter((r) =>
+                (WORKING_STATUSES as readonly string[]).includes(r.status),
+              ),
+            ),
+      // as Supply's `isTechnicianOfContractor`: any row of the user at the contractor, any status
+      isTechnicianOfContractor: (contractorId, userId) =>
+        world.failTechnicians
+          ? Promise.reject(new Error('supply down'))
+          : Promise.resolve(
+              (world.technicians.get(userId) ?? []).some((r) => r.contractorId === contractorId),
+            ),
       // FIX-SVC-005 review M1: the owner of a row whatever its status, as Supply's affiliation
       ownerOfTechnician: (technicianId) => {
         if (world.failTechnicians) return Promise.reject(new Error('supply down'));

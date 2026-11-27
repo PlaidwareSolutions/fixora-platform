@@ -14,7 +14,6 @@ import {
 } from '../../domain/state-machines/fixtures.test-support.js';
 import type { AssignmentContext } from '../ports/fulfillment.js';
 import type { ServiceCloseReasons } from '../ports/governed-configuration.js';
-import type { TechnicianRow } from '../ports/technician-identity.js';
 import {
   CLOSE_AFTER_ASSIGNMENT_ENDED,
   closeWorkOrderAfterAssignmentEndedCommand,
@@ -30,7 +29,6 @@ const STAFF = '00000000-0000-4000-8000-00000000a001';
 const TECH_USER = '00000000-0000-4000-8000-00000000a002';
 const CREATOR = '00000000-0000-4000-8000-00000000a003';
 const CONTRACTOR = '00000000-0000-4000-8000-00000000a004';
-const OTHER_CONTRACTOR = '00000000-0000-4000-8000-00000000a005';
 const OP = '00000000-0000-4000-8000-00000000a006';
 const REASONS: ServiceCloseReasons = { listName: 'test', listVersion: 3, codes: ['TEST_REASON_A'] };
 
@@ -70,7 +68,8 @@ interface Stage {
   owner: { userId: string | null; contractorId: string } | null | 'fail';
   creator: string | null;
   requestFails: boolean;
-  rowsOfActor: TechnicianRow[] | 'fail';
+  /** What Supply's `isTechnicianOfContractor` answers for (owner's contractor, actor). */
+  colleague: boolean | 'fail';
   reasons: ServiceCloseReasons | null | 'fail';
 }
 
@@ -92,7 +91,7 @@ function stage(overrides: Partial<Stage> = {}): Stage {
     owner: { userId: TECH_USER, contractorId: CONTRACTOR },
     creator: CREATOR,
     requestFails: false,
-    rowsOfActor: [],
+    colleague: false,
     reasons: REASONS,
     ...overrides,
   };
@@ -146,7 +145,15 @@ function runtimeOf(s: Stage) {
     },
     technicians: {
       ownerOfTechnician: () => answer('owner', s.owner),
-      techniciansOfUser: () => answer('rowsOfActor', s.rowsOfActor),
+      // review MAJOR-1: the working-rows read is never the independence test
+      techniciansOfUser: () => {
+        log.push('WRONG techniciansOfUser');
+        return Promise.resolve([]);
+      },
+      isTechnicianOfContractor: (contractorId: string, userId: string) => {
+        log.push(`colleague ${contractorId} ${userId}`);
+        return answer('colleague', s.colleague);
+      },
     },
     closeReasons: { current: () => answer('reasons', s.reasons) },
     transitions: {
@@ -220,7 +227,10 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     });
     // every port read happens before the first write
     const firstWrite = log.findIndex((entry) => entry.startsWith('WRITE'));
-    for (const read of ['owner', 'request', 'rowsOfActor', 'assignment', 'reasons']) {
+    // the affiliation is asked for the technician row's OWN contractor and the person closing
+    expect(log).toContain(`colleague ${CONTRACTOR} ${STAFF}`);
+    expect(log).not.toContain('WRONG techniciansOfUser');
+    for (const read of ['owner', 'request', 'colleague', 'assignment', 'reasons']) {
       expect(log.indexOf(read), read).toBeGreaterThanOrEqual(0);
       expect(log.indexOf(read), read).toBeLessThan(firstWrite);
     }
@@ -290,17 +300,8 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       'SERVICE_ACTOR_NOT_PERMITTED',
     ],
     [
-      "a holder of a technician row at the technician's contractor (any status)",
-      stage({
-        rowsOfActor: [
-          { technicianId: TECH_ID, contractorId: OTHER_CONTRACTOR, status: 'ACTIVE' },
-          {
-            technicianId: '00000000-0000-4000-8000-00000000a0ff',
-            contractorId: CONTRACTOR,
-            status: 'SUSPENDED',
-          },
-        ],
-      }),
+      "a holder of a technician row at the technician's contractor (Supply's affiliation test)",
+      stage({ colleague: true }),
       {},
       'SERVICE_ACTOR_NOT_PERMITTED',
     ],
@@ -311,7 +312,18 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       {},
       'SERVICE_PORT_UNAVAILABLE',
     ],
-    ['Supply unreachable (rows)', stage({ rowsOfActor: 'fail' }), {}, 'SERVICE_PORT_UNAVAILABLE'],
+    [
+      'an affiliation answer that is not a plain false',
+      stage({ colleague: undefined as never }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'Supply unreachable (affiliation)',
+      stage({ colleague: 'fail' }),
+      {},
+      'SERVICE_PORT_UNAVAILABLE',
+    ],
     ['a stale version', stage(), { expectedVersion: 3 }, 'VERSION_CONFLICT'],
     [
       'another state',

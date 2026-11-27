@@ -1541,6 +1541,15 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
           const got = await closeOver(r, person(who).principal, row?.work_order_version);
           expect(answer(got), who).toBe(await forbiddenAnswer());
         }
+        // review MAJOR-1, over the REAL Supply facade: a staff member whose row at the technician's
+        // company is INACTIVE (absent from Supply's working-rows read) is still not independent
+        const formerColleague = await world.staffUser();
+        await sql(
+          "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'INACTIVE')",
+          [randomUUID(), companyA.id, formerColleague.userId],
+        );
+        const colleague = await closeOver(r, formerColleague.principal, row?.work_order_version);
+        expect(answer(colleague)).toBe(await forbiddenAnswer());
         expect(await fingerprint(r)).toBe(before);
         const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
         expect(closed.status, JSON.stringify(closed.body)).toBe(200);

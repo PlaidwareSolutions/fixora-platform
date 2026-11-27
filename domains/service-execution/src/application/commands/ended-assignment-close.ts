@@ -61,8 +61,9 @@ export interface CloseAfterAssignmentEndedCommandInput {
  * D-5: "a staff member independent of the job", from the facts the ports state, each refused with
  * the one non-participant answer: (b) the user of the work order's own technician row (whatever its
  * status) and a row Supply does not know (`requireIndependentOf`); (c) the request's creator, and a
- * request Fulfillment does not know; (d) a holder of any technician row at the contractor of that
- * row. Contractor organization membership without a technician row is not stated by any port of
+ * request Fulfillment does not know; (d) a holder of a technician row of any status at the
+ * contractor of that row (Supply's `isTechnicianOfContractor`, review MAJOR-1: never the
+ * working-rows read, which omits INACTIVE, REMOVED and BLOCKED rows). Contractor organization membership without a technician row is not stated by any port of
  * this domain (OD-SVC-003-04, registered). A failed read is the retryable port error, never a pass.
  */
 export async function requireIndependentOfJob(
@@ -74,13 +75,17 @@ export async function requireIndependentOfJob(
   const parties = await requestParties(runtime, workOrder.serviceRequestId);
   if (parties === null || parties.requesterUserId === actor.userId) throw notParticipant();
   if (runtime.technicians === undefined) throw portUnavailable();
-  let rows;
+  let colleague;
   try {
-    rows = await runtime.technicians.techniciansOfUser(actor.userId);
+    colleague = await runtime.technicians.isTechnicianOfContractor(
+      owner.contractorId,
+      actor.userId,
+    );
   } catch {
     throw portUnavailable();
   }
-  if (rows.some((row) => row.contractorId === owner.contractorId)) throw notParticipant();
+  // anything but a plain `false` is no proof of independence (fail closed)
+  if (colleague !== false) throw notParticipant();
 }
 
 /** D-4: the governed reasons; a failed read is unavailable, never "no list". */
