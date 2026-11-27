@@ -13,10 +13,11 @@ import {
 import type {
   CommunicationPreference,
   CommunicationPreferenceInput,
+  LockedUser,
 } from '../../domain/aggregates/user-account.js';
 import type { IdentityActor } from '../../domain/state-machines/account.js';
 import { type ConsentOperation, transitionConsent } from '../../domain/state-machines/consent.js';
-import type { TransitionResult } from '../../domain/state-machines/transition.js';
+import type { Refused, TransitionResult } from '../../domain/state-machines/transition.js';
 import { changed } from '../../domain/state-machines/transition.js';
 import { consentLedgerRepository } from './consent-ledger-repository.js';
 import { assertUuid } from './sql.js';
@@ -146,6 +147,38 @@ export async function runAcceptTerms(
   );
 }
 
+/**
+ * The guards of `UpdateCommunicationPreference` after the lock and the erasure check, in the
+ * command's order (FIX-HO-017 Part 2, plan D-16 steps 4 to 6): the actor rule, the subject rule
+ * (`EnableCommunicationPreference` or `DisableCommunicationPreference` by the value stored), then,
+ * when enabling, the marketing guard over the account marketing consent. The runner below calls it
+ * under the user-row lock; `GetCommunicationPreferences` calls the same function, unlocked, to state
+ * `can_enable`, so the statement and the command cannot drift. `undefined` when allowed.
+ */
+export async function preferenceChangeRefusal(
+  tx: Transaction,
+  locked: readonly LockedUser[],
+  actor: IdentityActor,
+  userId: string,
+  choice: { readonly channel: string; readonly topic: string; readonly enabled: boolean },
+): Promise<Refused | undefined> {
+  const operation = 'UpdateCommunicationPreference';
+  const refusedAccount =
+    actorRefusal(locked, actor, operation, userId) ??
+    subjectRefusal(
+      locked,
+      userId,
+      choice.enabled ? 'EnableCommunicationPreference' : 'DisableCommunicationPreference',
+    );
+  if (refusedAccount !== undefined) return refusedAccount;
+  if (!choice.enabled) return undefined;
+  const marketing = await consentLedgerRepository.readEffectiveConsent(
+    tx,
+    marketingConsentKey(userId),
+  );
+  return assertMarketingAllowed(choice, marketing);
+}
+
 export interface PreferenceInput extends CommunicationPreferenceInput {
   readonly actor: IdentityActor;
   readonly userId: string;
@@ -166,22 +199,8 @@ export async function runSetCommunicationPreference(
   const locked = await lockUsersForChange(tx, involvedUsers(actor, userId));
   assertNotErased(locked, userId);
   const choice = { channel: input.channel, topic: input.topic, enabled: input.enabled };
-  const refusedAccount =
-    actorRefusal(locked, actor, operation, userId) ??
-    subjectRefusal(
-      locked,
-      userId,
-      choice.enabled ? 'EnableCommunicationPreference' : 'DisableCommunicationPreference',
-    );
-  if (refusedAccount !== undefined) return refusedAccount;
-  if (choice.enabled) {
-    const marketing = await consentLedgerRepository.readEffectiveConsent(
-      tx,
-      marketingConsentKey(userId),
-    );
-    const refusedMarketing = assertMarketingAllowed(choice, marketing);
-    if (refusedMarketing !== undefined) return refusedMarketing;
-  }
+  const refused = await preferenceChangeRefusal(tx, locked, actor, userId, choice);
+  if (refused !== undefined) return refused;
   const preference = await userAccountRepository.setCommunicationPreference(tx, userId, choice);
   const summary = (enabled: string | null) => ({
     user_id: userId,
