@@ -174,7 +174,7 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
   {
     code: 'ARCH_PROJECTION_IMPORT',
     title:
-      "a domain's read-model projections are imported only by its consumers and queries, never by a command or the domain layer (ADR-0011 R2)",
+      'no command or domain module imports a read-model projection under src/infrastructure/projections/ (ADR-0011 R2)',
     run: projectionImportRule,
   },
   {
