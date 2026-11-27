@@ -103,3 +103,7 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 2 to Wave 5 client requirement files, with independent review at tier HIGH (a contract change and money amounts). DONE only by the reconciliation after merge.
+
+## Planning note (2026-11-27)
+
+Planned and built on `req/FIX-TECH-021-price-entry`; record: `docs/implementation/FIX-TECH-021-plan.md`. The sections left "Set by the plan" are set there: API contracts D-2 to D-4 (`confirmScopeV2` and `requestScopeChangeV2` with a required price; `confirmScope` and `requestScopeChange` retired in place, deprecated and refusing a body without a price; `can_confirm_scope_with_price` and `can_request_scope_change_with_price` on the technician's scope read); data changes: none (no migration); idempotency, concurrency, audit and security: the existing command rules unchanged (expected version, one idempotency key per confirmed send, the audit rows' `priced` and currency); tests: section 3 of the record. New engineering gap G-TECH-021-1 (the currency of an entered price) in the Wave 6 register. Review tier HIGH.
