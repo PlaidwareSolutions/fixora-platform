@@ -28,11 +28,12 @@ export default defineConfig({
       // FIX-TECH-001: the technician specs run in their own project against the technician app
       // (FIX-FUL-008: and the Fulfillment specs whose screens are the technician's);
       // FIX-HO-018: the service worker specs run in their own project (below)
-      // (FIX-HO-011: and the homeowner's unmocked scope journey, whose visit needs those fixtures)
+      // (FIX-HO-011, FIX-HO-012: and the homeowner's unmocked scope journeys, whose visits need
+      // those fixtures)
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-018-.*\.spec\.ts$/,
-        /ho-011-.*-live\.spec\.ts$/,
+        /ho-01[12]-.*-live\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -57,9 +58,9 @@ export default defineConfig({
       name: 'technician',
       // FIX-FUL-006: ful-006 activates the fixture scheduling and booking-blocks versions, which the
       // chromium project's fail-closed specs need ABSENT, so it runs here, after chromium
-      // FIX-HO-011: the homeowner's unmocked scope journey runs here too (it needs `seedVisit`'s
-      // fixtures) and opens the homeowner app at its own origin
-      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-011-.*-live\.spec\.ts$/],
+      // FIX-HO-011, FIX-HO-012: the homeowner's unmocked scope journeys run here too (they need
+      // `seedVisit`'s fixtures) and open the homeowner app at its own origin
+      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-01[12]-.*-live\.spec\.ts$/],
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],
