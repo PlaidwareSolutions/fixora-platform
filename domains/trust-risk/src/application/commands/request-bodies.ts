@@ -2,6 +2,7 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import { isEligibilityBlockClearReasonCode } from '../../domain/aggregates/eligibility-block.js';
+import { isIncidentReasonCode } from '../../domain/aggregates/incident.js';
 import { policyConditions } from '../../domain/aggregates/policy-version.js';
 import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
 import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
@@ -208,4 +209,43 @@ export function readOverrideBlock(body: unknown): OverrideBlockRequest {
     throw requestInvalid(['clear_reason_code']);
   }
   return Object.freeze({ clearReasonCode: fields.clear_reason_code, reason: fields.reason });
+}
+
+/** The body of `POST /manage/incidents` (FIX-RISK-007 D-8): every field required. */
+export interface OpenIncidentRequest {
+  readonly workOrderId: string;
+  /** An upper-case token; whether it is on the approved list is the command's check. */
+  readonly reasonCode: string;
+  readonly occurredAt: Date;
+}
+
+export function readOpenIncident(body: unknown): OpenIncidentRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['work_order_id', 'reason_code', 'occurred_at']);
+  const faults: string[] = [];
+  if (!isUuid(fields.work_order_id)) faults.push('work_order_id');
+  if (!isIncidentReasonCode(fields.reason_code)) faults.push('reason_code');
+  let occurredAt: Date | null | undefined;
+  try {
+    occurredAt = readInstant(fields.occurred_at, 'occurred_at');
+  } catch {
+    occurredAt = undefined;
+  }
+  if (occurredAt === undefined || occurredAt === null) faults.push('occurred_at');
+  if (faults.length > 0 || occurredAt === undefined || occurredAt === null) {
+    throw requestInvalid(faults);
+  }
+  return Object.freeze({
+    workOrderId: (fields.work_order_id as string).toLowerCase(),
+    reasonCode: fields.reason_code as string,
+    occurredAt,
+  });
+}
+
+/** The query of `GET /manage/incidents` (FIX-RISK-007 D-9): exactly one `work_order_id`. */
+export function readIncidentQuery(query: URLSearchParams): string {
+  if ([...query.keys()].some((key) => key !== 'work_order_id')) throw requestInvalid(['query']);
+  const ids = query.getAll('work_order_id');
+  if (ids.length !== 1) throw requestInvalid(['work_order_id']);
+  return readId(ids[0], 'work_order_id');
 }
