@@ -32,8 +32,21 @@ export type ServicePolicyValues = Readonly<
   Record<string, number | boolean | string | readonly string[]>
 >;
 
+/** A preview's answer (ADR-0010 PE-22): the outcome of the active version, with nothing recorded. */
+export type ServicePolicyPreview = Omit<ServicePolicyDecision, 'decisionId'>;
+
+/** What a preview is asked: an evaluation request with no operation id and no actor. */
+export type ServicePolicyPreviewRequest = Omit<ServicePolicyRequest, 'operationId' | 'actor'>;
+
 export interface ServicePolicyPort {
   evaluate(request: ServicePolicyRequest): Promise<ServicePolicyDecision>;
+  /**
+   * Trust & Risk `previewPolicy` (FIX-TECH-012 D-3; the FIX-FUL-007 D-2 shape): the same resolution
+   * and evaluation as `evaluate`, WITHOUT persistence, for a read that gates nothing (the completion
+   * statement of `GetCompletionEvidence`). The same rejections as `evaluate`. Absent: the read states
+   * `UNAVAILABLE` (fail closed). `CompleteWork` always evaluates again.
+   */
+  preview?(request: ServicePolicyPreviewRequest): Promise<ServicePolicyPreview>;
   valuesOf(
     decision: Pick<ServicePolicyDecision, 'policyName' | 'policyVersion'>,
   ): Promise<ServicePolicyValues>;

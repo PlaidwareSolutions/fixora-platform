@@ -25,7 +25,10 @@ export type {
 } from '../domain/value-objects/vocabulary.js';
 export type {
   CompletionEvidenceDto,
+  CompletionCheckDto,
+  CompletionCheckStatus,
   CompletionEvidenceListDto,
+  CompletionRequirementDto,
   CurrentScopeDto,
   CustomerApprovalStatusDto,
   EvidenceLimitsDto,

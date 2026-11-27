@@ -69,6 +69,10 @@ const evidenceBody = (extra: Record<string, unknown> = {}) => ({
     evidence: [],
     can_add_evidence: true,
     evidence_limits: LIMITS,
+    // FIX-TECH-012 D-3: the completion statement the read also carries (contract-required)
+    can_complete_work: false,
+    work_order_version: 1,
+    completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
     ...extra,
   },
 });
