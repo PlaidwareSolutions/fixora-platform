@@ -33,7 +33,7 @@ const WAVE_1_TABLES = [
   'communication_preferences',
   'consent_types',
   'consents',
-  // FIX-ID-008's migration
+  // 0070_identity-contact-addresses.sql (FIX-ID-008)
   'contact_addresses',
   'deletion_intents',
   'deletion_requests',

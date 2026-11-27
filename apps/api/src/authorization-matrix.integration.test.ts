@@ -159,6 +159,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-RISK-012 (0037): the two manual override keys, platform_admin only
     'risk.manual-override.create',
     'risk.manual-override.read',
+    // FIX-RISK-007 (0071): the two incident keys, platform_admin only
+    'risk.incident.open',
+    'risk.incident.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',

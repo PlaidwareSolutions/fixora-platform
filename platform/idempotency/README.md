@@ -166,8 +166,10 @@ transaction, and returns the count; an empty list sends no statement, a bad argu
 `TypeError` before any statement, and consumer and webhook markers are never touched. Customer &
 Identity's `EraseUserPersonalData` calls it with the person's identity references before it deletes
 them. It is the platform's own operation on its own table: the domain never names the table. A
-record that another transaction is still writing is not visible to the delete; erasure runs only
-for a `CLOSED` account, which sends no such request. Keying the fingerprint with a sealed secret
+record that another transaction is still writing is not visible to the delete and survives it
+until it expires (up to 30 days): erasure runs only for a `CLOSED` account, but a `CLOSED` account
+may still request its data export (`POST /me/data-export`, idempotency required), so such a
+record, with an empty body and no address, can outlive the erasure. Keying the fingerprint with a sealed secret
 (HMAC) platform-wide remains possible later hardening.
 
 `@fixora/platform-idempotency/testing` holds `readHttpRecordsOf(database, actor)`, a test-only

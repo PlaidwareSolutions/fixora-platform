@@ -84,6 +84,7 @@ function fakeApplication(
       releaseRetentionHold: command('release'),
       recordRiskFinding: command('record'),
       createManualOverride: command('override', OVERRIDE_RESULT),
+      openIncident: command('openIncident', { incident_id: 'i' }),
     },
     queries: {
       listPolicies: () => Promise.resolve({ policies: [] }),
@@ -135,6 +136,7 @@ function routes(
     geography: () => Promise.resolve({ found: false }),
     isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
     overrideScope: REFUSING_OVERRIDE_SCOPE,
+    incidentWorkOrder: () => Promise.resolve(undefined),
     environment: 'development',
     ...options,
   });
@@ -212,9 +214,13 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       'risk.manual-override.create',
     ],
     ['GET', '/api/v1/manage/risk-findings', 'listRiskQueue', 'risk.finding.read'],
+    // FIX-RISK-007 D-8
+    ['POST', '/api/v1/manage/incidents', 'openIncident', 'risk.incident.open'],
+    ['GET', '/api/v1/manage/incidents/:incidentId', 'getIncident', 'risk.incident.read'],
+    ['GET', '/api/v1/manage/incidents', 'listIncidents', 'risk.incident.read'],
   ];
 
-  test('the thirteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the sixteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -435,6 +441,7 @@ describe('the approve and retire handlers (D4, D9)', () => {
           geography: () => Promise.resolve({ found: false }),
           isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
           overrideScope: REFUSING_OVERRIDE_SCOPE,
+          incidentWorkOrder: () => Promise.resolve(undefined),
           environment: 'development',
         }),
         'retirePolicyVersion',
@@ -647,6 +654,7 @@ describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
         geography: () => Promise.resolve({ found: false }),
         isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
         overrideScope: () => Promise.resolve(SCOPE as never),
+        incidentWorkOrder: () => Promise.resolve(undefined),
         environment: 'development',
         telemetry,
       }),
@@ -683,5 +691,84 @@ describe('the bare clear has no route (FIX-RISK-012 D-4)', () => {
       const code = readFileSync(join(dir, name), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
       expect(code, name).not.toMatch(/clearEligibilityBlock/);
     }
+  });
+});
+
+/*
+ * FIX-RISK-007 D-7 (review MINOR-3): the open route reads the work order before the command and
+ * passes only what Service Execution answered. An unknown work order, a rejected read and an answer
+ * for another work order are each refused with their code, and the command is never called.
+ */
+describe('FIX-RISK-007 the incident open route and its work order read', () => {
+  const WORK_ORDER = '5e7d1c2b-3a4f-4b6c-9d8e-000000070101';
+  const SERVICE_REQUEST = '5e7d1c2b-3a4f-4b6c-9d8e-000000070102';
+  const BODY = {
+    work_order_id: WORK_ORDER,
+    reason_code: 'TEST_REASON_A',
+    occurred_at: '2026-11-27T14:30:00.000Z',
+  };
+  const run = (
+    calls: Calls,
+    incidentWorkOrder: Parameters<typeof trustRiskRoutes>[0]['incidentWorkOrder'],
+    body: unknown = BODY,
+  ) =>
+    byId(routes(calls, { incidentWorkOrder }), 'openIncident').handle(
+      request({ params: {}, body }),
+    );
+
+  test('a known work order: the command gets the facade ids, once', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const reads: string[] = [];
+    await run(calls, (id) => {
+      reads.push(id);
+      return Promise.resolve({ workOrderId: WORK_ORDER, serviceRequestId: SERVICE_REQUEST });
+    });
+    expect(reads).toEqual([WORK_ORDER]);
+    expect(calls.log).toEqual(['openIncident']);
+    expect(calls.inputs[0]).toMatchObject({
+      workOrderId: WORK_ORDER,
+      serviceRequestId: SERVICE_REQUEST,
+      reasonCode: 'TEST_REASON_A',
+      actor: { type: 'user', id: USER_ID },
+    });
+  });
+
+  test.each([
+    ['an unknown work order', () => Promise.resolve(undefined), 'INCIDENT_WORK_ORDER_UNKNOWN'],
+    [
+      'a rejected read',
+      () => Promise.reject(new Error('service execution is down')),
+      'RISK_INPUT_SOURCE_UNAVAILABLE',
+    ],
+    [
+      'an answer for another work order',
+      () =>
+        Promise.resolve({
+          workOrderId: '5e7d1c2b-3a4f-4b6c-9d8e-000000070199',
+          serviceRequestId: SERVICE_REQUEST,
+        }),
+      'RISK_INPUT_SOURCE_UNAVAILABLE',
+    ],
+    ['a malformed answer', () => Promise.resolve('yes' as never), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+  ] as const)('%s is refused and the command is never called', async (_label, reader, code) => {
+    const calls: Calls = { log: [], inputs: [] };
+    expect(await codeOf(run(calls, reader as never))).toBe(code);
+    expect(calls.log).toEqual([]);
+  });
+
+  test('a malformed body is refused before the work order is read', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    let reads = 0;
+    const code = await codeOf(
+      run(
+        calls,
+        () => {
+          reads += 1;
+          return Promise.resolve(undefined);
+        },
+        { ...BODY, reason_code: 'water on the floor' },
+      ),
+    );
+    expect([code, reads, calls.log]).toEqual(['RISK_REQUEST_INVALID', 0, []]);
   });
 });
