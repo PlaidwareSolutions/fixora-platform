@@ -402,7 +402,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-erasure-intent',
         // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
         'risk-incident',
-        // FIX-RISK-008 D-15: the complaint records, deferred (OD-W6-14)
+        // FIX-RISK-008 D-15: the complaint records, deferred (OD-RISK-008-03)
         'risk-complaint',
         'risk-complaint-transition',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)

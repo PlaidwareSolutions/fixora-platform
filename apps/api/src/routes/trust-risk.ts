@@ -825,7 +825,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         );
       },
     }),
-    // FIX-RISK-008 D-6, D-8, D-11: one route per step of section 5, version-checked (If-Match)
+    // FIX-RISK-008 D-6, D-8, D-11: one route per step of section 5, version-checked (the body's expected_version, FIX-API-004)
     ...COMPLAINT_STEP_ROUTES.map(([path, operationId]) =>
       route({
         method: 'POST',

@@ -374,7 +374,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       // FIX-RISK-007 D-12: the incident record, deferred to OD-RISK-007-01
       ['risk-incident', 'deferred', '@fixora/domain-trust-risk', 'risk.incidents', 'CONFIDENTIAL'],
-      // FIX-RISK-008 D-15: the complaint records, deferred to OD-W6-14
+      // FIX-RISK-008 D-15: the complaint records, deferred to OD-RISK-008-03
       [
         'risk-complaint',
         'deferred',
@@ -513,9 +513,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
-      // FIX-RISK-008 D-15: the complaint records wait for OD-W6-14
-      ['risk-complaint', expect.stringContaining('OD-W6-14')],
-      ['risk-complaint-transition', expect.stringContaining('OD-W6-14')],
+      // FIX-RISK-008 D-15: the complaint records wait for OD-RISK-008-03
+      ['risk-complaint', expect.stringContaining('OD-RISK-008-03')],
+      ['risk-complaint-transition', expect.stringContaining('OD-RISK-008-03')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -535,7 +535,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                   : entry.id === 'risk-incident'
                     ? /OD-RISK-007-01[\s\S]*never purged automatically/
                     : entry.id.startsWith('risk-complaint')
-                      ? /OD-W6-14[\s\S]*never purged automatically/
+                      ? /OD-RISK-008-03[\s\S]*never purged automatically/
                       : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
@@ -560,7 +560,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ).toMatchObject({
         status: 'deferred',
         classification: 'CONFIDENTIAL',
-        blockedBy: 'OD-W6-14 period (counsel with a CPA)',
+        blockedBy: 'OD-RISK-008-03 period (founder with counsel)',
       });
     }
     expect(RETENTION_CLASSES.find((entry) => entry.table === 'risk.incidents')).toMatchObject({

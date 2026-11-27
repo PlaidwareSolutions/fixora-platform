@@ -70,6 +70,7 @@ describe('FIX-RISK-008 the complaint routes', () => {
   let approver: Principal;
   let homeowner: Principal;
   let readOnly: Principal;
+  let technician: Principal;
   let workOrderId = '';
   let serviceRequestId = '';
 
@@ -122,6 +123,14 @@ describe('FIX-RISK-008 the complaint routes', () => {
     approver = (await adminUser(a())).principal;
     homeowner = (await adminUser(a())).principal;
     readOnly = (await adminUser(a())).principal;
+    // review MINOR-4: a user holding the technician role (organization scope); the real authoriser
+    // decides for them, and the technician role holds no complaint key
+    const tech = await adminUser(a());
+    technician = tech.principal;
+    await a().admin.rows(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'technician' RETURNING id",
+      [tech.userId, randomUUID()],
+    );
     await assignPlatform(a(), staffId);
     // a work order of Service Execution, by its own columns (references only, no cross-schema key)
     serviceRequestId = randomUUID();
@@ -161,7 +170,28 @@ describe('FIX-RISK-008 the complaint routes', () => {
     ]);
   });
 
-  test('anonymous is 401, a homeowner 403 and a read-only holder 403: nothing read, nothing written', async () => {
+  test('a technician is 403 under the real authoriser: nothing read, nothing written (review MINOR-4)', async () => {
+    a().authorizer.useReal();
+    for (const call of [
+      () => open(technician),
+      () =>
+        a().call({
+          operationId: 'listComplaints',
+          method: 'GET',
+          path: `${PATH}?work_order_id=${workOrderId}`,
+          principal: technician,
+        }),
+    ]) {
+      const before = await counts(a());
+      const reads = a().incidentWorkOrder.reads;
+      const result = await call();
+      expect([result.status, result.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      expect(await counts(a())).toEqual(before);
+      expect(a().incidentWorkOrder.reads).toBe(reads);
+    }
+  });
+
+  test('anonymous is 401, a homeowner, a technician and a read-only holder 403: nothing read, nothing written', async () => {
     a().authorizer.use(
       platformAuthorizer([{ principal: readOnly, keys: ['risk.complaint.read'] }]),
     );
@@ -169,6 +199,7 @@ describe('FIX-RISK-008 the complaint routes', () => {
       for (const [principal, status, code] of [
         [undefined, 401, 'AUTH_REQUIRED'],
         [homeowner, 403, 'AUTH_FORBIDDEN'],
+        [technician, 403, 'AUTH_FORBIDDEN'],
         [readOnly, 403, 'AUTH_FORBIDDEN'],
       ] as const) {
         const before = await counts(a());

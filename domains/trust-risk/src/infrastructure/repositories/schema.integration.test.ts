@@ -40,6 +40,7 @@ const RISK_TABLES = [
 const RISK_FUNCTIONS = [
   'deletion_decisions_guard',
   'guard_complaint_insert',
+  'guard_complaint_transition_insert',
   'guard_complaint_update',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
@@ -440,6 +441,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     expect(own.map((row) => row.proname).sort()).toEqual([
       'deletion_decisions_guard',
       'guard_complaint_insert',
+      'guard_complaint_transition_insert',
       'guard_complaint_update',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
@@ -463,9 +465,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
     // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
-    // and the seven of 0073 (FIX-RISK-008): complaints (insert guard, update guard, no delete, no
-    // truncate) and complaint_transitions (no update, no delete, no truncate)
-    expect(triggers.length).toBe(42);
+    // and the eight of 0073 (FIX-RISK-008): complaints (insert guard, update guard, no delete, no
+    // truncate) and complaint_transitions (insert guard, no update, no delete, no truncate)
+    expect(triggers.length).toBe(43);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }

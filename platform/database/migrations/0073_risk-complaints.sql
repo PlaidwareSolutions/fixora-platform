@@ -145,6 +145,28 @@ CREATE TRIGGER complaints_reject_truncate
   BEFORE TRUNCATE ON risk.complaints
   FOR EACH STATEMENT EXECUTE FUNCTION risk.reject_delete();
 
+-- A step row records the step the complaint row has just made (review MINOR-3): the command updates
+-- the complaint first, then inserts the step, so the complaint's current status must equal the step's
+-- target. A step row for another state, or for no complaint, is refused.
+CREATE FUNCTION risk.guard_complaint_transition_insert() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  current_status text;
+BEGIN
+  SELECT c.status INTO current_status FROM risk.complaints AS c WHERE c.id = NEW.complaint_id;
+  IF current_status IS DISTINCT FROM NEW.to_status THEN
+    RAISE EXCEPTION 'risk.complaint_transitions: a step row records the step its complaint has just made'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'complaint_transitions_matches_complaint';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER complaint_transitions_guard_insert
+  BEFORE INSERT ON risk.complaint_transitions
+  FOR EACH ROW EXECUTE FUNCTION risk.guard_complaint_transition_insert();
+
 -- A transition row is a record of what happened: it never changes and is never deleted.
 CREATE TRIGGER complaint_transitions_reject_update
   BEFORE UPDATE ON risk.complaint_transitions
@@ -158,6 +180,6 @@ CREATE TRIGGER complaint_transitions_reject_truncate
   BEFORE TRUNCATE ON risk.complaint_transitions
   FOR EACH STATEMENT EXECUTE FUNCTION risk.reject_delete();
 
-COMMENT ON TABLE risk.complaints IS 'CONFIDENTIAL. Complaints (Trust & Risk specification sections 3, 5 and 18; OD-W6-15 placeholder): a complaint about a job, the technician on it or the contractor on it, opened by a person from the approved category list of the policy trust-risk.complaint-categories. References to the work order and its service request, the subject kind, the category code and the policy version that listed it, the status and the opener; no free text, no severity, no party id. Content never changes, the status moves one step forward, rows are never deleted; retention class risk-complaint is deferred (OD-W6-14).';
+COMMENT ON TABLE risk.complaints IS 'CONFIDENTIAL. Complaints (Trust & Risk specification sections 3, 5 and 18; OD-W6-15 placeholder): a complaint about a job, the technician on it or the contractor on it, opened by a person from the approved category list of the policy trust-risk.complaint-categories. References to the work order and its service request, the subject kind, the category code and the policy version that listed it, the status and the opener; no free text, no severity, no party id. Content never changes, the status moves one step forward, rows are never deleted; retention class risk-complaint is deferred (OD-RISK-008-03).';
 
-COMMENT ON TABLE risk.complaint_transitions IS 'CONFIDENTIAL. The state changes of risk.complaints (FIX-RISK-008 D-2): the step, the acting person and the operation id of the change; append-only, never deleted; retention class risk-complaint-transition is deferred (OD-W6-14).';
+COMMENT ON TABLE risk.complaint_transitions IS 'CONFIDENTIAL. The state changes of risk.complaints (FIX-RISK-008 D-2): the step, the acting person and the operation id of the change; append-only, never deleted; retention class risk-complaint-transition is deferred (OD-RISK-008-03).';

@@ -3,7 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import type { Outbox } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
 
-import { complaintAdvance } from '../../domain/aggregates/complaint.js';
+import { type ComplaintAggregate, complaintAdvance } from '../../domain/aggregates/complaint.js';
 import type { ComplaintRepository } from '../../domain/aggregates/complaint-repository.js';
 import {
   COMPLAINT_NOT_FOUND,
@@ -45,8 +45,9 @@ import { COMPLAINT_ADVANCE } from './permissions.js';
  * 1. The actor is a person (`user`; the route authorised `risk.complaint.advance`, `platform_admin`
  *    only); any system actor is `RISK_ACTOR_NOT_PERMITTED`: nothing moves a complaint by itself.
  * 2. The input: the complaint id, the expected version and the operation id.
- * 3. The operation id: the same step of the same complaint already stored is a replay (the complaint
- *    as it is now, `replayed: true`, nothing written); any other use is `RISK_WRITE_REJECTED`.
+ * 3. The operation id: the same step of the same complaint by the same person already stored is a
+ *    replay (the complaint as it is now, `replayed: true`, nothing written); any other use is
+ *    `RISK_WRITE_REJECTED` and nothing is loaded.
  * 4. The complaint, under a row lock (`COMPLAINT_NOT_FOUND`).
  * 5. The expected version (`VERSION_CONFLICT`, `details.current_version`).
  * 6. The state rule (`COMPLAINT_TRANSITION_INVALID`, `details.from` and `details.operation`).
@@ -75,6 +76,8 @@ export interface AdvanceComplaintDeps extends CommandDeps {
   readonly outbox: Outbox;
   /** Test-only: a wrapper over the complaint repository. */
   readonly complaints?: ComplaintRepository;
+  /** Test-only: the `v<n>` label read of a complaint's list version (review MINOR-2). */
+  readonly versionLabel?: (tx: Transaction, complaint: ComplaintAggregate) => Promise<string>;
 }
 
 export function createAdvanceComplaint(
@@ -86,6 +89,7 @@ export function createAdvanceComplaint(
   const runtime = commandRuntime(deps, NAME);
   const outbox = outboxOf(deps, NAME);
   const complaints = deps.complaints ?? createComplaintRepository();
+  const versionLabel = deps.versionLabel ?? complaintPolicyVersionLabel;
   const auditAction = `risk.complaint.${operation}`;
 
   return Object.freeze({
@@ -122,14 +126,19 @@ export function createAdvanceComplaint(
         // 3. a retry of a step already stored is answered from the complaint as it is now
         const done = await complaints.findTransitionByOperation(tx, requested.operationId);
         if (done !== undefined) {
-          if (done.complaintId !== requested.complaintId || done.toStatus !== step.to) {
+          // review NOTE-2: the same complaint, the same step and the same person, as open compares
+          if (
+            done.complaintId !== requested.complaintId ||
+            done.toStatus !== step.to ||
+            done.actor.id !== requested.actor.id
+          ) {
             throw rejectedWrite(COMPLAINT_TRANSITION_OPERATION_ID_CONSTRAINT);
           }
           const current = await complaints.load(tx, requested.complaintId);
           // the foreign key guarantees the row; rows are never deleted
           if (current === undefined) throw new Error(`${NAME}: the stepped complaint is gone`);
           context.replayed = true;
-          const label = await complaintPolicyVersionLabel(tx, current);
+          const label = await versionLabel(tx, current);
           return Object.freeze({ complaint: complaintDto(current, label), replayed: true });
         }
         // 4. to 6. the complaint under a row lock, its version, then the state rule
@@ -155,7 +164,7 @@ export function createAdvanceComplaint(
         if (step.to === 'RESOLVED') {
           await outbox.append(tx, complaintResolvedEvent(complaint, transition));
         }
-        const label = await complaintPolicyVersionLabel(tx, complaint);
+        const label = await versionLabel(tx, complaint);
         return Object.freeze({ complaint: complaintDto(complaint, label), replayed: false });
       });
     },

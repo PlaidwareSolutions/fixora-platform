@@ -344,29 +344,54 @@ describe('FIX-RISK-008 the complaint tables and repository against a real Postgr
 
     test('a step row outside the five steps is refused; a step happens once per complaint', async () => {
       const { complaint: made } = await open(complaint());
-      const insert = (from: string, to: string) =>
+      const insert = (from: string, to: string, actorType = 'user') =>
         run(
           'INSERT INTO risk.complaint_transitions (complaint_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, $3, $4, $5, $6)',
-          [made.id, from, to, 'user', STAFF.id, newId()],
+          [made.id, from, to, actorType, STAFF.id, newId()],
         );
+      // the target matches the OPEN row, so the insert guard passes and the CHECK refuses the pair
       for (const [from, to] of [
-        ['OPEN', 'INVESTIGATING'],
         ['TRIAGED', 'OPEN'],
         ['CLOSED', 'OPEN'],
+        ['OPEN', 'OPEN'],
       ]) {
         expect(constraintOf(await rejection(insert(from ?? '', to ?? '')))).toBe(
           'complaint_transitions_step_check',
         );
       }
-      const system = run(
-        'INSERT INTO risk.complaint_transitions (complaint_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, $3, $4, $5, $6)',
-        [made.id, 'OPEN', 'TRIAGED', 'system', STAFF.id, newId()],
-      );
-      expect(constraintOf(await rejection(system))).toBe('complaint_transitions_actor_type_check');
       await advance(made, 'OPEN', 'TRIAGED', 1);
+      expect(constraintOf(await rejection(insert('OPEN', 'TRIAGED', 'system')))).toBe(
+        'complaint_transitions_actor_type_check',
+      );
       expect(constraintOf(await rejection(insert('OPEN', 'TRIAGED')))).toBe(
         'complaint_transitions_step_key',
       );
+    });
+
+    test('a step row that does not match its complaint row is refused (review MINOR-3)', async () => {
+      const { complaint: made } = await open(complaint());
+      const insert = (complaintId: string, from: string, to: string) =>
+        run(
+          'INSERT INTO risk.complaint_transitions (complaint_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, $3, $4, $5, $6)',
+          [complaintId, from, to, 'user', STAFF.id, newId()],
+        );
+      // the row is OPEN: a step to TRIAGED that the row has not made is refused
+      expect(constraintOf(await rejection(insert(made.id, 'OPEN', 'TRIAGED')))).toBe(
+        'complaint_transitions_matches_complaint',
+      );
+      // a step for a complaint that does not exist is refused by the same guard
+      expect(constraintOf(await rejection(insert(newId(), 'OPEN', 'TRIAGED')))).toBe(
+        'complaint_transitions_matches_complaint',
+      );
+      await advance(made, 'OPEN', 'TRIAGED', 1);
+      // the row is TRIAGED: a step to INVESTIGATING ahead of the row is refused
+      expect(constraintOf(await rejection(insert(made.id, 'TRIAGED', 'INVESTIGATING')))).toBe(
+        'complaint_transitions_matches_complaint',
+      );
+      const rows = await run('SELECT id FROM risk.complaint_transitions WHERE complaint_id = $1', [
+        made.id,
+      ]);
+      expect(rows.rows).toHaveLength(1);
     });
 
     test('the tables hold no free-text, severity or party column (D-1, D-15)', async () => {

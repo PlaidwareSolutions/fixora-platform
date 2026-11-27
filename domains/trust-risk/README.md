@@ -445,7 +445,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   listed it, the status, the opener and the operation id. No free text, no severity, no party id, no
   media or evidence. `risk.complaint_transitions` holds one append-only row per step (the actor and the
   operation id). Content never changes; the status moves one step forward (database guard); nothing is
-  deleted. Retention classes `risk-complaint` and `risk-complaint-transition` are deferred (OD-W6-14).
+  deleted. Retention classes `risk-complaint` and `risk-complaint-transition` are deferred (OD-RISK-008-03).
 - **The category list** is the value of a version of the declared policy `trust-risk.complaint-categories`
   (`policies/complaint-categories.ts`, one `string-list` parameter), read by `readCategoryList`: the
   founder and counsel approve it, the owner activates it. No code exists in code. With no approved list

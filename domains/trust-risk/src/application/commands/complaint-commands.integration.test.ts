@@ -276,6 +276,51 @@ describe('FIX-RISK-008 the complaint commands against a real PostgreSQL', () => 
       }
     });
 
+    test('a list ACTIVE only at a narrower scope does not apply: the open reads the global scope (review NOTE-3)', async () => {
+      const application = app();
+      const created = await inTx((tx) =>
+        application.commands.createPolicyVersion(tx, {
+          policyName: complaintCategoriesPolicy.name,
+          scope: { geography: { country: 'US' } },
+          values: { categoryCodes: LIST },
+          effectiveFrom: null,
+          effectiveTo: null,
+          actor: ADMIN,
+        }),
+      );
+      const validated = await inTx((tx) =>
+        application.commands.validatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: created.version,
+          actor: ADMIN,
+        }),
+      );
+      const approved = await inTx((tx) =>
+        application.commands.approvePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: validated.version,
+          reason: REASON,
+          environment: 'staging',
+          approverIsSoleHolder: false,
+          actor: APPROVER,
+        }),
+      );
+      const active = await inTx((tx) =>
+        application.commands.activatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: approved.version,
+          reason: REASON,
+          actor: APPROVER,
+        }),
+      );
+      expect(active.state).toBe('ACTIVE');
+      const input = request();
+      const error = await appRejection(open(input));
+      expect(error.code).toBe(COMPLAINT_CATEGORIES_NOT_APPROVED.code);
+      await expectNothingWritten(input);
+      await retireList({ id: created.policy_version_id, version: active.version });
+    });
+
     test('a value that is not a list never reaches ACTIVE: validation refuses it', async () => {
       const error = await appRejection(activateList('TEST_CATEGORY_A'));
       expect(error.code).toBe('POLICY_VERSION_VALUES_INVALID');
@@ -455,6 +500,10 @@ describe('FIX-RISK-008 the complaint commands against a real PostgreSQL', () => 
         step('startComplaintInvestigation', triaged, { operationId }),
       );
       expect(otherStep.code).toBe(RISK_WRITE_REJECTED.code);
+      // review NOTE-2: the same step under the same operation id by another person is refused
+      const otherPerson = await appRejection(step('triageComplaint', opened, { operationId }));
+      expect(otherPerson.code).toBe(RISK_WRITE_REJECTED.code);
+      expect(await stepsOf(opened.complaint_id)).toBe(1);
       const other = await open(request());
       const otherComplaint = await appRejection(step('triageComplaint', other, { operationId }));
       expect(otherComplaint.code).toBe(RISK_WRITE_REJECTED.code);
