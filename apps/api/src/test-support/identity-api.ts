@@ -142,7 +142,6 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
-import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
