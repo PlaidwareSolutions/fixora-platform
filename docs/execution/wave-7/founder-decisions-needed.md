@@ -421,6 +421,17 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** B before FIX-VS-010.
 - **Placeholder until decided (fails closed).** A: no gauge; the count is read from the tables.
 
+### G-HO-017-1 No server statement of the communication-preference choices (lead; raised by the FIX-HO-017 plan, 2026-11-27; OD-W7-03, OD-W7-18 option A)
+
+**Lead-adopted 2026-11-27 (engineering lead, FIX-HO-017 review; product mechanics under the owner's standing delegation; not a founder decision): option A.** FIX-HO-017 Part 2 builds it in the same lane at review tier HIGH: the Customer & Identity preference read with a server-stated choices list, then the preference screen over it.
+
+- **Question.** The homeowner preference screen (FIX-HO-017 Part 2) must show a setting only for a channel that is switched on (acceptance criterion 3) and must not hold that rule itself. `GET /api/v1/me/communication-preferences` returns only the rows already stored, so a new homeowner reads an empty list, and no route states which channels are switched on, which topics each may name, what a choice that is not set means (off, the OD-W7-12 placeholder) or whether switching it on is possible now (marketing needs marketing consent). The facts exist only inside the servers (`GetContactFacts` answers `in_app` only; the Engagement catalogue names `IN_APP` only). Should Customer & Identity's read state the choices?
+- **Why.** Without it the client would hold a channel and topic list (a client rule); with it the screen renders exactly what the server offers. Until a homeowner switches a topic on, nothing is delivered to their inbox (F7 of the plan).
+- **Blocks.** FIX-HO-017 Part 2 (the preference screen; acceptance criteria 2 and 3), and with it a real homeowner receiving any in-app notice through the app.
+- **Options.** (A) An additive read field: `CommunicationPreferencesResponse` gains a required `choices` array of `{ channel, topic, enabled, can_enable }`, one per switched-on channel and vocabulary topic, `enabled` the stored value or `false` when not set, `can_enable` by the update command's own steps; a contract change in Customer & Identity, no migration. (B) A separate read operation for the choices. (C) A client list (rejected: a client rule, refused by the lead's instruction for the lane).
+- **Engineering recommendation.** A, in a small Customer & Identity lane (review tier HIGH), then FIX-HO-017 Part 2 over it.
+- **Placeholder until decided (fails closed).** No preference screen; the inbox (Part 1) shows what the server delivers; nothing is switched on by the app.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
