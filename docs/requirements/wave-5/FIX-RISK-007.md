@@ -1,6 +1,6 @@
 # FIX-RISK-007 - Trust & Risk: incidents
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 14 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Needs FIX-SVC-004; may run beside the technician lane. Creates the `Incident` entity: no table exists yet (W5-C5).
 **Priority:** P1
