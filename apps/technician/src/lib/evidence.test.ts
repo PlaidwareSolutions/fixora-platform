@@ -20,6 +20,7 @@ import {
   cleared,
   isAttached,
   loadEvidence,
+  localRefusal,
   nextStep,
   parseEvidence,
   problemOf,
@@ -88,6 +89,7 @@ const failed = (
 
 const photo = { kind: 'AFTER' as const, contentType: 'image/jpeg', sizeBytes: 2048 };
 const attempt = (over: Partial<Attempt> = {}): Attempt => ({
+  workOrderId: WORK_ORDER,
   file: new Blob(['x'.repeat(2048)], { type: 'image/jpeg' }),
   kind: 'AFTER',
   contentType: 'image/jpeg',
@@ -433,5 +435,15 @@ describe('words', () => {
     expect(typeWords('image/jpeg')).toBe('JPEG');
     expect(typeWords('image/HEIC')).toBe('HEIC');
     expect(typeWords('image/webp')).toBe('image/webp');
+  });
+});
+
+describe('localRefusal (review m2): the server-stated list and size, checked before any request', () => {
+  const limits = { allowedContentTypes: ['image/jpeg', 'image/png'], maxSizeBytes: 100_000 };
+  it('refuses a type outside the list and a size above the largest; takes the largest size exactly', () => {
+    expect(localRefusal({ contentType: 'image/heic', sizeBytes: 10 }, limits)).toBe('type');
+    expect(localRefusal({ contentType: 'image/jpeg', sizeBytes: 100_001 }, limits)).toBe('size');
+    expect(localRefusal({ contentType: 'image/jpeg', sizeBytes: 100_000 }, limits)).toBeUndefined();
+    expect(localRefusal({ contentType: 'image/png', sizeBytes: 1 }, limits)).toBeUndefined();
   });
 });

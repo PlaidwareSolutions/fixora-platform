@@ -24,6 +24,7 @@ import {
   cleared,
   isAttached,
   loadEvidence,
+  localRefusal,
   nextStep,
   problemOf,
   requestSlot,
@@ -74,8 +75,13 @@ export interface Picked {
 }
 
 export type Notice =
-  /** The server confirmed the stored photo and attached it. */
-  | { readonly kind: 'attached' }
+  /**
+   * The server answered the attach with this photo attached (review n7: the list shows it only
+   * once the read lists it; until then the notice says the list is being read again).
+   */
+  | { readonly kind: 'attached'; readonly evidenceId: string }
+  /** A read named another work order for the job: the photo of the earlier one was dropped (m4). */
+  | { readonly kind: 'work_order_changed' }
   /** The device's camera gave no photo (closed, or blocked). */
   | { readonly kind: 'no_photo' }
   /** The device named no type for the file, so the contract's request cannot be made. */
@@ -162,7 +168,7 @@ export function announcementOf(
 ): string {
   if (phase !== 'idle') return PHASE_WORDS[phase];
   if (attempt?.failed !== undefined) return PROBLEM_TITLES[attempt.failed.problem];
-  if (notice?.kind === 'attached') return 'Photo attached. Fixora confirmed it.';
+  if (notice?.kind === 'attached') return 'Fixora confirmed the photo is attached.';
   return '';
 }
 
@@ -247,6 +253,11 @@ function AttemptPanel({
               ? 'It is not attached. The photo is not on this page, so take or choose it again.'
               : PROBLEM_BODIES[failed.problem]}
           </p>
+          {failed.local === true ? (
+            <p data-testid="evidence-refused-here">
+              Nothing was sent: this device checked it against what Fixora takes.
+            </p>
+          ) : null}
           {failed.problem === 'file_refused' && limits !== null ? (
             <p data-testid="evidence-limits-refused">{limitsWords(limits)}</p>
           ) : null}
@@ -512,7 +523,9 @@ export function EvidenceRegion({
       />
     );
   }
-  const offerCheck = !busy && attempt === undefined && view.canAdd;
+  // review m1: attaching needs the store too, so no check is offered while no upload is available
+  const offerCheck =
+    !busy && attempt === undefined && view.canAdd && view.limits !== null && uploadOffered;
   return (
     <>
       {notice === undefined ? null : (
@@ -524,20 +537,8 @@ export function EvidenceRegion({
           tabIndex={-1}
           ref={attempt === undefined ? focusRef : undefined}
         >
-          <h2 id="evidence-result-heading">
-            {notice.kind === 'attached'
-              ? 'Photo attached. Fixora confirmed it.'
-              : notice.kind === 'no_photo'
-                ? 'No photo was taken'
-                : 'This file cannot be sent'}
-          </h2>
-          <p>
-            {notice.kind === 'attached'
-              ? 'It is listed under Photos on this job as Fixora holds it.'
-              : notice.kind === 'no_photo'
-                ? 'If the camera is blocked for this app, allow it in the device settings, or choose a photo from this device instead. Nothing else on this page changed.'
-                : 'This device did not say what type of file it is, so it cannot be sent. Choose a photo saved by the camera.'}
-          </p>
+          <h2 id="evidence-result-heading">{noticeWords(notice, view, refreshing).title}</h2>
+          <p>{noticeWords(notice, view, refreshing).body}</p>
         </section>
       )}
       {controls}
@@ -563,6 +564,49 @@ export function EvidenceRegion({
       </section>
     </>
   );
+}
+
+/**
+ * What the notice says (review n7). After an attach the list is the server's read: the notice says
+ * the photo is listed only when the read lists it as attached, says the list is being read again
+ * while that read runs, and otherwise says the list does not show it yet.
+ */
+export function noticeWords(
+  notice: Notice,
+  view: EvidenceView,
+  refreshing: boolean,
+): { readonly title: string; readonly body: string } {
+  if (notice.kind === 'attached') {
+    const listed = view.items.some((i) => i.id === notice.evidenceId && i.status === 'attached');
+    if (listed && !refreshing) {
+      return {
+        title: 'Photo attached. Fixora confirmed it.',
+        body: 'It is listed under Photos on this job as Fixora holds it.',
+      };
+    }
+    return {
+      title: 'Fixora confirmed the photo is attached',
+      body: refreshing
+        ? 'The list of photos is being read again.'
+        : 'The list below does not show it yet. Read the photos again to check.',
+    };
+  }
+  if (notice.kind === 'work_order_changed') {
+    return {
+      title: 'This job now has another work order',
+      body: 'The photo that was on this page was for the earlier one and was removed from this page; nothing was attached to the new one. Take or choose the photo again.',
+    };
+  }
+  if (notice.kind === 'no_photo') {
+    return {
+      title: 'No photo was taken',
+      body: 'If the camera is blocked for this app, allow it in the device settings, or choose a photo from this device instead. Nothing else on this page changed.',
+    };
+  }
+  return {
+    title: 'This file cannot be sent',
+    body: 'This device did not say what type of file it is, so it cannot be sent. Choose a photo saved by the camera.',
+  };
 }
 
 /** The links to the neighbouring screens; drawn only when no send or re-read is in flight. */
@@ -717,6 +761,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const backgroundRef = useRef(false);
   /** The upload link of the running attempt: a credential, in memory only, never state or a URL. */
   const linkRef = useRef<UploadLink | undefined>(undefined);
+  /** Review m3: the running attempt's controller, aborted when the screen goes away. */
+  const abortRef = useRef<AbortController | undefined>(undefined);
   const viewRef = useRef<EvidenceView | undefined>(undefined);
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
@@ -729,6 +775,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       mounted.current = false;
       gate.close();
       linkRef.current = undefined;
+      // review m3: leaving the screen abandons the attempt; nothing continues unseen
+      abortRef.current?.abort();
     };
   }, [gate]);
 
@@ -749,6 +797,14 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
     async (start: Attempt) => {
       const view = viewRef.current;
       if (view === undefined || busyRef.current) return;
+      // review m4: a photo is sent only to the work order it was started on
+      if (start.workOrderId !== view.workOrderId) {
+        linkRef.current = undefined;
+        setAttempt(undefined);
+        setNotice({ kind: 'work_order_changed' });
+        focusSoon();
+        return;
+      }
       // OD-W5-12 option A: nothing is sent while the device says it is offline
       if (!isOnline()) {
         setAttempt(withFailure(start, { problem: 'offline', fields: [] }));
@@ -757,10 +813,15 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       }
       busyRef.current = true;
       setNotice(undefined);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      /** Review m3: still on the screen; no step starts and nothing is reported after leaving. */
+      const live = (): boolean => mounted.current && !controller.signal.aborted;
       const recovering = start.failed !== undefined;
       let current: Attempt = start;
       try {
         for (;;) {
+          if (!live()) return;
           const step = nextStep(current, linkRef.current, Date.now());
           if (step === 'none') break;
           current = cleared(current);
@@ -774,6 +835,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
               sizeBytes: current.sizeBytes,
             };
             const asked = await requestSlot(api, session, view.workOrderId, facts);
+            if (!live()) return;
             const failed = problemOf(asked);
             if (failed !== undefined || !asked.ok) {
               current = withFailure(current, failed ?? { problem: 'unknown', fields: [] });
@@ -801,10 +863,12 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
               body: current.file,
               transport: xhrTransport,
               now: Date.now,
+              signal: controller.signal,
               onProgress: (done, total) => {
                 if (mounted.current && total > 0) setProgress(Math.floor((done / total) * 100));
               },
             });
+            if (!live()) return;
             setProgress(null);
             if (sent.kind === 'stored' || sent.kind === 'exists') {
               current = Object.freeze({ ...current, stored: true });
@@ -828,9 +892,11 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
           }
           // attach: the server checks the stored object, then attaches it
           const evidenceId = current.evidenceId;
-          if (evidenceId === null) break;
+          if (evidenceId === null || !live()) break;
           setPhase('attaching');
           const attached = await attachPhoto(api, session, view.workOrderId, evidenceId);
+          // an attach already sent may still complete at Fixora; nothing is reported after leaving
+          if (!live()) return;
           const failed = problemOf(attached);
           if (
             failed === undefined &&
@@ -843,12 +909,10 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
               name: recovering ? 'evidence_upload_recovered' : 'evidence_attached',
               route,
             });
-            if (mounted.current) {
-              setAttempt(undefined);
-              setPicked(undefined);
-              setKind(null);
-              setNotice({ kind: 'attached' });
-            }
+            setAttempt(undefined);
+            setPicked(undefined);
+            setKind(null);
+            setNotice({ kind: 'attached', evidenceId });
             return;
           }
           if (failed?.problem === 'not_stored') {
@@ -872,6 +936,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         if (mounted.current) setAttempt(current);
       } finally {
         busyRef.current = false;
+        if (abortRef.current === controller) abortRef.current = undefined;
         if (mounted.current) {
           setPhase('idle');
           setProgress(null);
@@ -953,6 +1018,14 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         apply({ phase: read.data.kind });
         return;
       }
+      const previous = viewRef.current?.workOrderId;
+      if (previous !== undefined && previous !== read.data.view.workOrderId) {
+        // review m4: the job now names another work order; nothing of the earlier one stays
+        linkRef.current = undefined;
+        setAttempt(undefined);
+        setPicked(undefined);
+        setNotice({ kind: 'work_order_changed' });
+      }
       viewRef.current = read.data.view;
       reporter.report({ kind: 'funnel', name: 'evidence_viewed', route });
       apply({ phase: 'ready', view: read.data.view });
@@ -998,6 +1071,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       const first: Attempt = Object.freeze({
+        workOrderId: view.workOrderId,
         file: picked.file,
         kind,
         contentType: picked.contentType,
@@ -1007,6 +1081,12 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         linkFailures: 0,
       });
       setPicked(undefined);
+      // review m2: the server's stated type list and size are checked here, before any request
+      if (localRefusal(first, view.limits) !== undefined) {
+        setAttempt(withFailure(first, { problem: 'file_refused', fields: [], local: true }));
+        focusSoon();
+        return;
+      }
       setAttempt(first);
       void run(first);
     },
@@ -1016,8 +1096,10 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       }
     },
     check: (item) => {
-      if (busyRef.current || attempt !== undefined) return;
+      const view = viewRef.current;
+      if (busyRef.current || attempt !== undefined || view === undefined) return;
       const open: Attempt = Object.freeze({
+        workOrderId: view.workOrderId,
         file: null,
         kind: item.kind,
         contentType: item.contentType,

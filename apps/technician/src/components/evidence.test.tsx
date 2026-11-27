@@ -64,6 +64,7 @@ const view = (over: Partial<EvidenceView> = {}): EvidenceView => ({
 });
 const ready = (over: Partial<EvidenceView> = {}): Screen => ({ phase: 'ready', view: view(over) });
 const attempt = (over: Partial<Attempt> = {}): Attempt => ({
+  workOrderId: WORK_ORDER,
   file: new Blob(['x']),
   kind: 'AFTER',
   contentType: 'image/jpeg',
@@ -187,10 +188,58 @@ describe('FIX-TECH-010 evidence screen', () => {
     expect(count(attaching, 'evidence-empty')).toBe(1);
   });
 
-  it('the confirmation notice appears only as the result of the server attach (a notice, not a list row)', () => {
-    const html = render({ notice: { kind: 'attached' } });
-    expect(count(html, 'evidence-result')).toBe(1);
-    expect(html).toContain('Photo attached. Fixora confirmed it.');
+  it('review n7: after the attach the notice and the list agree: "listed" only once the read lists it', () => {
+    // the read lists E1 as attached: the notice says it is listed
+    const listed = render({ notice: { kind: 'attached', evidenceId: E1 } });
+    expect(count(listed, 'evidence-result')).toBe(1);
+    expect(listed).toContain('Photo attached. Fixora confirmed it.');
+    expect(listed).toContain('It is listed under Photos on this job as Fixora holds it.');
+    // the re-read is running: the notice says the list is being read again
+    const reading = render({ notice: { kind: 'attached', evidenceId: E1 }, refreshing: true });
+    expect(reading).toContain('Fixora confirmed the photo is attached');
+    expect(reading).toContain('The list of photos is being read again.');
+    expect(reading).not.toContain('It is listed under Photos');
+    // the read does not list it (or the re-read failed): the notice says so, never "listed"
+    for (const html of [
+      render({ notice: { kind: 'attached', evidenceId: E2 } }),
+      render({
+        notice: { kind: 'attached', evidenceId: E1 },
+        screen: ready({ items: [] }),
+        rereadFailed: true,
+      }),
+    ]) {
+      expect(html).toContain(
+        'The list below does not show it yet. Read the photos again to check.',
+      );
+      expect(html).not.toContain('It is listed under Photos');
+    }
+  });
+
+  it('review m4: a read naming another work order says the photo was removed and nothing was attached', () => {
+    const html = render({ notice: { kind: 'work_order_changed' } });
+    expect(html).toContain('This job now has another work order');
+    expect(html).toContain('nothing was attached to the new one');
+  });
+
+  it('review m2: a file refused on this device says nothing was sent and names the server limits', () => {
+    const html = render({
+      attempt: attempt({ failed: { problem: 'file_refused', fields: [], local: true } }),
+    });
+    expect(count(html, 'evidence-refused-here')).toBe(1);
+    expect(html).toContain('Nothing was sent');
+    expect(html).toContain('Fixora takes JPEG, PNG, HEIC photos of up to 20 MB each.');
+    expect(count(html, 'evidence-retry')).toBe(0);
+    // the server's own refusal of the same kind does not claim nothing was sent
+    const server = render({
+      attempt: attempt({ failed: { problem: 'file_refused', fields: [] } }),
+    });
+    expect(count(server, 'evidence-refused-here')).toBe(0);
+  });
+
+  it('review m1: with no upload available no open slot offers Check with Fixora', () => {
+    expect(count(render({ screen: ready({ limits: null }) }), 'evidence-check')).toBe(0);
+    expect(count(render({ uploadOffered: false }), 'evidence-check')).toBe(0);
+    expect(count(render(), 'evidence-check')).toBe(1);
   });
 
   it('while a step runs: no control, no Try again, no link, no read again; progress is text and a labelled bar', () => {
@@ -305,8 +354,8 @@ describe('FIX-TECH-010 evidence screen', () => {
     expect(
       announcementOf('idle', attempt({ failed: { problem: 'unknown', fields: [] } }), undefined),
     ).toBe(PROBLEM_TITLES.unknown);
-    expect(announcementOf('idle', undefined, { kind: 'attached' })).toBe(
-      'Photo attached. Fixora confirmed it.',
+    expect(announcementOf('idle', undefined, { kind: 'attached', evidenceId: E1 })).toBe(
+      'Fixora confirmed the photo is attached.',
     );
     expect(announcementOf('idle', undefined, undefined)).toBe('');
   });

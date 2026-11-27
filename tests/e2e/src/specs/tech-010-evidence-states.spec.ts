@@ -72,8 +72,9 @@ const evidenceBody = (extra: Record<string, unknown> = {}) => ({
     ...extra,
   },
 });
-const workOrder = () => ({
-  id: WORK_ORDER,
+const WORK_ORDER_2 = '77777777-7777-4777-8777-777777777777';
+const workOrder = (id = WORK_ORDER) => ({
+  id,
   service_request_id: REQUEST,
   state: 'IN_PROGRESS',
   state_changed_at: '2030-01-05T14:00:00Z',
@@ -102,11 +103,15 @@ interface Mocks {
   readonly read?: Handler;
   readonly request?: Handler;
   readonly attach?: Handler;
+  /** The upload to storage (default: stored). */
+  readonly storage?: Handler;
+  /** The job's work order as the person's list names it now (default: WORK_ORDER). */
+  readonly current?: () => string;
 }
 
 /** One dispatcher over the API origin and the storage origin. */
-async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number }> {
-  const counts = { puts: 0 };
+async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number; posts: string[] }> {
+  const counts = { puts: 0, posts: [] as string[] };
   await page.route(`${STORAGE_ORIGIN}/**`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
       await route.fulfill({
@@ -120,6 +125,10 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number }> {
       return;
     }
     counts.puts += 1;
+    if (mocks.storage !== undefined) {
+      await mocks.storage(route);
+      return;
+    }
     await route.fulfill({
       status: 200,
       headers: { 'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN },
@@ -130,6 +139,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number }> {
     const method = request.method();
     if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    if (method === 'POST') counts.posts.push(path);
     if (path === '/me/organization-memberships') {
       return answer(route, 200, {
         data: {
@@ -163,7 +173,12 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number }> {
       });
     }
     if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
-      return answer(route, 200, { data: { work_orders: [workOrder()] } });
+      return answer(route, 200, {
+        data: { work_orders: [workOrder(mocks.current?.() ?? WORK_ORDER)] },
+      });
+    }
+    if (path === `/technician/work-orders/${WORK_ORDER_2}/evidence` && method === 'GET') {
+      return answer(route, 200, evidenceBody({ work_order_id: WORK_ORDER_2 }));
     }
     const base = `/technician/work-orders/${WORK_ORDER}`;
     if (path === `${base}/evidence` && method === 'GET') {
@@ -261,7 +276,130 @@ test.describe('Evidence (mocked states)', () => {
     expect(counts.puts).toBe(1);
   });
 
-  test('a type or size Fixora does not take: the server limits are named, nothing goes to storage, no Try again', async ({
+  test('review m2: a type or size outside the server-stated limits is refused on the device: no request is made at all', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let limits: Record<string, unknown> = {
+      allowed_content_types: ['image/png'],
+      max_size_bytes: 20_971_520,
+    };
+    const counts = await mock(page, {
+      read: (route) => answer(route, 200, evidenceBody({ evidence_limits: limits })),
+    });
+    // a JPEG where only PNG is stated
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
+      'data-evidence-state',
+      'file_refused',
+    );
+    await expect(page.getByTestId('evidence-refused-here')).toContainText('Nothing was sent');
+    await expect(page.getByTestId('evidence-limits-refused')).toHaveText(
+      'Fixora takes PNG photos of up to 20 MB each.',
+    );
+    await expect(page.getByTestId('evidence-retry')).toHaveCount(0);
+    // a 4096-byte photo where at most 1000 bytes are stated
+    limits = { allowed_content_types: ['image/jpeg'], max_size_bytes: 1000 };
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
+      'data-evidence-state',
+      'file_refused',
+    );
+    await expect(page.getByTestId('evidence-refused-here')).toBeVisible();
+    expect(counts.posts).toEqual([]);
+    expect(counts.puts).toBe(0);
+  });
+
+  test('review n6: an attach answered 200 with the photo NOT attached is not a confirmation', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      attach: (route) => answer(route, 200, { data: { work_order: workOrder(), evidence: row() } }),
+      read: (route) => answer(route, 200, evidenceBody({ evidence: [row()] })),
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
+      'data-evidence-state',
+      'unknown',
+    );
+    await expect(page.getByTestId('evidence-result')).toHaveCount(0);
+    await expect(page.getByText(/attached\. Fixora confirmed/i)).toHaveCount(0);
+  });
+
+  test('review m3: leaving the screen during the upload abandons the attempt: no attach is sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const counts = await mock(page, {
+      storage: async (route) => {
+        await held;
+        try {
+          await route.fulfill({
+            status: 200,
+            headers: { 'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN },
+          });
+        } catch {
+          // the page aborted the upload when it left the screen
+        }
+      },
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
+      'data-evidence-state',
+      'uploading',
+    );
+    // a client-side navigation: the screen unmounts, the page and its scripts stay
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'My jobs' })
+      .click();
+    await expect(page).toHaveURL(/\/jobs$/);
+    release?.();
+    await page.waitForTimeout(1500);
+    expect(counts.posts.filter((p) => p.endsWith('/attach'))).toEqual([]);
+    expect(counts.posts.filter((p) => p.endsWith('/evidence'))).toHaveLength(1);
+  });
+
+  test('review m4: a re-read naming another work order drops the photo of the earlier one; nothing is sent to the new one', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let current = WORK_ORDER;
+    const counts = await mock(page, {
+      current: () => current,
+      request: async (route) => {
+        // meanwhile staff took the job over and it was given back with a new work order
+        current = WORK_ORDER_2;
+        await answer(route, 422, error('SERVICE_EVIDENCE_LIMITS_NOT_SET'));
+      },
+    });
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      'This job now has another work order',
+    );
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      'nothing was attached to the new one',
+    );
+    await expect(page.getByTestId('evidence-attempt')).toHaveCount(0);
+    await expect(page.getByTestId('evidence-picked')).toHaveCount(0);
+    expect(counts.posts.filter((p) => p.includes(WORK_ORDER_2))).toEqual([]);
+  });
+
+  test("the server's own refusal (422) of a type or size: the server limits are named, nothing goes to storage, no Try again", async ({
     page,
     signInAs,
   }) => {
@@ -279,6 +417,8 @@ test.describe('Evidence (mocked states)', () => {
       'Fixora takes JPEG, PNG photos of up to 20 MB each.',
     );
     await expect(page.getByTestId('evidence-retry')).toHaveCount(0);
+    await expect(page.getByTestId('evidence-refused-here')).toHaveCount(0);
+    expect(counts.posts.filter((p) => p.endsWith('/evidence'))).toHaveLength(1);
     expect(counts.puts).toBe(0);
     await page.getByTestId('evidence-remove').click();
     await expect(page.getByTestId('evidence-form')).toBeVisible();
@@ -363,7 +503,14 @@ test.describe('Evidence (mocked states)', () => {
       if (request.method() === 'POST' && request.url().includes('/evidence'))
         posts.push(request.url());
     });
-    await mock(page);
+    let done = false;
+    await mock(page, {
+      attach: async (route) => {
+        done = true;
+        await answer(route, 200, attached());
+      },
+      read: (route) => answer(route, 200, evidenceBody(done ? { evidence: [ATTACHED] } : {})),
+    });
     await openAndPick(page);
     await context.setOffline(true);
     await page.getByTestId('evidence-send').click();
@@ -378,6 +525,24 @@ test.describe('Evidence (mocked states)', () => {
     await expect(page.getByTestId('evidence-result')).toContainText(
       'Photo attached. Fixora confirmed it.',
     );
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(1);
+  });
+
+  test('review n7: an attach confirmed while the list does not show the photo says so, never "listed"', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await openAndPick(page);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      'Fixora confirmed the photo is attached',
+    );
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      'The list below does not show it yet. Read the photos again to check.',
+    );
+    await expect(page.getByText('It is listed under Photos on this job')).toHaveCount(0);
   });
 
   test('a refused read shows the neutral refusal and nothing of the evidence', async ({

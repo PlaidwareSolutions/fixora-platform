@@ -61,3 +61,27 @@ describe('putObject (AC-05, AC-07)', () => {
     expect(transport.mock.calls[0]?.[0].timeoutMs).toBe(50_000);
   });
 });
+
+describe('FIX-TECH-010 review m3: the upload can be abandoned', () => {
+  it('passes the caller signal to the transport, and an aborted send is a failed send, never stored', async () => {
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const transport: Transport = (request) =>
+      new Promise((_resolve, reject) => {
+        seen = request.signal;
+        request.signal?.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      });
+    const sending = putObject({
+      link: link(),
+      body,
+      transport,
+      now: () => NOW,
+      signal: controller.signal,
+    });
+    controller.abort();
+    expect(await sending).toEqual({ kind: 'network' });
+    expect(seen).toBe(controller.signal);
+  });
+});

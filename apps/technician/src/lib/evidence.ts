@@ -346,6 +346,8 @@ export interface Failed {
   readonly fields: readonly NamedField[];
   /** The support reference, only for `failed`. */
   readonly reference?: string;
+  /** Refused on this device by the server's stated limits, before any request (review m2). */
+  readonly local?: boolean;
 }
 
 export type NamedField = 'evidence_kind' | 'content_type' | 'size_bytes';
@@ -412,6 +414,11 @@ export function problemOf(outcome: CommandOutcome<WorkOrderCommandResponse>): Fa
  * the link is NOT here (the screen holds it in a ref of the running attempt).
  */
 export interface Attempt {
+  /**
+   * The work order the photo is for, from the read it was started on (review m4): a run refuses
+   * when the job's current work order is another, and a read naming another drops the attempt.
+   */
+  readonly workOrderId: string;
   /** The photo as the device made it; null for a slot found on the server with no photo on this page. */
   readonly file: Blob | null;
   readonly kind: EvidenceKind;
@@ -465,6 +472,7 @@ export function nextStep(
 /** The attempt after a new slot: the old slot is forgotten here (the server abandons it). */
 export const withSlot = (attempt: Attempt, evidenceId: string): Attempt =>
   Object.freeze({
+    workOrderId: attempt.workOrderId,
     file: attempt.file,
     kind: attempt.kind,
     contentType: attempt.contentType,
@@ -477,6 +485,7 @@ export const withSlot = (attempt: Attempt, evidenceId: string): Attempt =>
 /** The attempt as a step begins: the earlier problem is dropped, everything about the photo is kept. */
 export function cleared(attempt: Attempt): Attempt {
   return Object.freeze({
+    workOrderId: attempt.workOrderId,
     file: attempt.file,
     kind: attempt.kind,
     contentType: attempt.contentType,
@@ -511,3 +520,17 @@ const TYPE_WORDS: Readonly<Record<string, string>> = Object.freeze({
 /** A media type in the words of the screen (a type this table does not name is shown as the server sent it). */
 export const typeWords = (contentType: string): string =>
   TYPE_WORDS[contentType.toLowerCase()] ?? contentType;
+
+/**
+ * Review m2 (Client Experience Standard section 15: local validation before the upload request):
+ * whether the photo is outside what the server STATED it takes, by the server's own list and size.
+ * The server's answer stays final; this only spares a request the server would refuse.
+ */
+export function localRefusal(
+  photo: { readonly contentType: string; readonly sizeBytes: number },
+  limits: EvidenceLimits,
+): 'type' | 'size' | undefined {
+  if (!limits.allowedContentTypes.includes(photo.contentType)) return 'type';
+  if (photo.sizeBytes > limits.maxSizeBytes) return 'size';
+  return undefined;
+}

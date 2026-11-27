@@ -1004,6 +1004,35 @@ describe('FIX-TECH-010 evidence source scans', () => {
     );
   });
 
+  it('review m3: leaving the screen aborts the upload, and no step, attach or report follows an await once it is gone', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    expect(screen).toMatch(/abortRef\.current\?\.abort\(\);/);
+    expect(screen).toMatch(/signal: controller\.signal,/);
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(screen)?.[0] ?? '';
+    // each awaited step is followed by the liveness check before anything else
+    for (const call of ['requestSlot(', 'putObject(', 'attachPhoto(']) {
+      const at = run.indexOf(call);
+      expect(at, call).toBeGreaterThan(-1);
+      const after = run.slice(at);
+      expect(after.indexOf('if (!live()) return;'), call).toBeGreaterThan(-1);
+      expect(after.indexOf('if (!live()) return;'), call).toBeLessThan(after.indexOf(';\n') + 400);
+    }
+    // the success report comes after the check that follows the attach
+    const attach = run.indexOf('attachPhoto(');
+    expect(run.indexOf("'evidence_attached'")).toBeGreaterThan(
+      run.indexOf('if (!live()) return;', attach),
+    );
+  });
+
+  it('review m4: a run refuses a photo started on another work order', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(screen)?.[0] ?? '';
+    expect(run.indexOf('start.workOrderId !== view.workOrderId')).toBeGreaterThan(-1);
+    expect(run.indexOf('start.workOrderId !== view.workOrderId')).toBeLessThan(
+      run.indexOf('requestSlot('),
+    );
+  });
+
   it('links only to routes of this app: the scope and parts screens of the same job and My jobs; the scope screen links here', () => {
     const screen = code(join(SRC, 'components/evidence.tsx'));
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {

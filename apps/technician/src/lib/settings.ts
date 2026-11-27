@@ -27,6 +27,8 @@ export interface SettingsInput {
 }
 
 const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
+/** A host name of letters, digits, dots and hyphens only (FIX-TECH-010 review m5). */
+const PLAIN_HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
 export function clientSettingsFrom(input: SettingsInput): ClientSettings {
   const development = input.PUBLIC_APP_ENV === 'development';
@@ -61,6 +63,25 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     const storageLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(storage.hostname);
     if (storage.protocol !== 'https:' && !(development && storageLoopback)) {
       throw new Error('PUBLIC_STORAGE_ORIGIN must be https (http only on loopback in development)');
+    }
+    // review m5: an origin only, with a plain host name (no wildcard or CSP punctuation reaches the
+    // connect-src), and nothing after it: no path, query, fragment or credentials
+    if (!storageLoopback && !PLAIN_HOST.test(storage.hostname)) {
+      throw new Error(
+        'PUBLIC_STORAGE_ORIGIN must name a plain host (letters, digits, dots, hyphens)',
+      );
+    }
+    if (
+      storage.username !== '' ||
+      storage.password !== '' ||
+      storage.search !== '' ||
+      storage.hash !== '' ||
+      storage.pathname !== '/' ||
+      /[?#]/.test(input.PUBLIC_STORAGE_ORIGIN)
+    ) {
+      throw new Error(
+        'PUBLIC_STORAGE_ORIGIN must be an origin only (no path, query, fragment or credentials)',
+      );
     }
     storageOrigin = storage.origin;
   }
