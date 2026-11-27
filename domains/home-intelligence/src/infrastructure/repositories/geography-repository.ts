@@ -455,9 +455,6 @@ export function createGeographyRepository(): GeographyRepository {
     async lockZipCodes(tx, zipCodes, mode) {
       assertTransaction(tx, 'lockZipCodes');
       assertZipList(zipCodes, 'lockZipCodes');
-      if (mode !== 'exclusive' && mode !== 'shared') {
-        throw new TypeError('lockZipCodes: mode must be exclusive or shared');
-      }
       // ascending, one statement each: the acquisition order is the array order, never a plan's
       for (const code of [...new Set(zipCodes)].sort()) {
         await tx.query(mode === 'exclusive' ? LOCK_ZIP_SQL : LOCK_ZIP_SHARED_SQL, [code]);

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
@@ -134,12 +135,12 @@ describe('review finding 2: a property command and a coverage change of the same
 
   /** Until the second side waits on a lock, or has run its work without waiting (no ZIP lock). */
   const blockedOrReady = async (second: Paused<unknown>): Promise<'blocked' | 'ready'> => {
-    let isReady = false;
+    const state = { ready: false };
     void second.ready.then(() => {
-      isReady = true;
+      state.ready = true;
     });
     for (let attempt = 0; attempt < 200; attempt += 1) {
-      if (isReady) return 'ready';
+      if (state.ready) return 'ready';
       const [row] = await adm().rows<{ n: number }>(
         "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
       );
@@ -211,11 +212,11 @@ describe('review finding 2: a property command and a coverage change of the same
     coverage.release();
     await coverage.done;
     expect(await marketOf(created.aggregateId)).toBe(MARKET);
-    const records = await adm().rows<{ n: number }>(
-      "SELECT count(*)::integer AS n FROM platform.audit_events WHERE action = 'home.property.market.record' AND resource_id = $1",
-      [created.aggregateId],
+    const records = (await readAuditEvents(db(), { actorId: adminActor.userId })).filter(
+      (row) =>
+        row.action === 'home.property.market.record' && row.resource_id === created.aggregateId,
     );
-    expect(records).toEqual([{ n: 1 }]);
+    expect(records).toHaveLength(1);
   });
 
   test('an address moved into the ZIP during the coverage change waits before it locks the property, then resolves the market', async () => {
