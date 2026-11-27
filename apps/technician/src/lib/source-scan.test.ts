@@ -657,8 +657,6 @@ describe('FIX-TECH-008 scope source scans', () => {
   it('review m2: both forms check the text by the server count before any send, and no text area counts UTF-16 units', () => {
     // FIX-TECH-021 D-7: on the scope screen the check runs at the review, before the confirm state opens
     for (const [file, handler, max, send] of [
-      ['components/scope.tsx', 'review', 'MAX_WORK_DESCRIPTION', 'setConfirming(next)'],
-      ['components/scope-change.tsx', 'review', 'MAX_WORK_DESCRIPTION', 'setConfirming(next)'],
       ['components/findings.tsx', 'save', 'MAX_DESCRIPTION', 'store.begin('],
     ] as const) {
       const screen = code(join(SRC, file));
@@ -670,6 +668,15 @@ describe('FIX-TECH-008 scope source scans', () => {
       expect(check, file).toBeGreaterThan(-1);
       expect(check, file).toBeLessThan(body.indexOf(send));
     }
+  });
+
+  it('re-review option: the scope screen reviews through the pure reviewDraft (the server count) before opening the confirm state', () => {
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    expect(screen).not.toMatch(/maxLength=/);
+    const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const check = review.indexOf('reviewDraft(readNow(view), draft, MAX_WORK_DESCRIPTION)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(review.indexOf('setConfirming(next)'));
   });
 
   it("the sign-out clears the scope data of this device; every read is the owner's and through the latest-read gate", () => {
@@ -815,7 +822,7 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     // the server's own count before any send (at the review, FIX-TECH-021 D-7); no UTF-16 count
     expect(screen).not.toMatch(/maxLength=/);
     const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
-    const check = review.indexOf('textProblem(draft.text, MAX_WORK_DESCRIPTION)');
+    const check = review.indexOf('reviewDraft(readNow(current), draft, MAX_WORK_DESCRIPTION)');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(review.indexOf('setConfirming(next)'));
     for (const span of callSpans(screen, 'reporter.report')) {

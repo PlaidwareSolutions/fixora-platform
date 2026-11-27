@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Confirming, confirmedBody, stillNamed } from './confirm-state';
+import { type Confirming, confirmedBody, reviewDraft, stillNamed } from './confirm-state';
 import { draftFromPrice, readPrice } from './price-entry';
 
 /** FIX-TECH-021 review MINOR-2: the confirm state's rules, as behaviour (TEST DATA amounts). */
@@ -58,6 +58,54 @@ describe('draftFromPrice (review NOTE, plan D-10)', () => {
     expect(draftFromPrice({ ...PRICE, total: { amount_minor: 1, currency: 'USD' } })).toEqual({
       labor: '',
       materials: '',
+    });
+  });
+});
+
+describe('reviewDraft (re-review option)', () => {
+  const now = { workOrderId: WO, version: 6 };
+  it('opens a confirm state naming the read version, never a request body', () => {
+    const reviewed = reviewDraft(
+      now,
+      { text: 'Clear it.', price: { labor: '100', materials: '25.50' } },
+      4000,
+    );
+    expect(reviewed.kind).toBe('confirm');
+    if (reviewed.kind !== 'confirm') return;
+    expect(reviewed.confirming).toMatchObject({
+      workOrderId: WO,
+      version: 6,
+      words: 'Clear it.',
+      price: PRICE,
+    });
+    expect(Object.keys(reviewed)).toEqual(['kind', 'confirming']);
+    expect(JSON.stringify(reviewed)).not.toMatch(/expected_version|work_description/);
+  });
+  it('returns the problems, and nothing to confirm, for empty or too long words, or a price not understood', () => {
+    expect(
+      reviewDraft(now, { text: ' ', price: { labor: '1', materials: '' } }, 4000),
+    ).toMatchObject({
+      kind: 'problem',
+      text: 'empty',
+    });
+    expect(reviewDraft(now, { text: 'xx', price: { labor: '1', materials: '' } }, 1)).toMatchObject(
+      {
+        kind: 'problem',
+        text: 'too_long',
+      },
+    );
+    expect(
+      reviewDraft(now, { text: 'ok', price: { labor: '10.505', materials: '' } }, 4000),
+    ).toEqual({
+      kind: 'problem',
+      text: undefined,
+      price: { kind: 'invalid', labor: 'too_precise' },
+    });
+    expect(
+      reviewDraft(now, { text: 'ok', price: { labor: '', materials: '' } }, 4000),
+    ).toMatchObject({
+      kind: 'problem',
+      price: { kind: 'empty' },
     });
   });
 });

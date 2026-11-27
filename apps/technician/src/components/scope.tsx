@@ -48,7 +48,7 @@ import {
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
-import { type Confirming, confirmedBody, stillNamed } from '../lib/confirm-state';
+import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
 import { StateView } from './state-view';
 
@@ -1122,23 +1122,18 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       const view = viewRef.current;
       if (view === undefined || refreshing || !view.canConfirm || sendingRef.current) return;
       setConfirmClosed(false);
-      // review m2: the server's own count (code points)
-      const issue = textProblem(draft.text, MAX_WORK_DESCRIPTION);
-      const entry = readPriceEntry(draft.price);
+      // review m2: the server's own count (code points) and the exact price, as a pure step that
+      // never makes a request body (lib/confirm-state.ts reviewDraft)
+      const reviewed = reviewDraft(readNow(view), draft, MAX_WORK_DESCRIPTION);
       setPriceShown(true);
-      if (issue !== undefined) {
-        setProblem(issue);
-        inputRef.current?.focus();
+      if (reviewed.kind === 'problem') {
+        if (reviewed.text !== undefined) {
+          setProblem(reviewed.text);
+          inputRef.current?.focus();
+        }
         return;
       }
-      if (entry.kind !== 'ready') return;
-      const next: Confirming = {
-        workOrderId: view.workOrderId,
-        version: view.version,
-        words: draft.text,
-        price: entry.price,
-        view: entry.view,
-      };
+      const next = reviewed.confirming;
       confirmingRef.current = next;
       setConfirming(next);
       setFocusTick((n) => n + 1);

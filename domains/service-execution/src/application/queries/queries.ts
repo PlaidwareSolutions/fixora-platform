@@ -69,7 +69,6 @@ import {
   requestParties,
   requireIndependentOf,
   requireLiveAssignment,
-  requireRequestCreator,
   technicianActorFor,
 } from '../commands/runtime.js';
 
@@ -496,25 +495,30 @@ export async function withDecisionRights(
 ): Promise<CustomerApprovalStatusDto> {
   const { viewer, workOrder, options } = read;
   let allowed = false;
-  if (viewer.kind === 'HOMEOWNER' && (options.canApprove || options.canReject)) {
-    try {
-      await requireRequestCreator(runtime, viewer.userId, workOrder);
-      await requireIndependentOf(runtime, viewer.userId, workOrder);
-      await requireLiveAssignment(runtime, workOrder);
-      allowed = true;
-    } catch (failure) {
-      if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
-        throw failure;
+  // FIX-TECH-021 re-review MINOR-A: the creator fact is read ONCE and serves both the decision
+  // rights (OD-W5-05) and the price visibility (OD-SVC-006-03 option C), so the answer can never
+  // offer a decision with the prices withheld; a failed read is the retryable port error (S6)
+  let creator = viewer.kind !== 'HOMEOWNER';
+  if (viewer.kind === 'HOMEOWNER') {
+    const parties = await requestParties(runtime, workOrder.serviceRequestId);
+    creator = parties !== null && parties.requesterUserId === viewer.userId;
+    if (creator && (options.canApprove || options.canReject)) {
+      try {
+        await requireIndependentOf(runtime, viewer.userId, workOrder);
+        await requireLiveAssignment(runtime, workOrder);
+        allowed = true;
+      } catch (failure) {
+        if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
+          throw failure;
+        }
       }
     }
   }
-  // FIX-TECH-021 review MAJOR-1 (OD-SVC-006-03 option C): the prices only for the request's creator
-  const priced = await householdSeesPrice(runtime, viewer, workOrder);
   const pending = read.status.pending;
   return Object.freeze({
     ...read.status,
     pending:
-      priced || pending === null
+      creator || pending === null
         ? pending
         : Object.freeze({ ...pending, base_price: null, proposed_price: null, price_change: null }),
     can_approve_scope_change: allowed && options.canApprove,

@@ -12,6 +12,7 @@ import {
 import type { ServiceRuntime } from '../commands/runtime.js';
 import {
   householdSeesPrice,
+  withDecisionRights,
   viewerScopeOptions,
   withPriceVisibility,
   withoutPricesCurrent,
@@ -136,5 +137,59 @@ describe('viewerScopeOptions (review MINOR-2, M5)', () => {
         ]);
       }
     }
+  });
+});
+
+describe('withDecisionRights (re-review MINOR-A, mutation V4)', () => {
+  const wo = workOrder('SCOPE_CHANGE_PENDING');
+  const pending = {
+    scope_change_id: REQUEST_ID,
+    version: 1,
+    requested_at: '2026-11-24T10:00:00.000Z',
+    base_scope_version_id: REQUEST_ID,
+    base_work_description: 'Before.',
+    proposed_scope_version_id: REQUEST_ID,
+    proposed_work_description: 'After.',
+    base_price: PRICE,
+    proposed_price: PRICE,
+    price_change: { amount_minor: 0, currency: 'USD' },
+  };
+  const read = (userId: string, canApprove: boolean) =>
+    ({
+      status: {
+        work_order_id: REQUEST_ID,
+        work_order_state: 'SCOPE_CHANGE_PENDING',
+        pending,
+        last_decision: null,
+      },
+      viewer: { kind: 'HOMEOWNER' as const, userId },
+      workOrder: wo,
+      options: { canApprove, canReject: canApprove },
+    }) as unknown as Parameters<typeof withDecisionRights>[1];
+
+  it('a household reader who did not create the request reads no price and may not decide', async () => {
+    const answer = await withDecisionRights(creatorRuntime, read(OTHER, true));
+    expect(answer.pending).toEqual({
+      ...pending,
+      base_price: null,
+      proposed_price: null,
+      price_change: null,
+    });
+    expect([answer.can_approve_scope_change, answer.can_reject_scope_change]).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it('the creator reads the prices; a creator fact that cannot be read is the retryable port error', async () => {
+    expect((await withDecisionRights(creatorRuntime, read(HOMEOWNER_ID, false))).pending).toEqual(
+      pending,
+    );
+    await expect(
+      withDecisionRights(
+        runtimeWith(() => Promise.reject(new Error('down'))),
+        read(HOMEOWNER_ID, true),
+      ),
+    ).rejects.toMatchObject({ code: 'SERVICE_PORT_UNAVAILABLE' });
   });
 });

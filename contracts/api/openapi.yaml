@@ -24867,7 +24867,7 @@ components:
         created_at: { type: string, format: date-time }
         price:
           type: [object, 'null']
-          description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C)."
+          description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
           required: [total, lines]
           additionalProperties: false
           properties:
@@ -25061,7 +25061,7 @@ components:
             created_at: { type: string, format: date-time }
             price:
               type: [object, 'null']
-              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C)."
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -25329,7 +25329,7 @@ components:
             proposed_work_description: { type: string }
             base_price:
               type: [object, 'null']
-              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C)."
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -25343,7 +25343,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             proposed_price:
               type: [object, 'null']
-              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C)."
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -25357,7 +25357,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             price_change:
               type: [object, 'null']
-              description: "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced, and for every household reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C)."
+              description: "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced, and for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [amount_minor, currency]
               additionalProperties: false
               properties:

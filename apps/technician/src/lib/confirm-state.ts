@@ -1,4 +1,11 @@
-import type { PriceView, PriceWire } from './price-entry';
+import {
+  type PriceDraft,
+  type PriceEntry,
+  type PriceView,
+  type PriceWire,
+  readPriceEntry,
+} from './price-entry';
+import { type TextProblem, textProblem } from './text-bound';
 
 /**
  * FIX-TECH-021 D-7 (review MINOR-2): the in-place confirmation both scope screens share, as plain
@@ -39,4 +46,37 @@ export function confirmedBody(named: Confirming): {
     work_description: named.words,
     price: named.price,
   });
+}
+
+/**
+ * Re-review option: the review as a pure step. It checks the words by the server's own count and
+ * the typed price exactly, and returns either the confirm state to open or the problems to show.
+ * It never returns a request body: only `confirmedBody` of a confirm state, at "Yes", makes one.
+ */
+export type Review =
+  | {
+      readonly kind: 'problem';
+      readonly text: TextProblem | undefined;
+      readonly price: PriceEntry;
+    }
+  | { readonly kind: 'confirm'; readonly confirming: Confirming };
+
+export function reviewDraft(
+  now: Pick<ReadNow, 'workOrderId' | 'version'>,
+  draft: { readonly text: string; readonly price: PriceDraft },
+  maxWords: number,
+): Review {
+  const text = textProblem(draft.text, maxWords);
+  const price = readPriceEntry(draft.price);
+  if (text !== undefined || price.kind !== 'ready') return { kind: 'problem', text, price };
+  return {
+    kind: 'confirm',
+    confirming: Object.freeze({
+      workOrderId: now.workOrderId,
+      version: now.version,
+      words: draft.text,
+      price: price.price,
+      view: price.view,
+    }),
+  };
 }
