@@ -32,7 +32,7 @@ import {
 
 /**
  * FIX-HOME-005 part A: the authorization matrix (plan decisions D2, D3, D7, D11; section 1.2.1),
- * route-table driven, through the real pipeline and PostgreSQL. Every one of the 27 Home
+ * route-table driven, through the real pipeline and PostgreSQL. Every one of the 33 Home
  * Intelligence routes is called by every actor kind of `test-support/home-actors.ts`, and each cell
  * asserts its status and code, and for every non-2xx cell that nothing was written: no `home` row,
  * audit row, outbox row or idempotency record. The suite runs once per actor provider: provider A
@@ -58,6 +58,9 @@ interface Fixture {
   systemFactId: string;
   equipmentFactId: string;
   version: number;
+  /** FIX-HOME-009: the entries a correction names (an unrecorded id until the record route answers). */
+  warrantyId: string;
+  maintenanceRecordId: string;
 }
 
 /** What a cell's request is built from. */
@@ -73,6 +76,7 @@ type Group =
   | 'create'
   | 'read'
   | 'command'
+  | 'record'
   | 'serviceability'
   | 'join'
   | 'myEntries'
@@ -103,7 +107,7 @@ const v = (context: Context) => ({ expected_version: context.fixture.version });
 const geography = { market: 1, region: 1, community: 1 };
 
 /**
- * The 27 routes. Property commands run in this order on one fixture, so activation and archiving
+ * The 33 routes (FIX-HOME-009 added six). Property commands run in this order on one fixture, so activation and archiving
  * come last; the set is held equal to the contract's Home operations below.
  */
 const ROUTES: readonly MatrixRoute[] = [
@@ -203,6 +207,69 @@ const ROUTES: readonly MatrixRoute[] = [
     success: 201,
     path: (context) => `${at(context)}/facts/${context.fixture.equipmentFactId}/supersede`,
     body: (context) => ({ ...v(context), value: 'air_handler' }),
+  },
+  // FIX-HOME-009 (plan D-8, D-13, D-14): no expected version; a correction names the entry just recorded
+  ...(
+    [
+      ['listWarranties', (context: Context) => `${at(context)}/warranties`],
+      ['listMaintenanceRecords', (context: Context) => `${at(context)}/maintenance-records`],
+    ] as const
+  ).map(([operationId, path]): MatrixRoute => ({
+    operationId,
+    method: 'GET',
+    group: 'read',
+    permission: 'property.read',
+    success: 200,
+    path,
+  })),
+  {
+    operationId: 'recordWarranty',
+    method: 'POST',
+    group: 'record',
+    permission: 'property.update',
+    success: 201,
+    path: (context) => `${at(context)}/warranties`,
+    body: (context) => ({
+      subject: { type: 'equipment', id: context.fixture.equipmentId },
+      provider_name: 'Matrix warranty provider',
+      start_date: '2025-01-01',
+    }),
+  },
+  {
+    operationId: 'correctWarranty',
+    method: 'POST',
+    group: 'record',
+    permission: 'property.update',
+    success: 201,
+    path: (context) => `${at(context)}/warranties/${context.fixture.warrantyId}/correction`,
+    body: () => ({ subject: { type: 'property', id: null }, provider_name: 'Matrix corrected' }),
+  },
+  {
+    operationId: 'recordMaintenanceCompletion',
+    method: 'POST',
+    group: 'record',
+    permission: 'property.update',
+    success: 201,
+    path: (context) => `${at(context)}/maintenance-records`,
+    body: (context) => ({
+      subject: { type: 'system', id: context.fixture.systemId },
+      performed_on: '2025-06-01',
+      description: 'Matrix maintenance entry',
+    }),
+  },
+  {
+    operationId: 'correctMaintenanceRecord',
+    method: 'POST',
+    group: 'record',
+    permission: 'property.update',
+    success: 201,
+    path: (context) =>
+      `${at(context)}/maintenance-records/${context.fixture.maintenanceRecordId}/correction`,
+    body: () => ({
+      subject: { type: 'property', id: null },
+      performed_on: '2025-06-02',
+      description: 'Matrix maintenance corrected',
+    }),
   },
   {
     operationId: 'activateProperty',
@@ -333,7 +400,7 @@ const ROUTES: readonly MatrixRoute[] = [
   },
 ];
 
-const PROPERTY_GROUPS: ReadonlySet<Group> = new Set(['read', 'command']);
+const PROPERTY_GROUPS: ReadonlySet<Group> = new Set(['read', 'command', 'record']);
 const SELF_SERVICE_GROUPS: ReadonlySet<Group> = new Set([
   'serviceability',
   'join',
@@ -374,6 +441,7 @@ function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
     case 'read':
       return kind === 'stranger' || kind === 'marketOnly' ? HIDDEN : allowed;
     case 'command':
+    case 'record':
       if (kind === 'stranger' || kind === 'marketOnly') return HIDDEN;
       if (kind === 'member' && MEMBER_REFUSED.has(route.permission)) return FORBIDDEN;
       return allowed;
@@ -391,7 +459,7 @@ function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
 /** The cell on an `ARCHIVED` property: every allowed command is refused with 409. */
 function archivedCell(route: MatrixRoute, kind: ActorKind): Cell {
   const fresh = expectedCell(route, kind);
-  if (route.group !== 'command' || fresh.status >= 400) return fresh;
+  if ((route.group !== 'command' && route.group !== 'record') || fresh.status >= 400) return fresh;
   return { status: 409, code: 'HOME_PROPERTY_ARCHIVED' };
 }
 
@@ -492,6 +560,8 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
       systemFactId: (system.data.fact as { fact_id: string }).fact_id,
       equipmentFactId: (item.data.fact as { fact_id: string }).fact_id,
       version: item.data.version as number,
+      warrantyId: randomUUID(),
+      maintenanceRecordId: randomUUID(),
     };
   }
 
@@ -531,6 +601,16 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         expect([data.property_id, data.fact_id], label).toEqual([
           fixture.propertyId,
           fixture.systemFactId,
+        ]);
+        break;
+      // FIX-HOME-009: the fixture's own (empty at this point of the sequence) lists
+      case 'listWarranties':
+        expect([data.property_id, data.warranties], label).toEqual([fixture.propertyId, []]);
+        break;
+      case 'listMaintenanceRecords':
+        expect([data.property_id, data.maintenance_records], label).toEqual([
+          fixture.propertyId,
+          [],
         ]);
         break;
       default:
@@ -594,7 +674,7 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     await api?.close();
   });
 
-  test('AC-01: the table is the 27 Home Intelligence routes, the composed ones and the contract operations alike', () => {
+  test('AC-01: the table is the 33 Home Intelligence routes, the composed ones and the contract operations alike', () => {
     const operationIds = ROUTES.map((route) => route.operationId).sort();
     const published = a()
       .contract.operations.filter((operation) =>
@@ -608,7 +688,8 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         .map((route) => route.operationId)
         .sort(),
     ).toEqual(operationIds);
-    expect(operationIds).toHaveLength(27);
+    // FIX-HOME-009 adds six
+    expect(operationIds).toHaveLength(33);
     // each row names the permission its composed route declares
     const declared = new Map(
       homeRoutes(stubApiDomains().homeIntelligence).map((route) => [
@@ -634,6 +715,12 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         const result = await assertCell(route, kind, context, expected);
         if (result.status >= 400) continue;
         if (route.group === 'command') fixture.version = result.data.version as number;
+        if (route.operationId === 'recordWarranty') {
+          fixture.warrantyId = result.data.warranty_id as string;
+        }
+        if (route.operationId === 'recordMaintenanceCompletion') {
+          fixture.maintenanceRecordId = result.data.maintenance_record_id as string;
+        }
         if (route.versionOf !== undefined) {
           geography[route.versionOf] = result.data.version as number;
         }

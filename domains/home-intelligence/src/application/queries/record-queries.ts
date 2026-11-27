@@ -1,4 +1,4 @@
-import type { Database } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import { HOME_PROPERTY_NOT_FOUND } from '../../domain/errors/home-errors.js';
@@ -136,6 +136,7 @@ async function page<R extends StoredWarranty | StoredMaintenanceRecord, D>(
   kind: RecordKind,
   propertyId: string,
   after: string | undefined,
+  read: (tx: Transaction, id: string, limit: number) => Promise<readonly R[]>,
   map: (id: string, row: R, successor: string | undefined) => D,
 ): Promise<{ readonly id: string; readonly items: readonly D[]; readonly next: string | null }> {
   const id = readId(propertyId, 'property_id');
@@ -146,7 +147,7 @@ async function page<R extends StoredWarranty | StoredMaintenanceRecord, D>(
       throw requestInvalid(['after']);
     }
     // one row more than the page tells whether another page follows
-    const rows = await listRecords<R>(tx, kind, id, after, HOME_RECORD_PAGE_LIMIT + 1);
+    const rows = await read(tx, id, HOME_RECORD_PAGE_LIMIT + 1);
     const pageRows = rows.slice(0, HOME_RECORD_PAGE_LIMIT);
     const next = await successorsOf(
       tx,
@@ -168,11 +169,12 @@ export async function listWarranties(
   propertyId: string,
   after?: string,
 ): Promise<WarrantyListResponse> {
-  const result = await page<StoredWarranty, WarrantyResponse>(
+  const result = await page(
     runtime,
     'warranty',
     propertyId,
     after,
+    (tx, id, limit) => listRecords<StoredWarranty>(tx, 'warranty', id, after, limit),
     toWarrantyResponse,
   );
   return Object.freeze({
@@ -188,11 +190,13 @@ export async function listMaintenanceRecords(
   propertyId: string,
   after?: string,
 ): Promise<MaintenanceRecordListResponse> {
-  const result = await page<StoredMaintenanceRecord, MaintenanceRecordResponse>(
+  const result = await page(
     runtime,
     'maintenance_record',
     propertyId,
     after,
+    (tx, id, limit) =>
+      listRecords<StoredMaintenanceRecord>(tx, 'maintenance_record', id, after, limit),
     toMaintenanceRecordResponse,
   );
   return Object.freeze({

@@ -278,7 +278,10 @@ on an existing property (address, `activate`, `archive`, systems, equipment, ide
 fact's `dispute` and `supersede`; `property.update`, `property.activate`, `property.archive`,
 `equipment.write` or `fact.dispute`). Every `POST` is idempotent and runs one command in the request
 transaction (`home` plus platform audit and idempotency rows, ADR-0011 T1); every command on an
-existing property is version-checked. **404 rule (D5; ADR-0011 "Property reads and updates"):** the
+existing property is version-checked. FIX-HOME-009 adds six more under the property
+(`warranties` and `maintenance-records`: a list on `property.read`, a record and a `correction` on
+`property.update`); they are idempotent but carry no `expected_version`, because the entries are
+their own insert-only aggregates (plan D-1). **404 rule (D5; ADR-0011 "Property reads and updates"):** the
 resource function of every `property` route first authorises `property.read` on the property
 through `request.authorizer`, before any transaction; a deny answers `HOME_PROPERTY_NOT_FOUND`, the
 same code, status and body as an unknown id, and an outage fails closed with
