@@ -1,7 +1,7 @@
 # FIX-RISK-007 - Implementation Record (Trust & Risk: incidents)
 
 **Requirement:** `docs/requirements/wave-5/FIX-RISK-007.md` (Wave 5, sequence 14, P1; owner `trust-risk`). Review tier **HIGH** (a new authoritative record about safety and loss events, a staff route, permissions, a retention class and a CONFIDENTIAL event).
-**Branch:** `req/FIX-RISK-007-incidents`, worktree `/Users/nawaz/projects/fixora-wt-risk007`, from `origin/main` at `6acb6c13`. Migrations `0070` (the risk table) and `0071` (the Customer & Identity permission rows), both reserved for this lane; `0068` and `0069` belong to the Commerce lane, and the lead renumbers at merge if a gap must be closed.
+**Branch:** `req/FIX-RISK-007-incidents`, worktree `/Users/nawaz/projects/fixora-wt-risk007`, from `origin/main` at `6acb6c13`. Migrations `0068` (the risk table) and `0069` (the Customer & Identity permission rows). Built as the reserved `0070` and `0071`; the lead renumbered them to `0068` and `0069` when merging `main` (`f14d8f1a`), closing the gap the Commerce lane's reservation left.
 **Decision rule:** the owner removed the per-requirement plan approval and auto-adopts recommended answers on process and mechanics. Every decision below is the recommended option and is marked **lead-adopted**. None sets a founder, legal or commercial value: no reason code, category, severity, period or target is written anywhere in code, migrations or tests that run against production compositions.
 **Binding:** OD-W5-14 (founder round 17, 2026-11-16, option A): "Only staff open an incident, from a closed reason list the founder and counsel approve before use; nothing opens one automatically and no consequence, eligibility effect or notification follows. Reporting by technicians or homeowners is designed once counsel names the categories." Trust & Risk specification sections 3, 6, 7, 9, 12, 13, 14, 15, 17, 18; ADR-0010 (versioned policy, PE-4 resolution, PE-17 declared definitions, PE-19 two-person approval); ADR-0011 (T1, T2, S4, S5, S6, P1); ADR-0012 (R11, R12, R17); ADR-0017 (account erasure); FIX-RISK-010 and FIX-RISK-012 (the table, command, event, permission-migration and staff-route patterns); FIX-DIAG-008 (a Trust & Risk command reading its own decided policy values in the caller's transaction).
 
@@ -80,7 +80,7 @@ Each key rule was broken once in the source, the named suite run against Postgre
 | BH-6 | Opening is audited | the audit write removed | `incident-commands.integration.test.ts`: one row, one audit row, one INCIDENT_OPENED (and three more) |
 | BH-7 | No future occurrence | the occurrence check disabled | `incident-commands.integration.test.ts`: an incident stated to occur after the command instant is INCIDENT_OCCURRED_AT_INVALID |
 | BH-8 | An unknown work order is refused | the route used the body id when the facade answered unknown | `apps/api/src/risk-incident-routes.integration.test.ts`: an unknown work order is INCIDENT_WORK_ORDER_UNKNOWN |
-| BH-9 | An incident never changes | the update trigger removed from `0070` | `incident-repository.integration.test.ts`: no UPDATE is allowed |
+| BH-9 | An incident never changes | the update trigger removed from `0068` (then numbered `0070`) | `incident-repository.integration.test.ts`: no UPDATE is allowed |
 | BH-10 | INCIDENT_OPENED is CONFIDENTIAL | the registry class set to INTERNAL | `incident-events.contract.test.ts`: is registered at version 1 as CONFIDENTIAL |
 | BH-11 | No consequence can follow | `open-incident.ts` imports `create-eligibility-block.js` | `incident-consequence.architecture.test.ts`: open-incident.ts imports no other command, consumer, job or domain |
 | BH-12 | The policy refuses an empty list | the empty-list deny disabled | `incident-reasons.test.ts`: an empty list is denied |
@@ -96,11 +96,11 @@ Each key rule was broken once in the source, the named suite run against Postgre
 
 ### 7.2 Validation (PostgreSQL 16 on localhost, database `fixora_test_risk007`, Redis database 7)
 
-`pnpm build` (55 tasks), `pnpm typecheck` (90), `pnpm lint` (92; one pre-existing homeowner-web warning), `pnpm format:check` (clean), `pnpm test:architecture` (36), `pnpm test` (root node tests 1449 pass; turbo 80 of 81, the one failure below), `pnpm events:validate` (182 catalogued, 112 registered), `pnpm db:validate` (71 migrations, see below), `node scripts/engineering-control/check-planning-docs.mjs` (164 files), `node --test scripts/validate-workspace.domains.test.mjs` (28 of 28), `pnpm test:contract` (47 of 48, the one failure below), `pnpm contracts:validate` (see below), `pnpm test:integration --concurrency=1` (53 of 56 packages on the first full run; the api and worker bootstrap counts were then fixed and re-run green; the customer-identity seed count is owed, below).
+`pnpm build` (55 tasks), `pnpm typecheck` (90), `pnpm lint` (92; one pre-existing homeowner-web warning), `pnpm format:check` (clean), `pnpm test:architecture` (36), `pnpm test` (root node tests 1449 pass; turbo 80 of 81, the one failure below), `pnpm events:validate` (182 catalogued, 112 registered), `pnpm db:validate` (71 migrations, see below), `node scripts/engineering-control/check-planning-docs.mjs` (164 files), `node --test scripts/validate-workspace.domains.test.mjs` (28 of 28), `pnpm test:contract` (47 of 48, the one failure below), `pnpm contracts:validate` (see below), `pnpm test:integration --concurrency=1` (53 of 56 packages on the first full run; the api and worker bootstrap counts were then fixed and re-run green; the customer-identity seed counts were fixed by the lead in `f14d8f1a`).
 
 - **Baseline drift, not this change.** `contracts:validate` and the `platform/api-contract` contract test compare with `origin/main`, which moved during the run to `0c012356` (FIX-HO-012 added fields this branch does not have yet), so they report four OAS_BREAKING findings on `approval-status`. Against this branch's base, `node dist/cli.js validate --baseline 6acb6c13` is OK (226 operations, artefacts current).
-- **Migration gap.** `0070` and `0071` leave `0068` and `0069` to the Commerce lane, so `db:validate` on this branch alone reports MIGRATION_VERSION_GAP. Every local run used two untracked placeholder files for `0068` and `0069` (deleted before hand-off, never committed); the lead renumbers or merges after Commerce.
-- **Owed outside this lane.** `domains/customer-identity/src/infrastructure/repositories/seeds.integration.test.ts` pins the permission count (139, now 141) and the platform_admin link count (83, now 85); the lane rule keeps this lane out of that directory.
+- **Migration numbers.** Built as `0070` and `0071`, which left `0068` and `0069` to the Commerce lane, so local runs used two untracked placeholder files (never committed). The lead merged `main` and renumbered both to `0068` and `0069` (`f14d8f1a`); there is no gap now.
+- **Customer-identity seed counts.** `seeds.integration.test.ts` now counts 141 permissions and 85 platform_admin links (done by the lead in `f14d8f1a`).
 
 ## 8. Hand-offs
 
@@ -111,8 +111,8 @@ Each key rule was broken once in the source, the named suite run against Postgre
 | H-3 | FIX-RISK-008 builds complaints as a separate entity; the incident route shape and permission pattern can be copied, the reason-list policy cannot be shared (its own list, OD-W6-15) | FIX-RISK-008 |
 | H-4 | Technician and homeowner reporting (OD-W5-14 B) once counsel names the categories; a new requirement adds the actors and the client rows | founder with counsel |
 | H-5 | Lifecycle after OPEN and severity (OD-RISK-007-02); retention period (OD-RISK-007-01) | founder; founder with counsel |
-| H-6 | Migrations `0070` and `0071`: renumber at merge if needed | lead |
-| H-7 | The customer-identity seed counts: 139 to 141 permissions, platform_admin links 83 to 85 | lead (at merge) |
+| H-6 | Migrations renumbered `0070`/`0071` to `0068`/`0069` | lead, done in `f14d8f1a` |
+| H-7 | The customer-identity seed counts: 139 to 141 permissions, platform_admin links 83 to 85 | lead, done in `f14d8f1a` |
 | H-8 | The incident status CHECK is exercised only behind the guards (section 7.1) | a later Trust & Risk test round |
 
 ## 9. Completion record

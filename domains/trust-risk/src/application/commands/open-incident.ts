@@ -7,6 +7,7 @@ import { isRecord } from '@fixora/shared-types';
 import {
   type IncidentAggregate,
   isIncidentReasonCode,
+  isSameIncidentRequest,
   newIncident,
 } from '../../domain/aggregates/incident.js';
 import type { IncidentRepository } from '../../domain/aggregates/incident-repository.js';
@@ -18,7 +19,11 @@ import {
   RISK_INPUT_SOURCE_UNAVAILABLE,
 } from '../../domain/errors/risk-errors.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
-import { createIncidentRepository } from '../../infrastructure/repositories/incident-repository.js';
+import {
+  INCIDENT_OPERATION_ID_CONSTRAINT,
+  createIncidentRepository,
+} from '../../infrastructure/repositories/incident-repository.js';
+import { rejectedWrite } from '../../infrastructure/repositories/sql.js';
 import { policyVersionReadRepository } from '../../infrastructure/repositories/policy-version-read-repository.js';
 import {
   INCIDENT_REASONS_POLICY_NAME,
@@ -115,33 +120,33 @@ const NAME = 'OpenIncident';
 const GLOBAL_SCOPE = Object.freeze({ geography: Object.freeze({}) });
 
 /** The approved list in force: its codes, the version row id and its `v<n>` label. */
-interface ReasonList {
+export interface ReasonList {
   readonly codes: readonly string[];
   readonly policyVersionId: string;
   readonly label: string;
 }
 
+/** The two reads the reason list needs, so the refusing branches can be driven without a database. */
+export interface ReasonListReads {
+  /** The ACTIVE version at the global scope at `at`, or `undefined` (Trust & Risk's policy source). */
+  readonly activeVersion: (at: Date) => Promise<unknown>;
+  /** The id of the stored version row with that `v<n>` label, or `undefined`. */
+  readonly versionIdOf: (label: string) => Promise<string | undefined>;
+}
+
 const notApproved = (): AppError => new AppError(INCIDENT_REASONS_NOT_APPROVED);
 
 /**
- * The approved reason list at `at`, or `INCIDENT_REASONS_NOT_APPROVED` (fail closed); a failed read
- * is `RISK_INPUT_SOURCE_UNAVAILABLE` (`source: reason-list`, retryable). Reads only through Trust &
- * Risk's own policy source and read repository, in `tx`.
+ * The approved reason list at `at`, or `INCIDENT_REASONS_NOT_APPROVED` (fail closed): no ACTIVE
+ * version, an ambiguity of resolution (`POLICY_UNRESOLVED`), a version that is not one of this policy,
+ * a governed placeholder, a value that is not a list of strings, a list the policy logic refuses
+ * (empty, or an entry outside the token grammar), or a version row that cannot be found. Any other
+ * failure of the read is `RISK_INPUT_SOURCE_UNAVAILABLE` (`source: reason-list`, retryable).
  */
-async function readReasonList(
-  runtime: CommandRuntime,
-  deps: OpenIncidentDeps,
-  tx: Transaction,
-  at: Date,
-): Promise<ReasonList> {
-  let version;
+export async function readReasonList(reads: ReasonListReads, at: Date): Promise<ReasonList> {
+  let version: unknown;
   try {
-    version = await createTrustRiskPolicySource({
-      logger: runtime.logger,
-      telemetry: deps.telemetry,
-    })
-      .forTransaction(tx)
-      .activeVersion(INCIDENT_REASONS_POLICY_NAME, GLOBAL_SCOPE, at);
+    version = await reads.activeVersion(at);
   } catch (cause) {
     // an ambiguity of resolution is no approved list; any other failure is a failed read
     if (isAppError(cause) && cause.code === POLICY_UNRESOLVED.code) throw notApproved();
@@ -164,17 +169,30 @@ async function readReasonList(
     { reasonCodes: codes },
   );
   if (verdict.outcome !== 'allow') throw notApproved();
-  const row = await policyVersionReadRepository.findByLabel(
-    tx,
-    INCIDENT_REASONS_POLICY_NAME,
-    reading.version,
-  );
-  if (row === undefined) throw notApproved();
+  const id = await reads.versionIdOf(reading.version);
+  if (id === undefined) throw notApproved();
   return Object.freeze({
     codes: Object.freeze([...codes]),
-    policyVersionId: row.id,
+    policyVersionId: id,
     label: reading.version,
   });
+}
+
+/** The production reads: Trust & Risk's own policy source and read repository, in `tx`. */
+function reasonListReads(
+  runtime: CommandRuntime,
+  deps: OpenIncidentDeps,
+  tx: Transaction,
+): ReasonListReads {
+  const source = createTrustRiskPolicySource({
+    logger: runtime.logger,
+    telemetry: deps.telemetry,
+  }).forTransaction(tx);
+  return {
+    activeVersion: (at) => source.activeVersion(INCIDENT_REASONS_POLICY_NAME, GLOBAL_SCOPE, at),
+    versionIdOf: async (label) =>
+      (await policyVersionReadRepository.findByLabel(tx, INCIDENT_REASONS_POLICY_NAME, label))?.id,
+  };
 }
 
 export function createOpenIncident(
@@ -223,9 +241,24 @@ export function createOpenIncident(
           operationId: fields.operationId,
         };
         // the shape of every field is checked before the list is read (a placeholder uuid stands in)
-        newIncident({ ...draft, reasonPolicyVersionId: fields.operationId });
+        const requested = newIncident({ ...draft, reasonPolicyVersionId: fields.operationId });
+        // review NOTE-1: a retry of an operation already stored is answered from the stored incident
+        // before the list is read, so a replay still succeeds after the list was retired or replaced;
+        // an operation id used for another incident is refused. A replay writes and appends nothing.
+        const stored = await incidents.findByOperation(tx, requested.operationId);
+        if (stored !== undefined) {
+          if (!isSameIncidentRequest(stored, requested)) {
+            throw rejectedWrite(INCIDENT_OPERATION_ID_CONSTRAINT);
+          }
+          context.incident_id = stored.id;
+          context.replayed = true;
+          const version = await policyVersionReadRepository.load(tx, stored.reasonPolicyVersionId);
+          // the foreign key guarantees the row; a missing one is a broken invariant, never a blank label
+          if (version === undefined) throw new Error(`${NAME}: the stored list version is gone`);
+          return Object.freeze({ incident: incidentDto(stored, version.label), replayed: true });
+        }
         // 3. the approved list in force at the command instant
-        const list = await readReasonList(runtime, deps, tx, now);
+        const list = await readReasonList(reasonListReads(runtime, deps, tx), now);
         if (!list.codes.includes(fields.reasonCode)) {
           throw new AppError(INCIDENT_REASON_NOT_LISTED, {
             details: { policy_version: list.label },

@@ -210,21 +210,23 @@ describe('FIX-RISK-007 the incident commands against a real PostgreSQL', () => {
       await expectNothingWritten(input);
     });
 
-    test('a list that names the governed placeholder, an empty list, or a malformed one, is no approved list', async () => {
+    test('a list that names the governed placeholder, an empty list, or a malformed one is ACTIVE and still no approved list', async () => {
+      // review MINOR-2: the lifecycle checks kinds only, so each of these versions really is ACTIVE
+      // (asserted, never swallowed); the refusal is the command's own reading of it
       for (const values of [{ kind: 'unresolved', decision: 'OD-W5-14' }, [], ['lower_case']]) {
-        let handle: { id: string; version: number } | undefined;
-        try {
-          handle = await activateList(values);
-        } catch {
-          // a version the lifecycle refuses to activate cannot be in force either
-          handle = undefined;
-        }
+        const handle = await activateList(values);
+        expect(handle.id, JSON.stringify(values)).toMatch(/^[0-9a-f-]{36}$/);
         const input = request();
         const error = await appRejection(open(input));
         expect(error.code, JSON.stringify(values)).toBe(INCIDENT_REASONS_NOT_APPROVED.code);
         await expectNothingWritten(input);
-        if (handle !== undefined) await retireList(handle);
+        await retireList(handle);
       }
+    });
+
+    test('a value that is not a list never reaches ACTIVE: validation refuses it', async () => {
+      const error = await appRejection(activateList('TEST_REASON_A'));
+      expect(error.code).toBe('POLICY_VERSION_VALUES_INVALID');
     });
   });
 
@@ -440,13 +442,24 @@ describe('FIX-RISK-007 the incident commands against a real PostgreSQL', () => {
       ]);
     });
 
-    test('a list that is retired is no longer in force: every open is refused again', async () => {
+    test('a list that is retired is no longer in force: every open is refused, and a replay still answers (review NOTE-1)', async () => {
       if (list === undefined) throw new Error('no list');
+      const earlier = request();
+      const first = await open(earlier);
       await retireList(list);
       const input = request();
       const error = await appRejection(open(input));
       expect(error.code).toBe(INCIDENT_REASONS_NOT_APPROVED.code);
       await expectNothingWritten(input);
+      // the same operation, retried after the list was retired, is answered from the stored incident
+      const again = await open(earlier);
+      expect(again).toEqual(first);
+      expect(await incidentsOf(earlier.workOrderId)).toBe(1);
+      expect(await auditOf(earlier.actor.id)).toHaveLength(1);
+      expect(await readOutboxEvents(db(), { aggregateId: first.incident_id })).toHaveLength(1);
+      // and an operation id reused for another incident is still refused, before the list is read
+      const reused = await appRejection(open({ ...earlier, reasonCode: 'TEST_REASON_B' }));
+      expect(reused.code).toBe(RISK_WRITE_REJECTED.code);
     });
   });
 });

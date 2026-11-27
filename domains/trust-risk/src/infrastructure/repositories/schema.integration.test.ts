@@ -418,7 +418,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
-    // and the four of incidents (0070, FIX-RISK-007: insert guard, no update, no delete, no truncate)
+    // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
     expect(triggers.length).toBe(35);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });

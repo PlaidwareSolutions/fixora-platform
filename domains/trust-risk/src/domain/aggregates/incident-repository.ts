@@ -20,6 +20,8 @@ export interface IncidentRepository {
    * an operation id already used for a different incident is `RISK_WRITE_REJECTED`.
    */
   open(tx: Transaction, input: NewIncident): Promise<OpenedIncident>;
+  /** The incident an operation id stored, or `undefined` (the command's replay check, FIX-RISK-007 review NOTE-1). */
+  findByOperation(tx: Transaction, operationId: string): Promise<IncidentAggregate | undefined>;
   load(tx: Transaction, id: string): Promise<IncidentAggregate | undefined>;
   /** The incidents of one work order, newest first, at most `limit`. */
   listByWorkOrder(

@@ -5,6 +5,7 @@ import {
   type IncidentAggregate,
   type NewIncident,
   isIncidentStatus,
+  isSameIncidentRequest,
   newIncident,
 } from '../../domain/aggregates/incident.js';
 import type {
@@ -66,21 +67,6 @@ function toIncident(row: IncidentRow): IncidentAggregate {
   });
 }
 
-/**
- * True when the stored incident is what `input` asks to open (an identical retry). The reason list
- * version is not compared: it is derived by the command, not requested, and a retry after a new list
- * came into force returns the incident as first stored.
- */
-function sameIncident(stored: IncidentAggregate, input: NewIncident): boolean {
-  return (
-    stored.workOrderId === input.workOrderId &&
-    stored.serviceRequestId === input.serviceRequestId &&
-    stored.reasonCode === input.reasonCode &&
-    stored.occurredAt.getTime() === input.occurredAt.getTime() &&
-    stored.openedBy.id === input.openedBy.id
-  );
-}
-
 export function createIncidentRepository(): IncidentRepository {
   return Object.freeze({
     async open(tx: Transaction, input: NewIncident): Promise<OpenedIncident> {
@@ -110,8 +96,23 @@ export function createIncidentRepository(): IncidentRepository {
         throw new Error(`${operation}: the incident conflicted with a key that no read finds`);
       }
       const incident = toIncident(stored);
-      if (!sameIncident(incident, checked)) throw rejectedWrite(INCIDENT_OPERATION_ID_CONSTRAINT);
+      if (!isSameIncidentRequest(incident, checked))
+        throw rejectedWrite(INCIDENT_OPERATION_ID_CONSTRAINT);
       return Object.freeze({ incident, replayed: true });
+    },
+
+    async findByOperation(
+      tx: Transaction,
+      operationId: string,
+    ): Promise<IncidentAggregate | undefined> {
+      const operation = 'findByOperation';
+      assertTransaction(tx, operation);
+      const row = (
+        await tx.query<IncidentRow>(SELECT_INCIDENT_BY_OPERATION_SQL, [
+          assertUuid(operationId, operation, 'operationId'),
+        ])
+      ).rows[0];
+      return row === undefined ? undefined : toIncident(row);
     },
 
     async load(tx: Transaction, id: string): Promise<IncidentAggregate | undefined> {

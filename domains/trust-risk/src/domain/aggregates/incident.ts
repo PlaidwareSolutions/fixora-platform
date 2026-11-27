@@ -94,3 +94,21 @@ export function newIncident(input: unknown): NewIncident {
     operationId: uuid(input.operationId, 'newIncident: operationId'),
   });
 }
+
+/**
+ * True when the stored incident is what `input` asks to open (an identical retry). The reason list
+ * version is not compared: it is derived by the command, not requested, and a retry after another
+ * list came into force (or after the list was retired) returns the incident as first stored.
+ */
+export function isSameIncidentRequest(
+  stored: IncidentAggregate,
+  input: Omit<NewIncident, 'reasonPolicyVersionId'>,
+): boolean {
+  return (
+    stored.workOrderId === input.workOrderId &&
+    stored.serviceRequestId === input.serviceRequestId &&
+    stored.reasonCode === input.reasonCode &&
+    stored.occurredAt.getTime() === input.occurredAt.getTime() &&
+    stored.openedBy.id === input.openedBy.id
+  );
+}
