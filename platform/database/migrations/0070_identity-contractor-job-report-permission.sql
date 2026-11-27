@@ -1,4 +1,4 @@
--- 0068_identity-contractor-job-report-permission.sql (FIX-CON-009)
+-- 0070_identity-contractor-job-report-permission.sql (FIX-CON-009)
 -- owner: customer-identity
 --
 -- The permission Marketplace Supply declares for the contractor company's own job report (FIX-CON-009

@@ -33,8 +33,11 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  createServiceExecutionFacade,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
-import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -93,6 +96,7 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -895,6 +899,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             overrideScope,
+            // FIX-RISK-007 D-7: as the bootstrap, Service Execution's facade on the decision pool
+            incidentWorkOrder: createIncidentWorkOrderReader(
+              createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
           },

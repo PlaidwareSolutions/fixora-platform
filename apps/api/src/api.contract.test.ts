@@ -189,14 +189,16 @@ describe('the API and its OpenAPI contract', () => {
     // createMessageTemplateVersion, createSuppression, getNotificationDeliveryStatus)
     // FIX-TECH-011: +1 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: +1 (listUnconfirmedRejectionPaths)
+    // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-CON-009: +1 (getContractorJobReport)
-    expect(published).toBe(221);
+    expect(published).toBe(224);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
     const contract = loadApiContract({ repositoryRoot, baseline: false });
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
-    expect(risk).toHaveLength(13);
+    // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
+    expect(risk).toHaveLength(16);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

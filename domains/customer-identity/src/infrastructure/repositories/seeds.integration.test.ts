@@ -97,7 +97,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(140); // 129 plus the five of FIX-SUP-006 (0058), the five of FIX-ENG-002 and FIX-CON-009's contractor.job-report.read (contractor_admin only)
+    expect(keys).toHaveLength(142); // 129 plus the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only) and FIX-CON-009's contractor.job-report.read (contractor_admin only)
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
@@ -105,7 +105,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 19 },
       { role: 'homeowner', links: 20 },
-      { role: 'platform_admin', links: 83 },
+      { role: 'platform_admin', links: 85 },
       { role: 'technician', links: 19 },
     ]);
   });

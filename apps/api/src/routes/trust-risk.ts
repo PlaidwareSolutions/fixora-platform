@@ -2,6 +2,13 @@ import {
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  INCIDENT_NOT_FOUND,
+  INCIDENT_OCCURRED_AT_INVALID,
+  INCIDENT_OPEN,
+  INCIDENT_READ,
+  INCIDENT_REASONS_NOT_APPROVED,
+  INCIDENT_REASON_NOT_LISTED,
+  INCIDENT_WORK_ORDER_UNKNOWN,
   MANUAL_OVERRIDE_CREATE,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,
@@ -50,6 +57,7 @@ import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-err
 import { NOOP_TELEMETRY, type Telemetry, defineCounter } from '@fixora/platform-observability';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
+import type { IncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import type { OverrideScopeReader } from '../composition/override-scope.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import {
@@ -123,6 +131,12 @@ export interface TrustRiskRoutesOptions {
    * `null` for anything it cannot show, which the command refuses.
    */
   readonly overrideScope: OverrideScopeReader;
+  /**
+   * Built by the bootstrap over Service Execution's facade on the decision pool (FIX-RISK-007 D-7):
+   * the work order and service request ids an incident names, or `undefined` for an unknown work
+   * order; a rejection is a failed read and the route fails closed.
+   */
+  readonly incidentWorkOrder: IncidentWorkOrderReader;
   /** The deployment environment from configuration (`APP_ENV`). */
   readonly environment: AppEnvironment;
   /** The refusal counter's telemetry; no-op when absent. */
@@ -138,7 +152,7 @@ const VERSION_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   RISK_WRITE_REJECTED,
 ]);
 
-function unavailable(source: 'geography' | 'sole-holder', cause: unknown): AppError {
+function unavailable(source: 'geography' | 'sole-holder' | 'work-order', cause: unknown): AppError {
   return new AppError(RISK_INPUT_SOURCE_UNAVAILABLE, {
     details: { source },
     ...(cause === undefined ? {} : { cause }),
@@ -239,8 +253,14 @@ function ok(data: unknown, status: 200 | 201 = 200): ApiResponse {
 
 export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinition[] {
   if (!isRecord(options)) throw new TypeError('trustRiskRoutes: options must be an object');
-  const { application, geography, isSoleActivePlatformHolder, overrideScope, environment } =
-    options;
+  const {
+    application,
+    geography,
+    isSoleActivePlatformHolder,
+    overrideScope,
+    incidentWorkOrder,
+    environment,
+  } = options;
   if (typeof geography !== 'function') {
     throw new TypeError('trustRiskRoutes: geography must be a function');
   }
@@ -249,6 +269,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
   }
   if (typeof overrideScope !== 'function') {
     throw new TypeError('trustRiskRoutes: overrideScope must be a function');
+  }
+  if (typeof incidentWorkOrder !== 'function') {
+    throw new TypeError('trustRiskRoutes: incidentWorkOrder must be a function');
   }
   const { commands, queries, requests, observations } = application;
   const refused = (options.telemetry ?? NOOP_TELEMETRY).counter(TRUST_RISK_ROUTE_REFUSED);
@@ -660,6 +683,81 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       errors: [],
       // FIX-RISK-006 D-10: the findings waiting for a person; the read is audited, with a count
       handle: async (request) => ok(await queries.listRiskQueue({ actor: actingUser(request) })),
+    }),
+    route({
+      method: 'POST',
+      path: '/incidents',
+      operationId: 'openIncident',
+      // FIX-RISK-007 D-8 (OD-W5-14): staff only; not on the OD-HO-001-04 item 6 power-action list
+      permission: INCIDENT_OPEN,
+      errors: [
+        RISK_REQUEST_INVALID,
+        INCIDENT_WORK_ORDER_UNKNOWN,
+        INCIDENT_REASONS_NOT_APPROVED,
+        INCIDENT_REASON_NOT_LISTED,
+        INCIDENT_OCCURRED_AT_INVALID,
+        RISK_INPUT_SOURCE_UNAVAILABLE,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = requests.openIncident(request.body);
+        // D-7 (ADR-0011 S4, S6, P1): the work order is read from Service Execution's facade on the
+        // decision pool; unknown is refused, a failed read fails closed, nothing is written
+        let facts: Awaited<ReturnType<IncidentWorkOrderReader>>;
+        try {
+          facts = await incidentWorkOrder(body.workOrderId);
+        } catch (error) {
+          throw unavailable('work-order', error);
+        }
+        if (facts === undefined) throw new AppError(INCIDENT_WORK_ORDER_UNKNOWN);
+        if (!isRecord(facts) || facts.workOrderId !== body.workOrderId) {
+          throw unavailable('work-order', new Error('the work order answer is malformed'));
+        }
+        return ok(
+          await commands.openIncident(transactionOf(request), {
+            workOrderId: facts.workOrderId,
+            serviceRequestId: facts.serviceRequestId,
+            reasonCode: body.reasonCode,
+            occurredAt: body.occurredAt,
+            // each handler run is one operation; a replay of the request is the idempotency
+            // record's (FIX-API-003), never a second handler run
+            operationId: crypto.randomUUID(),
+            actor: actingUser(request),
+          }),
+          201,
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/incidents/:incidentId',
+      operationId: 'getIncident',
+      permission: INCIDENT_READ,
+      errors: [RISK_REQUEST_INVALID, INCIDENT_NOT_FOUND],
+      // D-9: the read is audited in its own transaction
+      handle: async (request) =>
+        ok(
+          await queries.getIncident({
+            incidentId: requests.id(request.params.incidentId, 'incident_id'),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/incidents',
+      operationId: 'listIncidents',
+      permission: INCIDENT_READ,
+      errors: [RISK_REQUEST_INVALID],
+      // D-9: the incidents of one work order; the read is audited with a count
+      handle: async (request) =>
+        ok(
+          await queries.listIncidents({
+            workOrderId: requests.incidentQuery(request.query),
+            actor: actingUser(request),
+          }),
+        ),
     }),
   ];
 }

@@ -170,6 +170,24 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** A, with B designed once counsel names the categories. No list, severity or time target is proposed.
 - **Placeholder until decided (fails closed).** `OpenIncident` accepts only a staff actor; nothing opens one automatically; no consequence, eligibility effect or notification follows.
 
+### OD-RISK-007-01 How long an incident record is kept, and what account erasure does to it (founder with counsel; raised by the FIX-RISK-007 plan, D-12)
+
+- **Question.** `risk.incidents` keeps references to a work order and its service request, the approved reason code and its list version, the time it occurred and the staff member who opened it. How long is an incident kept, does an incident's existence extend the retention of the work order it names, and may a staff description of what happened (free text about people) ever be stored on it?
+- **Why.** Trust & Risk invariant 5 preserves risk evidence "according to retention/legal policy"; no period exists for incidents, and FD-14 follow-up F-4 and OD-W6-14 cover other records.
+- **Blocks.** Nothing to build or run: incidents are refused until a reason list is approved (OD-W5-14), and once one is, the placeholder keeps every row.
+- **Options.** (A) Keep incidents as long as the work order they name (OD-W5-11 period, when set). (B) A founder and counsel-named period of their own. (C) Keep until a claim on the same work order is closed (FIX-RISK-009), then a named period.
+- **Recommendation.** None on the period. No description field until counsel answers.
+- **Placeholder until decided (fails closed).** The retention class `risk-incident` is deferred: every incident is kept, nothing is purged and the schema refuses DELETE; no free text is stored. Account erasure removes nothing from an incident, because it holds no personal content beyond the opener's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3).
+
+### OD-RISK-007-02 What follows an open incident: severity, closing and the link to a claim (founder; raised by the FIX-RISK-007 plan, D-4)
+
+- **Question.** OD-W5-14 decided who opens an incident and from what, not what happens next. Is there a severity scale; who closes or resolves an incident and with which closed reasons; and does a claim (FIX-RISK-009, OD-W6-16) reference the incident it arose from?
+- **Why.** The specification defines no incident state machine; every transition needs an explicit command (section 5).
+- **Blocks.** Any incident transition, an incident queue or workbench (Wave 8), and the incident reference on a claim (FIX-RISK-009 may add it as an optional link without this answer).
+- **Options.** (A) Incidents stay OPEN records with no lifecycle; claims and complaints carry the follow-up. (B) A short founder-approved lifecycle (for example OPEN, REVIEWED, CLOSED) with closed reasons, staff only. (C) Defer to Wave 8 with the workbench.
+- **Recommendation.** A for the alpha, revisited with the workbench. No severity, state or reason list is proposed.
+- **Placeholder until decided (fails closed).** The only status is `OPEN`; no command changes an incident and the table refuses every update; no severity is stored.
+
 ### OD-W5-15 Contractor job and performance report (founder (product mechanic; privacy))
 
 **Decided 2026-11-16 (founder, round 17): option A. The contractor sees counts and statuses of its own organization's assignments and completed work only: no rates, scores, rankings, comparisons or amounts, and never another organization's data.**

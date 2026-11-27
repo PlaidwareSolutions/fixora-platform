@@ -45,7 +45,10 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
-import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionFacade,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
@@ -88,6 +91,7 @@ import {
   createServiceAreaAdapter,
   createStepGateAdapter,
 } from './composition/supply.js';
+import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -510,6 +514,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             overrideScope,
+            // FIX-RISK-007 D-7 (ADR-0011 S2, S4, P1): the work order an incident names, read from
+            // Service Execution's facade on the decision pool before the command runs
+            incidentWorkOrder: createIncidentWorkOrderReader(
+              createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
             environment: config.runtime.APP_ENV,
             telemetry,
           },

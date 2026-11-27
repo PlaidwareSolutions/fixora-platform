@@ -233,6 +233,20 @@
         "offeredWeekdays": "string-list"
       },
       "reasons": ["BLOCKS_MATCH", "WINDOW_NOT_OFFERED", "NO_WINDOWS", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/trust-risk/src/policies/incident-reasons.ts",
+          "sha256": "7b3eb32dd04b508a60518749e0bf56801aaa306c0b6b7a607123fddd898391d1"
+        }
+      ],
+      "name": "trust-risk.incident-reasons",
+      "owner": "trust-risk",
+      "parameters": {
+        "reasonCodes": "string-list"
+      },
+      "reasons": ["REASON_LIST_PUBLISHED", "REASON_LIST_EMPTY", "REASON_LIST_INVALID"]
     }
   ]
 }

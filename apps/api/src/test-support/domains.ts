@@ -191,6 +191,8 @@ export function stubApiDomains(): ApiDomains {
       geography: () => Promise.reject(new Error('the route-table stub reads no geography')),
       isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
       overrideScope: REFUSING_OVERRIDE_SCOPE,
+      incidentWorkOrder: () =>
+        Promise.reject(new Error('the route-table stub reads no work order')),
       environment: 'development' as const,
     }),
     diagnosis: Object.freeze({
