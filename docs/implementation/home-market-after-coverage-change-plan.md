@@ -100,3 +100,29 @@ Commits on `fix/home-market-after-coverage-change`: the plan `a9c19f2d`; the imp
 | `pnpm test:integration --concurrency=1` | exit 0, 56 of 56 tasks, 3,348 tests passed (`api` 749, `domain-home-intelligence` 222, `domain-marketplace-fulfillment` 414, others unchanged) |
 
 Not run: `pnpm test:integration:recovery`, the PostgreSQL 18 run and the E2E suites (no restore path, migration or client changed); CI on the pushed head is the full gate.
+
+### 6.1 Review fix round (2026-11-26)
+
+Independent review verdict: approve with minor fixes. Lead rulings: no event (M3) and archived homes left out (M1) stand.
+
+| # | Finding | Fix | Proof | Commits |
+| --- | --- | --- | --- | --- |
+| 1 | Candidates were locked by id while `listProperties` locks `created_at, id` (`FOR SHARE`): a 40P01 between a list read and a coverage change | `LOCK_UNRESOLVED_COVERED_SQL` locks `ORDER BY p.created_at, p.id`; it and `SELECT_PROPERTIES_SQL` are the only multi-row lockers of `home.properties`. M2 (b) corrected | `geography.integration.test.ts` "review finding 1": a third session holds the earlier-created home (larger id) so both lockers queue in a known order (waits observed in `pg_stat_activity`); with the id order restored by hand it fails with the retryable deadlock error, with the fix it passes | `1e79aba3`, `9a2e6118` |
+| 2 | Write skew: a home created or moved into a ZIP while the coverage change is uncommitted stays without a market | Per-ZIP transaction advisory locks (M2 (c), (d)): exclusive on the added ZIPs in `replaceCoverage`, shared on the address ZIP in `CreateProperty`, `UpdatePropertyAddress` (before the property is loaded) and `recordPropertyMarket` | `coverage-race.integration.test.ts`, four tests with two real transactions: coverage first, creation first, an address move, and a moving home that is itself a candidate (no deadlock). With the locks removed by hand the first three fail; with the address command's early lock removed the fourth fails (deadlock, then time-out) | `95ae1f64`, `6570164c`, `7b1ea986` |
+| 3 | Changing the region filter to always-true survived | A second region of the same `ACTIVE` market covering another ZIP: its home is untouched by the first region's run and recorded by its own | The amendment test in `geography.integration.test.ts`; with `c.service_region_id = $1` replaced by an always-true condition it fails (three homes recorded instead of two) | `1e79aba3` |
+| 4 | The README's audit inventory (18 actions) was stale; HMC-F4 | `home-audit.integration.test.ts`: a home created before its ZIP is covered, a second coverage change that records it, the action in the inventory (19), the per-request row check filtered by action, the forbidden-content scan over all 22 Home rows with the late ZIP added. Domain and API READMEs updated; HMC-F4 removed | `home-audit.integration.test.ts` 7 passed | `d405b885` |
+| 5 | Known limits and homes with no household | M9 and M10 | Documentation | `a8b216ec` |
+
+**Checks at `7b1ea986`** (same database `fixora_test_homemkt` and Redis database 11):
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | exit 0, 90 of 90 tasks |
+| `pnpm lint` | exit 0, 92 of 92 tasks |
+| `pnpm format:check` | exit 0 |
+| `pnpm test:architecture` | 33 passed |
+| `pnpm test` | exit 0; `workspace:test` 1,449 of 1,449; Home Intelligence unit suite 343 passed; 81 of 81 tasks |
+| `pnpm contracts:validate` | OK, 223 operations, artefacts current, baseline compared |
+| `pnpm db:validate` | OK, 67 migrations |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK, 162 files |
+| `pnpm test:integration --concurrency=1` | exit 0, 56 of 56 tasks, 3,353 tests passed (`api` 749, `domain-home-intelligence` 227) |
