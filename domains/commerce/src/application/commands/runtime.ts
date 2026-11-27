@@ -84,6 +84,11 @@ export interface FollowUp {
   readonly operationId: string;
   /** `ReconcilePayment` `READ`: an open call may be settled from a bound read (plan D-6). */
   readonly read: boolean;
+  /**
+   * `AuthorizePayment` only: the provider's method reference the call sends, carried in memory to
+   * the call and never stored (no payment method is kept, FIX-COM-001 D-15; OD-W6-18 option A).
+   */
+  readonly paymentMethodReference?: string;
 }
 
 export interface CommandResult<D> {

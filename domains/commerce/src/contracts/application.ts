@@ -248,6 +248,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       advance: (followUp: FollowUp, options: { readonly resolverUserId?: string } = {}) =>
         advancePaymentIntent(runtime, followUp.operationId, {
           read: followUp.read,
+          ...(followUp.paymentMethodReference === undefined
+            ? {}
+            : { paymentMethodReference: followUp.paymentMethodReference }),
           ...(options.resolverUserId === undefined
             ? {}
             : { resolverUserId: options.resolverUserId }),

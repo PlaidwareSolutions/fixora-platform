@@ -14,7 +14,6 @@ import {
   isDate,
   isPolicyName,
   isPositiveAmount,
-  isProviderReference,
   isRate,
   isRecord,
   isUuid,
@@ -42,7 +41,7 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
 
 const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
-  payment_method_reference, split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
+  split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
   asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 
 interface IntentRow extends QueryRow {
@@ -55,7 +54,6 @@ interface IntentRow extends QueryRow {
   readonly scope_version_id: string | null;
   readonly payment_authorization_id: string | null;
   readonly refund_id: string | null;
-  readonly payment_method_reference: string | null;
   readonly split_policy_name: string | null;
   readonly split_policy_version: number | null;
   readonly split_rate_bps: number | null;
@@ -78,7 +76,6 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     scopeVersionId: row.scope_version_id,
     paymentAuthorizationId: row.payment_authorization_id,
     refundId: row.refund_id,
-    paymentMethodReference: row.payment_method_reference,
     feePolicy:
       row.split_policy_name === null ||
       row.split_policy_version === null ||
@@ -99,7 +96,6 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
   });
 
 const isOptionalUuid = optional(isUuid);
-const isOptionalReference = optional(isProviderReference);
 const SELECT_SQL = `SELECT ${COLUMNS} FROM commerce.provider_call_intents WHERE operation_id = $1`;
 
 function assertNewIntent(input: NewProviderCallIntent, operation: string): void {
@@ -121,12 +117,6 @@ function assertNewIntent(input: NewProviderCallIntent, operation: string): void 
     'a uuid',
   );
   assertThat(isOptionalUuid(input.refundId), operation, 'refundId', 'a uuid');
-  assertThat(
-    isOptionalReference(input.paymentMethodReference),
-    operation,
-    'paymentMethodReference',
-    'an opaque provider reference',
-  );
   const fee = input.feePolicy;
   if (fee !== undefined && fee !== null) {
     assertThat(isPolicyName(fee.policyName), operation, 'feePolicy.policyName', 'a policy name');
@@ -164,9 +154,9 @@ export function createIntentRepository(): IntentRepository {
         operation,
         `INSERT INTO commerce.provider_call_intents
            (operation_id, payment_id, currency, command, provider_operation, amount_minor,
-            scope_version_id, payment_authorization_id, refund_id, payment_method_reference,
+            scope_version_id, payment_authorization_id, refund_id,
             split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING ${COLUMNS}`,
         [
           input.operationId,
@@ -178,7 +168,6 @@ export function createIntentRepository(): IntentRepository {
           input.scopeVersionId ?? null,
           input.paymentAuthorizationId ?? null,
           input.refundId ?? null,
-          input.paymentMethodReference ?? null,
           fee?.policyName ?? null,
           fee?.policyVersion ?? null,
           fee === null ? null : Number(fee.rate.bps),

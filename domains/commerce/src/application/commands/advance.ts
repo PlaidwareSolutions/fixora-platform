@@ -9,6 +9,7 @@ import {
   type PaymentCallResult,
   type PaymentProviderFact,
   callPaymentProvider,
+  readPaymentCall,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -50,6 +51,8 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'PROVIDER_DECLINED',
   'CONFIRMATION_REQUIRED',
   'APPLY_CONFLICT',
+  // G-COM-002-2: an authorization whose call was never recorded cannot be sent again (no method kept)
+  'PROVIDER_CALL_NOT_SENT',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -73,17 +76,21 @@ async function requestOf(
   tx: Transaction,
   intent: ProviderCallIntent,
   payment: Payment,
-): Promise<PaymentCallRequest> {
+  paymentMethodReference: string | undefined,
+): Promise<PaymentCallRequest | undefined> {
   const operationId = intent.operationId;
   const amount = intent.amount;
   switch (intent.providerOperation) {
     case 'authorize': {
+      // no payment method is kept (FIX-COM-001 D-15): without the reference the command passed in
+      // memory, the request cannot be rebuilt, and only the call record can be read
+      if (paymentMethodReference === undefined) return undefined;
       const profile = await runtime.profiles.loadProfileReference(
         tx,
         payment.payerUserId,
         payment.provider,
       );
-      if (profile === undefined || intent.paymentMethodReference === null) {
+      if (profile === undefined) {
         throw new Error(
           'advance: an authorization intent without its customer or method reference',
         );
@@ -93,7 +100,7 @@ async function requestOf(
         input: {
           operationId,
           customerReference: profile.providerCustomerReference,
-          paymentMethodReference: intent.paymentMethodReference,
+          paymentMethodReference,
           amount,
         },
       };
@@ -342,6 +349,7 @@ async function applyOutcome(
   operationId: string,
   outcome: CallOutcome,
   resolverUserId: string | undefined,
+  canResend: boolean,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
@@ -363,7 +371,7 @@ async function applyOutcome(
     // ADR-0019 PC-9 fallback: the answer disagrees with a settlement the record received meanwhile
     return openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { resolve: true });
   }
-  return applyResult(runtime, tx, intent, outcome.result, undefined, resolverUserId);
+  return applyResult(runtime, tx, intent, outcome.result, undefined, resolverUserId, canResend);
 }
 
 function unknownFact(result: PaymentCallResult): PaymentProviderFact | null {
@@ -382,6 +390,7 @@ export async function applyResult(
   result: PaymentCallResult,
   how: Application | undefined,
   resolverUserId?: string,
+  canResend = false,
 ): Promise<AdvanceOutcome> {
   switch (result.status) {
     case 'PENDING':
@@ -390,7 +399,7 @@ export async function applyResult(
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
-        resolve: !result.retryable,
+        resolve: !(result.retryable && canResend),
       });
     case 'UNKNOWN':
       return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
@@ -458,20 +467,34 @@ async function prepare(
   runtime: CommerceRuntime,
   tx: Transaction,
   operationId: string,
+  paymentMethodReference: string | undefined,
 ): Promise<
   | { readonly kind: 'RESOLVED'; readonly resolution: 'APPLIED' | 'RECONCILIATION' }
   | { readonly kind: 'CALL'; readonly request: PaymentCallRequest; readonly provider: string }
+  | { readonly kind: 'RECORD'; readonly provider: string }
 > {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent === undefined) throw new TypeError('advancePaymentIntent: no intent under this id');
   if (intent.resolution !== null) return { kind: 'RESOLVED', resolution: intent.resolution };
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advancePaymentIntent: the intent names no payment');
-  return {
-    kind: 'CALL',
-    request: await requestOf(runtime, tx, intent, payment),
-    provider: payment.provider,
-  };
+  const request = await requestOf(runtime, tx, intent, payment, paymentMethodReference);
+  return request === undefined
+    ? { kind: 'RECORD', provider: payment.provider }
+    : { kind: 'CALL', request, provider: payment.provider };
+}
+
+/** What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt. */
+async function recordedOutcome(
+  runtime: CommerceRuntime,
+  operationId: string,
+): Promise<CallOutcome | undefined> {
+  const result = await requireDatabase(runtime).transaction((tx) =>
+    readPaymentCall(tx, operationId),
+  );
+  if (result === undefined) return undefined;
+  if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
+  return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
 }
 
 /**
@@ -485,11 +508,15 @@ export async function advancePaymentIntent(
     readonly read?: boolean;
     /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
     readonly resolverUserId?: string;
+    /** `AuthorizePayment`'s method reference, in memory only (never stored, FIX-COM-001 D-15). */
+    readonly paymentMethodReference?: string;
   } = {},
 ): Promise<AdvanceOutcome> {
   const database = requireDatabase(runtime);
   const providers = requireProviders(runtime);
-  const prepared = await database.transaction((tx) => prepare(runtime, tx, operationId));
+  const prepared = await database.transaction((tx) =>
+    prepare(runtime, tx, operationId, options.paymentMethodReference),
+  );
   if (prepared.kind === 'RESOLVED') return Object.freeze(prepared);
   if (prepared.provider !== providers.provider) {
     throw new TypeError('advancePaymentIntent: the composed provider is not the payment provider');
@@ -498,7 +525,27 @@ export async function advancePaymentIntent(
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  let outcome = await callPaymentProvider(database, providers, prepared.request, context);
+  const canResend = prepared.kind === 'CALL';
+  let outcome: CallOutcome;
+  if (prepared.kind === 'CALL') {
+    outcome = await callPaymentProvider(database, providers, prepared.request, context);
+  } else {
+    const recorded = await recordedOutcome(runtime, operationId);
+    if (recorded === undefined) {
+      // never claimed, so never sent (PC-3); without the method reference it cannot be sent now
+      return database.transaction(async (tx) => {
+        const intent = await runtime.intents.loadIntent(tx, operationId);
+        if (intent === undefined) throw new Error('advance: the intent vanished');
+        if (intent.resolution !== null) {
+          return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
+          resolve: true,
+        });
+      });
+    }
+    outcome = recorded;
+  }
   if (outcome.kind === 'RECONCILE' && options.read === true) {
     const resolved = await resolvePaymentCall(database, providers, operationId, context);
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
@@ -513,7 +560,7 @@ export async function advancePaymentIntent(
   const settled = outcome;
   try {
     return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId),
+      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId, canResend),
     );
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
@@ -521,7 +568,7 @@ export async function advancePaymentIntent(
   // the FIX-COM-003 hand-off: re-read and re-run the rule once, then hand the fact to a person
   try {
     return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId),
+      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId, canResend),
     );
   } catch (error) {
     if (!isWriteConflict(error)) throw error;

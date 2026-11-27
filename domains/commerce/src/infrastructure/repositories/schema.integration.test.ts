@@ -53,6 +53,8 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'processing_fees.amount_minor': 'non-negative',
   'payout_adjustments.amount_minor': 'signed',
   'reconciliation_items.difference_minor': 'signed',
+  // FIX-COM-002 (migration 0068): the amount a command asked the provider for
+  'provider_call_intents.amount_minor': 'positive',
 };
 
 describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
@@ -87,7 +89,10 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'commerce'`,
       )
     ).map((r) => r.table_name);
-    expect(tables.sort()).toEqual([...Object.values(ENTITY_TABLES), 'aggregate_operations'].sort());
+    // FIX-COM-002 adds the provider-call intents (migration 0068), a record of what was asked
+    expect(tables.sort()).toEqual(
+      [...Object.values(ENTITY_TABLES), 'aggregate_operations', 'provider_call_intents'].sort(),
+    );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
   });
 
@@ -139,6 +144,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payouts.version',
         'platform_fees.policy_version',
         'platform_fees.rate_bps',
+        // FIX-COM-002: the fee policy version and rate a capture took (migration 0068)
+        'provider_call_intents.split_policy_version',
+        'provider_call_intents.split_rate_bps',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -321,7 +329,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(14);
+    expect(comments).toHaveLength(15);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ? /^INTERNAL:/ : /^CONFIDENTIAL:/,
@@ -352,6 +360,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_items.resolved_by_user_id',
         'customer_payment_profile_references.payer_user_id',
         'customer_payment_profile_references.provider_customer_reference',
+        'provider_call_intents.asked_by_user_id',
       ].sort(),
     );
     for (const row of columnComments) {
@@ -530,6 +539,28 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'operation_id',
         'command',
         'recorded_at',
+      ],
+      // FIX-COM-002 (migration 0068): no payment method is kept (D-15)
+      provider_call_intents: [
+        'operation_id',
+        'payment_id',
+        'currency',
+        'command',
+        'provider_operation',
+        'amount_minor',
+        'scope_version_id',
+        'payment_authorization_id',
+        'refund_id',
+        'split_policy_name',
+        'split_policy_version',
+        'split_rate_bps',
+        'asked_by_user_id',
+        'asked_at',
+        'resolution',
+        'resolved_at',
+        'reconciliation_item_id',
+        'created_at',
+        'updated_at',
       ],
     };
     const byTable = new Map<string, string[]>();

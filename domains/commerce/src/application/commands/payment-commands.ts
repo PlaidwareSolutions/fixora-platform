@@ -75,6 +75,7 @@ async function respond(
   paymentId: string,
   intent?: ProviderCallIntent,
   extra: Readonly<Record<string, unknown>> = {},
+  paymentMethodReference?: string,
 ): Promise<CommandResult<PaymentCommandData>> {
   const facts = await readPaymentFacts(runtime, tx, paymentId);
   return Object.freeze({
@@ -94,7 +95,13 @@ async function respond(
     }),
     ...(intent === undefined
       ? {}
-      : { followUp: Object.freeze({ operationId: intent.operationId, read: false }) }),
+      : {
+          followUp: Object.freeze({
+            operationId: intent.operationId,
+            read: false,
+            ...(paymentMethodReference === undefined ? {} : { paymentMethodReference }),
+          }),
+        }),
   });
 }
 
@@ -235,7 +242,6 @@ export async function authorizePaymentCommand(
       command: name,
       amount: asked.hold.amount,
       scopeVersionId: asked.hold.scopeVersionId,
-      paymentMethodReference: input.paymentMethodReference,
       askedByUserId: actor.userId,
     });
     await handOver(runtime, tx, name, asked.transitions);
@@ -246,7 +252,7 @@ export async function authorizePaymentCommand(
       after: saved,
       extra: { operation_id: intent.operationId, scope_version_id: asked.hold.scopeVersionId },
     });
-    return respond(runtime, tx, 'changed', paymentId, intent);
+    return respond(runtime, tx, 'changed', paymentId, intent, {}, input.paymentMethodReference);
   });
 }
 

@@ -568,7 +568,6 @@ export interface ProviderCallIntent {
   readonly scopeVersionId: string | null;
   readonly paymentAuthorizationId: string | null;
   readonly refundId: string | null;
-  readonly paymentMethodReference: string | null;
   readonly feePolicy: IntentFeePolicy | null;
   readonly askedByUserId: string;
   readonly askedAt: Date;
@@ -587,7 +586,6 @@ export interface NewProviderCallIntent {
   readonly scopeVersionId?: string | null;
   readonly paymentAuthorizationId?: string | null;
   readonly refundId?: string | null;
-  readonly paymentMethodReference?: string | null;
   readonly feePolicy?: IntentFeePolicy | null;
   readonly askedByUserId: string;
   readonly askedAt: Date;

@@ -210,7 +210,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect((await staffView(paymentId)).state).toBe('AUTHORIZATION_PENDING');
   });
 
-  test('a call the provider did not take (PROVIDER_UNAVAILABLE) is sent again only when a person asks, as the next attempt', async () => {
+  test('an authorization the provider did not take (PROVIDER_UNAVAILABLE) is never sent again from the record, which keeps no payment method (G-COM-002-2)', async () => {
     const job = seedJob(world);
     await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
     const createdPayment = await inTx((tx) =>
@@ -230,32 +230,55 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       }),
     );
     const operationId = followUpOf(asked).operationId;
+    // the command's own follow-up holds the method reference in memory: it may be sent again
     expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({
       kind: 'RECONCILIATION',
       reconciliationKind: 'PROVIDER_NOT_APPLIED',
       resolved: false,
     });
-    expect(fake.scripts.authorize.callCount).toBe(1);
-    fake.scripts.authorize.script(
-      succeed({
-        status: 'SUCCEEDED',
-        providerReference: 'pi_1',
-        amount: usd(12_550n),
-        occurredAt: PROVIDER_TIME,
-      }),
-    );
+    // a person's READ has only the record: nothing is sent, and the call is handed to a person
     const again = await read(payment.id, operationId);
+    expect(followUpOf(again).paymentMethodReference).toBeUndefined();
     expect(
       await app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF }),
     ).toMatchObject({
-      kind: 'APPLIED',
+      kind: 'RECONCILIATION',
+      reconciliationKind: 'PROVIDER_NOT_APPLIED',
+      resolved: true,
     });
-    expect(fake.sentOperationIds('authorize')).toEqual([operationId, operationId]);
+    expect(fake.sentOperationIds('authorize')).toEqual([operationId]);
     const now = await staffView(payment.id);
-    expect(now.state).toBe('AUTHORIZED');
-    expect(now.reconciliation_items).toEqual([
-      expect.objectContaining({ status: 'RESOLVED', resolved_by_user_id: STAFF }),
-    ]);
+    expect(now.state).toBe('AUTHORIZATION_PENDING');
+    expect(now.intents).toEqual([expect.objectContaining({ resolution: 'RECONCILIATION' })]);
+    expect(JSON.stringify(now)).not.toContain('pm_test_1');
+  });
+
+  test('an authorization whose call was never recorded (the after-commit step was lost) is never sent from the record', async () => {
+    const job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    const createdPayment = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const payment = createdPayment.data.payment;
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    const operationId = followUpOf(asked).operationId;
+    const again = await read(payment.id, operationId);
+    expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
+      kind: 'RECONCILIATION',
+      reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      resolved: true,
+    });
+    expect(fake.scripts.authorize.callCount).toBe(0);
   });
 
   test('an unknown operation id, or one of another payment, is not found', async () => {

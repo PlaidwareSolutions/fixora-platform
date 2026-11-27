@@ -10,9 +10,11 @@
 --    under the operation id the provider receives (PC-1). It holds what the call needs to be made
 --    again with the identical request (the call record's fingerprint, PC-3), and what the fact is
 --    applied against: the asked amount (ADR-0018 M-4, M-5), the scope version and the hold it names,
---    the refund it names, the payment-method reference an authorization uses (an opaque provider
---    reference, never card data), and the fee policy version and rate a capture took (Commerce
---    section 14: the fee is computed from one policy version, stored with it). The resolution is
+--    the refund it names, and the fee policy version and rate a capture took (Commerce
+--    section 14: the fee is computed from one policy version, stored with it). No payment method is
+--    kept (FIX-COM-001 D-15, OD-W6-18 option A): the method reference an authorization sends travels
+--    in memory from the command to its call and is never stored, so an authorization whose call was
+--    never sent cannot be sent again from this record (FIX-COM-002 G-COM-002-2). The resolution is
 --    written once: APPLIED (the provider's fact was applied, or was already applied) or
 --    RECONCILIATION (a person resolves it through the named reconciliation item, OD-W6-25 option A).
 --    An unresolved intent is the call FIX-COM-004's ReconcilePayments sweep looks for. Not the
@@ -44,8 +46,6 @@ CREATE TABLE commerce.provider_call_intents (
   payment_authorization_id uuid,
   -- the refund a refund call is for
   refund_id uuid,
-  payment_method_reference text CONSTRAINT provider_call_intents_payment_method_reference_check
-    CHECK (payment_method_reference ~ '^[\x21-\x7e]{1,255}$'),
   -- the fee policy version a capture took (Commerce section 14; OD-W6-05: no rate exists in code)
   split_policy_name text CONSTRAINT provider_call_intents_split_policy_name_check
     CHECK (length(split_policy_name) <= 128 AND split_policy_name ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$'),
@@ -69,18 +69,18 @@ CREATE TABLE commerce.provider_call_intents (
   -- what each command names, and nothing else
   CONSTRAINT provider_call_intents_shape_check CHECK (
     (command = 'AuthorizePayment' AND provider_operation = 'authorize'
-      AND scope_version_id IS NOT NULL AND payment_method_reference IS NOT NULL
+      AND scope_version_id IS NOT NULL
       AND payment_authorization_id IS NULL AND refund_id IS NULL AND split_policy_name IS NULL)
     OR (command = 'AdjustAuthorization' AND provider_operation = 'adjustAuthorization'
       AND scope_version_id IS NOT NULL AND payment_authorization_id IS NOT NULL
-      AND payment_method_reference IS NULL AND refund_id IS NULL AND split_policy_name IS NULL)
+      AND refund_id IS NULL AND split_policy_name IS NULL)
     OR (command = 'CapturePayment' AND provider_operation = 'capture'
       AND payment_authorization_id IS NOT NULL AND split_policy_name IS NOT NULL
-      AND scope_version_id IS NULL AND payment_method_reference IS NULL AND refund_id IS NULL)
+      AND scope_version_id IS NULL AND refund_id IS NULL)
     OR (command = 'RefundPayment' AND provider_operation = 'refund'
       AND refund_id IS NOT NULL
       AND scope_version_id IS NULL AND payment_authorization_id IS NULL
-      AND payment_method_reference IS NULL AND split_policy_name IS NULL)
+      AND split_policy_name IS NULL)
   ),
   CONSTRAINT provider_call_intents_split_check CHECK (
     (split_policy_name IS NULL) = (split_policy_version IS NULL)
@@ -112,7 +112,6 @@ BEGIN
     OR NEW.scope_version_id IS DISTINCT FROM OLD.scope_version_id
     OR NEW.payment_authorization_id IS DISTINCT FROM OLD.payment_authorization_id
     OR NEW.refund_id IS DISTINCT FROM OLD.refund_id
-    OR NEW.payment_method_reference IS DISTINCT FROM OLD.payment_method_reference
     OR NEW.split_policy_name IS DISTINCT FROM OLD.split_policy_name
     OR NEW.split_policy_version IS DISTINCT FROM OLD.split_policy_version
     OR NEW.split_rate_bps IS DISTINCT FROM OLD.split_rate_bps
@@ -148,7 +147,6 @@ CREATE TRIGGER provider_call_intents_no_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_delete();
 
 COMMENT ON TABLE commerce.provider_call_intents IS 'CONFIDENTIAL: what a Commerce command asked the payment provider for, recorded before the call under the operation id the provider receives (ADR-0019 PC-4), and how it was resolved.';
-COMMENT ON COLUMN commerce.provider_call_intents.payment_method_reference IS 'CONFIDENTIAL: the provider''s opaque payment-method reference (never card data); never logged.';
 COMMENT ON COLUMN commerce.provider_call_intents.asked_by_user_id IS 'CONFIDENTIAL: the person whose command asked; never logged.';
 
 -- At most one live payment per work order (FIX-COM-003 D-2, D-13): AUTH_FAILED ends a payment.
