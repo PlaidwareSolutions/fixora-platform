@@ -130,6 +130,30 @@ The preference screen (Part 2); email, SMS and push (FIX-ENG-006; OD-W7-03); con
 | B7 | an Open resolution accepts an answer about another record | unit `load.test.ts` "an answer about another record, or with no readable request, goes nowhere" |
 | B8 | the badge imports the inbox page read | source scan "the badge reads only the server count, never the length of a loaded page" |
 
+### 8.4 Review fix round (2026-11-27; independent STANDARD review of draft pull request #458: approve with minor fixes)
+
+| Finding | What was done |
+| --- | --- |
+| m1 focus | After a recorded read, focus moves to that notice's heading; after "Check for new notifications", to the page heading (both `tabIndex={-1}`; `lib/notifications/focus.ts`, applied after the render that shows the result). The app has no DOM library (FIX-HO-001 D15) and none can be added offline, so `focus.test.ts` asserts `activeElement` on a minimal document whose `focus()` sets it, and the browser specs assert real focus (`toBeFocused`: the live mark-read journey and the mocked check-new case) |
+| m2 stale badge | `lib/notifications/actions.ts` `markReadOnce` tells the badge after a read, a conflict or an unreadable answer BEFORE the shown check, so leaving the inbox mid-send never leaves the badge stale; `actions.test.ts` proves it for each of the three with the screen gone, and the order while shown |
+| m3 register, n5 | G-HO-017-1 option A lead-adopted 2026-11-27, built by Part 2 in this lane at review tier HIGH; plan header, section 4, H-1 and the requirement note reworded; the header names draft pull request #458 |
+| n1 Open guard | `openOnce` over its own in-flight guard; the appointment and work-order Open button is disabled while its record is read |
+| n2 renewal | The older-page read and Open's record read run through `session.withRenewal`, as page one does, and are aborted when the screen is left; mocked "review n2: a refused record read for Open is renewed once ..." |
+| n3 guard test | The double-submit guard lives in `markReadOnce` (one guard per screen, `useRef(createInFlight())`); `actions.test.ts` "a second tap in the same tick, and a tap while the send is in flight, send nothing" and a source scan that the screen sends only through `markReadOnce` and `openOnce` over its one kept guard each |
+| n4 | D-10: the badge has no live region on purpose; the count is in the link's accessible name |
+
+**Break-by-hand of the round** (committed before each break; restored with `git checkout`):
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | the mark-read guard removed in `markReadOnce` | `actions.test.ts` "a second tap in the same tick, and a tap while the send is in flight, send nothing" |
+| R2 | the badge told after the shown check | `actions.test.ts` read, conflict and unreadable "the badge asks again even when the inbox was left mid-send", and "while shown: begin, send, badge, then the result" |
+| R3 | the screen passes a new guard per tap | source scan "review n3: the screen marks read and opens only through the guarded actions ..." |
+| R4 | focus always to the page heading | `focus.test.ts` "after a recorded read, focus moves to that notice's heading", "no target, or a target not on the page, moves nothing ..." |
+| R5 | the Open guard removed | `actions.test.ts` "a double tap on Open reads the record once ..." |
+| R6 | the Open button never disabled | component "review n1: the Open button of a notice whose record is being read is disabled ..." |
+| R7 | the screen's focus step never applies a target (homeowner app rebuilt) | **unmocked** "Primary Flow 1 and 2, D-6 ..." (`h2` not focused); mocked "D-8: ... check-new re-reads page one" (`h1` not focused) |
+
 ### 8.3 Not run
 
 The `pwa` and `technician` browser projects (no worker, manifest or technician change; the page classification is held by the unit test); anything deployed; no push, no pull request.
