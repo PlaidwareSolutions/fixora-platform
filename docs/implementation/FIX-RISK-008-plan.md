@@ -71,11 +71,48 @@ Changed (additive): `contracts/events/registry.json`, `contracts/events/README.m
 
 ## 6. Break-by-hand table
 
-Filled after the build.
+Each key rule was broken once in the source, the named suite run (unit suites directly; integration suites against PostgreSQL 16, database `fixora_test_risk008`, under the integration lock, with the migrations renamed to the contiguous numbers for the run only), and the change reverted with `git checkout`; every row failed as it must (twenty of twenty). Commits were made before the breaks; `git status` was clean after.
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| BH-1 | Only a person opens a complaint | the `user` check removed from `OpenComplaint` | `open-complaint.test.ts`: a system actor is RISK_ACTOR_NOT_PERMITTED before any read or write |
+| BH-2 | No ACTIVE list refuses every open | no version answered a fixed list | `open-complaint.test.ts`: no ACTIVE version is COMPLAINT_CATEGORIES_NOT_APPROVED; no approved list refuses the open after the replay lookup |
+| BH-3 | An empty or malformed list is no list | the policy verdict ignored | `open-complaint.test.ts`: an empty list, a malformed entry |
+| BH-4 | A code outside the list is refused | the membership check replaced | `open-complaint.test.ts`: a code outside the list is COMPLAINT_CATEGORY_NOT_LISTED |
+| BH-5 | A replay is looked up before the list | the operation-id lookup removed | `open-complaint.test.ts`: an operation id stored for another complaint is RISK_WRITE_REJECTED before the list is read (and two more) |
+| BH-6 | Only a person moves a complaint | the `user` check removed from the steps | `open-complaint.test.ts`: each of the five steps refuses a system actor before any read or write |
+| BH-7 | COMPLAINT_OPENED is CONFIDENTIAL | the registry class set to INTERNAL | `complaint-events.contract.test.ts`: is registered at version 1 as CONFIDENTIAL |
+| BH-8 | No consequence can follow | `advance-complaint.ts` imports `create-eligibility-block.js` | `complaint-consequence.architecture.test.ts`: advance-complaint.ts imports no other command, consumer, job or domain |
+| BH-9 | The policy refuses an empty list | the empty-list deny disabled | `complaint-categories.test.ts`: an empty list is denied |
+| BH-10 | An unknown work order is refused | the route used the body id when the reader answered unknown | `apps/api/src/routes/trust-risk.test.ts`: an unknown work order is refused and the command is never called |
+| BH-11 | An answer for another work order is refused | the id-match check removed | `apps/api/src/routes/trust-risk.test.ts`: an answer for another work order is refused |
+| BH-12 | No skip in the state machine | `isComplaintStep` accepted any target from a source | `complaint-state-machine.test.ts`: no skip and no way back is a step |
+| BH-13 | A step only from its own source | the state rule disabled | `complaint-commands.integration.test.ts`: every step out of order is COMPLAINT_TRANSITION_INVALID |
+| BH-14 | A stale version is refused | the version check disabled | `complaint-commands.integration.test.ts`: a stale expected version is VERSION_CONFLICT |
+| BH-15 | COMPLAINT_RESOLVED with the resolution only | appended on close instead | `complaint-commands.integration.test.ts`: COMPLAINT_RESOLVED is appended with the resolution only |
+| BH-16 | A step replay writes nothing | the step operation-id lookup removed | `complaint-commands.integration.test.ts`: a step replayed by operation id answers the complaint and writes nothing |
+| BH-17 | Each step is audited | the step audit write removed | `complaint-commands.integration.test.ts`: every transition has its command, one step row and one audit row each |
+| BH-18 | The open is audited | the open audit write removed | `complaint-commands.integration.test.ts`: a staff member opens a complaint: one row, one audit row, one COMPLAINT_OPENED |
+| BH-19 | The database moves the version by one | the `complaints_version_step` check weakened in `0073` | `complaint-repository.integration.test.ts`: the update guard refuses a skip, a step back, a terminal change, a content change and a version jump |
+| BH-20 | The database refuses a skip | `('OPEN', 'INVESTIGATING')` added to the guard's steps in `0073` | the same test |
 
 ## 7. As built
 
-Filled after the build.
+### 7.1 Deltas from the plan
+
+- **The step body.** The pipeline reads the expected version from the JSON body (`expected_version`, FIX-API-004), not from a header, so a step's body is `{ expected_version }` and any other key is `RISK_REQUEST_INVALID` (`readComplaintStep`); OpenAPI `ComplaintStepRequest`.
+- **The amendment bullets.** The workspace check reads one added name from the first code span of each "Section 7" or "Section 8" bullet of a dated amendment, so the four added commands have one bullet each and the restated `GetComplaint` bullet carries no code span.
+- **A test seam for the list read.** `OpenComplaint` takes an optional `categoryReads` (test only), so its refusing branches are driven over stubs without a database (`open-complaint.test.ts`), beside the exported `readCategoryList`.
+- **The step instant.** A step writes the command clock's instant as both the step row's `created_at` and the complaint's `updated_at` (`ComplaintAdvance.at`), so the event's `occurred_at` and the read's `updated_at` agree.
+- **Insert guard before CHECK.** As FIX-RISK-007 7.1: a raw insert with a status outside the set reports `complaints_born_open`; `complaints_status_check` is reachable only behind the update guard (residual, H-6).
+- **Seed counts.** `seeds.integration.test.ts` counts 144 permissions and 88 platform_admin links on this branch; whichever lane merges later adjusts (H-2).
+
+### 7.2 Validation (PostgreSQL 16 on localhost, database `fixora_test_risk008`, Redis database 9)
+
+`pnpm build` (55 tasks), `pnpm typecheck` (90 of 90), `pnpm lint` (92 of 92; one homeowner-web warning already on `main`), `pnpm format:check` (clean), `pnpm test:architecture` (36 of 36), `pnpm events:validate` (182 catalogued, 114 registered), `node scripts/engineering-control/check-planning-docs.mjs` (166 files), `node --test scripts/validate-workspace.domains.test.mjs` (28 of 28). `pnpm test`: root node tests 1449 pass; `turbo run test --continue` with the migrations renamed for the run 80 of 81 (trust-risk 58 files, 939 tests; api 53 files, 1088 tests), the one failure below. `pnpm test:contract --continue` 47 of 48 (trust-risk 104 tests), the same failure. `pnpm test:integration --concurrency=1 --continue` (renamed migrations, under the lock): 55 of 56 packages (trust-risk 36 files, 648 tests; customer-identity 311; worker 75; api 76 of 81 files, 715 tests, no assertion failed); the five api files whose `beforeAll` timed out at 10 s under machine load (`home-commands`, `home-geography`, `home-matrix`, `supply-reference-availability`, `supply-routes`) were re-run under the lock and pass (5 files, 69 tests).
+
+- **Baseline drift, not this change.** `contracts:validate` and the `platform/api-contract` contract test compare with `origin/main`, which moved to `d3b5f84a` (FIX-TECH-012 added three fields to the technician evidence read this branch does not have), so they report six OAS_BREAKING findings there. Against this branch's base, `node dist/cli.js validate --baseline bd597d20` is OK (234 operations, artefacts current).
+- **Migration numbers.** Built as the reserved `0073` and `0074`; `pnpm db:validate` on the branch reports `MIGRATION_VERSION_GAP` (0070 to 0072 belong to lanes about to merge). With the two files renamed to `0070` and `0071` for the run only (never committed) it is OK (71 migrations).
 
 ## 8. Hand-offs
 
@@ -86,7 +123,15 @@ Filled after the build.
 | H-3 | Homeowner or technician complaints (OD-W6-15 option B) through a client row; the workbench FIX-OPSW-009 (Wave 8) calls these commands | founder with counsel; Wave 8 |
 | H-4 | Party ids and complaints without a work order (G-RISK-008-1); severity, triage and resolution content, other arrows (OD-RISK-008-02); free text (OD-RISK-008-01); the retention period (OD-W6-14) | lead; founder with counsel |
 | H-5 | Any effect of a complaint on quality standing, eligibility or payout is FD-09 and OD-W6-15; nothing here acts on one | founder |
+| H-6 | The complaint status CHECK is exercised only behind the guards (section 7.1) | a later Trust & Risk test round |
+| H-7 | FIX-RISK-009 (claims) builds its own entity and list; the complaint modules share nothing with it but the route file, the error and permission lists and the manifest, all edited additively | lead at merge |
 
 ## 9. Completion record
 
-Filled after the build.
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **Every transition has a command and a test: met.** Six commands for the six states of section 5 (`OpenComplaint` and five steps); each step tested forward, out of order, stale, unknown, replayed and by a system actor (BH-6, BH-12 to BH-17, BH-19, BH-20).
+- **`OpenComplaint` is idempotent, audited and refused for any actor the placeholder does not allow: met.** Staff only by permission (platform_admin) and by the command (no system actor); every open refused until an approved list is in force (BH-1 to BH-5, BH-18).
+- **Both events are written in the transaction of their state change: met.** A failing audit, a failing append and a failure after the command leave nothing, on the open and on the resolution (BH-15).
+- **No consequence is applied to a technician, contractor or payout: met.** No other table or event changes from OPEN to CLOSED; the complaint modules import no other command or domain (BH-8).
+- **Placeholders in force:** the category list (OD-W6-15, no version exists); step content and other arrows (OD-RISK-008-02); free text (OD-RISK-008-01); party ids (G-RISK-008-1); retention (OD-W6-14, two deferred classes).
