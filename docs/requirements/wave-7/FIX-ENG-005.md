@@ -1,6 +1,6 @@
 # FIX-ENG-005 - Engagement: authorization, policy, audit and failure tests
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 05 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Runs on FIX-ENG-004 Part A; Part B's consumers join its duplicate-delivery battery as they land.
 **Priority:** P0
