@@ -366,6 +366,15 @@ export interface CustomerApprovalStatusDto {
     readonly status: ScopeChangeStatus;
     readonly decided_at: string;
   } | null;
+  /**
+   * FIX-HO-012 D-2: true only for a household viewer while `ApproveScopeChange` would accept the
+   * pending change at its own version and proposal now, by the command's own steps (the pure rule,
+   * then the request's creator, independence and a live assignment); the recent sign-in is the
+   * route's and is not stated. The command's answer stays final.
+   */
+  readonly can_approve_scope_change: boolean;
+  /** FIX-HO-012 D-2: the same for `RejectScopeChange`. */
+  readonly can_reject_scope_change: boolean;
 }
 
 /** The A-3 list queries: summaries, newest first (technician) or oldest first (request). */

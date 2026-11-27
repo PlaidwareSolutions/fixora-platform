@@ -712,6 +712,25 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(pending.base_price).toEqual(FIRST_PRICE);
     expect(pending.proposed_price).toEqual(CHANGED_PRICE);
     expect(pending.price_change).toEqual(usd(2000));
+    // FIX-HO-012 D-2: the read states who may decide now, by the commands' own steps: the creator
+    // yes; a co-owner who did not make the request and a member read the change but may not
+    const rights = async (who: Principal) => {
+      const read = await call('getCustomerApprovalStatus', 'GET', `${path}/approval-status`, who);
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      const data = (
+        read.body as {
+          data: {
+            pending: unknown;
+            can_approve_scope_change: boolean;
+            can_reject_scope_change: boolean;
+          };
+        }
+      ).data;
+      return [data.pending !== null, data.can_approve_scope_change, data.can_reject_scope_change];
+    };
+    expect(await rights(owner.principal)).toEqual([true, true, true]);
+    expect(await rights(coOwner.principal)).toEqual([true, false, false]);
+    expect(await rights(member.principal)).toEqual([true, false, false]);
     const decision = {
       expected_version: pending.version,
       proposed_scope_version_id: pending.proposed_scope_version_id,
@@ -747,6 +766,10 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(workOrder(approved).state).toBe('IN_PROGRESS');
     version = workOrder(approved).version;
     expect((await approve(owner.principal)).status).toBe(409);
+    // FIX-HO-012 D-2: once decided, nothing is offered to anyone
+    for (const who of [owner.principal, coOwner.principal, member.principal]) {
+      expect(await rights(who)).toEqual([false, false, false]);
+    }
   });
 
   test('evidence through the storage contract; a foreign evidence id answers like an unknown one; completion refuses with no policy composed', async () => {

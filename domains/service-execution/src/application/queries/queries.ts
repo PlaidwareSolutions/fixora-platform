@@ -1,6 +1,6 @@
 import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
   type CompletionEvidenceListDto,
@@ -34,7 +34,9 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
+import { SERVICE_ACTOR_NOT_PERMITTED } from '../../domain/errors/service-rule-errors.js';
 import {
+  type ScopeDecisionOptions,
   evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
@@ -42,6 +44,7 @@ import {
   rejectionPathAwaitingConfirmation,
   scopeChangeOptions,
   scopeCommandOptions,
+  scopeDecisionOptions,
 } from '../../domain/state-machines/child-writes.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
@@ -55,7 +58,9 @@ import {
   notParticipant,
   portUnavailable,
   requestInvalid,
+  requireIndependentOf,
   requireLiveAssignment,
+  requireRequestCreator,
   technicianActorFor,
 } from '../commands/runtime.js';
 
@@ -308,16 +313,29 @@ function approvalPrices(base: ScopeVersion, proposed: ScopeVersion) {
   };
 }
 
+/** The approval status as read inside the transaction, before the actor steps (FIX-HO-012 D-2). */
+export interface CustomerApprovalStatusRead {
+  readonly status: Omit<
+    CustomerApprovalStatusDto,
+    'can_approve_scope_change' | 'can_reject_scope_change'
+  >;
+  readonly viewer: WorkOrderViewer;
+  readonly workOrder: WorkOrder;
+  /** What the commands' pure steps accept now; the actor steps are asked after the transaction. */
+  readonly options: ScopeDecisionOptions;
+}
+
 /**
  * `GetCustomerApprovalStatus`: what the homeowner is asked to decide, with the version to send back
- * (invariant 4), or the latest decision, with the technician-confirmed prices (FIX-SVC-006).
+ * (invariant 4), or the latest decision, with the technician-confirmed prices (FIX-SVC-006). This
+ * is the part inside the read's transaction; `withDecisionRights` completes it after it closed.
  */
 export async function getCustomerApprovalStatus(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<CustomerApprovalStatusDto> {
+): Promise<CustomerApprovalStatusRead> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const pending = pendingScopeChange(scope);
@@ -341,7 +359,7 @@ export async function getCustomerApprovalStatus(
     });
   };
   const decided = scope.changes.filter((c) => c.decidedAt !== null).at(-1);
-  return Object.freeze({
+  const status = Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
     pending: pending === undefined ? null : pendingView(pending),
@@ -353,6 +371,48 @@ export async function getCustomerApprovalStatus(
             status: decided.status,
             decided_at: decided.decidedAt.toISOString(),
           }),
+  });
+  // FIX-HO-012 D-2: the commands' pure steps, for a household viewer only, in this transaction
+  const options =
+    viewer.kind === 'HOMEOWNER'
+      ? scopeDecisionOptions(workOrder, scope, runtime.clock())
+      : NO_DECISION;
+  return Object.freeze({ status, viewer, workOrder, options });
+}
+
+const NO_DECISION: ScopeDecisionOptions = Object.freeze({ canApprove: false, canReject: false });
+
+/**
+ * FIX-HO-012 D-2: completes `GetCustomerApprovalStatus` AFTER its transaction closed (lesson 8: no
+ * read transaction is held across another domain's call; the `withLiveness` pattern). Only when the
+ * pure steps accept a decision, the command's own actor steps are asked through the ports, in the
+ * command's order: the request's creator (OD-W5-05), independent of the work order's technician
+ * (OD-SVC-005-01, fail closed), a live assignment (review M1). A non-participant answer is false; a
+ * failed port read propagates as the retryable port error, never a pass and never a false refusal
+ * (S6). The recent sign-in is the route's check and is not stated here.
+ */
+export async function withDecisionRights(
+  runtime: ServiceRuntime,
+  read: CustomerApprovalStatusRead,
+): Promise<CustomerApprovalStatusDto> {
+  const { viewer, workOrder, options } = read;
+  let allowed = false;
+  if (viewer.kind === 'HOMEOWNER' && (options.canApprove || options.canReject)) {
+    try {
+      await requireRequestCreator(runtime, viewer.userId, workOrder);
+      await requireIndependentOf(runtime, viewer.userId, workOrder);
+      await requireLiveAssignment(runtime, workOrder);
+      allowed = true;
+    } catch (failure) {
+      if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
+        throw failure;
+      }
+    }
+  }
+  return Object.freeze({
+    ...read.status,
+    can_approve_scope_change: allowed && options.canApprove,
+    can_reject_scope_change: allowed && options.canReject,
   });
 }
 
