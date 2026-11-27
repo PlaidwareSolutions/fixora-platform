@@ -171,7 +171,11 @@ describe('FIX-RISK-007 the incident table and repository against a real PostgreS
       ],
       ['a lower-case reason code', { reason_code: 'water_damage' }, 'incidents_reason_code_check'],
       ['an over-long reason code', { reason_code: 'A'.repeat(65) }, 'incidents_reason_code_check'],
-      ['a status outside the set', { status: 'CLOSED' }, 'incidents_status_check'],
+      [
+        'a status outside the set (the insert guard fires first)',
+        { status: 'CLOSED' },
+        'incidents_born_open',
+      ],
       ['an incident born at version 2', { version: 2 }, 'incidents_born_open'],
       [
         'a system opener (nothing opens an incident by itself)',
