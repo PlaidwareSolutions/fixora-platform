@@ -6,6 +6,7 @@ const APPLICATION = 'FIX-RISK-002';
 const AUTHORING = 'FIX-RISK-005';
 const ELIGIBILITY = 'FIX-RISK-010';
 const OVERRIDE = 'FIX-RISK-012';
+const INCIDENT = 'FIX-RISK-007';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -279,7 +280,7 @@ export const RISK_INPUT_SOURCE_UNAVAILABLE = defineError({
   retryable: true,
   message: 'A fact the change depends on could not be read; try again later.',
   owner: AUTHORING,
-  description: 'details.source is geography or sole-holder.',
+  description: 'details.source is geography, sole-holder or work-order.',
 });
 
 /** No eligibility block has the given id (FIX-RISK-010 decision D-3). */
@@ -388,6 +389,64 @@ export const OVERRIDE_ELIGIBILITY_CHECK_FAILED = defineError({
   owner: OVERRIDE,
 });
 
+/**
+ * No approved incident reason list is in force (FIX-RISK-007 decision D-3; OD-W5-14: "a closed reason
+ * list the founder and counsel approve before use"): no ACTIVE version of
+ * `trust-risk.incident-reasons`, a version that still names a governed placeholder, an ambiguous
+ * resolution, or a list the policy refuses (empty, or an entry outside the token grammar). Nothing
+ * was written. Until the list is approved every request is refused.
+ */
+export const INCIDENT_REASONS_NOT_APPROVED = defineError({
+  code: 'INCIDENT_REASONS_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'No approved incident reason list is in force, so no incident can be opened yet.',
+  owner: INCIDENT,
+});
+
+/** The reason code is not on the approved list in force (FIX-RISK-007 decision D-3). */
+export const INCIDENT_REASON_NOT_LISTED = defineError({
+  code: 'INCIDENT_REASON_NOT_LISTED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The reason is not on the approved incident reason list.',
+  owner: INCIDENT,
+  description:
+    'details.policy_version is the v<n> label of the list in force; nothing was written.',
+});
+
+/** The incident is stated to have occurred after the moment it is opened (FIX-RISK-007 D-5). */
+export const INCIDENT_OCCURRED_AT_INVALID = defineError({
+  code: 'INCIDENT_OCCURRED_AT_INVALID',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'An incident cannot be recorded as occurring in the future.',
+  owner: INCIDENT,
+});
+
+/** The work order the incident names does not exist in Service Execution (FIX-RISK-007 D-7). */
+export const INCIDENT_WORK_ORDER_UNKNOWN = defineError({
+  code: 'INCIDENT_WORK_ORDER_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The work order was not found.',
+  owner: INCIDENT,
+});
+
+/** No incident has the given id (FIX-RISK-007 decision D-9). */
+export const INCIDENT_NOT_FOUND = defineError({
+  code: 'INCIDENT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The incident was not found.',
+  owner: INCIDENT,
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -418,4 +477,9 @@ export const RISK_ERRORS = Object.freeze([
   OVERRIDE_REINSTATEMENT_STATE_INVALID,
   OVERRIDE_NEW_ONBOARDING_REQUIRED,
   OVERRIDE_ELIGIBILITY_CHECK_FAILED,
+  INCIDENT_REASONS_NOT_APPROVED,
+  INCIDENT_REASON_NOT_LISTED,
+  INCIDENT_OCCURRED_AT_INVALID,
+  INCIDENT_WORK_ORDER_UNKNOWN,
+  INCIDENT_NOT_FOUND,
 ] as const);

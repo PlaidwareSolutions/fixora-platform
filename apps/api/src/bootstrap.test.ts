@@ -195,6 +195,8 @@ describe('startApi', () => {
       // FIX-DIAG-008: the veto window of the deletion protocol (structure only; no version)
       'trust-risk.deletion-veto-window',
       'trust-risk.technician-compliance',
+      // FIX-RISK-007 D-2: the incident reason list (structure only; no version)
+      'trust-risk.incident-reasons',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const fake = refusingDatabase();
