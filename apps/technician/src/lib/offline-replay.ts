@@ -1,0 +1,211 @@
+import { type ApiClient, type RunCommandOptions, createCorrelation } from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
+
+import type { FindingIntent } from './finding-intents';
+import { type FindingSettled, sendFinding, settleFinding } from './findings';
+import type { OfflineOperation, OfflineQueue } from './offline-queue';
+import type { ClientReporter } from './reporting';
+import { isExpiredAnswer } from './use-load';
+
+/**
+ * The replay of the offline queue (FIX-TECH-016 plan D-7; API and Contract Specification section 15,
+ * option A: the normal route with the operation id as the idempotency key). The replayer sends each
+ * of the signed-in person's QUEUED operations, oldest first and one at a time, with its stored key,
+ * correlation id and body, unchanged: never a new key, never a new version. The server
+ * authenticates, re-authorizes, re-evaluates its rules, checks the version, enforces idempotency and
+ * audits (plan F2); its answer is the only outcome. A conflict or a refusal is kept for the person
+ * and never sent again; a send with no definite answer stays queued and goes again, with the SAME
+ * key, at the next trigger (no timer: there is no endless retry loop).
+ */
+
+/** The four per-operation answers of API section 15. */
+export type ReplayClass = 'COMMITTED' | 'CONFLICT' | 'REJECTED' | 'RETRYABLE_FAILURE';
+
+/** The plan's section 3 table: a settled finding answer as a replay class. */
+export function classifyReplay(settled: FindingSettled): ReplayClass {
+  switch (settled.kind) {
+    case 'saved':
+      return 'COMMITTED';
+    case 'changed':
+    case 'correction_stale':
+    case 'not_now':
+      return 'CONFLICT';
+    case 'unconfirmed':
+    case 'not_delivered':
+      return 'RETRYABLE_FAILURE';
+    case 'forbidden':
+    case 'invalid':
+    case 'key_reused':
+    case 'failed':
+      return 'REJECTED';
+  }
+}
+
+/**
+ * The answer an entry kept as CONFLICT or REJECTED stands for, from its stored reason (a closed word
+ * of `settleFinding`); the fields of a 400 and the support reference are not kept, so a stored
+ * `invalid` names no field and a stored `failed` gives the operation's own correlation id.
+ */
+export function settledOf(operation: OfflineOperation): FindingSettled | undefined {
+  switch (operation.reason) {
+    case 'changed':
+    case 'correction_stale':
+    case 'not_now':
+    case 'forbidden':
+    case 'key_reused':
+      return { kind: operation.reason };
+    case 'invalid':
+      return { kind: 'invalid', fields: [] };
+    case 'failed':
+      return { kind: 'failed', state: 'unexpected', reference: operation.correlation_id };
+    default:
+      return undefined;
+  }
+}
+
+export interface ReplayResult {
+  readonly operationId: string;
+  readonly subjectId: string;
+  /** The envelope as it was sent (its text, for the screen to keep). */
+  readonly operation: OfflineOperation;
+  readonly replay: ReplayClass;
+  readonly settled: FindingSettled;
+}
+
+export interface Replayer {
+  /** Sends the owner's queued operations now (single flight: a second call joins the running one). */
+  replay(): Promise<readonly ReplayResult[]>;
+  /** Called with each answered operation. */
+  onResult(listener: (result: ReplayResult) => void): () => void;
+}
+
+type Caller = Pick<ApiClient, 'call'>;
+type Session = Pick<SessionController, 'withRenewal' | 'getState'>;
+
+/** A queued envelope as the finding sender's stored intent (the same key, correlation id and body). */
+function findingIntentOf(operation: OfflineOperation): FindingIntent {
+  return Object.freeze({
+    subjectId: operation.subject_id,
+    ownerId: operation.owner_id,
+    workOrderId: operation.entity_id,
+    action: 'record',
+    idempotencyKey: operation.operation_id,
+    correlationId: operation.correlation_id,
+    body: operation.payload,
+    createdAt: Date.parse(operation.created_at),
+  });
+}
+
+export interface ReplayerOptions {
+  readonly api: Caller;
+  readonly session: Session;
+  readonly queue: OfflineQueue;
+  readonly reporter?: Pick<ClientReporter, 'report'>;
+  /** Passed to the command runner (tests shorten its waits). */
+  readonly command?: RunCommandOptions;
+}
+
+export function createReplayer(options: ReplayerOptions): Replayer {
+  const { api, session, queue, reporter } = options;
+  const listeners = new Set<(result: ReplayResult) => void>();
+  let running: Promise<readonly ReplayResult[]> | undefined;
+
+  /** The signed-in person as the server names them, or undefined (nothing is sent then). */
+  async function owner(): Promise<string | undefined> {
+    const { correlationId } = createCorrelation();
+    const answer = await session.withRenewal(
+      () => api.call('getOrganizationMemberships', { correlationId }),
+      isExpiredAnswer,
+    );
+    if (!answer.ok) return undefined;
+    const id = answer.data.user_id;
+    return typeof id === 'string' && id !== '' ? id : undefined;
+  }
+
+  async function run(): Promise<readonly ReplayResult[]> {
+    if (session.getState().status !== 'signed_in' || !queue.hasAny()) return [];
+    const ownerId = await owner();
+    if (ownerId === undefined) return [];
+    const results: ReplayResult[] = [];
+    for (const listed of queue.list(ownerId)) {
+      // read again: another tab may have sent, settled or forgotten it meanwhile
+      const operation = queue.get(listed.subject_id, ownerId);
+      if (operation?.operation_id !== listed.operation_id || operation.status !== 'QUEUED') {
+        continue;
+      }
+      // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
+      // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
+      if (session.getState().status !== 'signed_in') break;
+      const settled = settleFinding(
+        await sendFinding(api, session, findingIntentOf(operation), options.command),
+      );
+      const replay = classifyReplay(settled);
+      const route = '/jobs/[requestId]/findings';
+      if (replay === 'COMMITTED') {
+        queue.remove(operation.operation_id);
+        reporter?.report({ kind: 'funnel', name: 'offline_operation_committed', route });
+      } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
+        queue.settle(operation.operation_id, replay, settled.kind);
+        reporter?.report({
+          kind: 'funnel',
+          name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',
+          route,
+        });
+      }
+      const result: ReplayResult = Object.freeze({
+        operationId: operation.operation_id,
+        subjectId: operation.subject_id,
+        operation,
+        replay,
+        settled,
+      });
+      results.push(result);
+      for (const listener of [...listeners]) listener(result);
+      // no definite answer: the connection is not usable yet; the rest wait for the next trigger, in order
+      if (replay === 'RETRYABLE_FAILURE') break;
+    }
+    return results;
+  }
+
+  return Object.freeze({
+    replay() {
+      if (running !== undefined) return running;
+      const current = run().finally(() => {
+        running = undefined;
+      });
+      running = current;
+      return current;
+    },
+    onResult(listener: (result: ReplayResult) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  });
+}
+
+/**
+ * The triggers (plan D-7): the browser's `online` event and the session becoming signed in. The
+ * screens add their own (opening the findings screen, "Send now"). Returns the stop function.
+ */
+export function startReplayTriggers(
+  replayer: Replayer,
+  session: Pick<SessionController, 'subscribe' | 'getState'>,
+  target: Pick<Window, 'addEventListener' | 'removeEventListener'> | undefined,
+): () => void {
+  const fire = (): void => {
+    void replayer.replay();
+  };
+  let last = session.getState().status;
+  const stopSession = session.subscribe((state) => {
+    if (state.status === 'signed_in' && last !== 'signed_in') fire();
+    last = state.status;
+  });
+  target?.addEventListener('online', fire);
+  if (last === 'signed_in') fire();
+  return () => {
+    stopSession();
+    target?.removeEventListener('online', fire);
+  };
+}

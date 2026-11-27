@@ -6,6 +6,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 
 import { useServices } from '../lib/app-context';
 import { type BriefAnswer, isRequestId, loadBrief } from '../lib/brief';
+import { isOnline } from '../lib/connectivity';
 import {
   type AcceptBody,
   type FindingBody,
@@ -31,6 +32,8 @@ import {
   settleAccept,
   settleFinding,
 } from '../lib/findings';
+import type { OfflineOperation } from '../lib/offline-queue';
+import { type ReplayResult, settledOf } from '../lib/offline-replay';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -68,8 +71,12 @@ export type Screen =
   | { readonly phase: 'ready'; readonly view: FindingsView };
 
 /** What happened to the last save, shown above the findings. */
-/** Every answer the screen can settle on: a finding save or an accept (the lead ruling on G-TECH-007-1). */
-export type Settled = FindingSettled | AcceptSettled;
+/**
+ * Every answer the screen can settle on: a finding save or an accept (the lead ruling on
+ * G-TECH-007-1), or an accept tapped while the device says it is offline (FIX-TECH-016 D-9: accepting
+ * is not an allowlisted operation, so nothing is sent and nothing is kept).
+ */
+export type Settled = FindingSettled | AcceptSettled | { readonly kind: 'accept_offline' };
 
 export type Outcome =
   | { readonly kind: 'sending'; readonly action?: 'record' | 'accept' }
@@ -82,7 +89,21 @@ export type Outcome =
       /** Found on load: it does not take focus. */
       readonly initial?: boolean;
     }
-  | { readonly kind: 'settled'; readonly settled: Settled };
+  /**
+   * FIX-TECH-016 D-8: a finding saved while the device said it was offline, kept on this device in
+   * the offline queue and sent by the app when the connection is back. Not a finding until Fixora
+   * confirms it.
+   */
+  | {
+      readonly kind: 'queued';
+      readonly operation: OfflineOperation;
+      /** Found on load: it does not take focus. */
+      readonly initial?: boolean;
+      /** The last send got no definite answer (it goes again with the same key). */
+      readonly lastTry?: 'unconfirmed' | 'not_delivered';
+    }
+  /** `queued`: the answer was to a finding kept offline and sent later (its envelope, text included). */
+  | { readonly kind: 'settled'; readonly settled: Settled; readonly queued?: OfflineOperation };
 
 export interface FindingsHandlers {
   readonly edit: (draft: Draft) => void;
@@ -125,6 +146,7 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   accept_not_delivered: 'Fixora could not take your request right now',
   accept_unconfirmed: 'We could not confirm whether the job was accepted',
   accept_failed: 'Your request could not be sent',
+  accept_offline: 'This device is offline, so the job was not accepted',
   saved: 'Finding saved. Fixora confirmed it.',
   forbidden: 'Fixora did not let you record this finding',
   not_now: 'Findings cannot be recorded on this job right now',
@@ -151,6 +173,8 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
     'It may or may not have been accepted. Checking with Fixora sends the same request again and cannot accept it twice.',
   accept_failed:
     'This app does not know whether anything changed. The job is shown below as Fixora holds it.',
+  accept_offline:
+    'Nothing was sent and nothing is kept on this device. Accepting needs a connection to Fixora: accept the job when you are back online.',
   saved: 'It is listed under Your findings as Fixora holds it.',
   forbidden:
     'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
@@ -182,6 +206,12 @@ export function announcementOf(outcome: Outcome | undefined): string {
     return outcome.action === 'accept'
       ? 'Accepting the job. It is not accepted yet.'
       : 'Saving your finding. It is not saved yet.';
+  }
+  if (outcome.kind === 'queued') {
+    if (outcome.initial === true) return '';
+    return outcome.lastTry === undefined
+      ? 'Your finding is kept on this device and has not been sent. It is not saved yet.'
+      : 'Your finding is still kept on this device. It may or may not have been saved.';
   }
   if (outcome.kind === 'pending') {
     if (outcome.initial === true) return '';
@@ -282,9 +312,18 @@ function OutcomeView({
       </Result>
     );
   }
-  const { settled } = outcome;
+  if (outcome.kind === 'queued') {
+    return <QueuedView outcome={outcome} handlers={handlers} focusRef={focusRef} />;
+  }
+  const { settled, queued } = outcome;
   return (
     <Result kind={settled.kind} title={SETTLED_TITLES[settled.kind]} focusRef={focusRef}>
+      {queued === undefined ? null : (
+        <p data-testid="finding-was-queued">
+          This finding was kept on this device while it was offline, then sent by the app when the
+          connection was back.
+        </p>
+      )}
       <p>{SETTLED_BODIES[settled.kind]}</p>
       {settled.kind === 'invalid' && settled.fields.length > 0 ? (
         <p data-testid="finding-invalid-fields">
@@ -297,6 +336,75 @@ function OutcomeView({
           Support reference: <code data-testid="support-reference">{settled.reference}</code>
         </p>
       ) : null}
+      {queued === undefined || settled.kind === 'saved' ? null : (
+        <>
+          <p>You wrote:</p>
+          <blockquote data-testid="finding-queued-text">{queued.payload.description}</blockquote>
+          <p>
+            Fixora did not save it, and the app will not send it again. If it still applies, save it
+            again from the form; a person at your company or Fixora can help if this keeps
+            happening.
+          </p>
+          <p>
+            <button type="button" onClick={handlers.forget} data-testid="finding-forget">
+              Forget it on this device
+            </button>
+          </p>
+        </>
+      )}
+    </Result>
+  );
+}
+
+/** FIX-TECH-016 D-8: a finding kept in the offline queue. It is not a finding until Fixora confirms it. */
+function QueuedView({
+  outcome,
+  handlers,
+  focusRef,
+}: {
+  readonly outcome: Extract<Outcome, { kind: 'queued' }>;
+  readonly handlers: FindingsHandlers;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const { operation, lastTry } = outcome;
+  return (
+    <Result
+      kind="queued"
+      title={
+        lastTry === undefined
+          ? 'Kept on this device, not sent yet'
+          : 'Kept on this device, not confirmed yet'
+      }
+      focusRef={focusRef}
+    >
+      <p>
+        You saved this finding while this device was offline. It is not a finding until Fixora
+        confirms it. The app sends it when the connection is back, while this app is open; Fixora
+        then checks it against the job as it is at that moment.
+      </p>
+      {lastTry === undefined ? null : (
+        <p data-testid="finding-queued-last-try">
+          {lastTry === 'not_delivered'
+            ? 'Fixora could not take it on the last try. It was not saved.'
+            : 'The last try got no answer, so it may or may not have been saved. Sending it again cannot record it twice.'}
+        </p>
+      )}
+      <p>
+        Kept since <time dateTime={operation.created_at}>{whenUtc(operation.created_at)}</time>
+      </p>
+      <p>You wrote:</p>
+      <blockquote data-testid="finding-queued-text">{operation.payload.description}</blockquote>
+      <p>
+        <button type="button" onClick={handlers.check} data-testid="finding-send-now">
+          Send now
+        </button>{' '}
+        <button type="button" onClick={handlers.forget} data-testid="finding-forget">
+          Forget it on this device
+        </button>
+      </p>
+      <p className="notice">
+        Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+      </p>
     </Result>
   );
 }
@@ -440,7 +548,11 @@ export function FindingsRegion({
   readonly refreshing?: boolean;
 }) {
   const corrected = correctedIds(view.findings);
-  const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
+  const busy =
+    outcome?.kind === 'sending' ||
+    outcome?.kind === 'pending' ||
+    outcome?.kind === 'queued' ||
+    refreshing;
   return (
     <section className="profile" aria-labelledby="findings-heading" data-testid="findings">
       <h2 id="findings-heading">Your findings</h2>
@@ -701,12 +813,12 @@ export function FindingsBody({
 /** Whether an outcome replaced the controls and so should take focus. */
 export function takesFocus(outcome: Outcome | undefined): boolean {
   if (outcome === undefined) return false;
-  return outcome.kind !== 'pending' || outcome.initial !== true;
+  return (outcome.kind !== 'pending' && outcome.kind !== 'queued') || outcome.initial !== true;
 }
 
 /** Findings of one job: find its work order, read the findings, save one at a time, show the server's answer. */
 export function FindingsScreen({ requestId }: { readonly requestId: string }) {
-  const { api, session, reporter } = useServices();
+  const { api, session, reporter, offline } = useServices();
   const valid = isRequestId(requestId);
   const [screen, setScreen] = useState<Screen>({ phase: 'loading' });
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -757,6 +869,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     const owner = ownerRef.current;
     return owner === undefined ? undefined : store.get(requestId, owner);
   }, [store, requestId]);
+
+  /** FIX-TECH-016: the owner's entry of this job in the offline queue, if any. */
+  const queuedOp = useCallback((): OfflineOperation | undefined => {
+    const owner = ownerRef.current;
+    return owner === undefined ? undefined : offline.queue.get(requestId, owner);
+  }, [offline, requestId]);
 
   const announce = useCallback((next: Outcome | undefined) => {
     if (!mounted.current) return;
@@ -871,6 +989,29 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
         );
       }
+      // FIX-TECH-016 D-8: a finding kept in the offline queue is shown (and sent when online);
+      // one answered with a conflict or a refusal is shown with its text back in the form
+      const kept = offline.queue.get(requestId, owner);
+      if (kept?.status === 'QUEUED') {
+        setOutcome((current) =>
+          current?.kind === 'queued' ? current : { kind: 'queued', operation: kept, initial: true },
+        );
+        if (isOnline()) void offline.replayer.replay();
+      } else if (kept !== undefined) {
+        const answered = settledOf(kept);
+        if (answered !== undefined) {
+          setOutcome((current) =>
+            current?.kind === 'settled' && current.queued !== undefined
+              ? current
+              : { kind: 'settled', settled: answered, queued: kept },
+          );
+          setDraft((current) =>
+            current.text.trim() === ''
+              ? { text: kept.payload.description, correcting: null }
+              : current,
+          );
+        }
+      }
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent' });
         return;
@@ -902,7 +1043,45 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'findings_viewed', route });
       apply({ phase: 'ready', view });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, offline]);
+
+  // FIX-TECH-016 D-8: the replayer's answers for this job are shown, and the findings read again
+  useEffect(
+    () =>
+      offline.replayer.onResult((result: ReplayResult) => {
+        if (!mounted.current || result.subjectId.toLowerCase() !== requestId.toLowerCase()) return;
+        if (result.operation.owner_id !== ownerRef.current) return;
+        if (result.replay === 'RETRYABLE_FAILURE') {
+          const kind = result.settled.kind === 'not_delivered' ? 'not_delivered' : 'unconfirmed';
+          announce({ kind: 'queued', operation: result.operation, lastTry: kind });
+          return;
+        }
+        if (result.replay === 'COMMITTED') {
+          reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+        } else {
+          // a conflict or a refusal loses no draft: the text queued is put back into the form
+          const sent = result.operation.payload;
+          setDraft((current) =>
+            current.text.trim() === '' ? { text: sent.description, correcting: null } : current,
+          );
+        }
+        announce({ kind: 'settled', settled: result.settled, queued: result.operation });
+        reread();
+      }),
+    [offline, requestId, announce, reread, reporter],
+  );
+
+  // FIX-TECH-016: the queued entry went away elsewhere (forgotten in another tab, cleared at sign-out)
+  useEffect(
+    () =>
+      offline.queue.subscribe(() => {
+        if (!mounted.current) return;
+        setOutcome((current) =>
+          current?.kind === 'queued' && queuedOp() === undefined ? undefined : current,
+        );
+      }),
+    [offline, queuedOp],
+  );
 
   // the controls that had focus are gone once a result replaces them: focus moves to the result
   const focusKey = takesFocus(outcome)
@@ -941,11 +1120,41 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             ? draft.correcting
             : null,
       };
+      // FIX-TECH-016 D-5: one unresolved send per job, whether queued or sent without an answer
+      const other = held();
+      if (other !== undefined) {
+        announce({ kind: 'pending', intent: other });
+        return;
+      }
+      const kept = queuedOp();
+      if (kept?.status === 'QUEUED') {
+        announce({ kind: 'queued', operation: kept });
+        return;
+      }
+      if (!isOnline()) {
+        // FIX-TECH-016 D-1, D-6: a finding is an allowlisted operation; offline, it is queued, not sent
+        const queued = offline.queue.enqueue({
+          type: 'service.record_finding',
+          subjectId: requestId,
+          ownerId: owner,
+          entityId: view.workOrderId,
+          payload: body,
+        });
+        if (queued.kind === 'refused') return;
+        if (queued.kind === 'queued') {
+          reporter.report({ kind: 'funnel', name: 'offline_operation_queued', route });
+          setDraft(EMPTY_DRAFT);
+        }
+        announce({ kind: 'queued', operation: queued.operation });
+        return;
+      }
+      // the person's new tap replaces an earlier queued finding that Fixora did not save
+      if (kept !== undefined) offline.queue.remove(kept.operation_id);
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
-        const other = held();
-        if (other !== undefined) announce({ kind: 'pending', intent: other });
+        const pending = held();
+        if (pending !== undefined) announce({ kind: 'pending', intent: pending });
         return;
       }
       void run();
@@ -955,6 +1164,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const owner = ownerRef.current;
       if (view === undefined || owner === undefined || refreshing) return;
       if (!view.canAccept || sendingRef.current) return;
+      // FIX-TECH-016 D-9: accepting is not an allowlisted operation: offline, nothing is sent or kept
+      if (!isOnline()) {
+        announce({ kind: 'settled', settled: { kind: 'accept_offline' } });
+        return;
+      }
       const body: AcceptBody = { expected_version: view.version };
       const begun = store.begin(requestId, owner, view.workOrderId, 'accept', body);
       if (begun.kind === 'blocked') {
@@ -966,11 +1180,23 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (held() !== undefined) void run();
+      // FIX-TECH-016: "Send now" on a queued finding asks the replayer (the same key and body)
+      if (queuedOp()?.status === 'QUEUED') void offline.replayer.replay();
+      else if (held() !== undefined) void run();
       else reread();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
+      const kept = queuedOp();
+      if (kept !== undefined) {
+        offline.queue.remove(kept.operation_id);
+        if (draft.text.trim() === '') {
+          setDraft({ text: kept.payload.description, correcting: null });
+        }
+        announce(undefined);
+        reread();
+        return;
+      }
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine?.action === 'record' && draft.text.trim() === '') {

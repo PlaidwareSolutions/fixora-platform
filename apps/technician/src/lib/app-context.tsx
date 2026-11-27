@@ -24,6 +24,8 @@ import { clearPartIntentsOnSignOut } from './part-intents';
 import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
+import { type OfflineQueue, clearOfflineQueueOnSignOut, deviceOfflineQueue } from './offline-queue';
+import { type Replayer, createReplayer, startReplayTriggers } from './offline-replay';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
@@ -43,6 +45,8 @@ export interface AppServices {
   readonly api: ApiClient;
   readonly reporter: ClientReporter;
   readonly notices: NoticeStore;
+  /** FIX-TECH-016: the offline queue and its replayer (one per page load). */
+  readonly offline: { readonly queue: OfflineQueue; readonly replayer: Replayer };
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -79,7 +83,11 @@ function build(settings: ClientSettings): AppServices {
     credential: () => session.credential(),
   });
   const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
-  return { settings, provider, session, destinations, api, reporter, notices };
+  // FIX-TECH-016 D-4, D-7 (OD-W5-12 option A): the queue clears at every sign-out; the replayer sends it
+  clearOfflineQueueOnSignOut(session);
+  const queue = deviceOfflineQueue();
+  const offline = { queue, replayer: createReplayer({ api, session, queue, reporter }) };
+  return { settings, provider, session, destinations, api, reporter, notices, offline };
 }
 
 export function AppProviders({
@@ -93,6 +101,11 @@ export function AppProviders({
   useEffect(() => {
     void services.session.restore();
   }, [services]);
+  // FIX-TECH-016 D-7: the queue is replayed when the device comes back online or a person signs in
+  useEffect(
+    () => startReplayTriggers(services.offline.replayer, services.session, window),
+    [services],
+  );
   return <AppContext.Provider value={services}>{children}</AppContext.Provider>;
 }
 
