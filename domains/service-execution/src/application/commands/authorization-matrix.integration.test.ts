@@ -543,6 +543,109 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     });
   });
 
+  describe('FIX-HO-012 D-2: the approval status states who may decide now, by the decision commands own steps', () => {
+    type Rights = readonly [boolean, boolean];
+    const rights = async (viewer: WorkOrderViewer, id: string): Promise<Rights> => {
+      const status = await app.queries.getCustomerApprovalStatus(viewer, id);
+      return [status.can_approve_scope_change, status.can_reject_scope_change];
+    };
+    const decide = (
+      s: Staged,
+      actorUserId: string,
+      command: 'approveScopeChange' | 'rejectScopeChange',
+    ) =>
+      codeOf(
+        inTx((tx) =>
+          app.commands[command](tx, {
+            actor: user(actorUserId),
+            operationId: op(),
+            workOrderId: s.workOrderId,
+            ...decision(s),
+          }),
+        ),
+      );
+
+    test('the creator is offered both, and the command accepts; any other viewer is offered nothing, and the command refuses', async () => {
+      fresh();
+      for (const command of ['approveScopeChange', 'rejectScopeChange'] as const) {
+        const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+        const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+        expect(await rights(creator, s.workOrderId)).toEqual([true, true]);
+        for (const viewer of [
+          { kind: 'HOMEOWNER', userId: OTHER_USER },
+          { kind: 'HOMEOWNER', userId: s.party.technicianUserId },
+          { kind: 'TECHNICIAN', userId: s.party.technicianUserId },
+          { kind: 'STAFF', userId: STAFF },
+        ] as const) {
+          expect(await rights(viewer, s.workOrderId), `${viewer.kind} ${command}`).toEqual([
+            false,
+            false,
+          ]);
+        }
+        expect(await decide(s, OTHER_USER, command)).toBe(T);
+        expect(await decide(s, s.party.homeownerUserId, command)).toBe('OK');
+        // decided: nothing is offered any more, and the command refuses a second answer
+        expect(await rights(creator, s.workOrderId)).toEqual([false, false]);
+        expect(await decide(s, s.party.homeownerUserId, command)).toBe(
+          'SERVICE_INVALID_STATE_TRANSITION',
+        );
+      }
+    });
+
+    test('OD-SVC-005-01 (fail closed): the creator who is the work order technician is offered nothing, as the command refuses', async () => {
+      fresh();
+      const shared = randomUUID();
+      const p = seedAssignment(world, {
+        appointmentState: 'ARRIVED',
+        technicianUserId: shared,
+        homeownerUserId: shared,
+      });
+      const s = await stage(p, 'SCOPE_CHANGE_PENDING');
+      expect(await rights({ kind: 'HOMEOWNER', userId: shared }, s.workOrderId)).toEqual([
+        false,
+        false,
+      ]);
+      expect(await decide(s, shared, 'approveScopeChange')).toBe(T);
+    });
+
+    test('review M1: once the assignment ended the change is offered to nobody, as the command refuses', async () => {
+      fresh();
+      const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+      endAssignment(world, s.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+      expect(await rights(creator, s.workOrderId)).toEqual([false, false]);
+      expect(await decide(s, s.party.homeownerUserId, 'rejectScopeChange')).toBe(T);
+      // the change itself is still read (OD-W5-06 A: it stays pending and surfaces to a person)
+      expect(
+        (await app.queries.getCustomerApprovalStatus(creator, s.workOrderId)).pending,
+      ).not.toBe(null);
+    });
+
+    test('S6: a failed port read while a decision is possible is the retryable port error, never a pass or a refusal; with nothing to decide no port is asked', async () => {
+      fresh();
+      const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+      world.failFulfillment = true;
+      expect(await codeOf(app.queries.getCustomerApprovalStatus(creator, s.workOrderId))).toBe(
+        'SERVICE_PORT_UNAVAILABLE',
+      );
+      world.failFulfillment = false;
+      world.failTechnicians = true;
+      expect(await codeOf(app.queries.getCustomerApprovalStatus(creator, s.workOrderId))).toBe(
+        'SERVICE_PORT_UNAVAILABLE',
+      );
+      world.failTechnicians = false;
+      const quiet = await stage(party(), 'IN_PROGRESS');
+      world.failFulfillment = true;
+      world.failTechnicians = true;
+      expect(
+        await rights({ kind: 'HOMEOWNER', userId: quiet.party.homeownerUserId }, quiet.workOrderId),
+      ).toEqual([false, false]);
+      world.failFulfillment = false;
+      world.failTechnicians = false;
+    });
+  });
+
   describe('queries: who may read what (the route authorises the permission; the query re-checks the technician)', () => {
     const viewers = (p: Party) => ({
       assignee: { kind: 'TECHNICIAN', userId: p.technicianUserId } as WorkOrderViewer,

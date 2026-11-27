@@ -15921,7 +15921,7 @@ paths:
     get:
       operationId: getCustomerApprovalStatus
       summary: 'Get the approval status'
-      description: 'GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision. Permission work-order.read.'
+      description: 'GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision, and whether the caller may approve or reject it now (FIX-HO-012). Permission work-order.read; a failed read of the request or the technician while a decision is possible is SERVICE_PORT_UNAVAILABLE.'
       security:
         - bearerAuth: []
       parameters:
@@ -23473,7 +23473,15 @@ components:
     CustomerApprovalStatusResponse:
       description: 'What the homeowner is asked to decide, with the version to send back (invariant 4) and the technician-confirmed prices of both versions with the signed change between their totals (FIX-SVC-006), or the latest decision.'
       type: object
-      required: [work_order_id, work_order_state, pending, last_decision]
+      required:
+        [
+          work_order_id,
+          work_order_state,
+          pending,
+          last_decision,
+          can_approve_scope_change,
+          can_reject_scope_change,
+        ]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -23547,6 +23555,12 @@ components:
             scope_change_id: { type: string, format: uuid }
             status: { type: string }
             decided_at: { type: string, format: date-time }
+        can_approve_scope_change:
+          description: "True only for a household viewer while ApproveScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (FIX-HO-012 D-2): the pure rules (the work order in SCOPE_CHANGE_PENDING, the change PENDING, based on the current authorised version, at that version and proposal), the caller the request's creator, the caller not the work order's own technician (independence), and the work order's assignment live. Not covered, because the route checks them itself before the command runs: the permission scope-change.decide on the property and the recent sign-in (ADR-0014 decision 2). The command's answer stays final."
+          type: boolean
+        can_reject_scope_change:
+          description: "True only for a household viewer while RejectScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (the same pure rules, creator, independence and live assignment as can_approve_scope_change). Not covered, because the route checks them itself: the permission scope-change.decide and the recent sign-in. The command's answer stays final."
+          type: boolean
     InboxNotification:
       description: "One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read."
       type: object
