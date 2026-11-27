@@ -400,6 +400,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-review',
         // FIX-ENG-004 D-12 (the key class active since FIX-ENG-004 D-13)
         'engagement-erasure-intent',
+        // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
+        'risk-incident',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
