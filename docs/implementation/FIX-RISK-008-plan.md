@@ -114,6 +114,21 @@ Each key rule was broken once in the source, the named suite run (unit suites di
 - **Baseline drift, not this change.** `contracts:validate` and the `platform/api-contract` contract test compare with `origin/main`, which moved to `d3b5f84a` (FIX-TECH-012 added three fields to the technician evidence read this branch does not have), so they report six OAS_BREAKING findings there. Against this branch's base, `node dist/cli.js validate --baseline bd597d20` is OK (234 operations, artefacts current).
 - **Migration numbers.** Built as the reserved `0073` and `0074`; `pnpm db:validate` on the branch reports `MIGRATION_VERSION_GAP` (0070 to 0072 belong to lanes about to merge). With the two files renamed to `0070` and `0071` for the run only (never committed) it is OK (71 migrations).
 
+### 7.3 Review fix round (PR #457: APPROVE WITH FIXES, four minors and four notes)
+
+| Finding | What it got |
+| --- | --- |
+| MINOR-1 | New register entry OD-RISK-008-03 (retention and erasure of complaint records and their steps; placeholder: kept, never purged). Both retention classes are blocked by it (registry, contract test, retention README, trust-risk README, worker test comment, migration table comments, spec amendment, D-15). The counsel package is unchanged |
+| MINOR-2 | `advance-complaint.test.ts` over a stub repository: each step from its source (COMPLAINT_RESOLVED only on resolve), every wrong state (COMPLAINT_TRANSITION_INVALID), a stale version (VERSION_CONFLICT, current_version, before the state), an unknown complaint, an operation id stored for another complaint, step or person (RISK_WRITE_REJECTED, nothing loaded), a replay, a replayed resolution (one event). The reviewer's mutations M3, M4, M5 and M8 each fail this suite (25, 1, 3 and 3 failures). The label read is an injectable test-only dependency |
+| MINOR-3 | `0073` adds `risk.guard_complaint_transition_insert()`: a step row whose `to_status` is not the complaint row's current status (or names no complaint) is `complaint_transitions_matches_complaint`. New repository integration test; the step-check cases now target the row's state. Removing the guard fails the new test |
+| MINOR-4 | The complaint route test adds a technician-role principal to the refusal loop and a separate case under the real authoriser (open and list are 403, nothing written) |
+| NOTE-1 | G-RISK-008-1 now says the CHECK fixes all three OD-W6-15 options (a narrower answer needs a migration) and CONTRACTOR is accepted for any work order without verification |
+| NOTE-2 | A step replay compares the actor too; an operation id stored by another person is RISK_WRITE_REJECTED (unit and integration tests) |
+| NOTE-3 | `complaint-commands.integration.test.ts`: a list ACTIVE only at the US country scope does not apply; the open is refused |
+| NOTE-4 | The step route comment names the body's `expected_version` (FIX-API-004) |
+
+Checks seen to pass after the fix: trust-risk unit (59 files, 976 tests) and contract (104); `pnpm typecheck` (90 of 90); `pnpm lint` (92 of 92); `pnpm format:check`; `pnpm test:architecture` (36 of 36); retention unit (61); trust-risk integration under the lock with renamed migrations (36 files, 650 tests). The api unit suite gave 1087 of 1088 twice, a different timing test each time (`webhook.test.ts`, then `server.test.ts`) at load average 18, neither file touched here. The complaint route integration file failed in `beforeAll` (all ten tests skipped) on the fix-round run; its rerun was cancelled when the lead took the branch, so the technician setup is not verified locally and is left to CI.
+
 ## 8. Hand-offs
 
 | ID | Hand-off | To |
