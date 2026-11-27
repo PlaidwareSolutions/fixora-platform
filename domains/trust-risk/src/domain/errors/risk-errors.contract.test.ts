@@ -44,6 +44,11 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['INCIDENT_OCCURRED_AT_INVALID', 'VALIDATION', 422, false, 'FIX-RISK-007'],
   ['INCIDENT_WORK_ORDER_UNKNOWN', 'VALIDATION', 422, false, 'FIX-RISK-007'],
   ['INCIDENT_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-007'],
+  ['COMPLAINT_CATEGORIES_NOT_APPROVED', 'POLICY', 422, false, 'FIX-RISK-008'],
+  ['COMPLAINT_CATEGORY_NOT_LISTED', 'VALIDATION', 422, false, 'FIX-RISK-008'],
+  ['COMPLAINT_WORK_ORDER_UNKNOWN', 'VALIDATION', 422, false, 'FIX-RISK-008'],
+  ['COMPLAINT_NOT_FOUND', 'NOT_FOUND', 404, false, 'FIX-RISK-008'],
+  ['COMPLAINT_TRANSITION_INVALID', 'CONFLICT', 409, false, 'FIX-RISK-008'],
 ];
 
 describe('the Trust & Risk error contract', () => {

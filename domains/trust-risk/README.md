@@ -436,6 +436,37 @@ activated fails closed with `POLICY_UNRESOLVED`.
   Permissions `risk.incident.open` and `risk.incident.read`, `platform_admin` only
   (`0069_identity-incident-permissions.sql`).
 
+### Complaints (FIX-RISK-008)
+
+- **What a complaint is.** `risk.complaints` (migration `0075_risk-complaints.sql`): a complaint about a job, the technician on it or the contractor on it
+  (`subject_kind`), opened by a staff member (OD-W6-15 placeholder): the work order and its service
+  request as plain references, the category code and the `trust-risk.complaint-categories` version that
+  listed it, the status, the opener and the operation id. No free text, no severity, no party id, no
+  media or evidence. `risk.complaint_transitions` holds one append-only row per step (the actor and the
+  operation id). Content never changes; the status moves one step forward (database guard); nothing is
+  deleted. Retention classes `risk-complaint` and `risk-complaint-transition` are deferred (OD-RISK-008-03).
+- **The category list** is the value of a version of the declared policy `trust-risk.complaint-categories`
+  (`policies/complaint-categories.ts`, one `string-list` parameter), read by `readCategoryList`: the
+  founder and counsel approve it, the owner activates it. No code exists in code. With no approved list
+  every open is `COMPLAINT_CATEGORIES_NOT_APPROVED`: fail closed.
+- **State machine** (`domain/state-machines/complaint-state-machine.ts`, specification section 5):
+  `OPEN -> TRIAGED -> INVESTIGATING -> RESOLUTION_PENDING -> RESOLVED -> CLOSED`, one command per step
+  (`TriageComplaint`, `StartComplaintInvestigation`, `ProposeComplaintResolution`, `ResolveComplaint`,
+  `CloseComplaint`; `advance-complaint.ts`). A step carries no content (OD-RISK-008-02); it checks the
+  actor, the operation id (replay), the complaint (`COMPLAINT_NOT_FOUND`), the expected version
+  (`VERSION_CONFLICT`) and the state (`COMPLAINT_TRANSITION_INVALID`) before any write.
+- **Commands** `OpenComplaint` (`open-complaint.ts`) and the five steps: a person only, idempotent by
+  operation id, audited (`risk.complaint.open`, `risk.complaint.<step>`); `COMPLAINT_OPENED` with the
+  open and `COMPLAINT_RESOLVED` with the resolution (v1, `CONFIDENTIAL`) in the caller's transaction.
+  None calls another command or domain: no block, override, hold, finding, payout effect or notification
+  follows (FD-09).
+- **Routes** `POST /api/v1/manage/complaints` (`openComplaint`; the route reads the work order through the
+  incident route's Service Execution reader), `POST /api/v1/manage/complaints/{complaintId}/{triage,
+investigate, propose-resolution, resolve, close}` (version-checked), `GET
+/api/v1/manage/complaints/{complaintId}` and `GET /api/v1/manage/complaints?work_order_id=`, both reads
+  audited. Permissions `risk.complaint.open`, `risk.complaint.advance` and `risk.complaint.read`,
+  `platform_admin` only (`0076_identity-complaint-permissions.sql`).
+
 ### Manual overrides (FIX-RISK-012)
 
 - **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block
