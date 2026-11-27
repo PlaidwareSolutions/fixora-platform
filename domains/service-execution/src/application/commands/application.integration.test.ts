@@ -663,6 +663,33 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       });
     });
 
+    test('FIX-TECH-010 review m1: limits set but no object store: the read states no limits, as the command can issue no link', async () => {
+      fresh({ store: false });
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      expect(await app.queries.getCompletionEvidence(tech, id)).toEqual({
+        work_order_id: id,
+        evidence: [],
+        can_add_evidence: true,
+        evidence_limits: null,
+      });
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.requestCompletionEvidenceUpload(tx, {
+              actor: user(party.technicianUserId),
+              operationId: op(),
+              workOrderId: id,
+              evidenceKind: 'BEFORE',
+              contentType: 'image/jpeg',
+              sizeBytes: 1000,
+            }),
+          ),
+        ),
+      ).toBe('SERVICE_STORAGE_UNAVAILABLE');
+    });
+
     test('FIX-TECH-010 D-3: with no limits configured the read says so (null) and the command issues nothing', async () => {
       fresh({ limits: false });
       const party = seedAssignment(world, { appointmentState: 'ARRIVED' });

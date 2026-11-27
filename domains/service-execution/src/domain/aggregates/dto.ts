@@ -290,7 +290,10 @@ export interface CompletionEvidenceListDto {
    * transaction; the commands' answers stay final.
    */
   readonly can_add_evidence: boolean;
-  /** FIX-TECH-010 D-3: the limits the upload request checks, or null while the environment sets none. */
+  /**
+   * FIX-TECH-010 D-3 (review m1): the limits the upload request checks, or null while the
+   * environment sets none or composes no object store (no upload link can then be issued).
+   */
   readonly evidence_limits: EvidenceLimitsDto | null;
 }
 

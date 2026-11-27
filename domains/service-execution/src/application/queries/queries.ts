@@ -47,6 +47,7 @@ import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-opera
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
+import { issuableEvidenceLimits } from '../commands/evidence-commands.js';
 import {
   type ServiceRuntime,
   isLiveAssignmentOf,
@@ -241,7 +242,8 @@ export async function getCompletionEvidence(
   const evidence = await runtime.evidence.listEvidence(tx, workOrder.id);
   // FIX-TECH-010 D-3: the commands' own state rule, for the technician the read has just admitted
   const canAdd = viewer.kind === 'TECHNICIAN' && evidenceWriteOptions(workOrder).canAdd;
-  const limits = runtime.evidenceLimits;
+  // review m1: the limits the upload request would check, null without limits or without a store
+  const limits = issuableEvidenceLimits(runtime);
   return Object.freeze({
     work_order_id: workOrder.id,
     evidence: Object.freeze(evidence.map(toCompletionEvidenceDto)),

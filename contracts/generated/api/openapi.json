@@ -33112,7 +33112,7 @@
             "type": "boolean"
           },
           "evidence_limits": {
-            "description": "The limits requestCompletionEvidenceUpload checks (OD-SVC-001-01, set per environment as configuration), or null while none are set (no upload link is then issued).",
+            "description": "The limits requestCompletionEvidenceUpload checks (OD-SVC-001-01, set per environment as configuration), or null while none are set or no object store is composed (the command then issues no upload link: SERVICE_EVIDENCE_LIMITS_NOT_SET or SERVICE_STORAGE_UNAVAILABLE).",
             "type": [
               "object",
               "null"

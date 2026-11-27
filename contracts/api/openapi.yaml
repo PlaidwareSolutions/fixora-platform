@@ -23167,7 +23167,7 @@ components:
           description: "True only for the work order's technician while the state rule of requestCompletionEvidenceUpload and attachCompletionEvidence accepts a photo now (prepareEvidence); the configured limits are stated separately, and the commands' answers stay final."
           type: boolean
         evidence_limits:
-          description: 'The limits requestCompletionEvidenceUpload checks (OD-SVC-001-01, set per environment as configuration), or null while none are set (no upload link is then issued).'
+          description: 'The limits requestCompletionEvidenceUpload checks (OD-SVC-001-01, set per environment as configuration), or null while none are set or no object store is composed (the command then issues no upload link: SERVICE_EVIDENCE_LIMITS_NOT_SET or SERVICE_STORAGE_UNAVAILABLE).'
           type: [object, 'null']
           required: [allowed_content_types, max_size_bytes]
           additionalProperties: false
