@@ -2,12 +2,12 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 14 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Two parts: CI against the scripted fake, then browsers and Staging in the chosen provider's test mode. Carries the payment-adjustment half of the Phase G gate (W5-C6); the paid-pilot half of the Phase H gate is Wave 11 evidence unless W6-C5 decides otherwise.
+**Sequence:** 15 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Two parts: CI against the scripted fake, then browsers and Staging in the chosen provider's test mode. Carries the payment-adjustment half of the Phase G gate (W5-C6); the paid-pilot half of the Phase H gate is Wave 11 evidence unless W6-C5 decides otherwise.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution, Trust & Risk, Customer & Identity, Marketplace Supply
 **Client applications:** Homeowner / Technician / Ops (the Ops side is the interim fallback of OD-W6-08, not the Operations app); Contractor for the payout report
-**Dependencies:** FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-CON-010, FIX-VS-006 (Wave 5); FIX-COM-006 (both parts), FIX-SVC-006; OD-W6-08, OD-W6-09, OD-W6-17
+**Dependencies:** FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-TECH-021, FIX-CON-010, FIX-VS-006 (Wave 5); FIX-COM-006 (both parts), FIX-SVC-006; OD-W6-08, OD-W6-09, OD-W6-17
 **Required reading:** Revised roadmap sections 13 and 14 (Phases G and H); Day-4 Target Architecture journeys 4 and 5; FIX-VS-005 and FIX-VS-006 records; the requirement files above; `docs/execution/wave-6/outline.md`
 
 > Early draft from the Wave 6 outline (`docs/execution/wave-6/outline.md`). **READY for planning: the owner approved the sequence and OD-W6-01 in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's former column (corrections W6-C1 to W6-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.

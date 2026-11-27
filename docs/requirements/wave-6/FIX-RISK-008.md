@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 06 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Needs no Commerce fact; may run beside lane A once Wave 5's FIX-SVC-004 is DONE.
+**Sequence:** 06 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Needs no Commerce fact; may run beside lane A once Wave 5's FIX-SVC-004 is DONE.
 **Priority:** P1
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk

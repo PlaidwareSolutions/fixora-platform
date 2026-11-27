@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 01 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Goes first and alone: it sets the `commerce` layout and the money representation. Early start approved (round 18) alongside Wave 5 once the money-representation ADR (OD-W6-23) is accepted; Wave 5 keeps priority.
+**Sequence:** 01 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Goes first and alone: it sets the `commerce` layout and the money representation. Early start approved (round 18) alongside Wave 5 once the money-representation ADR (OD-W6-23) is accepted; Wave 5 keeps priority.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce

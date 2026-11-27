@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 6 - Commerce
-**Sequence:** 04 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C4 (founder round 18, OD-W6-04 option A). After Wave 5's FIX-SVC-005; before FIX-COM-002 is planned for build.
+**Sequence:** 04 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C4 (founder round 18, OD-W6-04 option A). After Wave 5's FIX-SVC-005; before FIX-COM-002 is planned for build.
 **Priority:** P0
 **Owner:** service-execution
 **Participating domains:** Service Execution

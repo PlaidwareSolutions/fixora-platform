@@ -1312,7 +1312,7 @@ requirements:
   wave: 6
   owner: commerce
   clients: Homeowner/Technician/Ops
-  deps: 'FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-CON-010, FIX-VS-006'
+  deps: 'FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-TECH-021, FIX-CON-010, FIX-VS-006'
   priority: P0
   status: PLANNED
 - id: FIX-VS-008
@@ -1727,6 +1727,15 @@ requirements:
   owner: platform
   clients: Technician
   deps: 'FIX-FUL-007, FIX-TECH-003, FIX-TECH-004'
+  priority: P0
+  status: PLANNED
+- id: FIX-TECH-021
+  title: 'Technician: price entry on the confirmed scope and on a scope change'
+  category: Client
+  wave: 6
+  owner: platform
+  clients: Technician
+  deps: 'FIX-TECH-008, FIX-TECH-009, FIX-SVC-006'
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-001
