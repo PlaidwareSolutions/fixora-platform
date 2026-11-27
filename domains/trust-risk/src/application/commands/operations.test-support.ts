@@ -26,6 +26,7 @@ import { createClearEligibilityBlock } from './clear-eligibility-block.js';
 import { createCreateEligibilityBlock } from './create-eligibility-block.js';
 import { createCreateManualOverride } from './create-manual-override.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
+import { createOpenIncident } from './open-incident.js';
 import { createPlaceRetentionHold } from './place-retention-hold.js';
 import { createRecordRiskFinding } from './record-risk-finding.js';
 import { createReleaseRetentionHold } from './release-retention-hold.js';
@@ -36,6 +37,8 @@ import type { DeclaredPolicies } from '../../domain/value-objects/declared-polic
 import { createGetEffectivePolicy } from '../queries/get-effective-policy.js';
 import { createGetEligibilityBlockSubject } from '../queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../queries/get-eligibility-blocks.js';
+import { createGetIncident } from '../queries/get-incident.js';
+import { createListIncidents } from '../queries/list-incidents.js';
 import { createGetOverrideHistory } from '../queries/get-override-history.js';
 import { createGetPolicyDecision } from '../queries/get-policy-decision.js';
 import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
@@ -199,6 +202,13 @@ export function operations(observability: Observed, options: OperationOptions) {
     }),
     getOverrides: createGetOverrideHistory(base),
     getBlockSubject: createGetEligibilityBlockSubject(base),
+    // FIX-RISK-007: the incident command (over the repository's real outbox) and the two staff reads
+    openIncident: createOpenIncident({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    getIncident: createGetIncident(base),
+    listIncidents: createListIncidents(base),
   };
 }
 

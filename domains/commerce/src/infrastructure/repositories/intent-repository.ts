@@ -23,7 +23,7 @@ import {
 import { amountOf, assertTransaction, insertOne, write } from './sql.js';
 
 /**
- * The provider-call intent (FIX-COM-002 plan D-3; migration `0068`): what a command asked the
+ * The provider-call intent (FIX-COM-002 plan D-3; migration `0071`): what a command asked the
  * provider for, recorded in the command's transaction before the call, under the operation id the
  * provider receives (ADR-0019 PC-1, PC-4). What was asked is fixed once written; the resolution and
  * the reconciliation item are each written once (a guard trigger holds both). Amounts are read as

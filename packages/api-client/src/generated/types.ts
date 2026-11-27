@@ -969,6 +969,32 @@ export type RetentionHoldListResponse = {
   }>;
 };
 
+/** The work order, a reason code of the approved list in force (an upper-case token; whether it is listed is checked by the command) and when the incident occurred (an RFC 3339 instant with an offset, not in the future). No free text is taken (FIX-RISK-007). */
+export type OpenIncidentRequest = {
+  readonly work_order_id: string;
+  readonly reason_code: string;
+  readonly occurred_at: string;
+};
+
+/** An incident (FIX-RISK-007): references to the work order and its service request, the reason code, the v<n> label of the trust-risk.incident-reasons version that listed it, the status and instants. No free text, operation or opener. */
+export type IncidentResponse = {
+  readonly incident_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly reason_code: string;
+  readonly policy_version: string;
+  readonly occurred_at: string;
+  readonly status: "OPEN";
+  readonly version: number;
+  readonly opened_at: string;
+};
+
+/** The incidents of one work order, newest first (FIX-RISK-007). */
+export type IncidentListResponse = {
+  readonly incidents: readonly IncidentResponse[];
+  readonly truncated: boolean;
+};
+
 /** The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times. */
 export type RiskQueueResponse = {
   readonly findings: ReadonlyArray<{
@@ -1416,6 +1442,40 @@ export type CredentialEvidenceUploadRequest = {
 export type RecordBackgroundCheckRequest = {
   readonly provider_key: string;
   readonly provider_reference: string;
+};
+
+/** FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A). */
+export type ContractorJobReportResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly assignments: {
+    readonly live: number;
+    readonly ended_by_reason: {
+      readonly REQUEST_CANCELLED: number;
+      readonly STAFF_TAKEOVER: number;
+      readonly WORK_COMPLETED: number;
+      readonly UNRECORDED: number;
+    };
+  };
+  readonly work_orders: {
+    readonly by_state: {
+      readonly CREATED: number;
+      readonly ACCEPTED: number;
+      readonly TECH_REVIEW: number;
+      readonly SCOPE_CONFIRMED: number;
+      readonly SCHEDULED: number;
+      readonly EN_ROUTE: number;
+      readonly ARRIVED: number;
+      readonly IN_PROGRESS: number;
+      readonly COMPLETED: number;
+      readonly CUSTOMER_REVIEW: number;
+      readonly CLOSED: number;
+      readonly SCOPE_CHANGE_PENDING: number;
+      readonly CUSTOMER_APPROVED: number;
+      readonly CUSTOMER_REJECTED: number;
+      readonly CANCELLED: number;
+    };
+  };
 };
 
 /** A contractor company. */
@@ -2658,6 +2718,12 @@ export interface OperationTypes {
     readonly body: RecordInsuranceRequest;
     readonly data: SupplyCredentialResponse;
   };
+  readonly getContractorJobReport: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorJobReportResponse;
+  };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -2927,6 +2993,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: OverrideEligibilityBlockRequest;
     readonly data: OverrideEligibilityBlockResponse;
+  };
+  readonly listIncidents: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id: string; };
+    readonly body: undefined;
+    readonly data: IncidentListResponse;
+  };
+  readonly openIncident: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OpenIncidentRequest;
+    readonly data: IncidentResponse;
+  };
+  readonly getIncident: {
+    readonly params: { readonly incidentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: IncidentResponse;
   };
   readonly listMarkets: {
     readonly params: undefined;

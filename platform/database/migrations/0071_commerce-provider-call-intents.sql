@@ -1,4 +1,4 @@
--- 0068_commerce-provider-call-intents.sql (FIX-COM-002)
+-- 0071_commerce-provider-call-intents.sql (FIX-COM-002)
 -- owner: commerce
 --
 -- Part 1 of the Commerce application layer (FIX-COM-002 plan D-3 and D-10; ADR-0019 PC-1, PC-3, PC-4,

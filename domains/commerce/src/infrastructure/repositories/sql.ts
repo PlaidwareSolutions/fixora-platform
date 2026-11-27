@@ -70,7 +70,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'customer_payment_profile_references_pkey',
   'customer_payment_profile_references_reference_key',
   'customer_payment_profile_references_payer_key',
-  // FIX-COM-002 (migration 0068): an intent recorded twice under one operation id
+  // FIX-COM-002 (migration 0071): an intent recorded twice under one operation id
   'provider_call_intents_pkey',
 ]);
 

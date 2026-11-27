@@ -16,7 +16,7 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-// FIX-COM-002: the provider-call intents (migration 0068) join the foundation's fourteen tables
+// FIX-COM-002: the provider-call intents (migration 0071) join the foundation's fourteen tables
 const files = readdirSync(migrations).filter(
   (name) =>
     name.endsWith('_commerce-foundation.sql') ||

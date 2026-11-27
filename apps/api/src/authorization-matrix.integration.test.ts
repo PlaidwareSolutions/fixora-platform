@@ -57,7 +57,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ENG-002 (the identity-engagement-permissions migration): one's own in-app notifications
     'notification.read',
     'notification.mark-read',
-    // FIX-COM-002 (0069): the payer keys, on one's own user resource; each command narrows them to
+    // FIX-COM-002 (0072): the payer keys, on one's own user resource; each command narrows them to
     // the request's creator, so no household role carries payment authority (ADR-0012 R15)
     'payment.read',
     'payment.create',
@@ -87,6 +87,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-CON-002 (0039): the profile edit and the agreement acceptance
     'contractor.update',
     'contractor.agreement.accept',
+    // FIX-CON-009 (the identity-contractor-job-report-permission migration): the company's own job
+    // report, contractor_admin only (staff do not hold it)
+    'contractor.job-report.read',
   ],
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key
@@ -162,6 +165,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-RISK-012 (0037): the two manual override keys, platform_admin only
     'risk.manual-override.create',
     'risk.manual-override.read',
+    // FIX-RISK-007 (0071): the two incident keys, platform_admin only
+    'risk.incident.open',
+    'risk.incident.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
@@ -182,7 +188,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'message-template.version.create',
     'suppression.create',
     'notification.delivery-status.read',
-    // FIX-COM-002 (0069): the audited money fallback (OD-W6-08 option A), platform_admin only
+    // FIX-COM-002 (0072): the audited money fallback (OD-W6-08 option A), platform_admin only
     'payment.capture',
     'payment.refund',
     'payment.reconcile',

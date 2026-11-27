@@ -4,7 +4,7 @@ import { DOMAIN } from './runtime.js';
 
 /**
  * The permissions of the Commerce Part 1 routes (FIX-COM-002 plan D-14). The rows equal to these are
- * seeded by Customer & Identity's migration `0069` (ADR-0012 R11); a route authorises one of them,
+ * seeded by Customer & Identity's migration `0072` (ADR-0012 R11); a route authorises one of them,
  * never a role name (R16). Homeowner keys are held by the `homeowner` role and checked on the
  * caller's own user resource; every command narrows them to the request's creator (OD-W6-18
  * option A), so no household role carries payment authority (ADR-0012 R15);

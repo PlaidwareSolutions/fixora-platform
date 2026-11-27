@@ -27,7 +27,7 @@ import {
 /**
  * FIX-COM-002 concurrency (plan D-10, D-17; Commerce section 13): racing commands on one payment are
  * decided by the root's compare-and-set, racing creations by the partial unique index of migration
- * `0068`, and racing advances of one intent by the call record (ADR-0019 PC-3). Each race runs five
+ * `0071`, and racing advances of one intent by the call record (ADR-0019 PC-3). Each race runs five
  * rounds on separate connections.
  */
 const ROUNDS = 5;

@@ -6804,6 +6804,205 @@ paths:
         - RISK_REQUEST_INVALID
         - RISK_TRANSITION_REASON_REQUIRED
         - RISK_WRITE_REJECTED
+  /api/v1/manage/incidents:
+    post:
+      operationId: openIncident
+      summary: 'Open an incident'
+      description: 'OpenIncident (FIX-RISK-007; OD-W5-14): a staff member records that a safety or loss event happened during service on a work order, with a reason code from the closed list the founder and counsel approve (the ACTIVE version of the policy trust-risk.incident-reasons) and the time it occurred. Until a list is approved every request is refused (INCIDENT_REASONS_NOT_APPROVED). The work order is read from Service Execution; nothing else is read or changed: no block, suspension, hold, consequence or notification follows. No free text is taken. Audited; publishes INCIDENT_OPENED. Staff only. Permission risk.incident.open.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenIncidentRequest'
+      responses:
+        '201':
+          description: 'Opened: the incident is OPEN.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INCIDENT_OCCURRED_AT_INVALID
+        - INCIDENT_REASONS_NOT_APPROVED
+        - INCIDENT_REASON_NOT_LISTED
+        - INCIDENT_WORK_ORDER_UNKNOWN
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: listIncidents
+      summary: 'List the incidents of a work order'
+      description: 'ListIncidents (FIX-RISK-007): the incidents of one work order, newest first, at most 50; truncated says that more exist. Identifiers, the reason code, the reason list version and times only. An id no incident names answers an empty list. The read is audited with a count. Staff only. Permission risk.incident.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: work_order_id
+          in: query
+          required: true
+          description: The work order id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The incidents.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/incidents/{incidentId}:
+    get:
+      operationId: getIncident
+      summary: 'Read an incident'
+      description: 'GetIncident (FIX-RISK-007): one incident with the version label of the reason list that listed its code. Never the operation or the opener. The read is audited. Staff only. Permission risk.incident.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: incidentId
+          in: path
+          required: true
+          description: The incident id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The incident.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INCIDENT_NOT_FOUND
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
   /api/v1/diagnostics:
     post:
       operationId: createDiagnosticCase
@@ -9227,6 +9426,64 @@ paths:
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/contractors/{contractorId}/job-report:
+    get:
+      operationId: getContractorJobReport
+      summary: "Read a contractor's own job report"
+      description: "FIX-CON-009 (OD-W5-15 option A): counts and closed statuses of the company's own assignments and work orders, over every technician row of the company in any status. Counts only: no identifier other than the company's own, no name, homeowner, area, amount, rate, ranking or per-technician figure. Each owning domain reads its own rows: Supply names the company's technician rows first, then Fulfillment's assignment count and Service Execution's work-order count are read in parallel. The reads are not one snapshot; `as_of` is when they began. If any read fails the request fails and no partial report is returned (a database outage answers 503 DATABASE_UNAVAILABLE; an owner answer out of contract, including a company with more than 1,000 technician rows, answers 500). The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.job-report.read, held by contractor_admin only: technicians, homeowners, other companies' members and staff are refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The report.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorJobReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
   /api/v1/contractors/{contractorId}/service-zone-options:
     get:
       operationId: getServiceZoneOptions
@@ -20858,6 +21115,83 @@ components:
               version:
                 type: integer
                 minimum: 1
+    OpenIncidentRequest:
+      description: 'The work order, a reason code of the approved list in force (an upper-case token; whether it is listed is checked by the command) and when the incident occurred (an RFC 3339 instant with an offset, not in the future). No free text is taken (FIX-RISK-007).'
+      type: object
+      required:
+        - work_order_id
+        - reason_code
+        - occurred_at
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+          maxLength: 64
+        occurred_at:
+          type: string
+          format: date-time
+    IncidentResponse:
+      description: 'An incident (FIX-RISK-007): references to the work order and its service request, the reason code, the v<n> label of the trust-risk.incident-reasons version that listed it, the status and instants. No free text, operation or opener.'
+      type: object
+      required:
+        - incident_id
+        - work_order_id
+        - service_request_id
+        - reason_code
+        - policy_version
+        - occurred_at
+        - status
+        - version
+        - opened_at
+      additionalProperties: false
+      properties:
+        incident_id:
+          type: string
+          format: uuid
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        occurred_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - OPEN
+        version:
+          type: integer
+          minimum: 1
+        opened_at:
+          type: string
+          format: date-time
+    IncidentListResponse:
+      description: 'The incidents of one work order, newest first (FIX-RISK-007).'
+      type: object
+      required:
+        - incidents
+        - truncated
+      additionalProperties: false
+      properties:
+        incidents:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/IncidentResponse'
+        truncated:
+          type: boolean
     RiskQueueResponse:
       description: 'The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times.'
       type: object
@@ -22233,6 +22567,127 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+    ContractorJobReportResponse:
+      description: "FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A)."
+      type: object
+      required:
+        - contractor_id
+        - as_of
+        - assignments
+        - work_orders
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        as_of:
+          description: 'When the reads began (server clock, ISO 8601 UTC).'
+          type: string
+          format: date-time
+        assignments:
+          description: "The company's assignments: how many are live, and how many ended by each closed reason (an ended assignment with no recorded reason counts as UNRECORDED)."
+          type: object
+          required:
+            - live
+            - ended_by_reason
+          additionalProperties: false
+          properties:
+            live:
+              type: integer
+              minimum: 0
+            ended_by_reason:
+              type: object
+              required:
+                - REQUEST_CANCELLED
+                - STAFF_TAKEOVER
+                - WORK_COMPLETED
+                - UNRECORDED
+              additionalProperties: false
+              properties:
+                REQUEST_CANCELLED:
+                  type: integer
+                  minimum: 0
+                STAFF_TAKEOVER:
+                  type: integer
+                  minimum: 0
+                WORK_COMPLETED:
+                  type: integer
+                  minimum: 0
+                UNRECORDED:
+                  type: integer
+                  minimum: 0
+        work_orders:
+          description: "The company's work orders: how many are in each state of the closed Service Execution list, zero when none."
+          type: object
+          required:
+            - by_state
+          additionalProperties: false
+          properties:
+            by_state:
+              type: object
+              required:
+                - CREATED
+                - ACCEPTED
+                - TECH_REVIEW
+                - SCOPE_CONFIRMED
+                - SCHEDULED
+                - EN_ROUTE
+                - ARRIVED
+                - IN_PROGRESS
+                - COMPLETED
+                - CUSTOMER_REVIEW
+                - CLOSED
+                - SCOPE_CHANGE_PENDING
+                - CUSTOMER_APPROVED
+                - CUSTOMER_REJECTED
+                - CANCELLED
+              additionalProperties: false
+              properties:
+                CREATED:
+                  type: integer
+                  minimum: 0
+                ACCEPTED:
+                  type: integer
+                  minimum: 0
+                TECH_REVIEW:
+                  type: integer
+                  minimum: 0
+                SCOPE_CONFIRMED:
+                  type: integer
+                  minimum: 0
+                SCHEDULED:
+                  type: integer
+                  minimum: 0
+                EN_ROUTE:
+                  type: integer
+                  minimum: 0
+                ARRIVED:
+                  type: integer
+                  minimum: 0
+                IN_PROGRESS:
+                  type: integer
+                  minimum: 0
+                COMPLETED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REVIEW:
+                  type: integer
+                  minimum: 0
+                CLOSED:
+                  type: integer
+                  minimum: 0
+                SCOPE_CHANGE_PENDING:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_APPROVED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REJECTED:
+                  type: integer
+                  minimum: 0
+                CANCELLED:
+                  type: integer
+                  minimum: 0
     ContractorResponse:
       description: A contractor company.
       type: object

@@ -1,4 +1,4 @@
--- 0069_identity-commerce-permissions.sql (FIX-COM-002)
+-- 0072_identity-commerce-permissions.sql (FIX-COM-002)
 -- owner: customer-identity
 --
 -- The permissions Commerce declares for its Part 1 routes (FIX-COM-002 plan D-14; ADR-0012 R11, R12,

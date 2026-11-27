@@ -237,6 +237,20 @@
     {
       "modules": [
         {
+          "path": "domains/trust-risk/src/policies/incident-reasons.ts",
+          "sha256": "7b3eb32dd04b508a60518749e0bf56801aaa306c0b6b7a607123fddd898391d1"
+        }
+      ],
+      "name": "trust-risk.incident-reasons",
+      "owner": "trust-risk",
+      "parameters": {
+        "reasonCodes": "string-list"
+      },
+      "reasons": ["REASON_LIST_PUBLISHED", "REASON_LIST_EMPTY", "REASON_LIST_INVALID"]
+    },
+    {
+      "modules": [
+        {
           "path": "domains/commerce/src/policies/platform-fee.ts",
           "sha256": "015b0bc9d701ed3214e1db795ff9dd813b5a0440898383fd1fcbdf9f5309b014"
         }

@@ -7,7 +7,7 @@
  * `@fixora/platform-events` validates a value against them, and these types never make a value
  * trustworthy by themselves. Every other event of `manifest.yaml` `publishes` stays `pending` until
  * the requirement that adds its entity registers it (FIX-RISK-006 registered RISK_FINDING_CREATED; FIX-RISK-010 registered
- * ELIGIBILITY_BLOCK_CREATED and ELIGIBILITY_BLOCK_CLEARED).
+ * ELIGIBILITY_BLOCK_CREATED and ELIGIBILITY_BLOCK_CLEARED; FIX-RISK-007 registered INCIDENT_OPENED).
  * Trust & Risk consumes SAFETY_ESCALATED from FIX-RISK-006 on and CREDENTIAL_EXPIRED from FIX-RISK-010 on; each consumer reads its
  * payload type from `@fixora/event-types`, never from the publisher's package.
  *
@@ -59,6 +59,17 @@ export const ELIGIBILITY_BLOCK_CREATED = Object.freeze({
 export const ELIGIBILITY_BLOCK_CLEARED = Object.freeze({
   constant: 'ELIGIBILITY_BLOCK_CLEARED',
   eventType: 'fixora.trust_risk.eligibility_block_cleared',
+  version: 1,
+} as const);
+
+/**
+ * An incident was opened by a staff member (FIX-RISK-007 decision D-11; Trust & Risk specification
+ * section 9; OD-W5-14). One event per new incident, appended in the transaction that stores it; a
+ * replay appends none. No consumer exists and nothing follows automatically.
+ */
+export const INCIDENT_OPENED = Object.freeze({
+  constant: 'INCIDENT_OPENED',
+  eventType: 'fixora.trust_risk.incident_opened',
   version: 1,
 } as const);
 
@@ -160,4 +171,22 @@ export interface EligibilityBlockClearedPayloadV1 {
   readonly clear_reason_code: 'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR';
   readonly status: 'CLEARED';
   readonly cleared_at: string;
+}
+
+/** The `aggregate_type` of `INCIDENT_OPENED`. */
+export const INCIDENT_AGGREGATE = 'Incident';
+
+/** The payload of `fixora.trust_risk.incident_opened` version 1 (FIX-RISK-007 D-11). */
+export interface IncidentOpenedPayloadV1 {
+  readonly incident_id: string;
+  /** Plain references to the Service Execution records the incident is about. */
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  /** A member of the approved list of the policy version below: an upper-case token, never free text. */
+  readonly reason_code: string;
+  /** The `trust-risk.incident-reasons` version that listed the reason code. */
+  readonly policy_version_id: string;
+  readonly status: 'OPEN';
+  /** RFC 3339: when the person states the incident occurred. */
+  readonly incident_occurred_at: string;
 }

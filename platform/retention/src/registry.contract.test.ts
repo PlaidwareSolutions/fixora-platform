@@ -300,7 +300,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.customer_payment_profile_references',
         'CONFIDENTIAL',
       ],
-      // FIX-COM-002 (migration 0068)
+      // FIX-COM-002 (migration 0071)
       [
         'commerce-provider-call-intent',
         'deferred',
@@ -380,6 +380,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement.aggregate_operations',
         'INTERNAL',
       ],
+      // FIX-RISK-007 D-12: the incident record, deferred to OD-RISK-007-01
+      ['risk-incident', 'deferred', '@fixora/domain-trust-risk', 'risk.incidents', 'CONFIDENTIAL'],
       // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred to OD-W6-14
       [
         'payment-provider-call',
@@ -503,6 +505,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         // FIX-ENG-004 D-12: the erasure tombstones
         'engagement-erasure-intent',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
+      // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
+      ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -519,7 +523,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                 ? /OD-W6-14/
                 : entry.id.startsWith('engagement-')
                   ? /OD-W7-14[\s\S]*never purged automatically/
-                  : /redelivery horizon/,
+                  : entry.id === 'risk-incident'
+                    ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                    : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
@@ -529,6 +535,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.audit_events');
-    expect(tables.some((table) => table.startsWith('risk.'))).toBe(false);
+    // FIX-RISK-007 D-12: the one risk table registered is the incident record, and it is deferred
+    expect(tables.filter((table) => table.startsWith('risk.'))).toEqual(['risk.incidents']);
+    expect(RETENTION_CLASSES.find((entry) => entry.table === 'risk.incidents')).toMatchObject({
+      id: 'risk-incident',
+      status: 'deferred',
+      classification: 'CONFIDENTIAL',
+      blockedBy: 'OD-RISK-007-01 period (founder with counsel)',
+    });
   });
 });

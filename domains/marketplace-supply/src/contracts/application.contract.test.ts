@@ -125,12 +125,12 @@ describe('FIX-SUP-002 application contract', () => {
     for (const reason of Object.values(DEFERRED_QUERIES)) expect(reason.length).toBeGreaterThan(20);
   });
 
-  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 31 keys, none repeated', () => {
+  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 32 keys, none repeated', () => {
     const permissions = application.SUPPLY_PERMISSIONS;
     // FIX-SUP-006: 26 to 31 (trade.manage, technician.skills.revise, technician.availability.override
-    // and the two self availability keys)
-    expect(permissions).toHaveLength(31);
-    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(31);
+    // and the two self availability keys); FIX-CON-009: 32 (contractor.job-report.read, organization-typed)
+    expect(permissions).toHaveLength(32);
+    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(32);
     const platform = permissions
       .filter((p) => p.resourceType === null)
       .map((p) => p.permission.key);

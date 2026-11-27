@@ -54,9 +54,15 @@ import type {
 import { createCredentialExpiredConsumer } from '../application/commands/credential-expired-consumer.js';
 import { createCreatePolicyVersion } from '../application/commands/create-policy-version.js';
 import {
+  type OpenIncidentInput,
+  createOpenIncident,
+} from '../application/commands/open-incident.js';
+import {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  INCIDENT_OPEN,
+  INCIDENT_READ,
   MANUAL_OVERRIDE_CREATE,
   MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
@@ -85,6 +91,8 @@ import {
   readCreateVersion,
   readHoldQuery,
   readId,
+  readIncidentQuery,
+  readOpenIncident,
   readOverrideBlock,
   readPlaceHold,
   readTransition,
@@ -95,6 +103,8 @@ import { createSafetyEscalatedConsumer } from '../application/commands/safety-es
 import { createValidatePolicyVersion } from '../application/commands/validate-policy-version.js';
 import { createGetEligibilityBlockSubject } from '../application/queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../application/queries/get-eligibility-blocks.js';
+import { createGetIncident } from '../application/queries/get-incident.js';
+import { createListIncidents } from '../application/queries/list-incidents.js';
 import { createGetOverrideHistory } from '../application/queries/get-override-history.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
@@ -103,6 +113,8 @@ import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
   type EligibilityBlocksResponse,
+  type IncidentListResponse,
+  type IncidentResponse,
   type OverrideHistoryResponse,
   type PolicyDecisionResponse,
   type PolicyListResponse,
@@ -113,6 +125,9 @@ import {
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
   eligibilityBlocksResponse,
+  incidentListResponse,
+  incidentResponse,
+  openIncidentResponse,
   overrideEligibilityBlockResponse,
   overrideHistoryResponse,
   policyDecisionResponse,
@@ -130,6 +145,11 @@ export {
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  INCIDENT_NOT_FOUND,
+  INCIDENT_OCCURRED_AT_INVALID,
+  INCIDENT_REASONS_NOT_APPROVED,
+  INCIDENT_REASON_NOT_LISTED,
+  INCIDENT_WORK_ORDER_UNKNOWN,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_ELIGIBILITY_CHECK_FAILED,
   OVERRIDE_NEW_ONBOARDING_REQUIRED,
@@ -158,6 +178,8 @@ export {
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
+  INCIDENT_OPEN,
+  INCIDENT_READ,
   MANUAL_OVERRIDE_CREATE,
   MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
@@ -181,6 +203,7 @@ export type {
 } from '../application/commands/permissions.js';
 export type {
   CreateVersionRequest,
+  OpenIncidentRequest,
   OverrideBlockRequest,
   PlaceHoldRequest,
   ScopeNode,
@@ -283,6 +306,29 @@ export interface TrustRiskCommands {
    * has none until Supply adds its row (hand-off H-1).
    */
   readonly createManualOverride: Command<CreateManualOverrideInput, CreateManualOverrideResult>;
+  /**
+   * `OpenIncident` (FIX-RISK-007 D-5; OD-W5-14): a staff member opens an incident on a work order
+   * from the approved reason list. The route `openIncident` is its only caller; it passes the work
+   * order facts it read from Service Execution's facade. Refused until a list is approved.
+   */
+  readonly openIncident: Command<OpenIncidentCommand, IncidentResponse>;
+}
+
+/** The input of `openIncident`: the route's facts and body, the request's internal user. */
+export interface OpenIncidentCommand extends Omit<OpenIncidentInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface IncidentQuery {
+  readonly incidentId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface WorkOrderIncidentsQuery {
+  readonly workOrderId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
 }
 
 export interface TrustRiskQueries {
@@ -305,6 +351,10 @@ export interface TrustRiskQueries {
   readonly getEligibilityBlockSubject: (blockId: string) => Promise<{
     readonly subject: { readonly type: 'technician' | 'contractor'; readonly id: string };
   }>;
+  /** `GetIncident` (FIX-RISK-007 D-9); the read is audited in its own transaction. */
+  readonly getIncident: (query: IncidentQuery) => Promise<IncidentResponse>;
+  /** `ListIncidents` (FIX-RISK-007 D-9); the read is audited in its own transaction, with a count. */
+  readonly listIncidents: (query: WorkOrderIncidentsQuery) => Promise<IncidentListResponse>;
 }
 
 export interface EligibilityBlocksQuery {
@@ -324,6 +374,8 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   transition: readTransition,
   placeHold: readPlaceHold,
   overrideBlock: readOverrideBlock,
+  openIncident: readOpenIncident,
+  incidentQuery: readIncidentQuery,
   holdQuery: readHoldQuery,
   id: readId,
   invalid: requestInvalid,
@@ -401,6 +453,9 @@ export function createTrustRiskApplication(
   const createBlock = createCreateEligibilityBlock({ ...shared, outbox });
   const clearBlock = createClearEligibilityBlock({ ...shared, outbox });
   const createOverride = createCreateManualOverride({ ...shared, outbox });
+  const openIncident = createOpenIncident({ ...shared, outbox });
+  const getIncident = createGetIncident(shared);
+  const listIncidents = createListIncidents(shared);
   const getEligibilityBlocks = createGetEligibilityBlocks(shared);
   const getOverrideHistory = createGetOverrideHistory(shared);
   const getEligibilityBlockSubject = createGetEligibilityBlockSubject(shared);
@@ -429,6 +484,7 @@ export function createTrustRiskApplication(
     createEligibilityBlock: (tx, input) => createBlock.handle(tx, input),
     clearEligibilityBlock: (tx, input) => clearBlock.handle(tx, input),
     createManualOverride: (tx, input) => createOverride.handle(tx, input),
+    openIncident: async (tx, input) => openIncidentResponse(await openIncident.handle(tx, input)),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -495,6 +551,31 @@ export function createTrustRiskApplication(
       }),
     getEligibilityBlockSubject: (blockId) =>
       database.transaction((tx) => getEligibilityBlockSubject.handle(tx, { blockId })),
+    // FIX-RISK-007 D-9: the staff read of one incident is audited in the read's own transaction,
+    // with the incident reference only, never its reason code
+    getIncident: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getIncident.handle(tx, { incidentId: query.incidentId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: INCIDENT_READ.key,
+          resource: { type: 'incident', id: result.id },
+          after: { count: 1 },
+        });
+        return incidentResponse(result);
+      }),
+    // D-9: the staff read of one work order's incidents is audited with the size of the answer only
+    listIncidents: (query) =>
+      database.transaction(async (tx) => {
+        const result = await listIncidents.handle(tx, { workOrderId: query.workOrderId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: INCIDENT_READ.key,
+          resource: { type: 'work_order', id: query.workOrderId.toLowerCase() },
+          after: { count: result.incidents.length, truncated: result.truncated },
+        });
+        return incidentListResponse(result);
+      }),
   };
   const observations: TrustRiskObservations = {
     retiredByCommand: () => {
@@ -530,6 +611,9 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   getEligibilityBlocks: ELIGIBILITY_BLOCK_READ,
   createManualOverride: MANUAL_OVERRIDE_CREATE,
   getOverrideHistory: MANUAL_OVERRIDE_READ,
+  openIncident: INCIDENT_OPEN,
+  getIncident: INCIDENT_READ,
+  listIncidents: INCIDENT_READ,
 } as const);
 
 export interface TrustRiskWorkerOptions {

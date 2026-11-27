@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subjectKind"],
+  "properties": {
+    "subjectKind": {
+      "type": "string",
+      "enum": ["incident"]
+    }
+  }
+}
