@@ -102,6 +102,17 @@ Each key rule was broken once in the source, the named suite run against Postgre
 - **Migration numbers.** Built as `0070` and `0071`, which left `0068` and `0069` to the Commerce lane, so local runs used two untracked placeholder files (never committed). The lead merged `main` and renumbered both to `0068` and `0069` (`f14d8f1a`); there is no gap now.
 - **Customer-identity seed counts.** `seeds.integration.test.ts` now counts 141 permissions and 85 platform_admin links (done by the lead in `f14d8f1a`).
 
+### 7.3 Review fix round (PR #448: APPROVE WITH FIXES, three minors and one note)
+
+| Finding | What it got |
+| --- | --- |
+| MINOR-1 | This record and the schema test comment name the migrations `0068` and `0069` (renumbered by the lead in `f14d8f1a`); H-6 and H-7 are marked done in `f14d8f1a` |
+| MINOR-2 | The integration case no longer swallows activation failures: the placeholder, empty and malformed lists are asserted ACTIVE, then refused by the command; a non-list value is asserted refused at validation (`POLICY_VERSION_VALUES_INVALID`). The list read is now the exported `readReasonList(reads, at)` over two injected reads, and `open-incident.test.ts` drives every refusing branch over stubs (no version, ambiguity, placeholder, non-list, empty, malformed, another policy, an undeclared parameter, a missing version row) plus the retryable failed read |
+| MINOR-3 | `apps/api/src/routes/trust-risk.test.ts` stubs `incidentWorkOrder`: a known work order passes the facade ids once; an unknown work order (`INCIDENT_WORK_ORDER_UNKNOWN`), a rejected read, an answer for another work order and a malformed answer (`RISK_INPUT_SOURCE_UNAVAILABLE`) are refused with the command never called; a malformed body is refused before the read. The reviewer's mutation (unknown replaced by the body's id) and a second one (the id-match check removed) each fail this suite |
+| NOTE-1 | `OpenIncident` looks the operation id up (`IncidentRepository.findByOperation`) after the input checks and before the list read: a retry of a stored operation returns the stored incident with its own list version label and writes nothing, even after the list was retired; an operation id reused for another incident is `RISK_WRITE_REJECTED` before the list is read. This refines D-5 step 4 (replay detected earlier, same outcome) and conflicts with no decision. The comparison moved to the aggregate (`isSameIncidentRequest`). Test: the retired-list case of `incident-commands.integration.test.ts`; removing the lookup fails it |
+
+Results: trust-risk unit 52 files, 860 tests; api unit 53 files, 1056 tests; trust-risk integration 34 files, 610 tests; `risk-incident-routes.integration.test.ts` 8 tests (both under the integration lock, PostgreSQL 16, `fixora_test_risk007`); `pnpm typecheck` 90 of 90; `pnpm lint` 92 of 92 (one homeowner-web warning already there); `pnpm format:check` clean.
+
 ## 8. Hand-offs
 
 | ID | Hand-off | To |
