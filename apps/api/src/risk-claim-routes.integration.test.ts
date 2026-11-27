@@ -1,0 +1,414 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  claimOutcomesContextSchema,
+  claimOutcomesPolicy,
+  createDeclaredPolicies,
+} from '@fixora/domain-trust-risk';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
+import {
+  adminUser,
+  admins,
+  auditRows,
+  counts,
+  outboxRows,
+  platformAuthorizer,
+  walk,
+} from './test-support/risk-api.js';
+
+/**
+ * FIX-RISK-009 over the real pipeline, PostgreSQL, the real Customer & Identity `Authorizer` and
+ * Service Execution's facade on the decision pool (decisions D-3, D-5 to D-10, D-15):
+ *
+ * - the four claim keys are platform_admin's only, bound to no resource type;
+ * - `POST /api/v1/manage/claims` is refused for anonymous (401), a homeowner (403) and a staff member
+ *   holding only the read key (403), before the work order is read and with nothing written;
+ * - the work order is read from Service Execution: unknown is `CLAIM_WORK_ORDER_UNKNOWN`, a failed
+ *   read `RISK_INPUT_SOURCE_UNAVAILABLE`; a malformed body is refused before the read;
+ * - a staff member opens a claim (201, one row, one audit row, one `CLAIM_OPENED`) and the same
+ *   Idempotency-Key replays it; evidence, review and, until a list is approved, the decision is
+ *   refused `CLAIM_OUTCOMES_NOT_APPROVED` (the OD-W6-16 placeholder);
+ * - with a test list in force, a second staff member decides, then remediation and close: 200 each,
+ *   `CLAIM_DECIDED` and `CLAIM_CLOSED`; a stale `expected_version` is `VERSION_CONFLICT`;
+ * - the reads answer 200 and are audited; an unknown claim is 404.
+ *
+ * The list holds opaque test codes in the test database only; no real outcome code exists.
+ */
+
+const PATH = '/api/v1/manage/claims';
+
+async function assignPlatform(api: IdentityApi, userId: string): Promise<void> {
+  const [role] = await api.admin.rows<{ id: string }>(
+    "SELECT r.id FROM identity.roles r JOIN identity.role_permissions rp ON rp.role_id = r.id JOIN identity.permissions p ON p.id = rp.permission_id WHERE p.key = 'risk.claim.open' AND r.kind = 'staff' AND r.scope_type = 'platform'",
+  );
+  if (role === undefined) throw new Error('no platform role holds risk.claim.open');
+  await api.admin.rows(
+    "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) VALUES ($1, $2, 'platform') RETURNING id",
+    [userId, role.id],
+  );
+}
+
+describe('FIX-RISK-009 the claim routes', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let opener: Principal;
+  let openerId = '';
+  let decider: Principal;
+  let deciderId = '';
+  let author: Principal;
+  let approver: Principal;
+  let homeowner: Principal;
+  let readOnly: Principal;
+  let workOrderId = '';
+  let serviceRequestId = '';
+  let claim: Record<string, unknown> = {};
+
+  const post = (
+    operationId: string,
+    path: string,
+    principal: Principal | undefined,
+    body: unknown,
+    key?: string,
+  ) =>
+    a().call({
+      operationId,
+      method: 'POST',
+      path,
+      ...(principal === undefined ? {} : { principal }),
+      body,
+      ...(key === undefined ? {} : { key }),
+    });
+  const open = (
+    principal: Principal | undefined,
+    body: unknown = { work_order_id: workOrderId },
+    key?: string,
+  ) => post('openClaim', PATH, principal, body, key);
+  const claimRows = (id: string) =>
+    a().admin.rows<{ id: string; status: string }>(
+      'SELECT id, status FROM risk.claims WHERE work_order_id = $1 ORDER BY created_at',
+      [id],
+    );
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      declared: createDeclaredPolicies([
+        { definition: claimOutcomesPolicy, contextSchema: claimOutcomesContextSchema },
+      ]),
+      environment: 'staging',
+    });
+    const first = await adminUser(a());
+    opener = first.principal;
+    openerId = first.userId;
+    const second = await adminUser(a());
+    decider = second.principal;
+    deciderId = second.userId;
+    author = (await adminUser(a())).principal;
+    approver = (await adminUser(a())).principal;
+    homeowner = (await adminUser(a())).principal;
+    readOnly = (await adminUser(a())).principal;
+    await assignPlatform(a(), openerId);
+    await assignPlatform(a(), deciderId);
+    serviceRequestId = randomUUID();
+    const [row] = await a().admin.rows<{ id: string }>(
+      'INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id) VALUES ($1, $2, $3) RETURNING id',
+      [serviceRequestId, randomUUID(), randomUUID()],
+    );
+    workOrderId = row?.id ?? '';
+    a().authorizer.useReal();
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('the migration grants the four keys to platform_admin only, bound to no resource type', async () => {
+    const holders = await a().admin.rows<{ role: string; key: string }>(
+      "SELECT r.key AS role, p.key FROM identity.role_permissions rp JOIN identity.roles r ON r.id = rp.role_id JOIN identity.permissions p ON p.id = rp.permission_id WHERE p.key LIKE 'risk.claim.%' ORDER BY r.key, p.key",
+    );
+    expect(holders).toEqual([
+      { role: 'platform_admin', key: 'risk.claim.decide' },
+      { role: 'platform_admin', key: 'risk.claim.open' },
+      { role: 'platform_admin', key: 'risk.claim.progress' },
+      { role: 'platform_admin', key: 'risk.claim.read' },
+    ]);
+    expect(
+      await a().admin.rows(
+        "SELECT 1 FROM identity.household_role_permissions hrp JOIN identity.permissions p ON p.id = hrp.permission_id WHERE p.key LIKE 'risk.claim.%'",
+      ),
+    ).toEqual([]);
+    expect(
+      await a().admin.rows(
+        "SELECT key, resource_type, recovery_allowed FROM identity.permissions WHERE key LIKE 'risk.claim.%' ORDER BY key",
+      ),
+    ).toEqual([
+      { key: 'risk.claim.decide', resource_type: null, recovery_allowed: false },
+      { key: 'risk.claim.open', resource_type: null, recovery_allowed: false },
+      { key: 'risk.claim.progress', resource_type: null, recovery_allowed: false },
+      { key: 'risk.claim.read', resource_type: null, recovery_allowed: false },
+    ]);
+  });
+
+  test('anonymous is 401, a homeowner 403 and a read-only holder 403: nothing read, nothing written', async () => {
+    a().authorizer.use(platformAuthorizer([{ principal: readOnly, keys: ['risk.claim.read'] }]));
+    try {
+      for (const [principal, status, code] of [
+        [undefined, 401, 'AUTH_REQUIRED'],
+        [homeowner, 403, 'AUTH_FORBIDDEN'],
+        [readOnly, 403, 'AUTH_FORBIDDEN'],
+      ] as const) {
+        const before = await counts(a());
+        const reads = a().incidentWorkOrder.reads;
+        const result = await open(principal);
+        expect([result.status, result.code]).toEqual([status, code]);
+        expect(await counts(a())).toEqual(before);
+        expect(a().incidentWorkOrder.reads).toBe(reads);
+      }
+    } finally {
+      a().authorizer.useReal();
+    }
+  });
+
+  test('a malformed body is RISK_REQUEST_INVALID before the work order is read', async () => {
+    for (const payload of [
+      { work_order_id: 'wo-1' },
+      { work_order_id: workOrderId, category: 'DAMAGE' },
+      { work_order_id: workOrderId, incident_id: 'i-1' },
+      {},
+    ]) {
+      const before = await counts(a());
+      const reads = a().incidentWorkOrder.reads;
+      const result = await open(opener, payload);
+      expect([result.status, result.code], JSON.stringify(payload)).toEqual([
+        400,
+        'RISK_REQUEST_INVALID',
+      ]);
+      expect(a().incidentWorkOrder.reads).toBe(reads);
+      expect(await counts(a())).toEqual(before);
+    }
+  });
+
+  test('an unknown work order is CLAIM_WORK_ORDER_UNKNOWN, a failed read RISK_INPUT_SOURCE_UNAVAILABLE, an unknown incident CLAIM_INCIDENT_UNKNOWN; nothing is written', async () => {
+    const before = await counts(a());
+    const unknown = await open(opener, { work_order_id: randomUUID() });
+    expect([unknown.status, unknown.code]).toEqual([422, 'CLAIM_WORK_ORDER_UNKNOWN']);
+    const noIncident = await open(opener, {
+      work_order_id: workOrderId,
+      incident_id: randomUUID(),
+    });
+    expect([noIncident.status, noIncident.code]).toEqual([422, 'CLAIM_INCIDENT_UNKNOWN']);
+    a().incidentWorkOrder.fail(new Error('service execution is down'));
+    try {
+      const failed = await open(opener);
+      expect([failed.status, failed.code]).toEqual([503, 'RISK_INPUT_SOURCE_UNAVAILABLE']);
+    } finally {
+      a().incidentWorkOrder.fail(undefined);
+    }
+    expect(await counts(a())).toEqual(before);
+    expect(await claimRows(workOrderId)).toEqual([]);
+  });
+
+  test('a staff member opens a claim: 201, one row, one audit row, one CLAIM_OPENED; the same key replays it', async () => {
+    const key = randomUUID();
+    const created = await open(opener, { work_order_id: workOrderId }, key);
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({
+      work_order_id: workOrderId,
+      service_request_id: serviceRequestId,
+      incident_id: null,
+      status: 'OPEN',
+      outcome_code: null,
+      outcome_policy_version: null,
+      version: 1,
+    });
+    expect(Object.keys(created.data).sort()).toEqual([
+      'claim_id',
+      'incident_id',
+      'opened_at',
+      'outcome_code',
+      'outcome_policy_version',
+      'service_request_id',
+      'status',
+      'updated_at',
+      'version',
+      'work_order_id',
+    ]);
+    const claimId = created.data.claim_id as string;
+    expect(await claimRows(workOrderId)).toEqual([{ id: claimId, status: 'OPEN' }]);
+    expect((await auditRows(a(), claimId)).map((row) => [row.action, row.actor_id])).toEqual([
+      ['risk.claim.open', openerId],
+    ]);
+    expect(await outboxRows(a(), claimId)).toEqual([
+      { event_type: 'fixora.trust_risk.claim_opened' },
+    ]);
+    const before = await counts(a());
+    const replay = await open(opener, { work_order_id: workOrderId }, key);
+    expect([replay.status, replay.data]).toEqual([201, created.data]);
+    expect(await counts(a())).toEqual(before);
+    claim = created.data;
+  });
+
+  test('evidence and review move the claim; until a list is approved the decision is CLAIM_OUTCOMES_NOT_APPROVED', async () => {
+    const id = claim.claim_id as string;
+    const reads = a().incidentWorkOrder.reads;
+    const recorded = await post('recordClaimEvidence', `${PATH}/${id}/evidence`, opener, {
+      kind: 'WORK_ORDER',
+      reference_id: workOrderId,
+    });
+    expect([recorded.status, (recorded.data.claim as Record<string, unknown>).status]).toEqual([
+      201,
+      'EVIDENCE_GATHERING',
+    ]);
+    expect(a().incidentWorkOrder.reads).toBe(reads + 1);
+    const unknownReference = await post('recordClaimEvidence', `${PATH}/${id}/evidence`, opener, {
+      kind: 'WORK_ORDER',
+      reference_id: randomUUID(),
+    });
+    expect([unknownReference.status, unknownReference.code]).toEqual([
+      422,
+      'CLAIM_EVIDENCE_REFERENCE_UNKNOWN',
+    ]);
+    const review = await post('submitClaimForReview', `${PATH}/${id}/review`, opener, {
+      expected_version: 2,
+    });
+    expect([review.status, review.data.status, review.data.version]).toEqual([200, 'REVIEW', 3]);
+    const before = await counts(a());
+    const refused = await post('decideClaim', `${PATH}/${id}/decision`, decider, {
+      expected_version: 3,
+      outcome_code: 'TEST_OUTCOME_A',
+    });
+    expect([refused.status, refused.code]).toEqual([422, 'CLAIM_OUTCOMES_NOT_APPROVED']);
+    expect(await counts(a())).toEqual(before);
+    claim = review.data;
+  });
+
+  describe('with an approved test list in force', () => {
+    beforeAll(async () => {
+      admins(a(), [author, approver]);
+      try {
+        await walk(a(), author, approver, claimOutcomesPolicy.name, {
+          body: { scope: {}, values: { outcomeCodes: ['TEST_OUTCOME_A', 'TEST_OUTCOME_B'] } },
+        });
+      } finally {
+        a().authorizer.useReal();
+      }
+    });
+
+    test('the opener may not decide; a stale version is VERSION_CONFLICT; nothing is written', async () => {
+      const id = claim.claim_id as string;
+      const before = await counts(a());
+      const self = await post('decideClaim', `${PATH}/${id}/decision`, opener, {
+        expected_version: 3,
+        outcome_code: 'TEST_OUTCOME_A',
+      });
+      expect([self.status, self.code]).toEqual([409, 'CLAIM_DECISION_SEPARATION_REQUIRED']);
+      const stale = await post('decideClaim', `${PATH}/${id}/decision`, decider, {
+        expected_version: 2,
+        outcome_code: 'TEST_OUTCOME_A',
+      });
+      expect([stale.status, stale.code]).toEqual([409, 'VERSION_CONFLICT']);
+      const noVersion = await post('decideClaim', `${PATH}/${id}/decision`, decider, {
+        outcome_code: 'TEST_OUTCOME_A',
+      });
+      expect([noVersion.status, noVersion.code]).toEqual([400, 'EXPECTED_VERSION_REQUIRED']);
+      expect(await counts(a())).toEqual(before);
+    });
+
+    test('another staff member decides, then remediation and close: CLAIM_DECIDED and CLAIM_CLOSED', async () => {
+      const id = claim.claim_id as string;
+      const decided = await post('decideClaim', `${PATH}/${id}/decision`, decider, {
+        expected_version: 3,
+        outcome_code: 'TEST_OUTCOME_A',
+      });
+      expect([decided.status, decided.data]).toEqual([
+        200,
+        expect.objectContaining({
+          status: 'DECISION',
+          version: 4,
+          outcome_code: 'TEST_OUTCOME_A',
+          outcome_policy_version: 'v1',
+        }),
+      ]);
+      const remediation = await post('startClaimRemediation', `${PATH}/${id}/remediation`, opener, {
+        expected_version: 4,
+      });
+      expect([remediation.status, remediation.data.status]).toEqual([200, 'REMEDIATION']);
+      const closed = await post('closeClaim', `${PATH}/${id}/close`, opener, {
+        expected_version: 5,
+      });
+      expect([closed.status, closed.data.status, closed.data.version]).toEqual([200, 'CLOSED', 6]);
+      const again = await post('closeClaim', `${PATH}/${id}/close`, opener, {
+        expected_version: 6,
+      });
+      expect([again.status, again.code]).toEqual([409, 'CLAIM_TRANSITION_INVALID']);
+      expect(await outboxRows(a(), id)).toEqual([
+        { event_type: 'fixora.trust_risk.claim_opened' },
+        { event_type: 'fixora.trust_risk.claim_decided' },
+        { event_type: 'fixora.trust_risk.claim_closed' },
+      ]);
+      expect((await auditRows(a(), id)).map((row) => [row.action, row.actor_id])).toEqual([
+        ['risk.claim.open', openerId],
+        ['risk.claim.evidence', openerId],
+        ['risk.claim.review', openerId],
+        ['risk.claim.decide', deciderId],
+        ['risk.claim.remediation', openerId],
+        ['risk.claim.close', openerId],
+      ]);
+    });
+
+    test('the reads answer 200 and are audited; an unknown claim is 404; a bad query 400', async () => {
+      const id = claim.claim_id as string;
+      const one = await a().call({
+        operationId: 'getClaim',
+        method: 'GET',
+        path: `${PATH}/${id}`,
+        principal: decider,
+      });
+      expect(one.status).toBe(200);
+      expect((one.data.claim as Record<string, unknown>).status).toBe('CLOSED');
+      expect((one.data.steps as unknown[]).length).toBe(5);
+      expect(one.data.evidence).toEqual([
+        expect.objectContaining({ kind: 'WORK_ORDER', reference_id: workOrderId }),
+      ]);
+      const list = await a().call({
+        operationId: 'listClaims',
+        method: 'GET',
+        path: `${PATH}?work_order_id=${workOrderId}`,
+        principal: decider,
+      });
+      expect([list.status, (list.data.claims as unknown[]).length]).toEqual([200, 1]);
+      const queue = await a().call({
+        operationId: 'listClaims',
+        method: 'GET',
+        path: `${PATH}?status=CLOSED`,
+        principal: decider,
+      });
+      expect(queue.status).toBe(200);
+      const reads = await a().admin.rows<{ resource_type: string; after_summary: unknown }>(
+        "SELECT resource_type, after_summary FROM platform.audit_events WHERE action = 'risk.claim.read' AND actor_id = $1 ORDER BY occurred_at, audit_id",
+        [deciderId],
+      );
+      expect(reads.map((row) => row.resource_type)).toEqual(['claim', 'work_order', 'claim_queue']);
+      const missing = await a().call({
+        operationId: 'getClaim',
+        method: 'GET',
+        path: `${PATH}/${randomUUID()}`,
+        principal: decider,
+      });
+      expect([missing.status, missing.code]).toEqual([404, 'CLAIM_NOT_FOUND']);
+      for (const query of ['', '?status=CLOSED&work_order_id=' + workOrderId, '?status=closed']) {
+        const bad = await a().call({
+          operationId: 'listClaims',
+          method: 'GET',
+          path: `${PATH}${query}`,
+          principal: decider,
+        });
+        expect([bad.status, bad.code], query).toEqual([400, 'RISK_REQUEST_INVALID']);
+      }
+    });
+  });
+});
