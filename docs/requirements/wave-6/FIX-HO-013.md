@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 11 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
+**Sequence:** 11 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Commerce, Service Execution and Customer & Identity through the API

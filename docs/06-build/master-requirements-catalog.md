@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 241  
+**Total catalog items:** 242  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -175,7 +175,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-004` | Book + Match + Dispatch end-to-end | Vertical Slice | 4 | marketplace-fulfillment | Homeowner/Technician/Ops | FIX-FUL-001, FIX-FUL-002, FIX-FUL-003, FIX-FUL-004, FIX-FUL-005, FIX-HO-008, FIX-HO-009, FIX-HO-010, FIX-TECH-002, FIX-TECH-003, FIX-TECH-004, FIX-TECH-005, FIX-TECH-006, FIX-VS-003, FIX-VS-002, FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020 | P0 |
 | `FIX-VS-005` | Service execution end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-SVC-001, FIX-SVC-002, FIX-SVC-003, FIX-SVC-004, FIX-SVC-005, FIX-TECH-007, FIX-TECH-008, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-016, FIX-TECH-017, FIX-HO-011, FIX-VS-004 | P0 |
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005, FIX-TECH-009, FIX-HO-012 | P0 |
-| `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-CON-010, FIX-VS-006 | P0 |
+| `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-TECH-021, FIX-CON-010, FIX-VS-006 | P0 |
 | `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015 | P0 |
 | `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001 | P0 |
 | `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
@@ -222,6 +222,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-TECH-018` | Location/ETA permission behavior | Client | 5 | platform | Technician | FIX-TECH-005, FIX-TECH-016 | P1 |
 | `FIX-TECH-019` | Accessibility and field observability | Client | 5 | platform | Technician | FIX-TECH-007, FIX-TECH-008, FIX-TECH-009, FIX-TECH-010, FIX-TECH-011, FIX-TECH-012, FIX-TECH-014, FIX-TECH-015, FIX-TECH-016, FIX-TECH-017, FIX-TECH-018, FIX-OBS-002 | P1 |
 | `FIX-TECH-020` | Technician: my jobs and setting the visit time | Client | 4 | platform | Technician | FIX-FUL-007, FIX-TECH-003, FIX-TECH-004 | P0 |
+| `FIX-TECH-021` | Technician: price entry on the confirmed scope and on a scope change | Client | 6 | platform | Technician | FIX-TECH-008, FIX-TECH-009, FIX-SVC-006 | P0 |
 | `FIX-OPSW-001` | Authentication/role-gated shell | Client | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
 | `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | - | P0 |
 | `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | - | P0 |
@@ -285,6 +286,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-23 (owner-approved, founder round 18, OD-W6-01): 2 Wave 6 rows added (FIX-COM-006, the payments provider port, W6-C3; FIX-SVC-006, the price on the technician-confirmed scope version, W6-C4; 227 to 229, Wave 6 from 12 to 14); the Wave 6 dependency columns now carry the real dependencies (W6-C1) and the claims cycle is reversed (W6-C2).
 - 2026-11-23 (owner-approved, founder round 19, OD-W7-01): 4 Wave 7 rows added (FIX-ID-008, FIX-HOME-008, FIX-HOME-009, FIX-ENG-006; corrections W7-C5 to W7-C8; 229 to 233, Wave 7 from 14 to 18); the Wave 7 dependency columns now carry the real dependencies (W7-C1 to W7-C4) and FIX-VS-010's clients read Homeowner (W7-C4). No ID was reused or renumbered.
 - 2026-11-24 (owner-approved, founder round 20, D-1 of `docs/execution/wave-4/exit-readiness-plan.md`): 8 Wave 4 rows added to close the Wave 4 exit through the real screens (FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020; 233 to 241, Wave 4 from 14 to 22); FIX-VS-004's dependency column gains the eight rows and its Part 2a (the local two-browser journey) is recorded in its requirement file. No ID was reused or renumbered.
+- 2026-11-26 (owner-approved by the merge of this change, founder round 21, gap G-TECH-008-1): 1 Wave 6 row added (FIX-TECH-021, the technician's price entry on the confirmed scope and on a scope change; 241 to 242, Wave 6 from 14 to 15); FIX-VS-007's dependency column gains it. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

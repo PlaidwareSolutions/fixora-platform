@@ -372,7 +372,7 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 ### G-TECH-008-1 No Wave 6 requirement builds the technician's price entry (lead item, sequence; raised by the FIX-TECH-008 review, m3)
 
-**Assigned 2026-11-25 (owner, question round; `docs/01-business/founder-decisions/founder-round-21.md`): a new Wave 6 requirement**, not FIX-TECH-013 and not the card-hold requirement. The new row (catalog 241 to 242) and its place in the Wave 6 sequence are a governance change the owner approves in its own pull request; until that merges the items stay held here.
+**Assigned 2026-11-25 (owner, question round; `docs/01-business/founder-decisions/founder-round-21.md`): a new Wave 6 requirement**, not FIX-TECH-013 and not the card-hold requirement. The new row (catalog 241 to 242) and its place in the Wave 6 sequence are a governance change the owner approves in its own pull request; until that merges the items stay held here. **Drafted 2026-11-26 as FIX-TECH-021** (`docs/requirements/wave-6/FIX-TECH-021.md`, sequence 12 of 15): once that row is merged, the items below are its acceptance items and this gap is closed.
 
 Not a founder decision; a gap for the lead or the owner to assign. OD-W6-04 option A has the technician enter the price in the confirmed job scope, and OD-W6-03 holds the card "when the technician confirms the job on site", so the hold depends on a technician screen that enters a price. FIX-SVC-006 built the server side and handed the client items to FIX-TECH-013, which is "Earnings/payout status" (it shows payouts and builds no scope or price entry); no other Wave 6 requirement row names a technician price screen. **Held here until assigned** (the requirement that takes it adopts them as acceptance items):
 

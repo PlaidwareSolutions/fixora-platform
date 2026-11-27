@@ -3,7 +3,7 @@
 **Status:** IN PROGRESS
 **Progress:** Part 1 on branch `req/FIX-COM-006-provider-port`, built to ADR-0019 (drafted for OD-W6-24; accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms); plan `docs/implementation/FIX-COM-006-plan.md`.
 **Wave:** 6 - Commerce
-**Sequence:** 03 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
+**Sequence:** 03 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** - (platform capability used by Commerce)

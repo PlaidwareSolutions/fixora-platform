@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 05 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
+**Sequence:** 05 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
 **Priority:** P0
 **Owner:** commerce
 **Participating domains:** Commerce, Service Execution (approved scope, read), Trust & Risk (policy and holds), Customer & Identity (payer and payee context)

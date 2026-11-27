@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 6 - Commerce
-**Sequence:** 10 of 14 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-COM-004, whose `PAYMENT_CAPTURED` it consumes; may run beside the client lanes.
+**Sequence:** 10 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-COM-004, whose `PAYMENT_CAPTURED` it consumes; may run beside the client lanes.
 **Priority:** P1
 **Owner:** trust-risk
 **Participating domains:** Trust & Risk
