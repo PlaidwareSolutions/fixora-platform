@@ -56,13 +56,23 @@ export async function resolveTarget(
   api: Caller,
   target: RecordTarget,
   correlationId: string,
+  signal?: AbortSignal,
 ): Promise<Resolved> {
   if (target.kind === 'none') return { ok: true, data: undefined };
   if (target.kind === 'route') return { ok: true, data: target.href };
+  const extra = signal === undefined ? {} : { signal };
   const answer =
     target.kind === 'appointment'
-      ? await api.call('getAppointment', { params: { appointmentId: target.id }, correlationId })
-      : await api.call('getWorkOrder', { params: { workOrderId: target.id }, correlationId });
+      ? await api.call('getAppointment', {
+          params: { appointmentId: target.id },
+          correlationId,
+          ...extra,
+        })
+      : await api.call('getWorkOrder', {
+          params: { workOrderId: target.id },
+          correlationId,
+          ...extra,
+        });
   if (!answer.ok) return answer;
   const data = answer.data as unknown;
   const id =

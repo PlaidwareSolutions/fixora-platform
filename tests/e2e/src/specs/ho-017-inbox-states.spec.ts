@@ -288,6 +288,8 @@ test('D-8: older notices are asked for with next_after and appended; check-new r
   await expect(page.getByTestId('inbox-older')).toHaveCount(0);
   await page.getByTestId('inbox-check-new').click();
   await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  // review m1: the list was replaced, so focus moves to the page heading
+  await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeFocused();
   expect(stub.lists.at(-1)).toBeNull();
 });
 
@@ -343,4 +345,32 @@ test('an empty inbox says so', async ({ page, signInAs, checkAccessibility }) =>
   await expect(page.getByTestId('inbox-empty')).toHaveText('You have no notifications.');
   await expect(page.getByTestId('notifications-link')).toHaveAttribute('data-unread', '0');
   await checkAccessibility();
+});
+
+test('review n2: a refused record read for Open is renewed once through the session, like page one', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { pages: { first: { items: [notice(N1)], next: null } } });
+  let reads = 0;
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}`, (route) => {
+    if (route.request().method() === 'OPTIONS') return answer(route, 204, {});
+    reads += 1;
+    return reads === 1
+      ? answer(route, 401, failure(401, 'AUTH_CREDENTIAL_EXPIRED'))
+      : answer(route, 200, {
+          data: {
+            id: WO,
+            service_request_id: REQ,
+            state: 'COMPLETED',
+            state_changed_at: AT,
+            version: 4,
+          },
+        });
+  });
+  await openInbox(page);
+  await page.getByTestId('inbox-open').click();
+  await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQ}$`));
+  expect(reads).toBe(2);
 });

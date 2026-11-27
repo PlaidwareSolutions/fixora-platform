@@ -34,6 +34,7 @@ const props = (over: Partial<InboxListProps> = {}): InboxListProps => ({
   olderShown: false,
   stale: false,
   sending: new Set(),
+  opening: new Set(),
   loadingOlder: false,
   failures: new Map(),
   olderFailure: undefined,
@@ -98,7 +99,7 @@ describe('FIX-HO-017 D-3, D-4: the inbox', () => {
     const html = renderToStaticMarkup(
       <InboxList {...props({ items: items(inboxItem(N1, { subject: null })) })} />,
     );
-    expect(html).toContain(`<h2 id="notice-${N1}">Notice</h2>`);
+    expect(html).toContain(`<h2 id="notice-${N1}" tabindex="-1">Notice</h2>`);
   });
 
   it('an empty inbox says so; a stale list says it may be out of date', () => {
@@ -176,6 +177,27 @@ describe('FIX-HO-017 D-5, D-6: the controls', () => {
       />
     );
     expect(byTestId(tree, 'inbox-mark-read')[0]?.props.disabled).toBe(true);
+  });
+
+  it('review n1: the Open button of a notice whose record is being read is disabled, the others are not', () => {
+    const html = renderToStaticMarkup(
+      <InboxList
+        {...props({
+          items: items(
+            inboxItem(N1, { related_record: { type: 'WORK_ORDER', id: REC } }),
+            inboxItem(N2, { related_record: { type: 'APPOINTMENT', id: REC } }),
+          ),
+          opening: new Set([N1]),
+        })}
+      />,
+    );
+    expect(html.match(/data-testid="inbox-open"[^>]*disabled=""/g)).toHaveLength(1);
+    expect(html.indexOf('disabled=""')).toBeLessThan(html.indexOf(`data-id="${N2}"`));
+  });
+
+  it('review m1: each notice heading can take focus without joining the tab order', () => {
+    const html = renderToStaticMarkup(<InboxList {...props({ items: items(inboxItem(N1)) })} />);
+    expect(html).toContain(`<h2 id="notice-${N1}" tabindex="-1">`);
   });
 
   it('a failure is shown beside the notice it is about', () => {

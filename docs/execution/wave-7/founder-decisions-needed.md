@@ -423,6 +423,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### G-HO-017-1 No server statement of the communication-preference choices (lead; raised by the FIX-HO-017 plan, 2026-11-27; OD-W7-03, OD-W7-18 option A)
 
+**Lead-adopted 2026-11-27 (engineering lead, FIX-HO-017 review; product mechanics under the owner's standing delegation; not a founder decision): option A.** FIX-HO-017 Part 2 builds it in the same lane at review tier HIGH: the Customer & Identity preference read with a server-stated choices list, then the preference screen over it.
+
 - **Question.** The homeowner preference screen (FIX-HO-017 Part 2) must show a setting only for a channel that is switched on (acceptance criterion 3) and must not hold that rule itself. `GET /api/v1/me/communication-preferences` returns only the rows already stored, so a new homeowner reads an empty list, and no route states which channels are switched on, which topics each may name, what a choice that is not set means (off, the OD-W7-12 placeholder) or whether switching it on is possible now (marketing needs marketing consent). The facts exist only inside the servers (`GetContactFacts` answers `in_app` only; the Engagement catalogue names `IN_APP` only). Should Customer & Identity's read state the choices?
 - **Why.** Without it the client would hold a channel and topic list (a client rule); with it the screen renders exactly what the server offers. Until a homeowner switches a topic on, nothing is delivered to their inbox (F7 of the plan).
 - **Blocks.** FIX-HO-017 Part 2 (the preference screen; acceptance criteria 2 and 3), and with it a real homeowner receiving any in-app notice through the app.

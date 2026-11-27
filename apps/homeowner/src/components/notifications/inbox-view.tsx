@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { noticeHeadingId } from '../../lib/notifications/focus';
 import { recordTarget } from '../../lib/notifications/links';
 import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
 import type { InboxItem } from '../../lib/notifications/read';
@@ -73,6 +74,8 @@ export interface InboxListProps {
   readonly stale: boolean;
   /** The ids whose read is being sent. */
   readonly sending: ReadonlySet<string>;
+  /** The ids whose record is being read for "Open" (review n1). */
+  readonly opening: ReadonlySet<string>;
   readonly loadingOlder: boolean;
   /** A failure of a send or an open, beside the notice it is about. */
   readonly failures: ReadonlyMap<string, ItemFailure>;
@@ -109,17 +112,20 @@ function headingOf(item: InboxItem): string {
 export function InboxItemView({
   item,
   sending,
+  opening = false,
   failure,
   onMarkRead,
   onOpen,
 }: {
   readonly item: InboxItem;
   readonly sending: boolean;
+  /** Its record is being read for "Open": the button is disabled (review n1). */
+  readonly opening?: boolean;
   readonly failure: ItemFailure | undefined;
   readonly onMarkRead: (item: InboxItem) => void;
   readonly onOpen: (item: InboxItem) => void;
 }) {
-  const headingId = `notice-${item.id}`;
+  const headingId = noticeHeadingId(item.id);
   const heading = headingOf(item);
   const target = recordTarget(item.related);
   const unread = item.readAt === null;
@@ -130,7 +136,9 @@ export function InboxItemView({
       data-id={item.id}
       data-read={unread ? 'false' : 'true'}
     >
-      <h2 id={headingId}>{heading}</h2>
+      <h2 id={headingId} tabIndex={-1}>
+        {heading}
+      </h2>
       <p className="notice-body">{item.body}</p>
       <p>
         {INBOX_WORDS.delivered}{' '}
@@ -152,6 +160,7 @@ export function InboxItemView({
             type="button"
             data-testid="inbox-open"
             aria-label={`${INBOX_WORDS.open}: ${heading}`}
+            disabled={opening}
             onClick={() => {
               onOpen(item);
             }}
@@ -208,6 +217,7 @@ export function InboxList(props: InboxListProps) {
             key={item.id}
             item={item}
             sending={props.sending.has(item.id)}
+            opening={props.opening.has(item.id)}
             failure={props.failures.get(item.id)}
             onMarkRead={props.onMarkRead}
             onOpen={props.onOpen}

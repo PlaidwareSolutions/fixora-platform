@@ -215,6 +215,8 @@ test('Primary Flow 1 and 2, D-6: marking a notice read sends one POST for a doub
     'Fixora recorded this notice as read.',
   );
   await expect(target).toHaveAttribute('data-read', 'true');
+  // review m1: the button is gone, so focus moves to that notice's heading
+  await expect(target.locator('h2')).toBeFocused();
   await expect(target.getByTestId('inbox-mark-read')).toHaveCount(0);
   expect(sent).toHaveLength(1);
   expect(sent[0]?.path).toBe(`/api/v1/notifications/${id ?? ''}/read`);

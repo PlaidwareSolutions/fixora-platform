@@ -1,14 +1,16 @@
 'use client';
 
-import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { type ApiFailure, classifyFailure, createCorrelation } from '@fixora/api-client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
+import { createInFlight, markReadOnce, openOnce } from '../../lib/notifications/actions';
+import { type FocusTarget, INBOX_HEADING_ID, applyFocus } from '../../lib/notifications/focus';
 import { inboxSignal } from '../../lib/notifications/inbox-signal';
 import { recordTarget } from '../../lib/notifications/links';
-import { loadInboxPage, resolveTarget } from '../../lib/notifications/load';
+import { type Resolved, loadInboxPage, resolveTarget } from '../../lib/notifications/load';
 import {
   markReadPayload,
   markReadStep,
@@ -42,15 +44,22 @@ interface Older {
  * is marked read only through the server, one intent per notice and version (D-6).
  */
 function InboxScreen() {
-  const { api } = useServices();
+  const { api, session } = useServices();
   const router = useRouter();
   const { state, retry, revision } = useRevalidatingLoad(
     (correlationId, signal) => loadInboxPage(api, null, correlationId, signal),
     'notifications:inbox',
   );
   const commands = useCommandBook(retry);
-  const sendingRef = useRef(new Set<string>());
+  // review n1, n3: one send or open per notice at a time, guarded outside React state
+  const sendGuard = useRef(createInFlight());
+  const openGuard = useRef(createInFlight());
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const [opening, setOpening] = useState<ReadonlySet<string>>(new Set());
+  // review m1: where focus goes after the render that shows an action's result
+  const focus = useRef<FocusTarget>(undefined);
+  // review n2: the older-page and record reads are aborted when the screen is left
+  const reads = useRef(new AbortController());
   const [answers, setAnswers] = useState<ReadonlyMap<string, ReadAnswer>>(new Map());
   const [older, setOlder] = useState<{ readonly revision: number; readonly pages: Older }>();
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -60,10 +69,20 @@ function InboxScreen() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    reads.current = new AbortController();
+    const controller = reads.current;
     return () => {
       alive.current = false;
+      controller.abort();
     };
   }, []);
+
+  // review m1: focus follows the action, after the render that shows its result
+  useEffect(() => {
+    if (focus.current !== undefined && applyFocus(focus.current, document)) {
+      focus.current = undefined;
+    }
+  });
 
   // older pages belong to the page one they followed: a re-read of page one drops them (D-8)
   const olderShown = older?.revision === revision ? older.pages : undefined;
@@ -106,58 +125,95 @@ function InboxScreen() {
     });
   };
 
-  async function markRead(item: InboxItem): Promise<void> {
-    // D-6: a second tap in the same tick, or while this notice's send is in flight, sends nothing
-    if (sendingRef.current.has(item.id)) return;
-    sendingRef.current.add(item.id);
-    setSending(new Set(sendingRef.current));
-    setNotice(undefined);
-    setFailure(item.id, undefined);
-    const outcome = await commands.run(markReadStep(item), markReadPayload(item), (intent) =>
-      sendMarkRead(api, item, intent),
+  /** A read through the session's renewal (review n2), as page one's. */
+  const renewed = <T extends { readonly ok: boolean; readonly failure?: ApiFailure }>(
+    read: () => Promise<T>,
+  ): Promise<T> =>
+    session.withRenewal(
+      read,
+      (answer) =>
+        !answer.ok &&
+        answer.failure !== undefined &&
+        classifyFailure(answer.failure) === 'session_expired',
     );
-    const result = settleMarkRead(outcome, item);
-    sendingRef.current.delete(item.id);
-    if (!alive.current) return;
-    setSending(new Set(sendingRef.current));
-    if (result.kind === 'read') {
-      setAnswers((current) => new Map(current).set(item.id.toLowerCase(), result.answer));
-      setNotice({ kind: 'read', id: item.id });
-      inboxSignal.changed();
-    } else if (result.kind === 'conflict') {
-      // the command book already re-read page one (never an overwrite)
-      setNotice({ kind: 'conflict' });
-      inboxSignal.changed();
-    } else if (result.kind === 'unreadable') {
-      setNotice({ kind: 'unreadable_answer' });
-      retry();
-      inboxSignal.changed();
-    } else {
-      setFailure(item.id, {
-        state: result.state,
-        ...(result.reference === undefined ? {} : { reference: result.reference }),
-      });
-    }
+
+  function markRead(item: InboxItem): Promise<boolean> {
+    return markReadOnce(
+      sendGuard.current,
+      {
+        send: async (target) =>
+          settleMarkRead(
+            await commands.run(markReadStep(target), markReadPayload(target), (intent) =>
+              sendMarkRead(api, target, intent),
+            ),
+            target,
+          ),
+        badge: () => {
+          inboxSignal.changed();
+        },
+        alive: () => alive.current,
+        sending: setSending,
+        begin: (target) => {
+          setNotice(undefined);
+          setFailure(target.id, undefined);
+        },
+        settled: (target, result) => {
+          if (result.kind === 'read') {
+            setAnswers((current) => new Map(current).set(target.id.toLowerCase(), result.answer));
+            setNotice({ kind: 'read', id: target.id });
+            focus.current = { kind: 'notice', id: target.id };
+          } else if (result.kind === 'conflict') {
+            // the command book already re-read page one (never an overwrite)
+            setNotice({ kind: 'conflict' });
+          } else if (result.kind === 'unreadable') {
+            setNotice({ kind: 'unreadable_answer' });
+            retry();
+          } else {
+            setFailure(target.id, {
+              state: result.state,
+              ...(result.reference === undefined ? {} : { reference: result.reference }),
+            });
+          }
+        },
+      },
+      item,
+    );
   }
 
-  async function open(item: InboxItem): Promise<void> {
-    setNotice(undefined);
-    setFailure(item.id, undefined);
-    const { correlationId } = createCorrelation();
-    const answer = await resolveTarget(api, recordTarget(item.related), correlationId);
-    if (!alive.current) return;
-    if (!answer.ok) {
-      setFailure(item.id, {
-        state: classifyFailure(answer.failure),
-        reference: answer.failure.correlationId,
-      });
-      return;
-    }
-    if (answer.data === undefined) {
-      setNotice({ kind: 'open_nowhere', id: item.id });
-      return;
-    }
-    router.push(answer.data);
+  function open(item: InboxItem): Promise<boolean> {
+    return openOnce<Resolved>(
+      openGuard.current,
+      {
+        resolve: (target) => {
+          const { correlationId } = createCorrelation();
+          const signal = reads.current.signal;
+          return renewed(() =>
+            resolveTarget(api, recordTarget(target.related), correlationId, signal),
+          );
+        },
+        alive: () => alive.current,
+        opening: setOpening,
+        begin: (target) => {
+          setNotice(undefined);
+          setFailure(target.id, undefined);
+        },
+        settled: (target, answer) => {
+          if (!answer.ok) {
+            setFailure(target.id, {
+              state: classifyFailure(answer.failure),
+              reference: answer.failure.correlationId,
+            });
+            return;
+          }
+          if (answer.data === undefined) {
+            setNotice({ kind: 'open_nowhere', id: target.id });
+            return;
+          }
+          router.push(answer.data);
+        },
+      },
+      item,
+    );
   }
 
   async function showOlder(): Promise<void> {
@@ -166,7 +222,13 @@ function InboxScreen() {
     setLoadingOlder(true);
     setOlderFailure(undefined);
     const { correlationId } = createCorrelation();
-    const answer = await loadInboxPage(api, nextAfter, correlationId);
+    const after = nextAfter;
+    const signal = reads.current.signal;
+    const answer = await session.withRenewal(
+      () => loadInboxPage(api, after, correlationId, signal),
+      (read) =>
+        read !== 'pending' && !read.ok && classifyFailure(read.failure) === 'session_expired',
+    );
     if (!alive.current) return;
     setLoadingOlder(false);
     if (answer === 'pending') return;
@@ -201,6 +263,7 @@ function InboxScreen() {
         olderShown={olderShown !== undefined}
         stale={state.stale}
         sending={sending}
+        opening={opening}
         loadingOlder={loadingOlder}
         failures={failures}
         olderFailure={olderFailure}
@@ -213,7 +276,10 @@ function InboxScreen() {
         onOlder={() => {
           void showOlder();
         }}
-        onCheckNew={retry}
+        onCheckNew={() => {
+          focus.current = { kind: 'heading' };
+          retry();
+        }}
       />
     </>
   );
@@ -222,7 +288,9 @@ function InboxScreen() {
 export function InboxPage() {
   return (
     <Protected>
-      <h1>{INBOX_WORDS.heading}</h1>
+      <h1 id={INBOX_HEADING_ID} tabIndex={-1}>
+        {INBOX_WORDS.heading}
+      </h1>
       <p>{INBOX_WORDS.intro}</p>
       <InboxScreen />
     </Protected>

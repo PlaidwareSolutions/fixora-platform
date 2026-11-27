@@ -76,4 +76,21 @@ describe('FIX-HO-017 source scans', () => {
       );
     }
   });
+
+  it('review n3: the screen marks read and opens only through the guarded actions, each over ONE guard kept for the screen', () => {
+    const screen = code(named('components/notifications/inbox-screen.tsx')[0] ?? '');
+    expect(screen.match(/useRef\(createInFlight\(\)\)/g)).toHaveLength(2);
+    expect(screen).toMatch(/markReadOnce\(\s*sendGuard\.current,/);
+    expect(screen).toMatch(/openOnce<Resolved>\(\s*openGuard\.current,/);
+    // the send and the record read are reached only inside those actions' steps
+    expect(screen.match(/sendMarkRead\(/g)).toHaveLength(1);
+    expect(screen.match(/resolveTarget\(/g)).toHaveLength(1);
+    expect(screen).not.toMatch(/createInFlight\(\)(?!\))/);
+  });
+
+  it('review m2: the screen tells the badge from the action step that runs before the shown check', () => {
+    const screen = code(named('components/notifications/inbox-screen.tsx')[0] ?? '');
+    expect(screen.match(/inboxSignal\.changed\(\)/g)).toHaveLength(1);
+    expect(screen).toMatch(/badge: \(\) => \{\s*inboxSignal\.changed\(\);/);
+  });
 });
