@@ -111,6 +111,9 @@ describe('the PE-25 policy-context schema contract', () => {
     expect(policyContextDirectoryFaults(repoRoot)).toEqual([]);
     expect(readdirSync(join(repoRoot, CONTEXT_DIRECTORY)).sort()).toEqual([
       'README.md',
+      // FIX-COM-002 D-11, D-12: the fee and refund policies (OD-W6-05, OD-W6-06)
+      'commerce.platform-fee.schema.json',
+      'commerce.refund.schema.json',
       'diagnosis.safety-check.schema.json',
       // FIX-FUL-006: the homeowner's booking blocks (OD-W4-17)
       'fulfillment.booking-blocks.schema.json',
