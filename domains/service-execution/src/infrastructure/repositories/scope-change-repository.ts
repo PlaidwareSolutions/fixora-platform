@@ -110,14 +110,17 @@ const SELECT_UNCONFIRMED_SQL = `SELECT ${CHOICE_COLUMNS} FROM service.rejection_
 const SELECT_CHANGES_OF_SQL = `SELECT ${COLUMNS} FROM service.scope_changes
   WHERE work_order_id = ANY($1::uuid[]) ORDER BY requested_at, id`;
 
-// OD-SVC-003-02 D-8: the work orders in the state `$2` (a bind parameter, as above), keyset after the
-// work order `$3` whatever its state now (a row closed between two pages does not break the next);
-// `created_at` and the id never change, so the order cannot move under a cursor
+// OD-SVC-003-02 D-8 (review MINOR-2): the work orders in the state `$2` (a bind parameter, as above),
+// oldest entry into it first, keyset on (state_changed_at, id) after the work order `$3` (served by
+// work_orders_state_changed_idx). A row entering the state after a walk began sorts last, so the
+// same walk still reaches it. A cursor row that has LEFT the state since (closed) has a new
+// state_changed_at, so the pages after it may end the walk early: each poll starts from the first
+// page (runbook)
 const SELECT_REJECTED_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
   WHERE state = $2
-  AND ($3::uuid IS NULL OR (created_at, id) >
-    (SELECT k.created_at, k.id FROM service.work_orders k WHERE k.id = $3::uuid))
-  ORDER BY created_at, id LIMIT $1`;
+  AND ($3::uuid IS NULL OR (state_changed_at, id) >
+    (SELECT k.state_changed_at, k.id FROM service.work_orders k WHERE k.id = $3::uuid))
+  ORDER BY state_changed_at, id LIMIT $1`;
 const SELECT_CHOICES_OF_SQL = `SELECT ${REJECTION_PATH_COLUMNS} FROM service.rejection_path_choices
   WHERE work_order_id = ANY($1::uuid[]) ORDER BY chosen_at, scope_change_id`;
 

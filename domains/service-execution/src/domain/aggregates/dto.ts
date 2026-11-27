@@ -436,7 +436,7 @@ export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED
 
 /**
  * OD-SVC-003-02 D-8: the work orders stranded in `CUSTOMER_REJECTED` after Fulfillment ended their
- * assignment, which the staff close accepts, oldest work order first. Ids, closed codes, instants and
+ * assignment, which the staff close accepts, oldest entry into the state first. Ids, closed codes, instants and
  * a version per row; no personal data, work text or price.
  */
 export interface EndedAssignmentWorkOrderListDto {

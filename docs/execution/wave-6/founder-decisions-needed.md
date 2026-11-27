@@ -424,6 +424,10 @@ Not a founder decision; a gap for the lead or the owner to assign. OD-W6-04 opti
 
 **Now:** nothing enters a price from a client; a scope confirmed on the Wave 5 screen has no price, so Commerce has nothing to authorize (the OD-SVC-006-02 placeholder). **Remedy:** a requirement row for the technician's price entry (a catalog correction), owner: the lead with the owner.
 
+### G-SVC-003-02-1 A cancelled work order's approved price still reaches Commerce (lead item, hand-off to FIX-COM-004 and OD-SVC-004-01; raised by the OD-SVC-003-02 review, NOTE-3)
+
+Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. Commerce reads the authorised price through Service Execution's `getApprovedScopeVersion` (`apps/api/src/composition/commerce.ts`, `createApprovedScopeAdapter`), and that view carries no work-order state. So a work order that is `CANCELLED` (by `ConfirmRejectionPath` with `CANCEL`, by supersession, or by the OD-SVC-003-02 staff close) and that holds a priced approved scope can still have a payment created or authorized, and an existing authorization hold is not released by the cancellation. **Now:** no price is entered from a client and every staff close is refused until the reasons exist (OD-SVC-003-03), so the path is not reachable today. **Remedy (before invited users):** the view states the work order's state (or refuses a terminal one) and Commerce refuses to create or authorize against it; the hold's release on cancellation is FIX-COM-004's with OD-SVC-004-01 (a cancellation fact). Owner: the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W2-06 (no estimate figures).** Stands for the AI estimate under every option; OD-W6-04 option A would show technician-confirmed prices only.

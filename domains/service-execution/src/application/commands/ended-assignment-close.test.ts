@@ -219,6 +219,7 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       before: { state: 'CUSTOMER_REJECTED', version: 4 },
       after: {
         state: 'CANCELLED',
+        reason_list_name: 'test',
         reason_list_version: 3,
         assignment_end_reason: 'REQUEST_CANCELLED',
         assignment_ended_at: T1.toISOString(),

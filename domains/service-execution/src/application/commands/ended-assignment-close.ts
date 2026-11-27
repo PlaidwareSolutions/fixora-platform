@@ -169,6 +169,8 @@ export async function closeWorkOrderAfterAssignmentEndedCommand(
       before: workOrder,
       after: saved,
       extra: {
+        // review NOTE-4: the list the code was taken from, by name and version
+        reason_list_name: reasons.listName,
         reason_list_version: reasons.listVersion,
         assignment_end_reason: assignment.endReason,
         assignment_ended_at: closed.assignmentEndedAt.toISOString(),

@@ -487,9 +487,11 @@ export interface ScopeChangeRepository {
     after?: string,
   ): Promise<readonly UnconfirmedRejectionPath[]>;
   /**
-   * OD-SVC-003-02 D-8: every work order waiting in `CUSTOMER_REJECTED`, oldest work order first
-   * (`created_at`, then the id: neither moves), at most `limit`, each with its scope changes and its
-   * recorded rejection paths; three set reads, none per row.
+   * OD-SVC-003-02 D-8: every work order waiting in `CUSTOMER_REJECTED`, oldest entry into the state
+   * first (`state_changed_at`, then the id), at most `limit`, each with its scope changes and its
+   * recorded rejection paths; three set reads, none per row. A row entering the state during a walk
+   * sorts last and is reached; a cursor row that left the state may end a walk early, so each poll
+   * starts from the first page.
    */
   listRejectedWorkOrders(
     tx: Transaction,

@@ -203,6 +203,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       before_summary: { state: 'CUSTOMER_REJECTED' },
       after_summary: {
         state: 'CANCELLED',
+        reason_list_name: 'service.ended-assignment-close-reasons',
         reason_list_version: 1,
         assignment_end_reason: 'REQUEST_CANCELLED',
         rejection_path_choice_id: null,
@@ -384,7 +385,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     expect(await codeOf(page(app, viewer, 'not-a-uuid'))).toBe('SERVICE_REQUEST_INVALID');
   });
 
-  test('the cursor survives the close of its own row; an unknown cursor is an empty page', async () => {
+  test('keyset on the entry into CUSTOMER_REJECTED: a row entering the state mid-walk is reached by the same walk and by the next poll; a cursor whose row was closed may end a walk early, and the next poll from the first page lists the rest; an unknown cursor is an empty page', async () => {
     fresh();
     const a = await stranded();
     const b = await stranded();
@@ -395,15 +396,26 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       b.workOrderId,
       c.workOrderId,
     ]);
-    await close(a);
-    expect(mine(await listed(cursor), [a, b, c]).map((r) => r.work_order_id)).toEqual([
+    // a work order rejected after the walk began sorts last: continuing the walk reaches it
+    const d = await stranded();
+    expect(mine(await listed(cursor), [a, b, c, d]).map((r) => r.work_order_id)).toEqual([
       b.workOrderId,
       c.workOrderId,
+      d.workOrderId,
+    ]);
+    // the cursor's own row is closed: its entry time moved, so the walk after it can end early
+    await close(a);
+    expect(mine(await listed(cursor), [b, c, d])).toEqual([]);
+    // the next poll starts from the first page (runbook) and lists every row still stranded
+    expect(mine(await listed(), [a, b, c, d]).map((r) => r.work_order_id)).toEqual([
+      b.workOrderId,
+      c.workOrderId,
+      d.workOrderId,
     ]);
     expect((await page(app, STAFF, randomUUID())).work_orders).toEqual([]);
   });
 
-  test(`pages of at most ${String(LIST_LIMIT)}, oldest work order first, a keyset cursor that reaches every candidate; each page is three statements and its audit row whatever its size`, async () => {
+  test(`pages of at most ${String(LIST_LIMIT)}, oldest entry into the state first, a keyset cursor that reaches every candidate; each page is three statements and its audit row whatever its size`, async () => {
     fresh();
     const counter = { n: 0 };
     const counted = composeFor(counting(db(), counter), world, { outbox });
