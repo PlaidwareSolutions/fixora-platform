@@ -345,4 +345,48 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
       await holder;
     }
   }, 60_000);
+
+  test('amendment of 2026-11-26 (FIX-VS-004 finding 1): a home created before its ZIP was covered has no offer; once a coverage change covers it, it has one', async () => {
+    /** A second fixture ZIP in the 997xx test range, uncovered until this test covers it. */
+    const LATE_ZIP = '99707';
+    const owner = principal('owner');
+    const created = await createPropertyCall(a(), owner, fixtures.householdId, {
+      address: { ...ADDRESS, postal_code: LATE_ZIP },
+    });
+    expect(created.status).toBe(201);
+    const lateHome = String(created.data.property_id);
+    expect(created.data.geography).toMatchObject({ market_id: null, service_region_id: null });
+    await grantHousehold(a(), lateHome, fixtures.householdId);
+    const lateCase = (
+      await publishedCase(a(), { ...fixtures, propertyId: lateHome }, undefined, 'PLUMBING')
+    ).caseId;
+    // the versions are active (AC-1, AC-3 above): only the missing market keeps the offer away
+    expect((await offer(lateCase, owner, lateHome)).data).toEqual({ booking_offer: null });
+    const markets = await manage('listMarkets', 'GET', '/markets');
+    const region = (
+      markets.data.markets as {
+        service_regions: { service_region_id: string; version: number; postal_codes: string[] }[];
+      }[]
+    )[0]?.service_regions.find((item) => item.service_region_id === regionId);
+    if (region === undefined) throw new Error('no region');
+    const covered = await manage(
+      'updateServiceRegionCoverage',
+      'POST',
+      `/service-regions/${regionId}/coverage`,
+      {
+        expected_version: region.version,
+        postal_codes: [...new Set([...region.postal_codes, LATE_ZIP])],
+      },
+    );
+    expect(covered.status).toBe(200);
+    const answer = await offer(lateCase, owner, lateHome);
+    expect(answer.status).toBe(200);
+    const o = offered(answer.data);
+    expect(o).toMatchObject({
+      property_id: lateHome,
+      trade_code: 'PLUMBING',
+      time_zone: 'America/Chicago',
+    });
+    expect(o?.allowed_windows.length).toBeGreaterThan(0);
+  }, 60_000);
 });
