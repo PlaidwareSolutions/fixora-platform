@@ -193,3 +193,12 @@ The independent review approved with changes; the lead's rulings are applied her
 | Integration under the mutex (PostgreSQL `fixora_test_home008`, Redis database 3): Home Intelligence (14 files) | 239 passed |
 | Integration under the mutex: `apps/worker` `home-service-history.integration.test.ts` | 1 passed |
 | Not run this round | `pnpm build`, full `pnpm test`, `pnpm test:contract`, `pnpm contracts:validate` (no API contract changed), full `pnpm test:integration` (CI on the PR is the full gate) |
+
+### Second review pass (lead record, 2026-11-27)
+
+The second independent pass over 0856d629..a05a9540 answered APPROVE. Six break-by-hand checks were run on the new filter (F1 to F6); F1 to F4 and F6 failed their named tests. F5 (dropping `NOT NULL` on `requester_user_id`) survived, because column nullability is not pinned; the consumer refuses a missing value, so the impact is low (carried as a NIT). Lead changes at merge:
+
+- MINOR-A: FIX-HOME-008 amendment A-1 states how the parts are reconciled: "Part 1 DONE; Part 2 BLOCKED on G-HOME-008-1"; the whole requirement is DONE only with Part 2. FIX-HO-015's dependency now reads "FIX-HOME-008 Part 1". FIX-VS-008 depends on both parts.
+- MINOR-B: in the register, remedy (c) of G-HOME-008-1 is described as outside OD-W7-22's options A to C.
+- NIT-1: the G-HOME-008-1 title now says remedy (a) is an event catalog change carried by a requirement row, and that adding a row is the owner's.
+- NITs not changed: the index keeps its old name; nullability is not pinned (F5).

@@ -7,7 +7,7 @@
 **Owner:** platform
 **Participating domains:** Home Intelligence through the API
 **Client applications:** Homeowner
-**Dependencies:** FIX-HOME-008, FIX-HO-003, FIX-ID-005
+**Dependencies:** FIX-HOME-008 Part 1 (amendment A-1), FIX-HO-003, FIX-ID-005
 **Required reading:** Homeowner App Specification (sections 4, 5, 7 journey 6, 11, 16, 17); Home Intelligence Domain Specification sections 3, 6 (invariant 6), 8, 18 and amendments; FD-14 statements 2 and 6 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`); Client Experience Standard; FIX-HO-003 record; ADR-0011, ADR-0012, ADR-0013; `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
 > Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -22,7 +22,7 @@ Members of the household with access to the property, as OD-W7-09 decides.
 
 ## Preconditions
 
-- Every dependency is DONE; FIX-HOME-008 exists only if correction W7-C5 is approved.
+- Every dependency is DONE (for FIX-HOME-008, Part 1 DONE is enough: amendment A-1); FIX-HOME-008 exists only if correction W7-C5 is approved.
 
 ## Primary Flow
 
