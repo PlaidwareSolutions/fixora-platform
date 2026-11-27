@@ -164,6 +164,63 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     expect(await facade().getApprovedScopeVersion('not-a-uuid')).toBeUndefined();
   });
 
+  test('FIX-TECH-021 review MAJOR-1 (OD-SVC-006-03 option C): only the request creator, the technician and the facade read the price; any other household reader, and a creator whose fact cannot be read, read none', async () => {
+    fresh();
+    const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+    const id = await startedWithPrice(party);
+    await inTx((tx) =>
+      app.commands.requestScopeChange(
+        tx,
+        asTech(party, id, { workDescription: 'And the capacitor.', price: CHANGED }),
+      ),
+    );
+    const read = async (viewer: Parameters<typeof app.queries.getCurrentScope>[0]) => {
+      const current = await app.queries.getCurrentScope(viewer, id);
+      const history = await app.queries.getScopeHistory(viewer, id);
+      const status = await app.queries.getCustomerApprovalStatus(viewer, id);
+      return {
+        current: current.current?.price ?? null,
+        history: history.versions.map((v) => v.price),
+        pending:
+          status.pending === null
+            ? null
+            : [
+                status.pending.base_price,
+                status.pending.proposed_price,
+                status.pending.price_change,
+              ],
+        text: history.versions.map((v) => v.work_description),
+      };
+    };
+    const creator = await read(homeowner(party));
+    expect(creator.current).toEqual({ total: usd(12550), lines: FIRST.lines });
+    expect(creator.history.every((p) => p !== null)).toBe(true);
+    expect(creator.pending?.every((p) => p !== null)).toBe(true);
+    const tech = await read(technician(party));
+    expect(tech.current).toEqual(creator.current);
+    expect(tech.history).toEqual(creator.history);
+    // another household reader (an owner or a member who did not create the request): the words, no price
+    const other = await read({ kind: 'HOMEOWNER', userId: op() });
+    expect(other).toEqual({
+      current: null,
+      history: [null, null],
+      pending: [null, null, null],
+      text: creator.text,
+    });
+    // the creator's fact cannot be read: the scope reads withhold the price, never show it (the
+    // approval status answers the retryable port error, as FIX-HO-012's decision rights do)
+    world.failFulfillment = true;
+    const current = await app.queries.getCurrentScope(homeowner(party), id);
+    const history = await app.queries.getScopeHistory(homeowner(party), id);
+    world.failFulfillment = false;
+    expect(current.current?.price).toBeNull();
+    expect(history.versions.map((v) => v.price)).toEqual([null, null]);
+    // Commerce's facade read is unchanged
+    expect((await facade().getApprovedScopeVersion(id))?.current?.price?.total).toEqual(
+      money(12550n, 'USD'),
+    );
+  });
+
   test('the audit rows say whether a price was entered and in which currency, never the amount (D-11)', async () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });

@@ -21777,7 +21777,7 @@
       "post": {
         "operationId": "confirmScope",
         "summary": "Confirm the scope",
-        "description": "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The optional price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version; once a version of the work order is priced every later one must be (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is confirmScopeV2, whose contract requires the price.",
+        "description": "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is confirmScopeV2, whose contract requires the price.",
         "deprecated": true,
         "security": [
           {
@@ -22036,7 +22036,7 @@
       "post": {
         "operationId": "requestScopeChange",
         "summary": "Request a scope change",
-        "description": "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves; after a priced version a proposal without a price is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is requestScopeChangeV2, whose contract requires the price.",
+        "description": "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is requestScopeChangeV2, whose contract requires the price.",
         "deprecated": true,
         "security": [
           {
@@ -35136,7 +35136,7 @@
               "object",
               "null"
             ],
-            "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+            "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C).",
             "required": [
               "total",
               "lines"
@@ -35549,7 +35549,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C).",
                 "required": [
                   "total",
                   "lines"
@@ -36082,7 +36082,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C).",
                 "required": [
                   "total",
                   "lines"
@@ -36107,7 +36107,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.",
+                "description": "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C).",
                 "required": [
                   "total",
                   "lines"
@@ -36132,7 +36132,7 @@
                   "object",
                   "null"
                 ],
-                "description": "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced.",
+                "description": "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced, and for every household reader but the request's creator (FIX-TECH-021, OD-SVC-006-03 option C).",
                 "required": [
                   "amount_minor",
                   "currency"

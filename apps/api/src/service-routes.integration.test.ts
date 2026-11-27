@@ -772,6 +772,67 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     expect(await rights(owner.principal)).toEqual([true, true, true]);
     expect(await rights(coOwner.principal)).toEqual([true, false, false]);
     expect(await rights(member.principal)).toEqual([true, false, false]);
+    // FIX-TECH-021 review MAJOR-1 (OD-SVC-006-03 option C): only the request's creator reads the
+    // price on the three household reads; a co-owner who did not make the request and a member read
+    // the words with every price withheld; the work order's technician reads it on its own reads
+    const prices = async (who: Principal) => {
+      const read = async (op: string, suffix: string) => {
+        const got = await call(op, 'GET', `${path}${suffix}`, who);
+        expect(got.status, JSON.stringify(got.body)).toBe(200);
+        return (got.body as { data: Record<string, unknown> }).data;
+      };
+      const current = (await read('getCurrentScope', '/scope')) as {
+        current: { price: unknown; work_description: string } | null;
+      };
+      const history = (await read('getScopeHistory', '/scope-history')) as {
+        versions: { price: unknown; work_description: string }[];
+      };
+      const approval = (await read('getCustomerApprovalStatus', '/approval-status')) as {
+        pending: { base_price: unknown; proposed_price: unknown; price_change: unknown } | null;
+      };
+      return {
+        current: current.current?.price ?? null,
+        history: history.versions.map((v) => v.price),
+        pending: [
+          approval.pending?.base_price ?? null,
+          approval.pending?.proposed_price ?? null,
+          approval.pending?.price_change ?? null,
+        ],
+        words: history.versions.map((v) => v.work_description),
+      };
+    };
+    const creatorSees = await prices(owner.principal);
+    expect(creatorSees.current).toEqual(FIRST_PRICE);
+    expect(creatorSees.history).toEqual([FIRST_PRICE, CHANGED_PRICE]);
+    expect(creatorSees.pending).toEqual([FIRST_PRICE, CHANGED_PRICE, usd(2000)]);
+    for (const who of [coOwner.principal, member.principal]) {
+      expect(await prices(who)).toEqual({
+        current: null,
+        history: [null, null],
+        pending: [null, null, null],
+        words: creatorSees.words,
+      });
+    }
+    const techScope = await call(
+      'getCurrentScopeAsTechnician',
+      'GET',
+      `/technician/work-orders/${workOrderId}/scope`,
+      technician.principal,
+    );
+    expect(
+      (techScope.body as { data: { current: { price: unknown } } }).data.current.price,
+    ).toEqual(FIRST_PRICE);
+    const techHistory = await call(
+      'getScopeHistoryAsTechnician',
+      'GET',
+      `/technician/work-orders/${workOrderId}/scope-history`,
+      technician.principal,
+    );
+    expect(
+      (techHistory.body as { data: { versions: { price: unknown }[] } }).data.versions.map(
+        (v) => v.price,
+      ),
+    ).toEqual([FIRST_PRICE, CHANGED_PRICE]);
     const decision = {
       expected_version: pending.version,
       proposed_scope_version_id: pending.proposed_scope_version_id,
