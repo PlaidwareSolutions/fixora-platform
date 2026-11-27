@@ -187,7 +187,7 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
     });
     expect(advances.at(-1)).toEqual([
       { operationId: OPERATION, read: false, paymentMethodReference: 'pm_1' },
-      {},
+      { noResend: true },
     ]);
   });
 
@@ -203,5 +203,21 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
     expect(advances).toHaveLength(before);
     expect(byId('getPayment').afterReplay).toBeUndefined();
     expect(byId('createPayment').afterReplay).toBeUndefined();
+  });
+});
+
+describe('review round 2, B2: exactly the five provider commands re-run their advance on a replay', () => {
+  test('the afterReplay set is pinned', () => {
+    const declaring = commerceRoutes(stubCommerceRoutes())
+      .filter((route) => route.afterReplay !== undefined)
+      .map((route) => route.operationId)
+      .sort();
+    expect(declaring).toEqual([
+      'adjustAuthorization',
+      'authorizePayment',
+      'capturePayment',
+      'reconcilePayment',
+      'refundPayment',
+    ]);
   });
 });

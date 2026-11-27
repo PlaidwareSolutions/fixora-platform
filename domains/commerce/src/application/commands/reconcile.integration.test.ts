@@ -279,7 +279,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
       kind: 'RECONCILIATION',
       reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
-      resolved: true,
+      resolved: false,
     });
     expect(fake.scripts.authorize.callCount).toBe(0);
   });
@@ -337,14 +337,62 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       ]);
       const view = await staffView(paymentId);
       expect(view.reconciliation_items, `round ${String(round)}`).toHaveLength(1);
-      expect(view.intents).toEqual([expect.objectContaining({ resolution: 'RECONCILIATION' })]);
-      expect(await app.providerCalls.advance(followUp)).toEqual({
-        kind: 'RESOLVED',
-        resolution: 'RECONCILIATION',
+      // review round 2, B1: never sent keeps the intent open, so a late answer is not lost
+      expect(view.intents).toEqual([expect.objectContaining({ resolution: null })]);
+      expect(
+        await app.providerCalls.advance({ operationId: followUp.operationId, read: false }),
+      ).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: false,
       });
       expect((await staffView(paymentId)).reconciliation_items).toHaveLength(1);
     }
     expect(fake.scripts.authorize.callCount).toBe(0);
+  });
+
+  test("review round 2, B1: a READ ahead of the first call's claim, then that call's answer: one item, and the answer is applied", async () => {
+    const job = seedJob(world);
+    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    const createdPayment = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const payment = createdPayment.data.payment;
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    const followUp = followUpOf(asked);
+    const early = await read(payment.id, followUp.operationId);
+    expect(
+      await app.providerCalls.advance(followUpOf(early), { resolverUserId: STAFF }),
+    ).toMatchObject({
+      kind: 'RECONCILIATION',
+      reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      resolved: false,
+    });
+    fake.scripts.authorize.script(
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: 'pi_1',
+        amount: usd(12_550n),
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    // the first attempt's own after-commit call arrives late, with its method reference
+    expect(await app.providerCalls.advance(followUp)).toMatchObject({ kind: 'APPLIED' });
+    const view = await staffView(payment.id);
+    expect(view.state).toBe('AUTHORIZED');
+    expect(view.intents).toEqual([expect.objectContaining({ resolution: 'APPLIED' })]);
+    expect(view.reconciliation_items).toHaveLength(1);
+    expect(fake.scripts.authorize.callCount).toBe(1);
   });
 
   test('review MINOR-2: a refused confirmer in CONFIRM is a refusal; the intent stays open and no fact is marked refused', async () => {

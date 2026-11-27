@@ -100,32 +100,10 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     throw new Error(`payment never reached ${state}`);
   }
 
-  beforeAll(async () => {
-    api = await startIdentityApi({
-      sessions: SESSIONS,
-      declared: createDeclaredPolicies(COMMERCE_POLICY_DEFINITIONS),
-      commerce: { providers: fake.providers },
-    });
-    world = new SupplyWorld(a());
-    await world.start();
-    staff = world.reviewer;
-    company = await world.company();
-    other = await world.company();
-    const technicianId = randomUUID();
-    await sql(
-      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
-      [technicianId, company.id, company.tech.userId],
-    );
-    owner = await homeowner(a());
-    member = await world.user();
-    await sql(
-      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
-      [owner.householdId, member.userId],
-    );
-    stranger = (await activeUser(a())).principal;
-    const property = await createPropertyCall(a(), owner.principal, owner.householdId);
-    const propertyId = String(property.data.property_id);
-    await grantHousehold(a(), propertyId, owner.householdId);
+  let technicianId = '';
+  let propertyId = '';
+  /** A request of the owner's property, assigned and on site (a visit on its own day), with its work order and priced scope. */
+  async function pricedWorkOrder(day: number): Promise<string> {
     // a request of the owner's property, assigned to the technician, who is on site
     const requestId = randomUUID();
     await sql(
@@ -149,8 +127,8 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     await sql(
       `INSERT INTO fulfillment.appointments
          (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
-       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + interval '1 day', now() + interval '1 day 2 hours', now(), now())`,
-      [randomUUID(), requestId, assignmentId, technicianId],
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now() + make_interval(days => $5::int), now() + make_interval(days => $5::int, hours => 2), now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId, String(day)],
     );
     // the work order and its priced scope, through the Service Execution routes
     const made = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
@@ -159,8 +137,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     expect(made.status, JSON.stringify(made.body)).toBe(201);
     const wo = (made.body as { data: { work_order: { id: string; version: number } } }).data
       .work_order;
-    workOrderId = wo.id;
-    const base = `/technician/work-orders/${workOrderId}`;
+    const base = `/technician/work-orders/${wo.id}`;
     const accepted = await call(
       'acceptWorkOrder',
       'POST',
@@ -181,6 +158,38 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       { expected_version: acceptedVersion, work_description: 'Clear the line.', price: PRICE },
     );
     expect(confirmed.status, JSON.stringify(confirmed.body)).toBeLessThan(300);
+    return wo.id;
+  }
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      sessions: SESSIONS,
+      declared: createDeclaredPolicies(COMMERCE_POLICY_DEFINITIONS),
+      commerce: { providers: fake.providers },
+      // review round 2, D: a short deadline, so one statement held by the test outlives it
+      requestTimeoutMs: 4_000,
+    });
+    world = new SupplyWorld(a());
+    await world.start();
+    staff = world.reviewer;
+    company = await world.company();
+    other = await world.company();
+    technicianId = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, company.tech.userId],
+    );
+    owner = await homeowner(a());
+    member = await world.user();
+    await sql(
+      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
+      [owner.householdId, member.userId],
+    );
+    stranger = (await activeUser(a())).principal;
+    const property = await createPropertyCall(a(), owner.principal, owner.householdId);
+    propertyId = String(property.data.property_id);
+    await grantHousehold(a(), propertyId, owner.householdId);
+    workOrderId = await pricedWorkOrder(1);
     // the payer's customer reference at the provider (G-COM-002-1: no command creates one yet)
     await sql(
       `INSERT INTO commerce.customer_payment_profile_references (payer_user_id, provider, provider_customer_reference)
@@ -367,4 +376,85 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       expect(refused.status).toBeLessThanOrEqual(403);
     }
   });
+
+  test('review round 2, D: the first attempt outlives its deadline after committing its intent; the replay with the same key makes exactly one provider call', async () => {
+    const secondWorkOrder = await pricedWorkOrder(2);
+    const made = await call(
+      'createPayment',
+      'POST',
+      `/work-orders/${secondWorkOrder}/payments`,
+      owner.principal,
+    );
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const second = payment(made);
+    const before = fake.scripts.authorize.callCount;
+    fake.scripts.authorize.script(
+      succeed({
+        status: 'SUCCEEDED',
+        providerReference: 'pi_2',
+        amount: money(12_550n, 'USD'),
+        occurredAt: new Date(),
+      }),
+    );
+    // hold the intent's insert past the request deadline: the transaction still commits later, but
+    // the after-commit call never runs (the pipeline drops it with the timed-out answer)
+    let armed = true;
+    a().faults.onStatement(async (text) => {
+      if (armed && text.includes('INSERT INTO commerce.provider_call_intents')) {
+        armed = false;
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+      }
+    });
+    const key = randomUUID();
+    const body = { expected_version: second.version, payment_method_reference: 'pm_test_2' };
+    try {
+      const first = await call(
+        'authorizePayment',
+        'POST',
+        `/payments/${second.id}/authorize`,
+        owner.principal,
+        body,
+        key,
+      );
+      expect(first.status).toBe(503);
+      expect(first.code).toBe('API_REQUEST_TIMEOUT');
+      // the late transaction commits its intent; nothing calls the provider
+      let intents: unknown[] = [];
+      for (let attempt = 0; attempt < 60 && intents.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        intents = await sql(
+          'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
+          [second.id],
+        );
+      }
+      expect(intents).toHaveLength(1);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(fake.scripts.authorize.callCount).toBe(before);
+    } finally {
+      a().faults.onStatement(undefined);
+    }
+    const replay = await call(
+      'authorizePayment',
+      'POST',
+      `/payments/${second.id}/authorize`,
+      owner.principal,
+      body,
+      key,
+    );
+    expect(replay.status).toBe(202);
+    expect(replay.headers.get('idempotency-replayed')).toBe('true');
+    await settled(second.id, 'AUTHORIZED');
+    expect(fake.scripts.authorize.callCount).toBe(before + 1);
+    // a further replay after the completed advance calls nothing
+    await call(
+      'authorizePayment',
+      'POST',
+      `/payments/${second.id}/authorize`,
+      owner.principal,
+      body,
+      key,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fake.scripts.authorize.callCount).toBe(before + 1);
+  }, 60_000);
 });

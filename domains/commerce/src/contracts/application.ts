@@ -174,7 +174,7 @@ export interface CommerceApplication {
   readonly providerCalls: {
     readonly advance: (
       followUp: FollowUp,
-      options?: { readonly resolverUserId?: string },
+      options?: { readonly resolverUserId?: string; readonly noResend?: boolean },
     ) => Promise<AdvanceOutcome>;
   };
   /** Each query runs in its own transaction on the request pool. */
@@ -244,7 +244,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
     } satisfies CommerceApplication['commands']),
     providerCalls: Object.freeze({
-      advance: (followUp: FollowUp, options: { readonly resolverUserId?: string } = {}) =>
+      advance: (
+        followUp: FollowUp,
+        options: { readonly resolverUserId?: string; readonly noResend?: boolean } = {},
+      ) =>
         advancePaymentIntent(runtime, followUp.operationId, {
           read: followUp.read,
           ...(followUp.paymentMethodReference === undefined
@@ -253,6 +256,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
           ...(options.resolverUserId === undefined
             ? {}
             : { resolverUserId: options.resolverUserId }),
+          ...(options.noResend === true ? { noResend: true } : {}),
         }),
     }),
     queries: Object.freeze({

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { NEVER_CANCELLED, PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import {
+  NEVER_CANCELLED,
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+} from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
@@ -472,6 +476,92 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const now = await paymentOf(paymentId);
       expect(now.authorizations).toHaveLength(1);
       expect(now.state).toBe('AUTHORIZED');
+    });
+  });
+
+  describe('review round 2, A: a replay never re-sends a call the provider did not take', () => {
+    async function raisedUnavailable(job: Job) {
+      const paymentId = await authorized(job);
+      approveChange(world, job, usd(15_000n));
+      const before = await paymentOf(paymentId);
+      fake.scripts.adjustAuthorization.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'adjustAuthorization'),
+      );
+      const asked = await inTx((tx) =>
+        app.commands.adjustAuthorization(tx, {
+          actor: person(job.payerUserId),
+          paymentId,
+          expectedVersion: before.version,
+        }),
+      );
+      const followUp = followUpOf(asked);
+      expect(await app.providerCalls.advance(followUp)).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_NOT_APPLIED',
+        resolved: false,
+      });
+      return { paymentId, followUp };
+    }
+
+    test('the replay path answers from the record, sends nothing and leaves the intent open', async () => {
+      const job = seedJob(world);
+      const { paymentId, followUp } = await raisedUnavailable(job);
+      expect(await app.providerCalls.advance(followUp, { noResend: true })).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_NOT_APPLIED',
+        resolved: false,
+      });
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
+      const view = await paymentOf(paymentId);
+      expect(view.intents.at(-1)).toMatchObject({ resolution: null });
+      expect(view.reconciliation_items).toHaveLength(1);
+    });
+
+    test('a staff READ still sends it again, as the next attempt, and the raise is applied', async () => {
+      const job = seedJob(world);
+      const { paymentId, followUp } = await raisedUnavailable(job);
+      fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', 15_000n));
+      const version = (await paymentOf(paymentId)).version;
+      const readAsk = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          operationId: followUp.operationId,
+          action: 'READ',
+          reason: 'the provider did not take the raise',
+          expectedVersion: version,
+        }),
+      );
+      expect(
+        await app.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF }),
+      ).toMatchObject({ kind: 'APPLIED' });
+      expect(fake.sentOperationIds('adjustAuthorization')).toEqual([
+        followUp.operationId,
+        followUp.operationId,
+      ]);
+      expect((await paymentOf(paymentId)).authorizations).toHaveLength(2);
+    });
+
+    test('the replay path does send a call that was never claimed (the stranded first attempt)', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', 12_550n));
+      expect(await app.providerCalls.advance(followUpOf(asked), { noResend: true })).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect(await app.providerCalls.advance(followUpOf(asked), { noResend: true })).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'APPLIED',
+      });
+      expect(fake.scripts.authorize.callCount).toBe(1);
     });
   });
 

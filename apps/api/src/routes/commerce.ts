@@ -214,7 +214,9 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         read,
         ...(typeof reference === 'string' ? { paymentMethodReference: reference } : {}),
       }),
-      read ? { resolverUserId: actingUser(request).userId } : {},
+      // review round 2, A: a replayed command never re-sends a call the provider did not take; a
+      // replayed READ is the person's own READ and keeps its re-send (plan D-4)
+      read ? { resolverUserId: actingUser(request).userId } : { noResend: true },
     );
   }
 

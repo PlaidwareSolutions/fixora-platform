@@ -519,6 +519,12 @@ export async function advancePaymentIntent(
     readonly resolverUserId?: string;
     /** `AuthorizePayment`'s method reference, in memory only (never stored, FIX-COM-001 D-15). */
     readonly paymentMethodReference?: string;
+    /**
+     * Review round 2, A: a replayed key's advance. It sends a call that was never claimed, replays a
+     * recorded one and waits on one in progress, but never claims again a call the provider did not
+     * take (`PROVIDER_UNAVAILABLE`): sending again stays a person's `READ` (plan D-4).
+     */
+    readonly noResend?: boolean;
   } = {},
 ): Promise<AdvanceOutcome> {
   const database = requireDatabase(runtime);
@@ -536,7 +542,15 @@ export async function advancePaymentIntent(
   };
   const canResend = prepared.kind === 'CALL';
   let outcome: CallOutcome;
-  if (prepared.kind === 'CALL') {
+  const held =
+    prepared.kind === 'CALL' && options.noResend === true
+      ? await recordedOutcome(runtime, operationId)
+      : undefined;
+  if (held?.kind === 'RESULT' && held.result.status === 'NOT_APPLIED') {
+    // the replay path never re-sends: the record answers, and the intent stays open for a person's
+    // READ, which may send again (canResend keeps describing what a person may do)
+    outcome = held;
+  } else if (prepared.kind === 'CALL') {
     outcome = await callPaymentProvider(database, providers, prepared.request, context);
   } else {
     const recorded = await recordedOutcome(runtime, operationId);
@@ -548,8 +562,10 @@ export async function advancePaymentIntent(
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
         }
+        // review round 2, B1: the intent stays open, so a late answer of a call still on its way
+        // (a READ ahead of the first attempt's claim) is applied, or confirmed, not lost
         return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
-          resolve: true,
+          resolve: false,
         });
       });
     }
