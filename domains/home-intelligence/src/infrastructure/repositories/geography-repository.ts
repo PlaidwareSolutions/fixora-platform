@@ -290,7 +290,9 @@ export const RESOLVE_MARKET_SQL = `SELECT r.market_id FROM home.service_region_p
 export const SET_PROPERTY_MARKET_SQL =
   'UPDATE home.properties SET market_id = $2 WHERE id = $1 AND market_id IS DISTINCT FROM $2';
 // The 2026-11-26 amendment of D2: the properties with no market whose address ZIP (a US ZIP or
-// ZIP+4, as `addressZipCode` reads it) the region covers, locked in id order; then the write,
+// ZIP+4, as `addressZipCode` reads it) the region covers, locked in `created_at, id` order, the
+// order of every other multi-row locker of home.properties (`SELECT_PROPERTIES_SQL`, FOR SHARE), so
+// a homeowner's list read and a coverage change can never wait on each other in a cycle; then the write,
 // restricted to the locked ids, re-checking every condition in its own snapshot.
 const UNRESOLVED_COVERED_CONDITION = `p.market_id IS NULL AND p.status <> 'ARCHIVED'
     AND a.country_code = 'US' AND a.postal_code ~ '^[0-9]{5}(-[0-9]{4})?$'
@@ -299,7 +301,7 @@ export const LOCK_UNRESOLVED_COVERED_SQL = `SELECT p.id FROM home.properties p
   JOIN home.property_addresses a ON a.property_id = p.id
   JOIN home.service_region_postal_codes c ON c.postal_code = left(a.postal_code, 5)
   WHERE ${UNRESOLVED_COVERED_CONDITION}
-  ORDER BY p.id FOR UPDATE OF p`;
+  ORDER BY p.created_at, p.id FOR UPDATE OF p`;
 export const RECORD_COVERED_MARKETS_SQL = `UPDATE home.properties p SET market_id = m.id
   FROM home.property_addresses a, home.service_region_postal_codes c, home.service_regions r,
     home.markets m

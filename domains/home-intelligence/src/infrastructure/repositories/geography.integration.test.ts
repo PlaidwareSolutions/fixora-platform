@@ -582,45 +582,53 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     ).toEqual(['55501']);
   });
 
+  /** A home written directly: no market, US ZIP 55511 and `DRAFT` unless named. */
+  const home = (fields: {
+    id?: string;
+    status?: string;
+    marketId?: string | null;
+    createdAt?: string;
+    address?: { postal: string; country: string } | null;
+  }): { id: string; steps: Statement[] } => {
+    const id = fields.id ?? newId();
+    const steps = [
+      stmt(
+        'INSERT INTO home.properties (id, household_id, status, market_id, created_at) VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()))',
+        id,
+        newId(),
+        fields.status ?? 'DRAFT',
+        fields.marketId ?? null,
+        fields.createdAt ?? null,
+      ),
+    ];
+    const address =
+      fields.address === undefined ? { postal: '55511', country: 'US' } : fields.address;
+    if (address !== null) {
+      steps.push(
+        stmt(
+          "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', $2, $3)",
+          id,
+          address.postal,
+          address.country,
+        ),
+      );
+    }
+    return { id, steps };
+  };
+
   test('amendment of 2026-11-26 (plan M1, M2): recordCoveredPropertyMarkets records the market of the unresolved homes the region covers, and nothing else', async () => {
     const actor = { type: 'user' as const, id: newId() };
     const active = newId();
     const inactiveMarket = newId();
     const inactive = newId();
+    // review finding 3: a second region of the same ACTIVE market, so a missing region filter shows
+    const other = newId();
     await runAll([
       region({ id: active }),
+      region({ id: other }),
       market({ id: inactiveMarket, status: 'INACTIVE' }),
       region({ id: inactive, market_id: inactiveMarket }),
     ]);
-    const home = (fields: {
-      status?: string;
-      marketId?: string | null;
-      address?: { postal: string; country: string } | null;
-    }): { id: string; steps: Statement[] } => {
-      const id = newId();
-      const steps = [
-        stmt(
-          'INSERT INTO home.properties (id, household_id, status, market_id) VALUES ($1, $2, $3, $4)',
-          id,
-          newId(),
-          fields.status ?? 'DRAFT',
-          fields.marketId ?? null,
-        ),
-      ];
-      const address =
-        fields.address === undefined ? { postal: '55511', country: 'US' } : fields.address;
-      if (address !== null) {
-        steps.push(
-          stmt(
-            "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', $2, $3)",
-            id,
-            address.postal,
-            address.country,
-          ),
-        );
-      }
-      return { id, steps };
-    };
     const zip = home({});
     const zip4 = home({ address: { postal: '55511-1234', country: 'US' } });
     const recorded = home({ marketId: inactiveMarket });
@@ -629,21 +637,34 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     const elsewhere = home({ address: { postal: '55512', country: 'US' } });
     const bare = home({ address: null });
     const inInactive = home({ address: { postal: '55513', country: 'US' } });
-    const all = [zip, zip4, recorded, abroad, archived, elsewhere, bare, inInactive];
+    const inOther = home({ address: { postal: '55514', country: 'US' } });
+    const all = [zip, zip4, recorded, abroad, archived, elsewhere, bare, inInactive, inOther];
     await runAll(all.flatMap((item) => item.steps));
     // the coverage first, as the command does, then the re-resolution in the same transaction
     const result = await db().transaction(async (tx) => {
       await geographyRepository.replaceCoverage(tx, active, ['55511'], actor);
       await geographyRepository.replaceCoverage(tx, inactive, ['55513'], actor);
+      await geographyRepository.replaceCoverage(tx, other, ['55514'], actor);
+      const first = await geographyRepository.recordCoveredPropertyMarkets(tx, active);
+      const untouched = (
+        await tx.query<{ market_id: string | null }>(
+          'SELECT market_id FROM home.properties WHERE id = $1',
+          [inOther.id],
+        )
+      ).rows;
       return {
-        active: await geographyRepository.recordCoveredPropertyMarkets(tx, active),
+        active: first,
+        untouched,
         inactive: await geographyRepository.recordCoveredPropertyMarkets(tx, inactive),
+        other: await geographyRepository.recordCoveredPropertyMarkets(tx, other),
       };
     });
     expect(result.active).toEqual(
       [zip.id, zip4.id].sort().map((propertyId) => ({ propertyId, marketId: MARKET })),
     );
+    expect(result.untouched).toEqual([{ market_id: null }]);
     expect(result.inactive).toEqual([]);
+    expect(result.other).toEqual([{ propertyId: inOther.id, marketId: MARKET }]);
     const markets = await adm().rows<{ id: string; market_id: string | null; version: number }>(
       'SELECT id, market_id, version FROM home.properties WHERE id = ANY($1::uuid[])',
       [all.map((item) => item.id)],
@@ -658,6 +679,7 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
       null,
       null,
       null,
+      MARKET,
     ]);
     // derived data: no aggregate version step (D2)
     expect(markets.every((row) => row.version === 1)).toBe(true);
