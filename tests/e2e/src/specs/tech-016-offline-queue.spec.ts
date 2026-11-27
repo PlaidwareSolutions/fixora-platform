@@ -217,7 +217,7 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     expect(later.filter((p) => p.path.endsWith('/findings'))).toHaveLength(1);
   });
 
-  test('AC-3: the job changed while offline: the ONE replay is the real conflict; nothing is saved, the text is kept and back in the form, and it is never resent', async ({
+  test('AC-3: the job changed while offline: the ONE replay is the real conflict; nothing is saved, the words go back to the form, nothing stays on the device, and it is never resent', async ({
     page,
     context,
     checkAccessibility,
@@ -261,23 +261,24 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     const replays = sent.filter((p) => p.path.endsWith('/findings'));
     expect(replays).toHaveLength(1);
     expect((await serverFindings(j)).findings.map((f) => f.description)).toEqual([other]);
-    const kept = await queued(page);
-    expect(kept).toHaveLength(1);
-    expect(kept[0]).toMatchObject({ status: 'CONFLICT', payload: { description: words } });
-    expect(kept[0]?.expected_entity_version).toBe(at.work_order_version);
+    // review MAJOR-1: nothing of a conflicted finding stays on the device; the words are on the screen only
+    expect(await queued(page)).toEqual([]);
+    expect(await stored(page, INTENTS_KEY)).toBeNull();
+    await expect(page.getByTestId('finding-words-memory-only')).toContainText(
+      'This device no longer keeps these words',
+    );
     await checkAccessibility();
 
-    // never resent: another online event and a reload send nothing more
+    // never resent: another online event and a reload send nothing more; after the reload the
+    // words are gone (accepted: the screen said so), and the device holds nothing of them
     await context.setOffline(true);
     await context.setOffline(false);
     await page.reload();
-    await expect(page.getByTestId('finding-input')).toHaveValue(words);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('finding-input')).toHaveValue('');
+    await expect(page.locator('main')).not.toContainText(words);
     expect(sent.filter((p) => p.path.endsWith('/findings'))).toHaveLength(1);
-
-    // the person forgets it: the device keeps nothing; the text stays in the form
-    await page.getByTestId('finding-forget').click();
     expect(await queued(page)).toEqual([]);
-    await expect(page.getByTestId('finding-input')).toHaveValue(words);
   });
 
   test('AC-2: accepting the job is not allowlisted: offline it sends nothing and keeps nothing', async ({

@@ -216,7 +216,7 @@ test('a replay that gets no answer stays queued ("may or may not"); Send now sen
   expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
 });
 
-test('a refused replay (403) is kept with its text, says nothing was saved, and is never sent again', async ({
+test('a refused replay (403) says nothing was saved, returns the words to the form, leaves nothing on the device and is never sent again', async ({
   page,
   signInAs,
 }) => {
@@ -230,11 +230,14 @@ test('a refused replay (403) is kept with its text, says nothing was saved, and 
   );
   await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
   expect(posts).toHaveLength(1);
-  expect(await storedQueue(page)).toContain('"status":"REJECTED"');
+  // review MAJOR-1: a refused (neutral 403) finding leaves nothing on the device; words in the form only
+  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+  await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
   await page.context().setOffline(true);
   await page.context().setOffline(false);
   await page.reload();
-  await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
+  await expect(page.getByTestId('finding-form')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(WORDS);
   expect(posts).toHaveLength(1);
 });
 
@@ -261,7 +264,12 @@ test('a second person signed in on the device never sees or sends the first pers
   await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(WORDS);
   expect(posts).toEqual([]);
-  expect((await storedQueue(page)) ?? '').not.toContain(WORDS);
+  // review MINOR-4: reading as B filters A's entry out and deletes nothing; it stays A's alone until a
+  // sign-out clears the device (this tab swapped the session without one)
+  const left = JSON.parse((await storedQueue(page)) ?? '{"operations":[]}') as {
+    operations: { owner_id: string }[];
+  };
+  expect(left.operations.map((o) => o.owner_id)).toEqual(['44444444-4444-4444-8444-444444444444']);
 });
 
 test('360 px: the queued state fits without a horizontal scroll', async ({
