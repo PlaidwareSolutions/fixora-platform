@@ -22,6 +22,9 @@ import { write } from './sql.js';
  */
 
 const RISK_TABLES = [
+  'claim_evidence',
+  'claim_transitions',
+  'claims',
   'deletion_decisions',
   'eligibility_blocks',
   'incidents',
@@ -37,6 +40,8 @@ const RISK_TABLES = [
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'deletion_decisions_guard',
+  'guard_claim_insert',
+  'guard_claim_update',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
@@ -53,6 +58,43 @@ const RISK_FUNCTIONS = [
 ];
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  // FIX-RISK-009 D-1, D-14: references, governed codes, statuses, instants and people only; no free
+  // text, category, amount or party column, so account erasure has nothing to remove here
+  claim_evidence: [
+    'claim_id',
+    'created_at',
+    'id',
+    'kind',
+    'operation_id',
+    'recorded_by_actor_id',
+    'recorded_by_actor_type',
+    'reference_id',
+  ],
+  claim_transitions: [
+    'actor_id',
+    'actor_type',
+    'claim_id',
+    'from_status',
+    'id',
+    'occurred_at',
+    'operation_id',
+    'to_status',
+  ],
+  claims: [
+    'created_at',
+    'id',
+    'incident_id',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'outcome_code',
+    'outcome_policy_version_id',
+    'service_request_id',
+    'status',
+    'updated_at',
+    'version',
+    'work_order_id',
+  ],
   deletion_decisions: [
     'created_at',
     'decided_at',
@@ -266,6 +308,16 @@ const INDEXES: Readonly<Record<string, string>> = {
   incidents_work_order_idx: 'ON risk.incidents USING btree (work_order_id, created_at DESC, id)',
   incidents_reason_policy_version_idx: 'ON risk.incidents USING btree (reason_policy_version_id)',
   incidents_operation_id_key: 'ON risk.incidents USING btree (operation_id)',
+  claims_work_order_idx: 'ON risk.claims USING btree (work_order_id, created_at, id)',
+  claims_status_idx: 'ON risk.claims USING btree (status, created_at, id)',
+  claims_incident_idx: 'ON risk.claims USING btree (incident_id) WHERE (incident_id IS NOT NULL)',
+  claims_outcome_policy_version_idx:
+    'ON risk.claims USING btree (outcome_policy_version_id) WHERE (outcome_policy_version_id IS NOT NULL)',
+  claims_operation_id_key: 'ON risk.claims USING btree (operation_id)',
+  claim_evidence_operation_id_key: 'ON risk.claim_evidence USING btree (operation_id)',
+  claim_evidence_reference_key: 'ON risk.claim_evidence USING btree (claim_id, kind, reference_id)',
+  claim_transitions_operation_id_key: 'ON risk.claim_transitions USING btree (operation_id)',
+  claim_transitions_claim_step_key: 'ON risk.claim_transitions USING btree (claim_id, to_status)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -279,6 +331,9 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   eligibility_blocks: 'RESTRICTED.',
   manual_overrides: 'RESTRICTED.',
   incidents: 'CONFIDENTIAL.',
+  claims: 'CONFIDENTIAL.',
+  claim_evidence: 'CONFIDENTIAL.',
+  claim_transitions: 'CONFIDENTIAL.',
 };
 
 interface Statement {
@@ -397,6 +452,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
       'deletion_decisions_guard',
+      'guard_claim_insert',
+      'guard_claim_update',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
@@ -419,7 +476,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
     // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
-    expect(triggers.length).toBe(35);
+    // and the ten of the claim tables (0075, FIX-RISK-009: the claim's insert and update guards, no
+    // delete, no truncate; no update, no delete, no truncate on evidence and on transitions)
+    expect(triggers.length).toBe(45);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -431,6 +490,10 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
+      'claim_evidence_claim_fkey',
+      'claim_transitions_claim_fkey',
+      'claims_incident_fkey',
+      'claims_outcome_policy_version_fkey',
       'deletion_decisions_policy_version_id_fkey',
       'incidents_reason_policy_version_fkey',
       'manual_overrides_block_id_fkey',
@@ -474,6 +537,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .map((row) => row.table_name)
         .sort(),
     ).toEqual([
+      'claims',
       'deletion_decisions',
       'eligibility_blocks',
       'incidents',
