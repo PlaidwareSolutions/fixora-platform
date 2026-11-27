@@ -32,7 +32,8 @@ export const WORK_COPY: Readonly<
   },
   change_waiting: {
     title: 'A change to the scope of work is waiting for an answer',
-    text: 'Your technician asked to change the scope of work. The work in the change is not approved, and this app does not offer an answer to it.',
+    // FIX-HO-012 D-7: the change page shows the change and, to whom the server allows, the answer
+    text: 'Your technician asked to change the scope of work. The work in the change is not approved.',
     support: true,
   },
   change_approved: {
@@ -72,14 +73,18 @@ export function WorkStatusCard({
   stale,
   onRetry,
   scopeHref,
+  changeHref,
 }: {
   readonly outcome: WorkOutcome;
   readonly stale: boolean;
   readonly onRetry: () => void;
   /** The scope screen, offered from the request page; absent on the scope screen itself. */
   readonly scopeHref?: string;
+  /** FIX-HO-012 D-1: the change page, offered while the server's state says a change waits. */
+  readonly changeHref?: string;
 }) {
   const copy = WORK_COPY[outcome];
+  const change = outcome === 'change_waiting' ? changeHref : undefined;
   return (
     <section
       data-testid="service-work"
@@ -101,6 +106,13 @@ export function WorkStatusCard({
           </button>
         </p>
       ) : null}
+      {change === undefined ? null : (
+        <p>
+          <Link href={change} data-testid="service-work-change-link">
+            See the change
+          </Link>
+        </p>
+      )}
       {copy.support || scopeHref !== undefined ? (
         <p>
           {scopeHref === undefined ? null : (
