@@ -16,13 +16,16 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import {
   type HomeIntelligenceApplication,
   createHomeIntelligenceApplication,
 } from '../../contracts/application.js';
-import { geographyRepository } from '../../infrastructure/repositories/geography-repository.js';
+import {
+  ZIP_LOCK_BUCKETS,
+  geographyRepository,
+} from '../../infrastructure/repositories/geography-repository.js';
 import { connectTestDatabase, newId } from '../../infrastructure/repositories/home.test-support.js';
 
 /**
@@ -102,6 +105,15 @@ describe('review finding 2: a property command and a coverage change of the same
     });
   });
 
+  // re-review N2: every paused transaction is released and settled after each test, so a failing
+  // test fails fast and leaves no open transaction for the next one or for the teardown
+  const releases: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  afterEach(async () => {
+    for (const release of releases.splice(0)) release();
+    await Promise.allSettled(pending.splice(0));
+  });
+
   afterAll(async () => {
     try {
       await admin?.tearDown();
@@ -130,6 +142,8 @@ describe('review finding 2: a property command and a coverage change of the same
     ).finally(() => {
       finished = true;
     });
+    releases.push(release);
+    pending.push(done);
     return { done, ready: readied, release, finished: () => finished };
   }
 
@@ -274,6 +288,7 @@ describe('review finding 2: a property command and a coverage change of the same
     const storedList = new Promise<void>((resolve) => {
       stored = resolve;
     });
+    releases.push(resume);
     const coverage = db().transaction(async (tx) => {
       await geographyRepository.replaceCoverage(tx, REGION, [...region.postal_codes, added], {
         type: 'user',
@@ -283,6 +298,7 @@ describe('review finding 2: a property command and a coverage change of the same
       await resumed;
       return geographyRepository.recordCoveredPropertyMarkets(tx, REGION);
     });
+    pending.push(coverage);
     await storedList;
     const move = paused((tx) =>
       commands().updatePropertyAddress(tx, {
@@ -299,5 +315,25 @@ describe('review finding 2: a property command and a coverage change of the same
     move.release();
     const moved = await move.done;
     expect(moved.data.geography).toMatchObject({ market_id: MARKET });
+  });
+  test('re-review N1: a home in another ZIP of the same lock bucket only waits, and ends correct', async () => {
+    const zip = '55546';
+    // the same bucket by the one derivation (the ZIP as a number, modulo the bucket count)
+    const sibling = String(Number(zip) + ZIP_LOCK_BUCKETS);
+    expect(Number(sibling) % ZIP_LOCK_BUCKETS).toBe(Number(zip) % ZIP_LOCK_BUCKETS);
+    expect((await regionState()).postal_codes).not.toContain(sibling);
+    const coverage = paused(await addCoverage(zip));
+    await coverage.ready;
+    const creation = paused(create(sibling));
+    expect(await blockedOrReady(creation)).toBe('blocked');
+    coverage.release();
+    await coverage.done;
+    await creation.ready;
+    creation.release();
+    const created = await creation.done;
+    // the sibling ZIP is not covered: no market, rightly; the shared bucket cost a wait only
+    expect(created.data.geography).toMatchObject({ market_id: null });
+    expect(await marketOf(created.aggregateId)).toBeNull();
+    expect((await regionState()).postal_codes).toContain(zip);
   });
 });

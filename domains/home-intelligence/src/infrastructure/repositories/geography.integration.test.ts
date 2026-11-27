@@ -8,7 +8,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createHomeIntelligenceFacade } from '../../contracts/public.js';
-import { geographyRepository } from './geography-repository.js';
+import { ZIP_LOCK_BUCKETS, geographyRepository } from './geography-repository.js';
 import { propertyRepository } from './property-repository.js';
 import {
   appRejection,
@@ -790,21 +790,57 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
       await released;
     });
     await holding;
-    const listing = db().transaction((tx) =>
-      propertyRepository.listProperties(tx, [later.id, earlier.id]),
-    );
-    await lockWaiters(1);
-    const resolving = db().transaction((tx) =>
-      geographyRepository.recordCoveredPropertyMarkets(tx, covering),
-    );
-    await lockWaiters(2);
-    release();
-    await holder;
+    // re-review N2: the holder is released whatever happens, so a failure here fails fast
+    let listing: Promise<unknown> = Promise.resolve();
+    let resolving: Promise<unknown> = Promise.resolve();
+    try {
+      listing = db().transaction((tx) =>
+        propertyRepository.listProperties(tx, [later.id, earlier.id]),
+      );
+      await lockWaiters(1);
+      resolving = db().transaction((tx) =>
+        geographyRepository.recordCoveredPropertyMarkets(tx, covering),
+      );
+      await lockWaiters(2);
+    } finally {
+      release();
+      await holder;
+    }
     // with the id order the coverage side held the later home and waited on the earlier one while
     // the list read held the earlier one and waited on the later one: 40P01 (reproduced in review)
-    const [listed, recorded] = await Promise.all([listing, resolving]);
+    const [listed, recorded] = (await Promise.all([listing, resolving])) as [
+      Awaited<ReturnType<typeof propertyRepository.listProperties>>,
+      Awaited<ReturnType<typeof geographyRepository.recordCoveredPropertyMarkets>>,
+    ];
     expect(listed.map((item) => item.property.id)).toEqual([earlier.id, later.id]);
     expect(recorded.map((item) => item.propertyId).sort()).toEqual([earlier.id, later.id].sort());
+  });
+
+  test('re-review N1: a coverage change adding more ZIPs than there are lock buckets succeeds and holds at most the bucket count of advisory locks', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const wide = newId();
+    await runAll([region({ id: wide })]);
+    const codes = Array.from({ length: ZIP_LOCK_BUCKETS + 476 }, (_, index) =>
+      String(10000 + index),
+    );
+    const held = await db().transaction(async (tx) => {
+      const stored = await geographyRepository.replaceCoverage(tx, wide, codes, actor);
+      expect(stored.coverageVersion).toBe(1);
+      // a shared lock of a ZIP this transaction already holds exclusively adds no key
+      await geographyRepository.lockZipCodes(tx, [codes[0] ?? '10000'], 'shared');
+      return (
+        await tx.query<{ n: number }>(
+          "SELECT count(*)::integer AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND mode = 'ExclusiveLock'",
+        )
+      ).rows[0]?.n;
+    });
+    // consecutive ZIPs fill every bucket once: exactly the bucket count, never one per ZIP
+    expect(held).toBe(ZIP_LOCK_BUCKETS);
+    expect(
+      await db().transaction((tx) => geographyRepository.regionPostalCodes(tx, wide)),
+    ).toHaveLength(codes.length);
+    // leave the wide list out of the later cases
+    await db().transaction((tx) => geographyRepository.replaceCoverage(tx, wide, [], actor));
   });
 
   test('AC-14: the facade answers existence and the full path, and not found otherwise', async () => {
