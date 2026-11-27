@@ -791,8 +791,8 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     });
     await holding;
     // re-review N2: the holder is released whatever happens, so a failure here fails fast
-    let listing: Promise<unknown> = Promise.resolve();
-    let resolving: Promise<unknown> = Promise.resolve();
+    let listing: Promise<unknown> | undefined;
+    let resolving: Promise<unknown> | undefined;
     try {
       listing = db().transaction((tx) =>
         propertyRepository.listProperties(tx, [later.id, earlier.id]),

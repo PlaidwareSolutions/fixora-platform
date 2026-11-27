@@ -666,11 +666,15 @@ describe('re-review N3: the ZIP locked before the row is the ZIP saved', () => {
 
   test('assertLockedZip compares ZIPs: a ZIP+4 of the same ZIP and two addresses with no ZIP pass', () => {
     const us = (postalCode: string) => ({ countryCode: 'US', postalCode });
-    expect(() => assertLockedZip('X', us('77036'), us('77036-1234'))).not.toThrow();
-    expect(() =>
-      assertLockedZip('X', null, { countryCode: 'CA', postalCode: '77036' }),
-    ).not.toThrow();
-    expect(() => assertLockedZip('X', us('77036'), null)).toThrow(/invariant/);
+    expect(() => {
+      assertLockedZip('X', us('77036'), us('77036-1234'));
+    }).not.toThrow();
+    expect(() => {
+      assertLockedZip('X', null, { countryCode: 'CA', postalCode: '77036' });
+    }).not.toThrow();
+    expect(() => {
+      assertLockedZip('X', us('77036'), null);
+    }).toThrow(/invariant/);
   });
 });
 
