@@ -304,7 +304,18 @@ export interface RouteInput {
   readonly errors?: readonly ErrorDefinition[];
   /** Required on every route except a stream route. */
   readonly handle?: RouteHandler;
+  /**
+   * FIX-COM-002 review M1, opt-in and only on an idempotent route: work to run after a REPLAYED key
+   * has been answered (the handler did not run), given the request and the stored `data`. Absent on
+   * every route that does not declare it, so no other route changes. Like `afterCommit`, it runs
+   * outside any transaction, after the response, and a failure is logged and changes nothing; it is
+   * for re-running work that is itself idempotent (a Commerce provider call left stranded when the
+   * first attempt's after-commit step never ran).
+   */
+  readonly afterReplay?: RouteAfterReplay;
 }
+
+export type RouteAfterReplay = (request: ApiRequest, data: JsonValue) => Promise<void> | void;
 
 export interface RouteDefinition {
   readonly method: HttpMethod;
@@ -330,6 +341,8 @@ export interface RouteDefinition {
   readonly errors: readonly ErrorDefinition[];
   /** On a stream route a function that is never called: the pipeline runs the stream itself. */
   readonly handle: RouteHandler;
+  /** FIX-COM-002 review M1: present only on an idempotent route that opted in. */
+  readonly afterReplay?: RouteAfterReplay;
 }
 
 const WEBHOOKS_PREFIX = '/webhooks';
@@ -498,6 +511,17 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     rateLimit,
   );
   const accessRoute = defineAccess(auth, streamRoute !== undefined, access);
+  const afterReplay: unknown = input.afterReplay;
+  if (afterReplay !== undefined) {
+    if (typeof afterReplay !== 'function') {
+      throw new TypeError('defineRoute: afterReplay must be a function when given');
+    }
+    if (idempotencyKind !== 'required') {
+      throw new TypeError(
+        'defineRoute: afterReplay needs an idempotent route: only there is a key replayed',
+      );
+    }
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -514,6 +538,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     access: accessRoute,
     errors: defineErrors(errors),
     handle: input.handle ?? STREAM_HANDLE,
+    ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
   };
   return Object.freeze(route);
 }

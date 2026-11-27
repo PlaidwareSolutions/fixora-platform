@@ -11,7 +11,12 @@ import {
   systemActorId,
 } from '@fixora/platform-events';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
-import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import {
+  type MemorySink,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
 import { type Outbox, createOutbox } from '@fixora/platform-outbox';
 
 import {
@@ -65,6 +70,8 @@ export interface World {
   /** The worker's clock, which a test moves. */
   now: Date;
   readonly outbox: Outbox;
+  /** FIX-ENG-005: every log line of the application and the worker (the forbidden-content scan). */
+  readonly logs: MemorySink;
 }
 
 export function newWorld(
@@ -74,6 +81,7 @@ export function newWorld(
   const answers = new Map<string, ContactFactsAnswer | Error>();
   const owners = new Map<string, string | Error>();
   const outbox = options.outbox ?? createOutbox({ contracts });
+  const logs = createMemorySink();
   const lookup = (id: string): Promise<string | null> => {
     const owner = owners.get(id);
     if (owner instanceof Error) return Promise.reject(owner);
@@ -85,11 +93,12 @@ export function newWorld(
     workOrderServiceRequest: lookup,
   };
   // a minute ahead of the database clock, so every instant the commands stamp is after created_at
-  const world = { answers, owners, now: new Date(Date.now() + 60_000), outbox } as World;
+  const world = { answers, owners, now: new Date(Date.now() + 60_000), outbox, logs } as World;
   const deps = {
     logger: createLogger({
       identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
-      sink: createMemorySink(),
+      sink: logs,
+      level: 'debug',
     }),
     outbox,
     clock: () => world.now,

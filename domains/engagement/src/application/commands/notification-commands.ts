@@ -14,6 +14,7 @@ import { moveTarget } from '../../domain/state-machines/common.js';
 import {
   type DeliveryFacts,
   deliveryEligibility,
+  readRetryPolicy,
 } from '../../domain/state-machines/delivery-rules.js';
 import {
   abandonRetry,
@@ -233,6 +234,22 @@ async function auditMove(
 function withheldMarker(notificationId: string, reason: string): string {
   const h = createHash('sha256').update(`withheld:${notificationId}:${reason}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * FIX-ENG-005 F-1: the retry settings a decision used, for its audit row (FIX-ENG-003 review m6: "the
+ * configuration the decision used, for audit"; FIX-ENG-004 D-10: `settingsVersion` is "raised when
+ * the engineering values change, so a recorded retry names the values it used"). Their name and
+ * version only (engineering configuration, never a governed policy); `null` when none was readable.
+ */
+function retrySettingsOf(
+  retryPolicy: unknown,
+): Readonly<Record<'retry_settings' | 'retry_settings_version', string | number | null>> {
+  const read = readRetryPolicy(retryPolicy);
+  return Object.freeze({
+    retry_settings: read?.policyName ?? null,
+    retry_settings_version: read?.policyVersion ?? null,
+  });
 }
 
 // SendMessage: the first send (plan D-6; the FIX-ENG-003 hand-off) --------------------------------
@@ -522,8 +539,8 @@ export function decideFailedNotificationCommand(
       n,
       saved,
       step.operation === 'scheduleRetry'
-        ? { attempts: attempts.length }
-        : { reason: step.reason, escalate: true },
+        ? { attempts: attempts.length, ...retrySettingsOf(input.retryPolicy) }
+        : { reason: step.reason, escalate: true, ...retrySettingsOf(input.retryPolicy) },
     );
     return resultOf('changed', saved);
   });
@@ -588,6 +605,7 @@ export function retryNotificationCommand(
       channel: saved.channel,
       consent_basis: transition.consentBasis ?? null,
       attempt_number: attempts.length,
+      ...retrySettingsOf(input.retryPolicy),
     });
     return resultOf('changed', saved, { delivery_attempt_id: deliveryAttempt.id });
   });

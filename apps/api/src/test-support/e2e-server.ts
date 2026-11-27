@@ -33,7 +33,10 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
-import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionFacade,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import {
   composeEngagementApplication,
@@ -62,7 +65,7 @@ import {
   BUNDLED_MIGRATION_TABLES,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -92,6 +95,7 @@ import {
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
@@ -346,6 +350,17 @@ async function grantPlatformAdmin(database: Database, subject: string): Promise<
       [subject],
     );
     return known.rows.length;
+  });
+}
+
+/** FIX-HO-017 D-12: the registered user behind a provider subject, if any. */
+async function userOfSubject(database: Database, subject: string): Promise<string | undefined> {
+  return database.transaction(async (tx) => {
+    const found = await tx.query(
+      'SELECT user_id FROM identity.auth_identity_references WHERE subject = $1',
+      [subject],
+    );
+    return (found.rows[0] as { user_id?: string } | undefined)?.user_id;
   });
 }
 
@@ -803,6 +818,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       return made.block.id;
     });
 
+  // FIX-ENG-002: the Engagement application of the routes, as the bootstrap; FIX-HO-017 D-12: the
+  // control server delivers notices through the same instance (`POST /engagement/notices`)
+  const engagementApplication = composeEngagementApplication({
+    database,
+    logger,
+    outbox, // FIX-ENG-004 D-3, as the bootstrap
+    contactFacts: createEngagementContactFactsAdapter(identityFacade),
+  });
+  // FIX-CON-009: the lookups of a Fulfillment instance on the decision pool (P1), for the job report
+  const reportFulfillment = composeFulfillmentApplication({
+    database: decisionDatabase,
+    logger,
+    outbox,
+  });
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
@@ -820,12 +849,18 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
-          engagement: {
-            application: composeEngagementApplication({
-              database,
-              logger,
-              outbox, // FIX-ENG-004 D-3, as the bootstrap
-              contactFacts: createEngagementContactFactsAdapter(identityFacade),
+          engagement: { application: engagementApplication },
+          // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
+          contractorJobReport: {
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            readJobReport: composeContractorJobReport({
+              technicianIdsOfContractor: (contractorId) =>
+                fulfillmentSupply.technicianIdsOfContractor(contractorId),
+              assignmentCountsOfTechnicians: (ids) =>
+                reportFulfillment.lookups.assignmentCountsOfTechnicians(ids),
+              countWorkOrdersOfTechnicians: createServiceExecutionWorkOrderCounts({
+                database: decisionDatabase,
+              }).countWorkOrdersOfTechnicians,
             }),
           },
           // FIX-SVC-002: the Service Execution routes over the real application (FIX-TECH-010: with the
@@ -1340,6 +1375,71 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           } finally {
             jobClockOffsetMs = 0;
           }
+          return;
+        }
+        // FIX-HO-017 D-12: one in-app notice of a catalogue type for the registered user behind a
+        // fixture token, created, queued and delivered through the real Engagement commands as the
+        // registered send job's system actor, so the real recheck (suppression, the real ContactFacts
+        // adapter's consent and preference) decides it. Answers the notice id and its state:
+        // `DELIVERED`, or `QUEUED` when the recheck withheld it.
+        if (request.method === 'POST' && url.pathname === '/engagement/notices') {
+          const body = (await readJson(request)) as {
+            token?: unknown;
+            notification_type?: unknown;
+            related_record_id?: unknown;
+          };
+          const subject =
+            typeof body.token === 'string' ? provider.subjectOf(body.token) : undefined;
+          const userId = subject === undefined ? undefined : await userOfSubject(database, subject);
+          if (
+            userId === undefined ||
+            typeof body.notification_type !== 'string' ||
+            typeof body.related_record_id !== 'string'
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          const sender = SYSTEM_ACTORS.entries.find(
+            (e) => e.key === 'engagement.send-notification',
+          );
+          if (sender === undefined)
+            throw new Error('engagement.send-notification is not registered');
+          const actor = { type: 'system' as const, id: sender.actor_id };
+          const notificationType = body.notification_type;
+          const relatedRecordId = body.related_record_id;
+          const created = await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.createNotification(tx, {
+                actor,
+                recipientUserId: userId,
+                notificationType,
+                channel: 'IN_APP',
+                relatedRecordId,
+                sourceEventId: randomUUID(),
+              }),
+            ),
+          );
+          const notificationId = created.aggregateId;
+          await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.queueNotification(tx, {
+                actor,
+                operationId: randomUUID(),
+                notificationId,
+              }),
+            ),
+          );
+          const sent = await inContext(() =>
+            engagementApplication.deliverInApp({
+              actor,
+              operationId: randomUUID(),
+              notificationId,
+            }),
+          );
+          send(response, 201, {
+            notification_id: notificationId,
+            state: sent.data.notification.state,
+          });
           return;
         }
         // FIX-VS-004 Part 2a: the worker's Fulfillment consumers on or off (off by default)

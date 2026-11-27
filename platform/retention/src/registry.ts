@@ -451,6 +451,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "The provider's customer identifier of a payer, no payment method (append only).",
   ),
+  // FIX-COM-002 (plan D-3; migration 0071): what a command asked the provider for, a financial record
+  commerceRecord(
+    'commerce-provider-call-intent',
+    'commerce.provider_call_intents',
+    'CONFIDENTIAL',
+    'What a Commerce command asked the payment provider for, recorded before the call under its operation id, and its resolution (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -575,6 +582,62 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
     }),
   ),
+  // FIX-HOME-008 (plan D-12): the service-history projections of the home schema, deferred
+  ...(
+    [
+      [
+        'home-service-request-link',
+        'home.service_request_links',
+        'The property and the creator of a Fulfillment service request, projected from SERVICE_REQUESTED: ids and the request instant only (append only).',
+      ],
+      [
+        'home-service-history-entry',
+        'home.service_history_entries',
+        'One completed work order of a house, projected from WORK_COMPLETED: ids and the completion instant only (append only).',
+      ],
+      [
+        'home-service-history-finding',
+        'home.service_history_findings',
+        'A reference to a technician finding of a work order, projected from TECHNICIAN_FINDING_RECORDED: never its text (append only).',
+      ],
+      [
+        'home-installed-part-projection',
+        'home.installed_part_projections',
+        'A part installed in a house, projected from PART_INSTALLED: quantity and instants, no description, make, model or serial (append only).',
+      ],
+      [
+        'home-service-history-outcome',
+        'home.service_history_outcomes',
+        'The outcome of a work order, projected from SERVICE_OUTCOME_RECORDED: the closed code and its instant, never the summary (append only).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-home-intelligence',
+      table,
+      classification: 'CONFIDENTIAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'The service history stays with the house (FD-14 statement 2) and no period is named for it (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activating a window needs a migration that relaxes the append-only triggers on this table (they refuse DELETE and TRUNCATE) as well as the reviewed registry change; a registry change alone cannot purge a row.',
+      blockedBy:
+        'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; named by the FIX-HOME-008 requirement)',
+    }),
+  ),
+  // FIX-ID-008 (plan D-10): the contact address is kept while the account exists, deferred
+  Object.freeze({
+    id: 'identity-contact-address',
+    owner: '@fixora/domain-customer-identity',
+    table: 'identity.contact_addresses',
+    classification: 'CONFIDENTIAL',
+    description:
+      "A user's own contact address for delivery (email only, FIX-ID-008) with its verification state; read by Engagement only through GetDeliveryAddress, never copied.",
+    status: 'deferred',
+    reason:
+      'How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.',
+    blockedBy: ENGAGEMENT_RECORD_BLOCKER,
+  }),
 ] satisfies readonly RetentionClass[]);
 
 /** The active classes of a registry, in run order. */

@@ -33,6 +33,8 @@ const WAVE_1_TABLES = [
   'communication_preferences',
   'consent_types',
   'consents',
+  // 0073_identity-contact-addresses.sql (FIX-ID-008)
+  'contact_addresses',
   'deletion_intents',
   'deletion_requests',
   'export_requests',
@@ -151,6 +153,8 @@ describe('FIX-ID-001 AC-02: the identity schema against a real PostgreSQL', () =
     expect(
       rows.filter((row) => row.column_name === 'version').map((row) => row.table_name),
     ).toEqual([
+      // FIX-ID-008: the contact address carries a version
+      'contact_addresses',
       'deletion_intents',
       'deletion_requests',
       'export_requests',
