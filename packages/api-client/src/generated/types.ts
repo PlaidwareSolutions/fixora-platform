@@ -1418,6 +1418,40 @@ export type RecordBackgroundCheckRequest = {
   readonly provider_reference: string;
 };
 
+/** FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A). */
+export type ContractorJobReportResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly assignments: {
+    readonly live: number;
+    readonly ended_by_reason: {
+      readonly REQUEST_CANCELLED: number;
+      readonly STAFF_TAKEOVER: number;
+      readonly WORK_COMPLETED: number;
+      readonly UNRECORDED: number;
+    };
+  };
+  readonly work_orders: {
+    readonly by_state: {
+      readonly CREATED: number;
+      readonly ACCEPTED: number;
+      readonly TECH_REVIEW: number;
+      readonly SCOPE_CONFIRMED: number;
+      readonly SCHEDULED: number;
+      readonly EN_ROUTE: number;
+      readonly ARRIVED: number;
+      readonly IN_PROGRESS: number;
+      readonly COMPLETED: number;
+      readonly CUSTOMER_REVIEW: number;
+      readonly CLOSED: number;
+      readonly SCOPE_CHANGE_PENDING: number;
+      readonly CUSTOMER_APPROVED: number;
+      readonly CUSTOMER_REJECTED: number;
+      readonly CANCELLED: number;
+    };
+  };
+};
+
 /** A contractor company. */
 export type ContractorResponse = {
   readonly id: string;
@@ -2507,6 +2541,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RecordInsuranceRequest;
     readonly data: SupplyCredentialResponse;
+  };
+  readonly getContractorJobReport: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorJobReportResponse;
   };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };

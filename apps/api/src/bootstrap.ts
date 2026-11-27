@@ -45,6 +45,7 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
@@ -56,6 +57,7 @@ import {
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
+import { composeContractorJobReport } from './composition/contractor-job-report.js';
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
   composeServiceApplication,
@@ -512,6 +514,21 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
+          // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
+          // decision pool: Supply's technician rows, Fulfillment's assignment counts (the lookups of
+          // the decision-pool instance) and Service Execution's work-order counts
+          contractorJobReport: {
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            readJobReport: composeContractorJobReport({
+              technicianIdsOfContractor: (contractorId) =>
+                fulfillmentSupply.technicianIdsOfContractor(contractorId),
+              assignmentCountsOfTechnicians: (ids) =>
+                fulfillmentForService.lookups.assignmentCountsOfTechnicians(ids),
+              countWorkOrdersOfTechnicians: createServiceExecutionWorkOrderCounts({
+                database: decisionDatabase,
+              }).countWorkOrdersOfTechnicians,
+            }),
+          },
           serviceExecution: {
             application: serviceExecution,
             // S4: the property of a request, for the homeowner routes' resource (resolve-then-authorize)

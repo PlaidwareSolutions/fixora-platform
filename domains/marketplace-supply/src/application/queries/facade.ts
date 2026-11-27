@@ -112,6 +112,12 @@ export interface MarketplaceSupplyFacade {
   /** True when a contractor with this id exists; false for an id that is not a uuid. */
   contractorExists(contractorId: string): Promise<boolean>;
   /**
+   * FIX-CON-009 (plan D-2): the ids of every technician row of the contractor, in any status, in id
+   * order; none for an unknown contractor or an id that is not a uuid. Ids only. A failed read
+   * rejects and is never read as "no technicians" (ADR-0011 S6).
+   */
+  technicianIdsOfContractor(contractorId: string): Promise<readonly string[]>;
+  /**
    * Whose technician this is (FIX-RISK-012 D-7): the contractor they belong to and their own user,
    * `null` while they are invited and have none; `null` as a whole for an unknown technician or an id
    * that is not a uuid. Ids only, no status and no personal data. A failed read rejects and is never
@@ -229,6 +235,12 @@ export function createMarketplaceSupplyFacade(options: {
           technicianIds,
         });
       });
+    },
+    async technicianIdsOfContractor(contractorId: string) {
+      if (!isUuid(contractorId)) return Object.freeze([]);
+      return database.transaction((tx) =>
+        technicianRepository.listTechnicianIdsOfContractor(tx, contractorId),
+      );
     },
     async technicianEligibilityFacts(technicianId: string) {
       if (!isUuid(technicianId)) return null;

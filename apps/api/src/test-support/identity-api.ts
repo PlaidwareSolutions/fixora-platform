@@ -109,7 +109,9 @@ import {
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
+import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -377,6 +379,13 @@ export interface IdentityApi {
   readonly engagement: {
     readonly application: EngagementApplication;
     readonly contactFacts: { readonly reads: number; fail(error: Error | undefined): void };
+  };
+  /**
+   * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
+   * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
+   */
+  readonly jobReport: {
+    fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined): void;
   };
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
@@ -938,6 +947,9 @@ export async function startIdentityApi(
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
   };
+  // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
+  const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });
+  const jobReportFailure: Partial<Record<'supply' | 'fulfillment' | 'service', Error>> = {};
   // FIX-ENG-002: the real Engagement application, as the bootstrap composes it
   const contactAdapter = createEngagementContactFactsAdapter(identityFacade);
   let contactFailure: Error | undefined;
@@ -972,6 +984,24 @@ export async function startIdentityApi(
         supply,
         serviceExecution,
         engagement: { application: engagementApplication },
+        // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
+        contractorJobReport: {
+          contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+          readJobReport: composeContractorJobReport({
+            technicianIdsOfContractor: (contractorId) =>
+              jobReportFailure.supply === undefined
+                ? serviceSupply.technicianIdsOfContractor(contractorId)
+                : Promise.reject(jobReportFailure.supply),
+            assignmentCountsOfTechnicians: (ids) =>
+              jobReportFailure.fulfillment === undefined
+                ? serviceFulfillment.lookups.assignmentCountsOfTechnicians(ids)
+                : Promise.reject(jobReportFailure.fulfillment),
+            countWorkOrdersOfTechnicians: (ids) =>
+              jobReportFailure.service === undefined
+                ? workOrderCounts.countWorkOrdersOfTechnicians(ids)
+                : Promise.reject(jobReportFailure.service),
+          }),
+        },
         // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
         // candidate pool composed (every policy-gated command fails closed); the facts are read through
         // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)
@@ -1093,6 +1123,12 @@ export async function startIdentityApi(
     risk,
     diagnosis,
     engagement,
+    jobReport: {
+      fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
+        if (error === undefined) delete jobReportFailure[source];
+        else jobReportFailure[source] = error;
+      },
+    },
     declared,
     supply,
     zones: {

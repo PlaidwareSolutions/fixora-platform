@@ -8405,6 +8405,64 @@ paths:
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/contractors/{contractorId}/job-report:
+    get:
+      operationId: getContractorJobReport
+      summary: "Read a contractor's own job report"
+      description: "FIX-CON-009 (OD-W5-15 option A): counts and closed statuses of the company's own assignments and work orders, over every technician row of the company in any status. Counts only: no identifier other than the company's own, no name, homeowner, area, amount, rate, ranking or per-technician figure. The three counts are read by their owning domains one after another and are not one snapshot; `as_of` is when the reads began. If any read fails the request fails and no partial report is returned. The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.job-report.read, held by contractor_admin only: technicians, homeowners, other companies' members and staff are refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The report.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorJobReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
   /api/v1/contractors/{contractorId}/service-zone-options:
     get:
       operationId: getServiceZoneOptions
@@ -21411,6 +21469,127 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+    ContractorJobReportResponse:
+      description: "FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A)."
+      type: object
+      required:
+        - contractor_id
+        - as_of
+        - assignments
+        - work_orders
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        as_of:
+          description: 'When the reads began (server clock, ISO 8601 UTC).'
+          type: string
+          format: date-time
+        assignments:
+          description: "The company's assignments: how many are live, and how many ended by each closed reason (an ended assignment with no recorded reason counts as UNRECORDED)."
+          type: object
+          required:
+            - live
+            - ended_by_reason
+          additionalProperties: false
+          properties:
+            live:
+              type: integer
+              minimum: 0
+            ended_by_reason:
+              type: object
+              required:
+                - REQUEST_CANCELLED
+                - STAFF_TAKEOVER
+                - WORK_COMPLETED
+                - UNRECORDED
+              additionalProperties: false
+              properties:
+                REQUEST_CANCELLED:
+                  type: integer
+                  minimum: 0
+                STAFF_TAKEOVER:
+                  type: integer
+                  minimum: 0
+                WORK_COMPLETED:
+                  type: integer
+                  minimum: 0
+                UNRECORDED:
+                  type: integer
+                  minimum: 0
+        work_orders:
+          description: "The company's work orders: how many are in each state of the closed Service Execution list, zero when none."
+          type: object
+          required:
+            - by_state
+          additionalProperties: false
+          properties:
+            by_state:
+              type: object
+              required:
+                - CREATED
+                - ACCEPTED
+                - TECH_REVIEW
+                - SCOPE_CONFIRMED
+                - SCHEDULED
+                - EN_ROUTE
+                - ARRIVED
+                - IN_PROGRESS
+                - COMPLETED
+                - CUSTOMER_REVIEW
+                - CLOSED
+                - SCOPE_CHANGE_PENDING
+                - CUSTOMER_APPROVED
+                - CUSTOMER_REJECTED
+                - CANCELLED
+              additionalProperties: false
+              properties:
+                CREATED:
+                  type: integer
+                  minimum: 0
+                ACCEPTED:
+                  type: integer
+                  minimum: 0
+                TECH_REVIEW:
+                  type: integer
+                  minimum: 0
+                SCOPE_CONFIRMED:
+                  type: integer
+                  minimum: 0
+                SCHEDULED:
+                  type: integer
+                  minimum: 0
+                EN_ROUTE:
+                  type: integer
+                  minimum: 0
+                ARRIVED:
+                  type: integer
+                  minimum: 0
+                IN_PROGRESS:
+                  type: integer
+                  minimum: 0
+                COMPLETED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REVIEW:
+                  type: integer
+                  minimum: 0
+                CLOSED:
+                  type: integer
+                  minimum: 0
+                SCOPE_CHANGE_PENDING:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_APPROVED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REJECTED:
+                  type: integer
+                  minimum: 0
+                CANCELLED:
+                  type: integer
+                  minimum: 0
     ContractorResponse:
       description: A contractor company.
       type: object

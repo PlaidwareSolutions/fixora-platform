@@ -34,6 +34,7 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
+import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -91,6 +92,7 @@ import {
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -793,6 +795,12 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       return made.block.id;
     });
 
+  // FIX-CON-009: the lookups of a Fulfillment instance on the decision pool (P1), for the job report
+  const reportFulfillment = composeFulfillmentApplication({
+    database: decisionDatabase,
+    logger,
+    outbox,
+  });
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
@@ -816,6 +824,19 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               logger,
               outbox, // FIX-ENG-004 D-3, as the bootstrap
               contactFacts: createEngagementContactFactsAdapter(identityFacade),
+            }),
+          },
+          // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
+          contractorJobReport: {
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            readJobReport: composeContractorJobReport({
+              technicianIdsOfContractor: (contractorId) =>
+                fulfillmentSupply.technicianIdsOfContractor(contractorId),
+              assignmentCountsOfTechnicians: (ids) =>
+                reportFulfillment.lookups.assignmentCountsOfTechnicians(ids),
+              countWorkOrdersOfTechnicians: createServiceExecutionWorkOrderCounts({
+                database: decisionDatabase,
+              }).countWorkOrdersOfTechnicians,
             }),
           },
           // FIX-SVC-002: the Service Execution routes over the real application (FIX-TECH-010: with the

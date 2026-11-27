@@ -55,3 +55,9 @@ export type {
   ServiceExecutionFacade,
 } from '../application/queries/facade.js';
 export type { ScopePrice, ScopePriceLine } from '../domain/value-objects/price.js';
+// FIX-CON-009 (plan D-2): the work-order count per state over named technician rows, for the contractor job report
+export {
+  createServiceExecutionWorkOrderCounts,
+  type ServiceExecutionWorkOrderCounts,
+  type WorkOrderStateCounts,
+} from '../application/queries/organization-counts.js';
