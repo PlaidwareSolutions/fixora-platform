@@ -51,6 +51,7 @@ import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-m
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
 import { issuableEvidenceLimits } from '../commands/evidence-commands.js';
+import { completionReadiness } from '../commands/technician-commands.js';
 import {
   type ServiceRuntime,
   isLiveAssignmentOf,
@@ -234,7 +235,8 @@ export async function getInstalledParts(
 
 /**
  * `GetCompletionEvidence`: metadata only, never the key or the bucket (RESTRICTED objects), and
- * (FIX-TECH-010 D-3) whether the evidence commands accept a photo now, with the configured limits.
+ * (FIX-TECH-010 D-3) whether the evidence commands accept a photo now, with the configured limits,
+ * and (FIX-TECH-012 D-3) whether `CompleteWork` accepts a completion now and what it needs.
  */
 export async function getCompletionEvidence(
   runtime: ServiceRuntime,
@@ -249,6 +251,11 @@ export async function getCompletionEvidence(
   const canAdd = viewer.kind === 'TECHNICIAN' && evidenceWriteOptions(workOrder).canAdd;
   // review m1: the limits the upload request would check, null without limits or without a store
   const limits = issuableEvidenceLimits(runtime);
+  // FIX-TECH-012 D-3: CompleteWork's own steps, the policy previewed (nothing recorded); technician only
+  const completion =
+    viewer.kind === 'TECHNICIAN'
+      ? await completionReadiness(runtime, workOrder, evidence)
+      : NOT_NOW_FOR_OTHERS;
   return Object.freeze({
     work_order_id: workOrder.id,
     evidence: Object.freeze(evidence.map(toCompletionEvidenceDto)),
@@ -260,8 +267,21 @@ export async function getCompletionEvidence(
             allowed_content_types: Object.freeze([...limits.allowedContentTypes]),
             max_size_bytes: limits.maxSizeBytes,
           }),
+    can_complete_work: completion.canComplete,
+    work_order_version: workOrder.version,
+    completion_check: completion.check,
   });
 }
+
+/** FIX-TECH-012 D-3: only the work order's own technician completes; any other viewer is told not now. */
+const NOT_NOW_FOR_OTHERS = Object.freeze({
+  canComplete: false,
+  check: Object.freeze({
+    status: 'NOT_NOW' as const,
+    missing_kinds: Object.freeze([]),
+    required_evidence: Object.freeze([]),
+  }),
+});
 
 /** `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. */
 export async function getServiceOutcome(

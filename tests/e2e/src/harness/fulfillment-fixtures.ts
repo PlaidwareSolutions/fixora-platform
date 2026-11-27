@@ -120,6 +120,19 @@ export async function retireSchedulingFixture(): Promise<void> {
   await post('/fulfillment/scheduling-policy/retire');
 }
 
+/**
+ * FIX-TECH-012: a FIXTURE version of `service.completion-evidence` (test data, NOT OD-W5-08's list,
+ * which is not supplied: one verified after-work photo), authored through Trust & Risk's commands.
+ */
+export async function activateCompletionFixture(): Promise<void> {
+  await post('/service/completion-policy');
+}
+
+/** FIX-TECH-012: retires that version (idempotent), so no later spec inherits it. */
+export async function retireCompletionFixture(): Promise<void> {
+  await post('/service/completion-policy/retire');
+}
+
 export interface SeededVisit {
   readonly requestId: string;
   readonly appointmentId: string;
