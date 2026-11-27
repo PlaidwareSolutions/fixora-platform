@@ -62,7 +62,7 @@ Every key rule is broken by hand once (section 7 of the record).
 No founder decision is opened; nothing is invented.
 
 - **G-TECH-021-1 (lead, engineering):** the currency of an entered price is the one row of the `@fixora/money` table (ADR-0018 M-2: "for the pilot that is always USD"). If a second currency is ever added, nothing states which one a work order's price is in; the screen then offers no price entry (fail closed). Remedy with the market that adds it.
-- **OD-SVC-006-03 (decided C, not built here):** the household read still serves the price to every holder of `work-order.read`; the creator-only limit is owed before a household screen shows a price (FIX-HO-012, FIX-HO-013). This requirement shows the price only to the work order's own technician, who enters it (OD-W6-04 A), and adds no household read or screen. From this change on, prices exist in Development and Staging data, which the placeholder already covers ("members read the price ... in Development and Staging only").
+- **OD-SVC-006-03 (decided C): built in the review fix round** (section 9): only the request's creator reads the price on the household reads.
 - **FD-12, OD-W6-05:** no minimum, maximum or bound on an entered amount exists; none is applied (only the representable range of M-6 and the positive minimum of the contract).
 - **OD-W6-12 (counsel):** every price sentence is marked not for release.
 
@@ -75,7 +75,9 @@ Showing the price to the homeowner and the creator-only limit (FIX-HO-012, FIX-H
 | ID | Hand-off | To |
 | --- | --- | --- |
 | H-1 | Every scope version is priced from this change on, so `GetApprovedScopeVersion` returns a price for every work order confirmed after it; Wave 5 work orders confirmed before it keep `price: null` | FIX-COM-002 |
-| H-2 | The creator-only household price read (OD-SVC-006-03 C) before any household screen shows a price | FIX-HO-012 / FIX-HO-013, the lead |
+| H-2 | ~~The creator-only household price read (OD-SVC-006-03 C) before any household screen shows a price~~ **Closed in the review fix round (section 9): built in this change** | (closed) |
+| H-4 | `apps/api/src/commerce-routes.integration.test.ts` confirms its priced scope through the retired `confirmScope` (accepted, priced); move it to `confirmScopeV2` (operation id and path) | the Commerce lane |
+| H-5 | A homeowner can approve a priced scope change without seeing the price (the FIX-HO-012 screen shows none): no priced approval may count as consent to a charge until the price is shown to the request's creator at the decision (OD-W6-04 option A) | FIX-HO-013, FIX-COM-003, FIX-COM-004 |
 | H-3 | The retired `confirmScope` and `requestScopeChange` can be removed by a later contract version once the API adopts a removal policy (section 31: adoption window, telemetry for old clients) | the lead |
 
 ## 7. Implementation record
@@ -137,3 +139,32 @@ Not run: the rest of the chromium and the pwa projects, PostgreSQL 18, anything 
 ### 7.3 Merge of `origin/main` (7a098a2b) and lead rulings
 
 Lead rulings of 2026-11-27: "retired in place" stays as built; the creator-only price read (OD-SVC-006-03) stays out of this requirement (its own lane); the lead adds the Commerce hand-off note. Conflicts in `api.contract.test.ts`, `bootstrap.integration.test.ts` and the two specification files resolved keeping both sides (amendments in order, this one last). Pins after the merge, read from the merged code: published operations 236 (`api.contract.test.ts`), started routes 239 (`bootstrap.integration`), contract operations 239 (`contracts:validate`), Service Execution routes 36 and matrix rows 36 (unchanged: main added none). Checks at the merge: `pnpm contracts:generate`; build 55/55; contracts OK 239; db OK 72 migrations; events OK 182/112; typecheck 91/91; lint 93/93 (the existing homeowner warning); format clean; architecture 33; contract 49/49; unit: `apps/api` 1120, Service Execution 325, technician 1040 (1 todo), homeowner 786. Under the mutex: `apps/api` `bootstrap`, `service-matrix`, `service-routes`, `service-completion-policy`, `commerce-routes` 74/74 (Commerce reads the approved scope price through the facade with every scope priced); Service Execution integration 243/243; Commerce integration 106/106. Browser, technician project, `tech-008`, `tech-009`, `tech-012`: 46 passed (FIX-TECH-012's mocked specs do not mock the scope read; its unmocked journey confirms through `confirmScopeV2`).
+
+## 9. Review fix round (independent review of PR #459)
+
+The lead reversed its earlier ruling: founder round 21 says the creator-only change is needed "before any screen shows a price", and this change adds the first such screen and prices every version, so OD-SVC-006-03 option C is built here.
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| MAJOR-1 | The household reads served the price to every holder of `work-order.read` | **D-12 (new):** `householdSeesPrice` (`application/queries/queries.ts`): a household viewer sees the price only when the Fulfillment port names them the request's creator (the fact `requireRequestCreator` uses), asked after the read's transaction closed; an unknown request or a failed read withholds it. `withPriceVisibility` completes `GetCurrentScope` and `GetScopeHistory` (`withoutPricesCurrent`, `withoutPricesHistory` set every version's `price` to null); `withDecisionRights` sets `base_price`, `proposed_price` and `price_change` to null for any other household reader. Unchanged: the work order's technician, the scope command answers, Commerce's facade; no staff route reads a scope (round 21 and the register say nothing of staff). Contract descriptions of the four price fields say so (no schema change). Specification amendment, register (applied; the "owed" fact removed) |
+| MINOR-1 | A priced approval without a visible price | Hand-off H-5 here and in the register (OD-SVC-006-03 entry) to FIX-HO-013, FIX-COM-003, FIX-COM-004 |
+| MINOR-2 | The confirm state's rules were proved only by source scans | `lib/confirm-state.ts` (`stillNamed`, `confirmedBody`) used by both screens for the render guard, the re-read close and the send; unit `confirm-state.test.ts` (another version, a lost offer, another work order close it; the body is the reviewed version); component tests (a read naming version 7 offers no "Yes"); unit `price-visibility.test.ts` `viewerScopeOptions` (M5: a household or staff viewer is offered no priced command). C5 (no exact-sum check) fails `price-entry.test` and `scope.test`. C4 (the review sends) fails the mocked browser behaviour spec and the source scan; a component behaviour test of a handler needs a DOM test library, which the app does not have (adding one is a new dependency and network) |
+| MINOR-3 | Stale "optional price" sentences on the retired operations | Removed; regenerated |
+| MINOR-4 | A price refusal had the generic title | "Fixora did not accept this price", with the OD-W6-12 marker beside it (component test) |
+| NOTE | Amounts after a refusal | Restored from the sent price when the form holds none (a reload); `draftFromPrice` unit-tested |
+| NOTE | `commerce-routes.integration.test.ts:154` | Not a one-line change in a file this lane touches: hand-off H-4 |
+| NOTE | The successor convention | API and Contract Specification amendment: the `/v2` + `V2` convention, and why section 31's window, telemetry and minimum-client policy were not needed (how verified) |
+
+**Who can read a price after this round.** The work order's own ACTIVE technician on a live assignment (technician reads and the scope commands' answers); the request's creator in the household (the three household reads); Commerce through the in-process facade `GetApprovedScopeVersion`. Nobody else: household owners and members who did not create the request read null prices; staff have no scope read; a household reader whose creator fact cannot be read gets null prices (the approval status answers the retryable port error, as before).
+
+### 9.1 Break-by-hand of the fix round
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| P1 | Any household reader of a known request sees the price | `price-visibility.test` "the creator sees the price; another household reader does not ..." and "the withheld reads ..." |
+| P2 | A failed creator read shows the price | `price-visibility.test` "an unknown request or a failed read withholds the price" |
+| M5 / V1 | A household viewer offered a priced command | `price-visibility.test` "only the technician viewer is offered a command ..." |
+| C5 | A price read without the exact-sum check | `price-entry.test`, `scope.test` |
+| K1 | The confirm state survives another version | `confirm-state.test`, `scope.test.tsx`, `scope-change.test.tsx` |
+| K2 | The send carries another version | `confirm-state.test` "is exactly the reviewed version ..." |
+| T1 | The price refusal gets the generic title | `scope.test.tsx` "a refused price names its part ..." |
