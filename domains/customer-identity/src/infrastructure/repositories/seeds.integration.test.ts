@@ -97,14 +97,15 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    expect(keys).toHaveLength(139); // 129 plus the five of FIX-SUP-006 (0058) and the five of FIX-ENG-002
+    // FIX-ID-008's identity-contact-addresses adds contact-address.read and .set (homeowner)
+    expect(keys).toHaveLength(141); // 129, five of FIX-SUP-006 (0058), five of FIX-ENG-002, two of FIX-ID-008
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
     );
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 18 },
-      { role: 'homeowner', links: 20 },
+      { role: 'homeowner', links: 22 },
       { role: 'platform_admin', links: 83 },
       { role: 'technician', links: 19 },
     ]);

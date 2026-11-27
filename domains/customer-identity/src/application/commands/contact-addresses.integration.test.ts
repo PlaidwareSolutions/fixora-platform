@@ -330,12 +330,13 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
       ...(await readAuditEvents(db(), { actorId: user.userId })),
       ...(await readAuditEvents(db(), { actorId: TEST_SYSTEM.id })),
     ];
+    // the person's two sets, then the verifier's one (read per actor)
     expect(
       audits.filter((entry) => entry.resource_id === rowId).map((entry) => entry.action),
     ).toEqual([
       'identity.contact_address.set',
-      'identity.contact_address.verify',
       'identity.contact_address.set',
+      'identity.contact_address.verify',
     ]);
     const events = [
       ...(await readOutboxEvents(db(), { aggregateId: user.userId })),

@@ -146,7 +146,7 @@ describe('FIX-ID-001 erasePersonalData against a real PostgreSQL', () => {
     expect(statements.length).toBeGreaterThan(0);
     for (const sql of statements) {
       expect(sql).toMatch(
-        /\bidentity\.(?:users|user_profiles|auth_identity_references|communication_preferences)\b/,
+        /\bidentity\.(?:users|user_profiles|auth_identity_references|communication_preferences|contact_addresses)\b/,
       );
       expect(sql).not.toMatch(/\bplatform\.|audit_events/);
     }
