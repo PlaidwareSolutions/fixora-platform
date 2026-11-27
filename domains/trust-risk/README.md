@@ -436,6 +436,33 @@ activated fails closed with `POLICY_UNRESOLVED`.
   Permissions `risk.incident.open` and `risk.incident.read`, `platform_admin` only
   (`0069_identity-incident-permissions.sql`).
 
+### Claims (FIX-RISK-009)
+
+- **What a claim is.** `risk.claims`, `risk.claim_evidence` and `risk.claim_transitions` (migration
+  `0075_risk-claims.sql`): a claim of damage, injury or defective work opened by a staff member on a work
+  order (plain references, no foreign key), optionally naming an incident of this schema; its evidence
+  references (a work order or an incident by id, never a copy) and its steps. No free text, category,
+  amount or party id (OD-W6-16). The machine of section 5, one step at a time, guarded by the schema;
+  never deleted. Retention classes `risk-claim`, `risk-claim-evidence`, `risk-claim-transition` are
+  deferred (OD-W6-14).
+- **The outcome list** is the value of a version of the declared policy `trust-risk.claim-outcomes`
+  (`policies/claim-outcomes.ts`, one `string-list` parameter): the founder, counsel and the broker approve
+  it, the owner activates it. Until then every decision is `CLAIM_OUTCOMES_NOT_APPROVED`, so no claim is
+  decided or closed and Commerce keeps the payout held: fail closed.
+- **Commands** (`claim-commands.ts`): `OpenClaim`, `RecordClaimEvidence` (the first reference starts the
+  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener), `StartClaimRemediation`,
+  `CloseClaim`. A person only; the operation id is looked up first (replay or `RISK_WRITE_REJECTED`); the
+  four steps are version-checked under a row lock. Audit `risk.claim.open`, `.evidence`, `.review`,
+  `.decide`, `.remediation`, `.close`; events `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` (v1,
+  `CONFIDENTIAL`). No other command, consumer or domain is called: no block, override, hold or
+  notification follows.
+- **Reads** `GetClaim` (with evidence and steps) and `ListClaims` (one work order, or one state, oldest
+  first), audited. **Job** `ClaimSLAMonitor` (`claim-sla-monitor.ts`, composed by the worker): counts per
+  waiting state and the oldest age in one log line; no target, writes nothing.
+- **Routes** under `/api/v1/manage/claims` (eight, staff only). Permissions `risk.claim.open`,
+  `risk.claim.progress`, `risk.claim.decide`, `risk.claim.read`, `platform_admin` only
+  (`0076_identity-claim-permissions.sql`).
+
 ### Manual overrides (FIX-RISK-012)
 
 - **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block

@@ -382,6 +382,28 @@ Not a founder decision; a gap for the lead or the owner to assign. OD-W6-04 opti
 
 **Now:** nothing enters a price from a client; a scope confirmed on the Wave 5 screen has no price, so Commerce has nothing to authorize (the OD-SVC-006-02 placeholder). **Remedy:** a requirement row for the technician's price entry (a catalog correction), owner: the lead with the owner.
 
+### OD-RISK-009-01 The arrows the claim machine lacks (lead, with the founder for the rule; specification amendment; raised by the FIX-RISK-009 plan; links OD-W6-16)
+
+- **Question.** Section 5 draws one chain, `OPEN -> EVIDENCE_GATHERING -> REVIEW -> DECISION -> REMEDIATION -> CLOSED`. May a claim decided with nothing to remedy close from `DECISION` (`DECISION -> CLOSED`), and may a claim in `REVIEW` go back for more evidence (`REVIEW -> EVIDENCE_GATHERING`)?
+- **Why.** FIX-RISK-009 builds the chain as drawn and adds no arrow. Every claim therefore passes `REMEDIATION` (a person starts and closes it, with no content), and no evidence can be added once review starts.
+- **Blocks.** Nothing in Wave 6 (no claim is decided until OD-W6-16's outcome list exists). The claim workbench (FIX-OPSW-009) would want both.
+- **Options.** (A) Add both arrows by dated amendment, each with its own command; which outcomes may skip remediation is OD-W6-16's. (B) Add `DECISION -> CLOSED` only. (C) Keep the chain as drawn.
+- **Recommendation (engineering, labelled).** Decide together with OD-W6-16's outcome list: whether an outcome needs remediation is a property of the outcome, so the arrow follows from the list.
+- **Placeholder until decided (fails closed).** The chain as drawn: every claim passes `REMEDIATION`; evidence only in `OPEN` and `EVIDENCE_GATHERING` (`CLAIM_TRANSITION_INVALID` otherwise).
+
+### OD-RISK-009-02 Does an open claim have any consequence for the technician or contractor (founder; raised by the FIX-RISK-009 plan; links FD-09, OD-W6-16, W6-C6)
+
+- **Question.** Correction W6-C6 had Supply consume `CLAIM_OPENED`. Should an open (or a decided) claim affect a technician's or contractor's standing, eligibility, matching or suspension, and if so, which outcome, after which decision, and who lifts it?
+- **Why.** Supply's specification lists the consumed event but names no consequence; Trust & Risk's business rule says no suspension or eligibility block follows automatically. The consumer is built and does nothing (FIX-RISK-009 D-13).
+- **Blocks.** Any Supply or Trust & Risk effect of a claim on a person. Not the payout hold (Commerce, FIX-COM-004, OD-W6-16).
+- **Options.** (A) No consequence; claims inform people only (the workbench). (B) A person may place an eligibility block by hand when a claim is decided against the technician (the existing `CreateEligibilityBlock` with a new closed reason, founder-named). (C) A governed automatic consequence under FD-09 thresholds.
+- **Recommendation.** None on the rule: it is the founder's (FD-09). Engineering notes that (B) needs no new mechanism beyond a reason code.
+- **Placeholder until decided (fails closed).** Supply's `supply.claim-opened` reads nothing and writes nothing; no block, suspension or matching effect follows a claim.
+
+### G-RISK-009-1 Media evidence on a claim cannot be referenced yet (engineering gap; raised by the FIX-RISK-009 plan)
+
+The requirement names media ids as claim evidence. Work media live in `service.completion_evidence` (Service Execution) and `diagnosis.media_assets` (Diagnosis); neither public facade answers whether a media id exists, so a reference could not be checked. FIX-RISK-009 records work order and incident references only (`risk.claim_evidence.kind` CHECK: `WORK_ORDER`, `INCIDENT`). **Remedy:** a later requirement adds a facade read on the media owner (whether an id exists and belongs to the claim's work order) and a `MEDIA` kind with its own migration. Owner: the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W2-06 (no estimate figures).** Stands for the AI estimate under every option; OD-W6-04 option A would show technician-confirmed prices only.
