@@ -65,6 +65,8 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
   // FIX-HO-011: the scope of work is a read; FIX-HO-012's decision has its own critical route
   [ROUTES.serviceScope(SEGMENT)]: 'read only',
+  // FIX-HO-017: the inbox; marking a notice read is a single tap, nothing typed
+  [ROUTES.notifications]: 'single-tap actions, nothing typed',
 });
 
 function matcher(pattern: string): RegExp {
