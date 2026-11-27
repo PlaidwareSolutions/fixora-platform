@@ -2,7 +2,7 @@
   "name": "@fixora/domain-commerce",
   "version": "0.0.0",
   "private": true,
-  "description": "Commerce domain module of the fixora-api modular monolith (owning PostgreSQL schema `commerce`). A logical module, never a separate deployable. Since FIX-COM-001 it holds the schema foundation: the payment, payout and reconciliation aggregates and domain-private repositories over the commerce schema, with amounts as the @fixora/money value of ADR-0018, and the type-only public contract.",
+  "description": "Commerce domain module of the fixora-api modular monolith (owning PostgreSQL schema `commerce`). A logical module, never a separate deployable. Since FIX-COM-001 it holds the schema foundation: the payment, payout and reconciliation aggregates and domain-private repositories over the commerce schema, with amounts as the @fixora/money value of ADR-0018, and the type-only public contract; since FIX-COM-002 Part 1, the `./application` composition-root entry: the payment-side commands, queries, ports, permissions and policies.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [
@@ -28,7 +32,6 @@
   "devDependencies": {
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
-    "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
@@ -39,9 +42,14 @@
   },
   "dependencies": {
     "@fixora/money": "workspace:*",
+    "@fixora/platform-adapters": "workspace:*",
+    "@fixora/platform-audit": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-payments": "workspace:*",
+    "@fixora/platform-policy": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

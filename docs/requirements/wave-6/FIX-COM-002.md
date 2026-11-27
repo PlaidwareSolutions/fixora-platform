@@ -1,6 +1,6 @@
 # FIX-COM-002 - Commerce: command/query application layer
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 05 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Likely two parts (payment side; payout and reconciliation side); the plan decides.
 **Priority:** P0

@@ -45,11 +45,14 @@ export function boundaryFindings(source: string): string[] {
 /**
  * Import specifiers that are not an own module, node:crypto, @fixora/money or an allowed platform
  * package. FIX-COM-006 (plan D-8) adds `@fixora/platform-payments`, the root entry only: the rules
- * recognise the provider facts it mints; its `/testing` entry stays test-only.
+ * recognise the provider facts it mints; its `/testing` entry stays test-only. FIX-COM-002 (plan
+ * section 3) adds the platform abstractions its application layer composes: audit, auth
+ * (permission definitions), observability, policy (declared policies) and adapters (the call
+ * context); still no other domain, no vendor and no `/testing` entry.
  */
 export function importFindings(source: string): string[] {
   const allowed =
-    /^@fixora\/(money|platform-database|platform-errors|platform-payments|platform-payments\/facts|shared-types)$/;
+    /^@fixora\/(money|platform-adapters|platform-audit|platform-auth|platform-database|platform-errors|platform-observability|platform-payments|platform-payments\/facts|platform-policy|shared-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

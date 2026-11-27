@@ -52,6 +52,828 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/manage/payments/{paymentId}:
+    get:
+      operationId: getPaymentAsStaff
+      summary: 'Read a payment (staff)'
+      description: 'GetPayment, the staff view (FIX-COM-002 D-20): the payment with its holds, capture, fee split, refunds, provider calls and reconciliation items; no provider reference, token or card data. Permission payment.staff-read; an unknown payment is 404.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StaffPaymentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/payments/{paymentId}/capture:
+    post:
+      operationId: capturePayment
+      summary: 'Capture a payment (staff)'
+      description: 'CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentVersionRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/reconcile:
+    post:
+      operationId: reconcilePayment
+      summary: 'Reconcile a payment call (staff)'
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a read established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconcilePaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INTENT_NOT_FOUND
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_FACT_REQUIRED
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED
+        - COMMERCE_RECONCILIATION_NOT_APPLICABLE
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds:
+    post:
+      operationId: refundPayment
+      summary: 'Refund part of a payment (staff)'
+      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}:
+    get:
+      operationId: getPayment
+      summary: 'Read my payment'
+      description: "GetPayment (Commerce section 8; API specification section 13): the payment the caller pays, with its holds, capture and refunds as amounts (OD-W6-19 option A; OD-SVC-006-03 option C: the request's creator only) and the provider calls still waiting. No provider reference, token or card data. Permission payment.read on the property of the work order; anyone but the payer is refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/payments/{paymentId}/adjust-authorization:
+    post:
+      operationId: adjustAuthorization
+      summary: 'Raise the hold to the approved price'
+      description: 'AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentVersionRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}/authorize:
+    post:
+      operationId: authorizePayment
+      summary: 'Authorize my payment'
+      description: "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizePaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_METHOD_NOT_READY
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}/refunds/{refundId}:
+    get:
+      operationId: getRefund
+      summary: 'Read a refund of my payment'
+      description: 'GetRefund (Commerce section 8): one refund of a payment the caller pays: amount, status and times. Permission payment.read; anyone but the payer is refused 403; an unknown refund of the payment is 404.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The refund id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RefundResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/work-orders/{workOrderId}/payment-status:
+    get:
+      operationId: getPaymentStatus
+      summary: 'Read the payment status of my job'
+      description: "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/work-orders/{workOrderId}/payments:
+    post:
+      operationId: createPayment
+      summary: 'Create the payment of my job'
+      description: "CreatePayment (FIX-COM-002 D-7, D-8, D-10; OD-COM-002-01 placeholder A): the request's creator creates the payment of a work order whose current scope version carries an approved price; the payee is the contractor company of the live assignment (FD-11). At most one live payment per work order. No provider call. Permission payment.create."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_LIVE_PAYMENT_EXISTS
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PARTIES_UNAVAILABLE
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /health/live:
     get:
       operationId: getHealthLive
@@ -8754,6 +9576,64 @@ paths:
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/contractors/{contractorId}/job-report:
+    get:
+      operationId: getContractorJobReport
+      summary: "Read a contractor's own job report"
+      description: "FIX-CON-009 (OD-W5-15 option A): counts and closed statuses of the company's own assignments and work orders, over every technician row of the company in any status. Counts only: no identifier other than the company's own, no name, homeowner, area, amount, rate, ranking or per-technician figure. Each owning domain reads its own rows: Supply names the company's technician rows first, then Fulfillment's assignment count and Service Execution's work-order count are read in parallel. The reads are not one snapshot; `as_of` is when they began. If any read fails the request fails and no partial report is returned (a database outage answers 503 DATABASE_UNAVAILABLE; an owner answer out of contract, including a company with more than 1,000 technician rows, answers 500). The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.job-report.read, held by contractor_admin only: technicians, homeowners, other companies' members and staff are refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The report.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorJobReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
   /api/v1/contractors/{contractorId}/service-zone-options:
     get:
       operationId: getServiceZoneOptions
@@ -21917,6 +22797,127 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+    ContractorJobReportResponse:
+      description: "FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A)."
+      type: object
+      required:
+        - contractor_id
+        - as_of
+        - assignments
+        - work_orders
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        as_of:
+          description: 'When the reads began (server clock, ISO 8601 UTC).'
+          type: string
+          format: date-time
+        assignments:
+          description: "The company's assignments: how many are live, and how many ended by each closed reason (an ended assignment with no recorded reason counts as UNRECORDED)."
+          type: object
+          required:
+            - live
+            - ended_by_reason
+          additionalProperties: false
+          properties:
+            live:
+              type: integer
+              minimum: 0
+            ended_by_reason:
+              type: object
+              required:
+                - REQUEST_CANCELLED
+                - STAFF_TAKEOVER
+                - WORK_COMPLETED
+                - UNRECORDED
+              additionalProperties: false
+              properties:
+                REQUEST_CANCELLED:
+                  type: integer
+                  minimum: 0
+                STAFF_TAKEOVER:
+                  type: integer
+                  minimum: 0
+                WORK_COMPLETED:
+                  type: integer
+                  minimum: 0
+                UNRECORDED:
+                  type: integer
+                  minimum: 0
+        work_orders:
+          description: "The company's work orders: how many are in each state of the closed Service Execution list, zero when none."
+          type: object
+          required:
+            - by_state
+          additionalProperties: false
+          properties:
+            by_state:
+              type: object
+              required:
+                - CREATED
+                - ACCEPTED
+                - TECH_REVIEW
+                - SCOPE_CONFIRMED
+                - SCHEDULED
+                - EN_ROUTE
+                - ARRIVED
+                - IN_PROGRESS
+                - COMPLETED
+                - CUSTOMER_REVIEW
+                - CLOSED
+                - SCOPE_CHANGE_PENDING
+                - CUSTOMER_APPROVED
+                - CUSTOMER_REJECTED
+                - CANCELLED
+              additionalProperties: false
+              properties:
+                CREATED:
+                  type: integer
+                  minimum: 0
+                ACCEPTED:
+                  type: integer
+                  minimum: 0
+                TECH_REVIEW:
+                  type: integer
+                  minimum: 0
+                SCOPE_CONFIRMED:
+                  type: integer
+                  minimum: 0
+                SCHEDULED:
+                  type: integer
+                  minimum: 0
+                EN_ROUTE:
+                  type: integer
+                  minimum: 0
+                ARRIVED:
+                  type: integer
+                  minimum: 0
+                IN_PROGRESS:
+                  type: integer
+                  minimum: 0
+                COMPLETED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REVIEW:
+                  type: integer
+                  minimum: 0
+                CLOSED:
+                  type: integer
+                  minimum: 0
+                SCOPE_CHANGE_PENDING:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_APPROVED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REJECTED:
+                  type: integer
+                  minimum: 0
+                CANCELLED:
+                  type: integer
+                  minimum: 0
     ContractorResponse:
       description: A contractor company.
       type: object
@@ -23063,6 +24064,336 @@ components:
       properties:
         amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
+    CreatePaymentRequest:
+      description: 'CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object.'
+      type: object
+      additionalProperties: false
+      properties: {}
+    PaymentVersionRequest:
+      description: 'A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server.'
+      type: object
+      required: [expected_version]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+    AuthorizePaymentRequest:
+      description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
+      type: object
+      required: [expected_version, payment_method_reference]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
+    RefundPaymentRequest:
+      description: 'A staff refund (OD-W6-06 placeholder): the version read, the positive amount to refund and a reason recorded in the audit only (OD-COM-002-02).'
+      type: object
+      required: [expected_version, amount, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReconcilePaymentRequest:
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, operation_id, action, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        operation_id: { type: string, format: uuid }
+        action: { type: string, enum: [READ, CONFIRM] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PaymentAuthorization:
+      description: 'A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.'
+      type: object
+      required: [id, sequence_number, scope_version_id, amount, authorized_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        sequence_number: { type: integer, minimum: 1 }
+        scope_version_id: { type: string, format: uuid }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        authorized_at: { type: string, format: date-time }
+    PaymentRequestStatus:
+      description: 'A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person.'
+      type: object
+      required: [operation_id, command, asked_at, status]
+      additionalProperties: false
+      properties:
+        operation_id: { type: string, format: uuid }
+        command:
+          {
+            type: string,
+            enum: [AuthorizePayment, AdjustAuthorization, CapturePayment, RefundPayment],
+          }
+        asked_at: { type: string, format: date-time }
+        status: { type: string, enum: [WAITING, RESOLVED] }
+    RefundResponse:
+      description: 'One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED.'
+      type: object
+      required: [id, payment_id, amount, status, requested_at, completed_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        payment_id: { type: string, format: uuid }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        status: { type: string, enum: [REQUESTED, COMPLETED] }
+        requested_at: { type: string, format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+    PaymentResponse:
+      description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
+      type: object
+      required:
+        [
+          id,
+          work_order_id,
+          state,
+          version,
+          currency,
+          state_changed_at,
+          created_at,
+          authorizations,
+          capture,
+          refunds,
+          requests,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum:
+            [
+              CREATED,
+              AUTHORIZATION_PENDING,
+              AUTHORIZED,
+              AUTH_FAILED,
+              CAPTURE_PENDING,
+              CAPTURED,
+              PARTIALLY_REFUNDED,
+              REFUNDED,
+              DISPUTED,
+            ]
+        version: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        state_changed_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        authorizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentAuthorization'
+        capture:
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundResponse'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentRequestStatus'
+    PaymentCommandResponse:
+      description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact.'
+      type: object
+      required: [payment]
+      additionalProperties: false
+      properties:
+        payment:
+          $ref: '#/components/schemas/PaymentResponse'
+        request:
+          type: object
+          required: [operation_id, status]
+          additionalProperties: false
+          properties:
+            operation_id: { type: string, format: uuid }
+            status: { type: string, enum: [WAITING] }
+        refund_id: { type: string, format: uuid }
+        result:
+          { type: string, enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION, RESOLVED, WAITING] }
+    PaymentStatusResponse:
+      description: "The newest payment of a work order the caller's request created, or null."
+      type: object
+      required: [work_order_id, payment]
+      additionalProperties: false
+      properties:
+        work_order_id: { type: string, format: uuid }
+        payment:
+          type: [object, 'null']
+          required: [id, state, version, state_changed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            state:
+              type: string
+              enum:
+                [
+                  CREATED,
+                  AUTHORIZATION_PENDING,
+                  AUTHORIZED,
+                  AUTH_FAILED,
+                  CAPTURE_PENDING,
+                  CAPTURED,
+                  PARTIALLY_REFUNDED,
+                  REFUNDED,
+                  DISPUTED,
+                ]
+            version: { type: integer, minimum: 1 }
+            state_changed_at: { type: string, format: date-time }
+    StaffPaymentResponse:
+      description: 'A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field.'
+      type: object
+      required:
+        [
+          id,
+          work_order_id,
+          state,
+          version,
+          currency,
+          state_changed_at,
+          created_at,
+          authorizations,
+          capture,
+          refunds,
+          requests,
+          payer_user_id,
+          payee_organization_id,
+          fee_splits,
+          intents,
+          reconciliation_items,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum:
+            [
+              CREATED,
+              AUTHORIZATION_PENDING,
+              AUTHORIZED,
+              AUTH_FAILED,
+              CAPTURE_PENDING,
+              CAPTURED,
+              PARTIALLY_REFUNDED,
+              REFUNDED,
+              DISPUTED,
+            ]
+        version: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        state_changed_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        authorizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentAuthorization'
+        capture:
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundResponse'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentRequestStatus'
+        payer_user_id: { type: string, format: uuid }
+        payee_organization_id: { type: string, format: uuid }
+        fee_splits:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                payment_capture_id,
+                scope_version_id,
+                basis,
+                rate_bps,
+                platform_fee,
+                payee_amount,
+                policy_name,
+                policy_version,
+              ]
+            additionalProperties: false
+            properties:
+              payment_capture_id: { type: string, format: uuid }
+              scope_version_id: { type: string, format: uuid }
+              basis:
+                $ref: '#/components/schemas/Money'
+              rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+              platform_fee:
+                $ref: '#/components/schemas/Money'
+              payee_amount:
+                $ref: '#/components/schemas/Money'
+              policy_name: { type: string }
+              policy_version: { type: integer, minimum: 1 }
+        intents:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                operation_id,
+                command,
+                amount,
+                asked_by_user_id,
+                asked_at,
+                resolution,
+                resolved_at,
+                reconciliation_item_id,
+              ]
+            additionalProperties: false
+            properties:
+              operation_id: { type: string, format: uuid }
+              command:
+                {
+                  type: string,
+                  enum: [AuthorizePayment, AdjustAuthorization, CapturePayment, RefundPayment],
+                }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              asked_by_user_id: { type: string, format: uuid }
+              asked_at: { type: string, format: date-time }
+              resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
+              resolved_at: { type: [string, 'null'], format: date-time }
+              reconciliation_item_id: { type: [string, 'null'], format: uuid }
+        reconciliation_items:
+          type: array
+          items:
+            type: object
+            required:
+              [id, kind, status, difference, detected_at, resolved_by_user_id, resolved_at, version]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+              status: { type: string, enum: [OPEN, RESOLVED] }
+              difference:
+                $ref: '#/components/schemas/SignedMoney'
+              detected_at: { type: string, format: date-time }
+              resolved_by_user_id: { type: [string, 'null'], format: uuid }
+              resolved_at: { type: [string, 'null'], format: date-time }
+              version: { type: integer, minimum: 1 }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object

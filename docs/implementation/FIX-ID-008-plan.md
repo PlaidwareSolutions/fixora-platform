@@ -1,7 +1,7 @@
 # FIX-ID-008 - Implementation Record
 
 **Requirement:** `docs/requirements/wave-7/FIX-ID-008.md` (Customer & Identity: contact addresses for delivery; Wave 7, sequence 06, P1; owner `customer-identity`; added by correction W7-C8, founder round 19). Review tier **HIGH**: a new store of personal data, a new cross-domain read, authorization rows, the privacy export and the account erasure change.
-**Branch:** `req/FIX-ID-008-contact-addresses`, worktree `/Users/nawaz/projects/fixora-wt-id008`, from `origin/main` at `6acb6c13`. One migration, `0070_identity-contact-addresses.sql` (renumbered by the lead at merge, 2026-11-27, after FIX-RISK-007 took 0068 and 0069).
+**Branch:** `req/FIX-ID-008-contact-addresses`, worktree `/Users/nawaz/projects/fixora-wt-id008`, from `origin/main` at `6acb6c13`. One migration, `0073_identity-contact-addresses.sql` (renumbered by the lead at merge, 2026-11-27, after FIX-RISK-007 took 0068 and 0069, FIX-CON-009 0070 and FIX-COM-002 0071 and 0072).
 **Decisions that bind (not reopened):** OD-W7-03 option B (in-app plus email; no phone, SMS or push; email switched off until OD-W7-12 and OD-W7-15); OD-W7-12 placeholder ("in-app only for real people; external channels exist only in test environments with test addresses"); OD-W7-14 placeholder (deferred retention class, never purged automatically); OD-HO-001-04 rule 8 ("an account becomes `ACTIVE` once its email address is verified. The email code or link proves it"); ADR-0014 decision 1 (the authentication facts are `authenticatedAt`, `factors`, `emailVerified`, `sessionStartedAt`, a closed set); ADR-0017 (erasure); FD-14 statements 2 and 3; founder round 15 (the export).
 
 ## 1. Check before building
@@ -84,7 +84,7 @@ Sending email (FIX-ENG-006); phone numbers, SMS and push tokens (OD-W7-03); veri
 
 ### 6.1 What was added
 
-- **Migration** `platform/database/migrations/0070_identity-contact-addresses.sql` (owner `customer-identity`; numbered at merge): `identity.contact_addresses`, its guard `identity.contact_addresses_guard()` (identity columns fixed; a changed address is never still `VERIFIED`), the permissions `contact-address.read` and `contact-address.set`, both linked to `homeowner`. `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` (`platform/database/src/testing.ts`) list them.
+- **Migration** `platform/database/migrations/0073_identity-contact-addresses.sql` (owner `customer-identity`; numbered at merge): `identity.contact_addresses`, its guard `identity.contact_addresses_guard()` (identity columns fixed; a changed address is never still `VERIFIED`), the permissions `contact-address.read` and `contact-address.set`, both linked to `homeowner`. `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` (`platform/database/src/testing.ts`) list them.
 - **Domain** (`domains/customer-identity`): `domain/aggregates/contact-address.ts` (channels, states, `isEmailAddress`); `infrastructure/repositories/contact-address-repository.ts` (`runSetContactAddress`, `runVerifyContactAddress`, `listForUser`, `readDeliveryAddress`); `application/commands/contact-addresses.ts` (`SetContactAddress`, `VerifyContactAddress`, the empty `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS`); `application/queries/contact-addresses.ts` (`GetContactAddresses`, `GetDeliveryAddress`, `DELIVERY_ADDRESS_SYSTEM_ACTOR_KEYS`); the facade method `getDeliveryAddress` (`contracts/public.ts`); the application entry wiring and permission list; `ERASE_SQL` deletes the rows; the export section carries them; `SetContactAddress` joins `ACTOR_OPERATIONS`, `VerifyContactAddress` the subject and granting lists; the manifest commands and queries; README.
 - **API**: `GET /api/v1/me/contact-addresses` and `PUT /api/v1/me/contact-addresses/{channel}` (`apps/api/src/routes/identity.ts`); `contracts/api/openapi.yaml` and the regenerated contract and api-client files.
 - **Retention**: deferred class `identity-contact-address` (`platform/retention/src/registry.ts`, README).
@@ -113,7 +113,7 @@ Sending email (FIX-ENG-006); phone numbers, SMS and push tokens (OD-W7-03); veri
 
 ### 6.4 The migration number on the branch
 
-`db:validate` and the migration runner require contiguous versions. FIX-ID-008's migration first carried a reserved number that left a gap on this branch alone, so the first runs used a temporary rename (never committed). After the merge of `main` into the branch it was renumbered to the next contiguous version on the branch (commit `93aac590`), so `db:validate` and every suite run on the committed file. The lead set the final number, 0070, at merge on 2026-11-27.
+`db:validate` and the migration runner require contiguous versions. FIX-ID-008's migration first carried a reserved number that left a gap on this branch alone, so the first runs used a temporary rename (never committed). After the merge of `main` into the branch it was renumbered to the next contiguous version on the branch (commit `93aac590`), so `db:validate` and every suite run on the committed file. The lead set the final number, 0073, at merge on 2026-11-27.
 
 ### 6.5 Checks
 
@@ -155,3 +155,4 @@ The second independent pass over the fix round (45a2cd46 to dfc11cd5) answered m
 - MINOR 2, carried as a follow-up (not built): `loadAccount` reads the identity references before the erase takes its lock. This is safe today because only registration links a reference. Hardening: let the reference `DELETE` in `ERASE_SQL` return `provider, subject` and pass those pairs to `forgetHttpRecordsOf`.
 - NITs left as they are: `readHttpRecordsOf` builds the actor text by hand (drift is caught by P1b); there is no `actor_id` index (one scan per erasure, fine at pilot scale).
 - Merged `origin/main` at `bd597d20` (FIX-RISK-007). The migration was renumbered 0068 to 0070, and the pinned counts summed: published operations 225, routes 228, permissions 143, homeowner links 22, platform_admin links 85.
+- Merged `origin/main` again at `8e89d7b1` (FIX-ENG-005, FIX-CON-009, FIX-COM-002 Part 1). The migration was renumbered 0070 to 0073, and the pinned counts summed: published operations 236, routes 239, permissions 151, homeowner links 25, contractor_admin links 19, platform_admin links 89.

@@ -1153,7 +1153,18 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       stubApiDomains(),
     );
     const keys = new Set(SUPPLY_PERMISSIONS.map((declared) => declared.permission.key));
-    const supply = table.filter((route) => keys.has(route.access?.permission.key ?? ''));
+    // FIX-CON-009: the job report is keyed by a Supply permission (contractor.job-report.read) but is
+    // composed outside the Supply module over three owners; its allow and deny cases are its own
+    // suite's (contractor-job-report.integration.test.ts), so it is set aside here, by name, once
+    const report = table.filter((route) => route.operationId === 'getContractorJobReport');
+    expect(report.map((route) => route.access?.permission.key)).toEqual([
+      'contractor.job-report.read',
+    ]);
+    const supply = table.filter(
+      (route) =>
+        keys.has(route.access?.permission.key ?? '') &&
+        route.operationId !== 'getContractorJobReport',
+    );
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );

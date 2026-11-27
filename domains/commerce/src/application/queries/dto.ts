@@ -1,0 +1,239 @@
+import { type MoneyWire, toWire } from '@fixora/money';
+
+import type {
+  FeeSplitRecord,
+  Payment,
+  PaymentAuthorization,
+  PaymentCapture,
+  ProviderCallIntent,
+  ReconciliationItem,
+  Refund,
+} from '../../domain/aggregates/model.js';
+
+/**
+ * The response DTOs of Part 1 (FIX-COM-002 plan D-20; Commerce section 8: purpose-built DTOs, never
+ * persistence entities). Amounts are the ADR-0018 wire object; times are Fixora's. **No provider
+ * reference, token, address, card field or payment-method reference is ever returned** (Commerce
+ * section 18): those stay in the database as CONFIDENTIAL integration metadata. The fee split, the
+ * intents and the reconciliation items are the staff view only.
+ */
+
+export interface AuthorizationDto {
+  readonly id: string;
+  readonly sequence_number: number;
+  readonly scope_version_id: string;
+  readonly amount: MoneyWire;
+  readonly authorized_at: string;
+}
+
+export interface CaptureDto {
+  readonly id: string;
+  readonly amount: MoneyWire;
+  readonly captured_at: string;
+}
+
+export interface RefundDto {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly amount: MoneyWire;
+  readonly status: string;
+  readonly requested_at: string;
+  readonly completed_at: string | null;
+}
+
+/** A provider call as the requester sees it: what was asked and whether it is still waiting. */
+export interface PendingRequestDto {
+  readonly operation_id: string;
+  readonly command: string;
+  readonly asked_at: string;
+  /** `WAITING` while no outcome is applied; `RESOLVED` once applied or handed to a person. */
+  readonly status: 'WAITING' | 'RESOLVED';
+}
+
+export interface PaymentDto {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly state: string;
+  readonly version: number;
+  readonly currency: string;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+  readonly authorizations: readonly AuthorizationDto[];
+  readonly capture: CaptureDto | null;
+  readonly refunds: readonly RefundDto[];
+  readonly requests: readonly PendingRequestDto[];
+}
+
+export interface FeeSplitDto {
+  readonly payment_capture_id: string;
+  readonly scope_version_id: string;
+  readonly basis: MoneyWire;
+  readonly rate_bps: number;
+  readonly platform_fee: MoneyWire;
+  readonly payee_amount: MoneyWire;
+  readonly policy_name: string;
+  readonly policy_version: number;
+}
+
+export interface IntentDto {
+  readonly operation_id: string;
+  readonly command: string;
+  readonly amount: MoneyWire;
+  readonly asked_by_user_id: string;
+  readonly asked_at: string;
+  readonly resolution: string | null;
+  readonly resolved_at: string | null;
+  readonly reconciliation_item_id: string | null;
+}
+
+export interface ReconciliationItemDto {
+  readonly id: string;
+  readonly kind: string;
+  readonly status: string;
+  readonly difference: MoneyWire;
+  readonly detected_at: string;
+  readonly resolved_by_user_id: string | null;
+  readonly resolved_at: string | null;
+  readonly version: number;
+}
+
+export interface StaffPaymentDto extends PaymentDto {
+  readonly payer_user_id: string;
+  readonly payee_organization_id: string;
+  readonly fee_splits: readonly FeeSplitDto[];
+  readonly intents: readonly IntentDto[];
+  readonly reconciliation_items: readonly ReconciliationItemDto[];
+}
+
+export interface PaymentStatusDto {
+  readonly work_order_id: string;
+  readonly payment: {
+    readonly id: string;
+    readonly state: string;
+    readonly version: number;
+    readonly state_changed_at: string;
+  } | null;
+}
+
+/** The facts a payment view is built from, read in one transaction. */
+export interface PaymentFacts {
+  readonly payment: Payment;
+  readonly authorizations: readonly PaymentAuthorization[];
+  readonly captures: readonly PaymentCapture[];
+  readonly refunds: readonly Refund[];
+  readonly intents: readonly ProviderCallIntent[];
+}
+
+export interface StaffPaymentFacts extends PaymentFacts {
+  readonly splits: readonly FeeSplitRecord[];
+  readonly items: readonly ReconciliationItem[];
+}
+
+const iso = (value: Date): string => value.toISOString();
+const isoOrNull = (value: Date | null): string | null => (value === null ? null : iso(value));
+
+export const toRefundDto = (refund: Refund): RefundDto =>
+  Object.freeze({
+    id: refund.id,
+    payment_id: refund.paymentId,
+    amount: toWire(refund.amount),
+    status: refund.status,
+    requested_at: iso(refund.requestedAt),
+    completed_at: isoOrNull(refund.completedAt),
+  });
+
+export function toPaymentDto(facts: PaymentFacts): PaymentDto {
+  const { payment } = facts;
+  const capture = facts.captures[0];
+  return Object.freeze({
+    id: payment.id,
+    work_order_id: payment.workOrderId,
+    state: payment.state,
+    version: payment.version,
+    currency: payment.currency,
+    state_changed_at: iso(payment.stateChangedAt),
+    created_at: iso(payment.createdAt),
+    authorizations: Object.freeze(
+      [...facts.authorizations]
+        .sort((a, b) => a.sequenceNumber - b.sequenceNumber)
+        .map((a) =>
+          Object.freeze({
+            id: a.id,
+            sequence_number: a.sequenceNumber,
+            scope_version_id: a.scopeVersionId,
+            amount: toWire(a.amount),
+            authorized_at: iso(a.authorizedAt),
+          }),
+        ),
+    ),
+    capture:
+      capture === undefined
+        ? null
+        : Object.freeze({
+            id: capture.id,
+            amount: toWire(capture.amount),
+            captured_at: iso(capture.capturedAt),
+          }),
+    refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    requests: Object.freeze(
+      facts.intents.map((intent) =>
+        Object.freeze({
+          operation_id: intent.operationId,
+          command: intent.command,
+          asked_at: iso(intent.askedAt),
+          status: intent.resolution === null ? ('WAITING' as const) : ('RESOLVED' as const),
+        }),
+      ),
+    ),
+  });
+}
+
+export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
+  return Object.freeze({
+    ...toPaymentDto(facts),
+    payer_user_id: facts.payment.payerUserId,
+    payee_organization_id: facts.payment.payeeOrganizationId,
+    fee_splits: Object.freeze(
+      facts.splits.map((s) =>
+        Object.freeze({
+          payment_capture_id: s.platformFee.paymentCaptureId,
+          scope_version_id: s.platformFee.scopeVersionId,
+          basis: toWire(s.platformFee.basis),
+          rate_bps: Number(s.platformFee.rate.bps),
+          platform_fee: toWire(s.platformFee.amount),
+          payee_amount: toWire(s.payeeAmount.amount),
+          policy_name: s.platformFee.policyName,
+          policy_version: s.platformFee.policyVersion,
+        }),
+      ),
+    ),
+    intents: Object.freeze(
+      facts.intents.map((i) =>
+        Object.freeze({
+          operation_id: i.operationId,
+          command: i.command,
+          amount: toWire(i.amount),
+          asked_by_user_id: i.askedByUserId,
+          asked_at: iso(i.askedAt),
+          resolution: i.resolution,
+          resolved_at: isoOrNull(i.resolvedAt),
+          reconciliation_item_id: i.reconciliationItemId,
+        }),
+      ),
+    ),
+    reconciliation_items: Object.freeze(
+      facts.items.map((item) =>
+        Object.freeze({
+          id: item.id,
+          kind: item.kind,
+          status: item.status,
+          difference: toWire(item.difference),
+          detected_at: iso(item.detectedAt),
+          resolved_by_user_id: item.resolvedByUserId,
+          resolved_at: isoOrNull(item.resolvedAt),
+          version: item.version,
+        }),
+      ),
+    ),
+  });
+}

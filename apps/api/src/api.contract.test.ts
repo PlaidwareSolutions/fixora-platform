@@ -15,6 +15,11 @@ import {
 } from '@fixora/domain-engagement/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import {
+  COMMERCE_APPLICATION_ERRORS,
+  COMMERCE_ERRORS,
+  COMMERCE_RULE_ERRORS,
+} from '@fixora/domain-commerce/application';
+import {
   SUPPLY_APPLICATION_ERRORS,
   SUPPLY_ERRORS,
   SUPPLY_TRANSITION_ERRORS,
@@ -102,6 +107,9 @@ const CATALOG = createErrorCatalog([
   ...ENGAGEMENT_ERRORS,
   ...ENGAGEMENT_RULE_ERRORS,
   ...ENGAGEMENT_APPLICATION_ERRORS,
+  ...COMMERCE_ERRORS,
+  ...COMMERCE_RULE_ERRORS,
+  ...COMMERCE_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -190,8 +198,12 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-011: +1 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: +1 (listUnconfirmedRejectionPaths)
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
+    // FIX-CON-009: +1 (getContractorJobReport)
+    // FIX-COM-002 Part 1: +10 (createPayment, getPaymentStatus, getPayment, getRefund,
+    // authorizePayment, adjustAuthorization, capturePayment, refundPayment, reconcilePayment,
+    // getPaymentAsStaff)
     // FIX-ID-008: +2 (getContactAddresses, setContactAddress)
-    expect(published).toBe(225);
+    expect(published).toBe(236);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
