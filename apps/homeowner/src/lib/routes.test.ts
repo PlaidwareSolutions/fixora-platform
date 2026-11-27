@@ -28,6 +28,8 @@ describe('the homeowner routes (K1)', () => {
   it('builds the FIX-HO-011 route', () => {
     expect(ROUTES.serviceScope(id)).toBe(`/service/${id}/scope`);
     expect(ROUTES.serviceScope('../x?y')).toBe('/service/..%2Fx%3Fy/scope');
+    expect(ROUTES.serviceScopeChange(id)).toBe(`/service/${id}/scope-change`);
+    expect(ROUTES.serviceScopeChange('../x?y')).toBe('/service/..%2Fx%3Fy/scope-change');
   });
 
   it('encodes identifiers so they cannot add path or query parts', () => {

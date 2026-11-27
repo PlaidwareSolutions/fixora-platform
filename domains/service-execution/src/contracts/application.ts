@@ -91,6 +91,7 @@ import {
   listPendingScopeChanges,
   listUnconfirmedRejectionPaths,
   listWorkOrdersForServiceRequest,
+  withDecisionRights,
   withLiveness,
   withRejectionPathLiveness,
 } from '../application/queries/queries.js';
@@ -100,6 +101,7 @@ import { scopeChangeRepository } from '../infrastructure/repositories/scope-chan
 import { workOrderRepository } from '../infrastructure/repositories/work-order-repository.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import type {
+  CustomerApprovalStatusDto,
   PendingScopeChangeListDto,
   UnconfirmedRejectionPathListDto,
 } from '../domain/aggregates/dto.js';
@@ -276,10 +278,11 @@ export interface ServiceApplication {
       viewer: WorkOrderViewer,
       id: string,
     ) => ReturnType<typeof getServiceOutcome>;
+    /** FIX-HO-012 D-2: the read in its transaction, then the decision's actor steps after it. */
     readonly getCustomerApprovalStatus: (
       viewer: WorkOrderViewer,
       id: string,
-    ) => ReturnType<typeof getCustomerApprovalStatus>;
+    ) => Promise<CustomerApprovalStatusDto>;
     readonly listMyWorkOrders: (
       userId: string,
       contractorId: string,
@@ -395,8 +398,12 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
     getServiceOutcome: (viewer, id) => read((tx) => getServiceOutcome(runtime, tx, viewer, id)),
-    getCustomerApprovalStatus: (viewer, id) =>
-      read((tx) => getCustomerApprovalStatus(runtime, tx, viewer, id)),
+    // FIX-HO-012 D-2: the status in the transaction, the decision's actor steps after it closed
+    getCustomerApprovalStatus: async (viewer, id) =>
+      withDecisionRights(
+        runtime,
+        await read((tx) => getCustomerApprovalStatus(runtime, tx, viewer, id)),
+      ),
     listMyWorkOrders: (userId, contractorId) =>
       read((tx) => listMyWorkOrders(runtime, tx, userId, contractorId)),
     getRejectionPath: (viewer, id) => read((tx) => getRejectionPath(runtime, tx, viewer, id)),
