@@ -24701,7 +24701,7 @@
       "get": {
         "operationId": "listEndedAssignmentWorkOrders",
         "summary": "List the work orders stranded after their assignment ended (staff)",
-        "description": "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest work order first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read.",
+        "description": "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest entry into CUSTOMER_REJECTED first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read.",
         "security": [
           {
             "bearerAuth": []
@@ -24784,7 +24784,7 @@
       "post": {
         "operationId": "closeWorkOrderAfterAssignmentEnded",
         "summary": "Close a work order stranded after its assignment ended",
-        "description": "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close.",
+        "description": "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row of any status at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close.",
         "security": [
           {
             "bearerAuth": []
@@ -35152,7 +35152,7 @@
         }
       },
       "EndedAssignmentWorkOrderListResponse": {
-        "description": "The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest work order first (OD-SVC-003-02). Ids, closed codes, instants and a version per row; no personal data, work text or price.",
+        "description": "The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price.",
         "type": "object",
         "required": [
           "work_orders",

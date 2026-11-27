@@ -2310,7 +2310,7 @@ export type EndedAssignmentCloseRequest = {
   readonly reason_code: string;
 };
 
-/** The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest work order first (OD-SVC-003-02). Ids, closed codes, instants and a version per row; no personal data, work text or price. */
+/** The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price. */
 export type EndedAssignmentWorkOrderListResponse = {
   readonly work_orders: ReadonlyArray<{
     readonly work_order_id: string;

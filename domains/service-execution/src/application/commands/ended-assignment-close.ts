@@ -75,7 +75,7 @@ export async function requireIndependentOfJob(
   const parties = await requestParties(runtime, workOrder.serviceRequestId);
   if (parties === null || parties.requesterUserId === actor.userId) throw notParticipant();
   if (runtime.technicians === undefined) throw portUnavailable();
-  let colleague;
+  let colleague: unknown;
   try {
     colleague = await runtime.technicians.isTechnicianOfContractor(
       owner.contractorId,
