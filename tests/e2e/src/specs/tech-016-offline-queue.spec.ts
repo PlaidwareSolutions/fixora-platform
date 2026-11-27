@@ -213,8 +213,8 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     // a later reload sends nothing again
     await next.reload();
     await expect(next.getByTestId('findings-list').getByTestId('finding-text')).toHaveText([words]);
+    // (the accessibility fixture is bound to the first tab, closed above; the saved state is scanned by FIX-TECH-007)
     expect(later.filter((p) => p.path.endsWith('/findings'))).toHaveLength(1);
-    await checkAccessibility();
   });
 
   test('AC-3: the job changed while offline: the ONE replay is the real conflict; nothing is saved, the text is kept and back in the form, and it is never resent', async ({
@@ -226,6 +226,7 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     await signIn(page, j.technician.token);
     const sent = posts(page);
     await openFindings(page, j);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
     await goOffline(context, page);
     const words = `Cracked flue collar ${String(Date.now())}`;
     await page.getByTestId('finding-input').fill(words);
@@ -300,11 +301,11 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     // nothing replays: the device kept nothing
     await page.waitForTimeout(500);
     expect(sent).toEqual([]);
-    const state = data<{ work_order: WorkOrder }>(
+    const { state } = data<WorkOrder>(
       await api(j.technician, 'GET', `/technician/work-orders/${j.workOrder.id}`),
       200,
       'getWorkOrderAsTechnician',
-    ).work_order.state;
+    );
     expect(state).toBe('CREATED');
   });
 
@@ -316,6 +317,7 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
     await signIn(page, j.technician.token);
     const sent = posts(page);
     await openFindings(page, j);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
     await goOffline(context, page);
     await page.getByTestId('finding-input').fill('Kept until sign-out');
     await page.getByTestId('save-finding').click();

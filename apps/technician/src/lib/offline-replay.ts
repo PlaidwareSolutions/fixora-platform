@@ -77,6 +77,13 @@ export interface Replayer {
   replay(): Promise<readonly ReplayResult[]>;
   /** Called with each answered operation. */
   onResult(listener: (result: ReplayResult) => void): () => void;
+  /**
+   * The latest answer for a job of this owner that no screen has shown yet, removed as it is taken
+   * (a replay can finish before the job's screen is open). Held in this tab's memory only.
+   */
+  take(subjectId: string, ownerId: string): ReplayResult | undefined;
+  /** Sign-out: every answer held in memory is dropped. */
+  clear(): void;
 }
 
 type Caller = Pick<ApiClient, 'call'>;
@@ -108,6 +115,7 @@ export interface ReplayerOptions {
 export function createReplayer(options: ReplayerOptions): Replayer {
   const { api, session, queue, reporter } = options;
   const listeners = new Set<(result: ReplayResult) => void>();
+  const unseen = new Map<string, ReplayResult>();
   let running: Promise<readonly ReplayResult[]> | undefined;
 
   /** The signed-in person as the server names them, or undefined (nothing is sent then). */
@@ -160,6 +168,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
         settled,
       });
       results.push(result);
+      unseen.set(operation.subject_id.toLowerCase(), result);
       for (const listener of [...listeners]) listener(result);
       // no definite answer: the connection is not usable yet; the rest wait for the next trigger, in order
       if (replay === 'RETRYABLE_FAILURE') break;
@@ -181,6 +190,16 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       return () => {
         listeners.delete(listener);
       };
+    },
+    take(subjectId: string, ownerId: string) {
+      const key = subjectId.toLowerCase();
+      const held = unseen.get(key);
+      if (held === undefined) return undefined;
+      unseen.delete(key);
+      return held.operation.owner_id === ownerId ? held : undefined;
+    },
+    clear() {
+      unseen.clear();
     },
   });
 }

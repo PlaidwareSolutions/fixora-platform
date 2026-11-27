@@ -993,18 +993,23 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       // FIX-TECH-016 D-8: a finding kept in the offline queue is shown (and sent when online);
       // one answered with a conflict or a refusal is shown with its text back in the form
       const kept = offline.queue.get(requestId, owner);
+      // a replay of this job that finished before this screen was open is shown once
+      const answered = offline.replayer.take(requestId, owner);
+      if (answered !== undefined && kept === undefined && answered.replay === 'COMMITTED') {
+        setOutcome({ kind: 'settled', settled: answered.settled, queued: answered.operation });
+      }
       if (kept?.status === 'QUEUED') {
         setOutcome((current) =>
           current?.kind === 'queued' ? current : { kind: 'queued', operation: kept, initial: true },
         );
         if (isOnline()) void offline.replayer.replay();
       } else if (kept !== undefined) {
-        const answered = settledOf(kept);
-        if (answered !== undefined) {
+        const settled = settledOf(kept);
+        if (settled !== undefined) {
           setOutcome((current) =>
             current?.kind === 'settled' && current.queued !== undefined
               ? current
-              : { kind: 'settled', settled: answered, queued: kept },
+              : { kind: 'settled', settled, queued: kept },
           );
           setDraft((current) =>
             current.text.trim() === ''
@@ -1049,9 +1054,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   // FIX-TECH-016 D-8: the replayer's answers for this job are shown, and the findings read again
   useEffect(
     () =>
-      offline.replayer.onResult((result: ReplayResult) => {
-        if (!mounted.current || result.subjectId.toLowerCase() !== requestId.toLowerCase()) return;
-        if (result.operation.owner_id !== ownerRef.current) return;
+      offline.replayer.onResult((heard: ReplayResult) => {
+        const owner = ownerRef.current;
+        if (!mounted.current || owner === undefined) return;
+        if (heard.subjectId.toLowerCase() !== requestId.toLowerCase()) return;
+        // taken, so it is shown once (not again when the screen is next opened)
+        const result = offline.replayer.take(requestId, owner);
+        if (result === undefined) return;
         if (result.replay === 'RETRYABLE_FAILURE') {
           const kind = result.settled.kind === 'not_delivered' ? 'not_delivered' : 'unconfirmed';
           announce({ kind: 'queued', operation: result.operation, lastTry: kind });

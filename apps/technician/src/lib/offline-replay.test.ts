@@ -203,6 +203,25 @@ describe('AC-1: a queued operation replays exactly once, with its stored key and
   });
 });
 
+describe('an answer no screen has shown yet (the replay can finish before the screen opens)', () => {
+  it('is taken once, only by its owner, and dropped by clear', async () => {
+    const { queue, replayer } = setup([
+      ok({ work_order: { id: WORK_ORDER } }),
+      ok({ work_order: { id: WORK_ORDER } }),
+    ]);
+    enqueue(queue);
+    await replayer.replay();
+    expect(replayer.take(REQUEST, B)).toBeUndefined();
+    enqueue(queue);
+    await replayer.replay();
+    expect(replayer.take(REQUEST.toUpperCase(), A)?.replay).toBe('COMMITTED');
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+    enqueue(queue, OTHER_REQUEST);
+    replayer.clear();
+    expect(replayer.take(OTHER_REQUEST, A)).toBeUndefined();
+  });
+});
+
 describe('AC-3: a stale version is a conflict, kept with the draft, never resent', () => {
   it('409 VERSION_CONFLICT: CONFLICT, kept with the text, not sent again; never a new version', async () => {
     const { queue, replayer, finds } = setup([
@@ -264,6 +283,8 @@ describe('the triggers (D-7)', () => {
         return Promise.resolve([]);
       },
       onResult: () => () => undefined,
+      take: () => undefined,
+      clear: () => undefined,
     };
     let status = 'signed_out';
     let listener: ((s: { status: string }) => void) | undefined;

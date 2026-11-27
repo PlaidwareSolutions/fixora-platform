@@ -87,6 +87,9 @@ function build(settings: ClientSettings): AppServices {
   clearOfflineQueueOnSignOut(session);
   const queue = deviceOfflineQueue();
   const offline = { queue, replayer: createReplayer({ api, session, queue, reporter }) };
+  session.onSignOut(() => {
+    offline.replayer.clear();
+  });
   return { settings, provider, session, destinations, api, reporter, notices, offline };
 }
 
