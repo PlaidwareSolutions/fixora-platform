@@ -415,7 +415,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 
 ### Incidents (FIX-RISK-007)
 
-- **What an incident is.** `risk.incidents` (migration `0070_risk-incidents.sql`): a safety or loss event
+- **What an incident is.** `risk.incidents` (migration `0068_risk-incidents.sql`): a safety or loss event
   during service, opened by a staff member (OD-W5-14): the work order and its service request as plain
   references (Service Execution ids, no foreign key), a reason code, the `trust-risk.incident-reasons`
   version that listed it, the time it occurred, the status `OPEN`, the opener and the operation id. No
@@ -434,7 +434,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   Execution's facade on the decision pool and passes the two ids as input), `GET /api/v1/manage/incidents/{incidentId}`
   (`getIncident`) and `GET /api/v1/manage/incidents?work_order_id=` (`listIncidents`), both reads audited.
   Permissions `risk.incident.open` and `risk.incident.read`, `platform_admin` only
-  (`0071_identity-incident-permissions.sql`).
+  (`0069_identity-incident-permissions.sql`).
 
 ### Manual overrides (FIX-RISK-012)
 

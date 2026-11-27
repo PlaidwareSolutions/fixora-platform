@@ -1,4 +1,4 @@
--- 0071_identity-incident-permissions.sql (FIX-RISK-007)
+-- 0069_identity-incident-permissions.sql (FIX-RISK-007)
 -- owner: customer-identity
 --
 -- The permissions Trust & Risk declares for incidents (FIX-RISK-007 decision D-10; OD-W5-14: only

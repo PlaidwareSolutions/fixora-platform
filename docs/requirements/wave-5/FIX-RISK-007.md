@@ -47,7 +47,7 @@ Evaluated through the existing policy engine where the plan finds a policy appli
 
 Staff-only under the fail-closed placeholder; roles named by the plan against the existing vocabulary.
 
-Set by the plan (`docs/implementation/FIX-RISK-007-plan.md` D-10): `risk.incident.open` (OpenIncident) and `risk.incident.read` (GetIncident, ListIncidents), owner `trust-risk`, no resource type, held by `platform_admin` only (migration `0071`). The routes are staff routes (two factors, the staff session); opening is not a power action.
+Set by the plan (`docs/implementation/FIX-RISK-007-plan.md` D-10): `risk.incident.open` (OpenIncident) and `risk.incident.read` (GetIncident, ListIncidents), owner `trust-risk`, no resource type, held by `platform_admin` only (migration `0069`). The routes are staff routes (two factors, the staff session); opening is not a power action.
 
 ## API Contracts
 

@@ -1,4 +1,4 @@
--- 0070_risk-incidents.sql (FIX-RISK-007)
+-- 0068_risk-incidents.sql (FIX-RISK-007)
 -- owner: trust-risk
 --
 -- The Incident table of the risk schema (Trust & Risk Domain Specification sections 3, 5, 6 and 12;
