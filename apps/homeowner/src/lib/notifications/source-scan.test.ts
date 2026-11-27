@@ -69,7 +69,7 @@ describe('FIX-HO-017 source scans', () => {
     expect(link).not.toMatch(/loadInboxPage|\.length|readAt|read_at/);
   });
 
-  it('claims no topic cannot be turned off and shows no channel or preference control (Part 2 is not built)', () => {
+  it('claims no topic cannot be turned off and shows no channel or preference control (the inbox; Part 2's screen has its own scan, D-27)', () => {
     for (const f of files) {
       expect(code(f), f).not.toMatch(
         /cannot be turned off|can't be turned off|in_app|email|communication-preference|CommunicationPreference/i,
