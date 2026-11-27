@@ -135,6 +135,8 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
   const queue = [...ids];
   // FIX-HOME-006: no market is known to the unit harness (the geography integration suites cover it)
   const geography = {
+    // review finding 2: the shared ZIP lock is a statement the PostgreSQL suites cover
+    lockZipCodes: () => Promise.resolve(),
     resolveMarketId: () => Promise.resolve(null),
     setPropertyMarket: () => {
       events.push('market');

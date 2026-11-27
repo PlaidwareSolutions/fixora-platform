@@ -18,6 +18,7 @@ import {
   appendEvent,
   assertUserActor,
   audit,
+  lockAddressZip,
   observe,
   propertyGeography,
   provenanceActor,
@@ -130,6 +131,9 @@ export function createProperty(
     const householdId = readId(body.household_id, 'household_id');
     const address =
       body.address === undefined || body.address === null ? null : readAddress(body.address);
+    // review finding 2 (plan M2): the shared ZIP lock before any write, ordered with a coverage
+    // change of that ZIP
+    await lockAddressZip(runtime, tx, address);
     const result = createPropertyOperation(
       { id: runtime.newId(), householdId, address },
       provenanceActor(actor),
@@ -178,7 +182,7 @@ export function updatePropertyAddress(
     run: (aggregate, address, actor) =>
       updatePropertyAddressOperation(aggregate, { address }, actor),
     // FIX-HOME-006 D2: a new address re-resolves the market; never a refusal (OD-HOME-006-01)
-    resolveMarket: true,
+    resolveMarket: (address) => address,
     respond: (saved, _transition, geography) =>
       toPropertyResponse(saved.property, saved.address, geography),
     event: (saved, transition, geography) => propertyUpdatedEvent({ saved, transition, geography }),

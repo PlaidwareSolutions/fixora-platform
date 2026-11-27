@@ -120,6 +120,17 @@ export interface GeographyNode {
 export interface GeographyRepository {
   /** The market of an `ACTIVE` market's region (open or closed) covering the ZIP, or `null` (D2). */
   resolveMarketId(tx: Transaction, countryCode: string, zipCode: string): Promise<string | null>;
+  /**
+   * Review finding 2 (plan M2): the transaction-scoped advisory lock of each ZIP, in ascending
+   * order. `exclusive` is taken by `replaceCoverage` on the ZIPs it adds; `shared` by the property
+   * commands on their address ZIP before they resolve a market, so a home created or moved into a
+   * ZIP while a coverage change of that ZIP is uncommitted is ordered with it.
+   */
+  lockZipCodes(
+    tx: Transaction,
+    zipCodes: readonly string[],
+    mode: 'exclusive' | 'shared',
+  ): Promise<void>;
   /** Records the property's market; no version change (D2). */
   setPropertyMarket(tx: Transaction, propertyId: string, marketId: string | null): Promise<void>;
   /**
@@ -289,6 +300,12 @@ export const RESOLVE_MARKET_SQL = `SELECT r.market_id FROM home.service_region_p
   WHERE c.postal_code = $2 AND m.country_code = $1 AND m.status = 'ACTIVE'`;
 export const SET_PROPERTY_MARKET_SQL =
   'UPDATE home.properties SET market_id = $2 WHERE id = $1 AND market_id IS DISTINCT FROM $2';
+// Review finding 2: one advisory lock per ZIP, keyed like the repository's other transaction locks
+// (`hashtextextended('<namespace>:' || key, 0)`, a stable 64-bit hash). A collision with another key
+// only makes two transactions wait for each other; the lock decides no data.
+export const ZIP_LOCK_NAMESPACE = 'home.zip-coverage:';
+export const LOCK_ZIP_SQL = `SELECT pg_advisory_xact_lock(hashtextextended('${ZIP_LOCK_NAMESPACE}' || $1::text, 0))`;
+export const LOCK_ZIP_SHARED_SQL = `SELECT pg_advisory_xact_lock_shared(hashtextextended('${ZIP_LOCK_NAMESPACE}' || $1::text, 0))`;
 // The 2026-11-26 amendment of D2: the properties with no market whose address ZIP (a US ZIP or
 // ZIP+4, as `addressZipCode` reads it) the region covers, locked in `created_at, id` order, the
 // order of every other multi-row locker of home.properties (`SELECT_PROPERTIES_SQL`, FOR SHARE), so
@@ -433,6 +450,18 @@ export function createGeographyRepository(): GeographyRepository {
       assertUuid(propertyId, 'setPropertyMarket', 'propertyId');
       if (marketId !== null) assertUuid(marketId, 'setPropertyMarket', 'marketId');
       await write(tx, SET_PROPERTY_MARKET_SQL, [propertyId, marketId]);
+    },
+
+    async lockZipCodes(tx, zipCodes, mode) {
+      assertTransaction(tx, 'lockZipCodes');
+      assertZipList(zipCodes, 'lockZipCodes');
+      if (mode !== 'exclusive' && mode !== 'shared') {
+        throw new TypeError('lockZipCodes: mode must be exclusive or shared');
+      }
+      // ascending, one statement each: the acquisition order is the array order, never a plan's
+      for (const code of [...new Set(zipCodes)].sort()) {
+        await tx.query(mode === 'exclusive' ? LOCK_ZIP_SQL : LOCK_ZIP_SHARED_SQL, [code]);
+      }
     },
 
     async recordCoveredPropertyMarkets(tx, serviceRegionId) {
@@ -580,6 +609,16 @@ export function createGeographyRepository(): GeographyRepository {
       assertZipList(zipCodes, 'replaceCoverage');
       assertUuid(actor.id, 'replaceCoverage', 'actor.id');
       const codes = [...new Set(zipCodes)].sort();
+      // review finding 2: the ZIPs this replacement adds are locked before the list is stored, so a
+      // property command resolving one of them waits for this transaction, and this transaction's
+      // re-resolution waits for one already under way (plan M2)
+      const current = await tx.query<{ postal_code: string }>(REGION_COVERAGE_SQL, [id]);
+      const kept = new Set(current.rows.map((row) => row.postal_code));
+      await repository.lockZipCodes(
+        tx,
+        codes.filter((code) => !kept.has(code)),
+        'exclusive',
+      );
       const elsewhere = await tx.query(COVERED_ELSEWHERE_SQL, [codes, id]);
       if (elsewhere.rows.length > 0) throw new AppError(HOME_POSTAL_CODE_COVERED);
       await write(tx, DELETE_COVERAGE_SQL, [id]);
