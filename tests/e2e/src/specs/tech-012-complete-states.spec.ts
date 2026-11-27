@@ -200,9 +200,14 @@ test.describe('Complete work (mocked states)', () => {
     await openConfirm(page);
     check = SHORT;
     await page.getByTestId('completion-refresh').click();
+    // the new read first (while it runs the confirm state is hidden anyway), then the closed state
+    await expect(page.getByTestId('completion-missing')).toContainText('after work');
+    await expect(page.getByTestId('completion-notice')).toHaveAttribute(
+      'data-notice',
+      'confirm_closed',
+    );
     await expect(page.getByTestId('completion-confirm')).toHaveCount(0);
     await expect(page.getByTestId('completion-open')).toHaveCount(0);
-    await expect(page.getByTestId('completion-missing')).toContainText('after work');
     expect(completes(seen)).toEqual([]);
   });
 
