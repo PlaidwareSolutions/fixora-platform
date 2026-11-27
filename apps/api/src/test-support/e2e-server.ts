@@ -108,7 +108,9 @@ import {
   supplyApplicationOptions,
 } from '../composition/supply.js';
 import {
+  SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -609,7 +611,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     telemetry: NOOP_TELEMETRY,
     serviceVersion: IDENTITY.service_version,
     // as the bootstrap (FIX-FUL-002): the decided values of these three Fulfillment policies may be read
-    decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+    // FIX-TECH-012: and the completion evidence policy of Service Execution, as the bootstrap
+    decidedValuesPolicies: [
+      ...FULFILLMENT_DECIDED_VALUE_POLICIES,
+      ...SERVICE_DECIDED_VALUE_POLICIES,
+    ],
   });
   // No version of an onboarding step policy is active here, so the REAL step gate answers "undetermined"
   // and every step confirmation fails closed. A test may switch the gate to a fixture "allow" through
@@ -779,6 +785,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let schedulingFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-FUL-006: the FIXTURE booking-blocks version activated with it, retired with it. */
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
+  /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
+  let completionFixture: { readonly id: string; readonly version: number } | undefined;
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -862,6 +870,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 allowedContentTypes: ['image/jpeg', 'image/png'],
                 maxSizeBytes: 100_000,
               },
+              // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
+              // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
+              policy: createServicePolicyAdapter(trustRiskFacade),
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
@@ -1159,6 +1170,38 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             afternoonEndMinute: 1020,
             offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
           });
+          send(response, 204, {});
+          return;
+        }
+        // FIX-TECH-012: a FIXTURE completion evidence version (test data, NOT OD-W5-08's list, which is
+        // not supplied: one verified after-work photo), authored through Trust & Risk's own commands
+        // with the two-person rule; until a spec calls this every completion is refused as unconfigured
+        if (request.method === 'POST' && url.pathname === '/service/completion-policy') {
+          completionFixture ??= await activateVersion('service.completion-evidence', {
+            minimumBeforeCount: 0,
+            minimumAfterCount: 1,
+            minimumScopeChangeCount: 0,
+            minimumCompletionCount: 0,
+          });
+          send(response, 204, {});
+          return;
+        }
+        // FIX-TECH-012: retires it through the lifecycle command (idempotent)
+        if (request.method === 'POST' && url.pathname === '/service/completion-policy/retire') {
+          const active = completionFixture;
+          if (active !== undefined) {
+            await inContext(() =>
+              database.transaction((tx) =>
+                risk.retirePolicyVersion(tx, {
+                  versionId: active.id,
+                  expectedVersion: active.version,
+                  reason: 'E2E fixture policy',
+                  actor: policyApprover,
+                }),
+              ),
+            );
+          }
+          completionFixture = undefined;
           send(response, 204, {});
           return;
         }

@@ -52,6 +52,8 @@ export interface World {
   policyValues: CompletionValues | null;
   /** The decisions the stand-in recorded, newest last. */
   readonly decisions: { decisionId: string; outcome: string; reasonCodes: readonly string[] }[];
+  /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
+  previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
   failFulfillment: boolean;
   failTechnicians: boolean;
@@ -96,6 +98,7 @@ export function newWorld(store: TestStore): World {
     recorded: [],
     policyValues: null,
     decisions: [],
+    previews: 0,
     outcomeCodes: null,
     failFulfillment: false,
     failTechnicians: false,
@@ -193,6 +196,24 @@ export function composeFor(
         };
         world.decisions.push(decision);
         return Promise.resolve(decision);
+      },
+      // FIX-TECH-012 D-3: the same evaluation, recorded nowhere (no entry in `world.decisions`)
+      preview: (request) => {
+        world.previews += 1;
+        if (request.policyName !== completionEvidencePolicy.name) {
+          return Promise.reject(new Error('unknown policy'));
+        }
+        if (world.policyValues === null) return Promise.reject(noActiveVersionError());
+        const evaluation = completionEvidencePolicy.evaluate(
+          request.context as never,
+          world.policyValues,
+        );
+        return Promise.resolve({
+          policyName: completionEvidencePolicy.name,
+          policyVersion: 'v1',
+          outcome: evaluation.outcome,
+          reasonCodes: evaluation.reasons,
+        });
       },
       valuesOf: () =>
         world.policyValues === null

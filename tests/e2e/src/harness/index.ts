@@ -68,9 +68,11 @@ export {
 export type { Company } from './supply-fixtures.js';
 export {
   FULFILLMENT_CREDENTIAL,
+  activateCompletionFixture,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
   ensureTrade,
+  retireCompletionFixture,
   retireSchedulingFixture,
   fulfillmentRows,
   runFulfillmentJob,
