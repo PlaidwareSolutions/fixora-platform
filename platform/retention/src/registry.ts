@@ -571,7 +571,8 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     description:
       "A user's own contact address for delivery (email only, FIX-ID-008) with its verification state; read by Engagement only through GetDeliveryAddress, never copied.",
     status: 'deferred',
-    reason: "How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.",
+    reason:
+      'How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.',
     blockedBy: ENGAGEMENT_RECORD_BLOCKER,
   }),
 ] satisfies readonly RetentionClass[]);

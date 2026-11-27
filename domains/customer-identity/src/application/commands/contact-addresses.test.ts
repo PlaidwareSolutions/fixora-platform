@@ -18,10 +18,7 @@ import {
   setContactAddress,
   verifyContactAddress,
 } from './contact-addresses.js';
-import {
-  type ContactAddress,
-  isEmailAddress,
-} from '../../domain/aggregates/contact-address.js';
+import { type ContactAddress, isEmailAddress } from '../../domain/aggregates/contact-address.js';
 import { IDENTITY_ACCOUNT_RESTRICTED } from '../../domain/errors/identity-errors.js';
 import { refusal } from '../../domain/state-machines/transition.js';
 import {
@@ -202,7 +199,11 @@ describe('SetContactAddress (D-4, D-6, D-11, D-12)', () => {
     const { runtime } = testRuntime(store);
     const { tx, audits } = fakeTransaction();
     const refused = await appError(
-      setContactAddress(runtime, tx, { actor: ACTOR, channel: 'email', body: { address: ADDRESS } }),
+      setContactAddress(runtime, tx, {
+        actor: ACTOR,
+        channel: 'email',
+        body: { address: ADDRESS },
+      }),
     );
     expect(refused.code).toBe('IDENTITY_ACCOUNT_RESTRICTED');
     expect(audits()).toEqual([]);

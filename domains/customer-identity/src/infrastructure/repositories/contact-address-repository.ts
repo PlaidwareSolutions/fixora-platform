@@ -40,7 +40,8 @@ interface ContactAddressRow extends QueryRow {
   readonly updated_at: Date;
 }
 
-const COLUMNS = 'id, user_id, channel, address, state, verified_at, version, created_at, updated_at';
+const COLUMNS =
+  'id, user_id, channel, address, state, verified_at, version, created_at, updated_at';
 
 export const SELECT_CONTACT_ADDRESSES_SQL = `SELECT ${COLUMNS} FROM identity.contact_addresses WHERE user_id = $1 ORDER BY channel`;
 export const SELECT_CONTACT_ADDRESS_FOR_UPDATE_SQL = `SELECT ${COLUMNS} FROM identity.contact_addresses WHERE user_id = $1 AND channel = $2 FOR UPDATE`;

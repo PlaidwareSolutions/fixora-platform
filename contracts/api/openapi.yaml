@@ -832,7 +832,7 @@ paths:
     get:
       operationId: getContactAddresses
       summary: Own contact addresses
-      description: 'GetContactAddresses (FIX-ID-008): the acting user''s own contact addresses by channel, each with its verification state (UNVERIFIED or VERIFIED) and the instant it was verified. Email is the only channel (founder round 19, OD-W7-03). The only answer that carries an address. Permission contact-address.read.'
+      description: "GetContactAddresses (FIX-ID-008): the acting user's own contact addresses by channel, each with its verification state (UNVERIFIED or VERIFIED) and the instant it was verified. Email is the only channel (founder round 19, OD-W7-03). The only answer that carries an address. Permission contact-address.read."
       security:
         - bearerAuth: []
       responses:
@@ -880,7 +880,7 @@ paths:
     put:
       operationId: setContactAddress
       summary: Set own contact address
-      description: 'SetContactAddress (FIX-ID-008): stores or replaces the acting user''s own address on the channel. A new or changed address is UNVERIFIED (a changed address loses its verification); the same address again changes nothing (200). Only an ACTIVE account may set one. Nothing is sent to the address, and no address is verified by this route (OD-ID-008-01). The answer carries the state, never the address: it is stored as the idempotency record. Permission contact-address.set.'
+      description: "SetContactAddress (FIX-ID-008): stores or replaces the acting user's own address on the channel. A new or changed address is UNVERIFIED (a changed address loses its verification); the same address again changes nothing (200). Only an ACTIVE account may set one. Nothing is sent to the address, and no address is verified by this route (OD-ID-008-01). The answer carries the state, never the address: it is stored as the idempotency record. Permission contact-address.set."
       security:
         - bearerAuth: []
       parameters:

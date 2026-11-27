@@ -146,7 +146,9 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     const bad = await set(user.userId, 'not an address');
     expect(codeOf(bad)).toBe('IDENTITY_REQUEST_INVALID');
     expect(JSON.stringify((bad as { error: unknown }).error)).not.toContain('not an address');
-    expect(await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [user.userId])).toEqual([]);
+    expect(
+      await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [user.userId]),
+    ).toEqual([]);
   });
 
   test('GetDeliveryAddress answers an address only for a verified address of an ACTIVE account', async () => {
@@ -240,7 +242,9 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
         }),
       ),
     );
-    expect(codeOf(await verify(closing.userId, closingAddress))).toBe('IDENTITY_ACCOUNT_RESTRICTED');
+    expect(codeOf(await verify(closing.userId, closingAddress))).toBe(
+      'IDENTITY_ACCOUNT_RESTRICTED',
+    );
   });
 
   test('the Identity export section carries the person’s own address, and the ADR-0017 erasure removes it', async () => {
@@ -325,16 +329,14 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     for (const address of [first, second]) {
       const pattern = `%${address}%`;
       expect(
-        await sql(
-          'SELECT 1 FROM platform.audit_events a WHERE row_to_json(a)::text LIKE $1',
-          [pattern],
-        ),
+        await sql('SELECT 1 FROM platform.audit_events a WHERE row_to_json(a)::text LIKE $1', [
+          pattern,
+        ]),
       ).toEqual([]);
       expect(
-        await sql(
-          'SELECT 1 FROM platform.outbox_events o WHERE row_to_json(o)::text LIKE $1',
-          [pattern],
-        ),
+        await sql('SELECT 1 FROM platform.outbox_events o WHERE row_to_json(o)::text LIKE $1', [
+          pattern,
+        ]),
       ).toEqual([]);
       expect(JSON.stringify(h().sink.records)).not.toContain(address);
     }

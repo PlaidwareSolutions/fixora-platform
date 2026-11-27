@@ -484,8 +484,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
       operationId: 'getContactAddresses',
       access: access(CONTACT_ADDRESS_READ, self),
       errors: [STATE_INVALID],
-      handle: async (request) =>
-        ok(await queries.getContactAddresses(actingUser(request).userId)),
+      handle: async (request) => ok(await queries.getContactAddresses(actingUser(request).userId)),
     }),
     route({
       method: 'PUT',
