@@ -1,0 +1,46 @@
+# FIX-ENG-007 - Engagement: promotional delivery from Growth
+
+**Status:** PROPOSED (correction W9-C6; not in the catalog)
+**Wave:** 9 - Growth + Intelligence (proposed)
+**Sequence:** none until added; would follow FIX-GROW-004 Part A and precede FIX-GROW-004 Part B and FIX-VS-011.
+**Priority:** P0 (proposed)
+**Owner:** engagement
+**Participating domains:** Engagement; Customer & Identity (consent, preferences, contact address); Growth (the send request)
+**Client applications:** Homeowner (inbox and preferences through FIX-HO-017)
+**Dependencies:** FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-GROW-004
+**Required reading:** Engagement Domain Specification (`docs/04-domains/09-engagement.md`, section 10 and the Wave 7 notes); `docs/implementation/FIX-ENG-004-plan.md` ("Not consumed", hand-off H-2); Architecture Constitution section 24; FD-14 statement 1; `docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
+
+> Early draft of a **proposed** row (Wave 9 outline section 2.6 and section 8). **PROPOSED: no catalog row exists and the founder has not approved it.** It lives here, not under `docs/requirements/`, because a requirement file with no catalog row fails the progress metrics. If the founder approves its correction, the catalog row is added and this file moves to `docs/requirements/wave-9/` as a DRAFT, then READY with the sequence. No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Deliver a Growth send request as a promotional notice through the channels the founder switches on, rechecking consent, preference, suppression and frequency at delivery, with a working unsubscribe, and report the outcome back to Growth.
+
+## Primary Flow
+
+1. Consume `CAMPAIGN_SEND_REQUESTED` (today "not consumed ... (Growth, Wave 9)", FIX-ENG-004 plan), idempotently, creating one promotional notification per request.
+2. Recheck immediately before delivery: marketing consent (read live from Customer & Identity), the `marketing` communication topic, suppressions, the frequency and quiet-hours policy (OD-W9-05); any uncertainty suppresses.
+3. Deliver in-app and, if OD-W9-03 and OD-W9-23 allow, by email through the FIX-ENG-006 channel on the marketing stream; otherwise test addresses in the provider's test mode only.
+4. A promotional template class with the unsubscribe or preference link counsel requires (OD-W9-22); an unsubscribe creates a suppression and updates the preference through Customer & Identity.
+5. Carry the campaign recipient reference on `NOTIFICATION_SENT` and `NOTIFICATION_FAILED` so Growth can move the recipient (outline A-1).
+
+## Business Rules / Invariants
+
+- Engagement decides how, never who (Constitution section 24); a provider timeout is never delivered.
+- Transactional notices are unaffected: a marketing suppression never stops a service notice.
+
+## Out of Scope
+
+SMS and push (round 19); audience selection (Growth); referrals (proposed FIX-ENG-008).
+
+## Open Decisions
+
+OD-W9-03, OD-W9-05, OD-W9-22, OD-W9-23.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Definition of Done
+
+As the Wave 3 to Wave 7 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.

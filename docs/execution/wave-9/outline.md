@@ -72,7 +72,7 @@ Count check: the catalog has 242 rows (`docs/06-build/master-requirements-catalo
 |---|---|---|---|---|
 | FIX-VS-011 | Lifecycle growth campaign | FIX-GROW-001, FIX-ENG-005 | FIX-GROW-001 to FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007 (proposed), FIX-ID-008, FIX-HO-017 (Wave 7), FIX-INT-004; FIX-MGMT-010 if W8-C9 moves it; OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-10, OD-W9-22 | Exit proof of Growth: a staff-built campaign selects an audience, rechecks consent, preference, suppression and frequency immediately before send, delivers through Engagement once per recipient, records conversions as facts, and a failure never touches service operations and reaches a person |
 
-### 2.6 Proposed rows (section 8; none exists until the founder approves)
+### 2.6 Proposed rows (section 8; none exists until the founder approves; early drafts in `docs/execution/wave-9/proposed-rows/`, kept out of `docs/requirements/` because a requirement file with no catalog row fails the progress metrics)
 
 | Proposed ID | Title | Real dependencies | Why |
 |---|---|---|---|
@@ -82,6 +82,18 @@ Count check: the catalog has 242 rows (`docs/06-build/master-requirements-catalo
 | FIX-ENG-008 (W9-C7) | Engagement: referrals | FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ID-005; OD-W9-09 | Round 19 moved referrals to Wave 9 and no row owns `Referral` (G-5); only if OD-W9-09 brings referrals in |
 
 The IDs are the next free numbers after the Wave 8 proposals (Wave 8, proposed: FIX-SEC-005, FIX-PLAT-009, FIX-ID-009, FIX-SUP-007, FIX-RISK-014, FIX-SVC-007, `docs/execution/wave-8/outline.md` section 8 on `docs/wave-8-opening`); the highest catalog numbers today are FIX-PLAT-008, FIX-DIAG-010 and FIX-ENG-006. Waves 10 and 11 are also being planned in parallel; IDs are confirmed when the round decides.
+
+### 2.7 Proposed cross-wave moves (decided in the other waves' rounds, not here)
+
+Two neighbouring packages, both PROPOSED and not approved, would change this wave's row set. This package agrees with both and depends on neither being approved.
+
+| Row | Move | Proposed by | Source | Effect on Wave 9 |
+|---|---|---|---|---|
+| FIX-MGMT-010 (campaign/growth configuration) | Wave 8 -> Wave 9 | Wave 8 package, correction W8-C9 (pull request #447) | `docs/execution/wave-8/outline.md` section 8 on branch `docs/wave-8-opening` | Joins lane D after FIX-GROW-005; FIX-VS-011 gains its Management half (W9-C10) |
+| FIX-MGMT-011 (analytics/marketplace-health dashboards) | Wave 8 -> Wave 9 | Wave 8 package, correction W8-C10 (pull request #447) | same | Joins lane D after FIX-INT-005 (W9-C10) |
+| FIX-MGMT-009 (partner/integration administration) | Wave 9 -> Wave 10 | Wave 10 package, correction W10-C4 | `docs/execution/wave-10/execution-sequence.md` on branch `docs/wave-10-opening` (sequence 07, "moved from Wave 9, W10-C4") | Leaves the sequence; this package's W9-C8 proposes the same move |
+
+If all three are approved, Wave 9 holds 16 catalog rows before its own proposed rows (15, plus two, less one). The Wave 9 drafts of FIX-MGMT-010 and 011 are not written here: the Wave 8 drafts move as written (W9-C10). The FIX-MGMT-009 draft stays in `docs/requirements/wave-9/` until the Wave 10 round decides, so no catalog row is without its file. The Wave 10 package also proposes FIX-ECO-006 (W10-C3); no ID proposed here collides with it.
 
 ## 3. Gaps, ambiguities and hand-offs inherited from earlier waves
 
@@ -98,7 +110,7 @@ The IDs are the next free numbers after the Wave 8 proposals (Wave 8, proposed: 
 - **H-9, flag administration.** "flag administration is catalogued as FIX-MGMT-006 in Wave 9, while the missing approval and audit ..." (progress report section 8, "Limits of the foundations"); FIX-PLAT-007 F-3, F-8 to F-10, F-13. W9-C4.
 - **H-10, AI rollout.** Wave 2 amendment A-2: "No command creates `ModelVersion`, `PromptVersion` or `RuleVersion`. Add register commands or state that they are seeded and audited until the Management AI rollout surface (FIX-MGMT-007, Wave 9)" (`docs/execution/wave-2/execution-sequence.md`, amendments). FIX-PLAT-007 F-6: "AI model rollout appears both as a flag and as a separate Diagnosis & AI surface ... not decided". W9-C5.
 - **H-11, pricing administration.** "the only pricing row in the catalog is FIX-MGMT-008 (Wave 9)" and "fee, refund and payout policy values are entered through the existing policy authoring routes (FIX-RISK-005) until then" (`docs/execution/wave-6/outline.md` G-1 and "With Wave 9"). G-7; OD-W9-19.
-- **H-12, the two Management rows Wave 8 proposes to move here.** W8-C9 ("Move FIX-MGMT-010 ... to Wave 9 beside FIX-GROW-001 to 005 and FIX-VS-011") and W8-C10 ("Move FIX-MGMT-011 ... to Wave 9 beside FIX-INT-001 to 005"), Wave 8, proposed (`docs/execution/wave-8/outline.md` section 8 on `docs/wave-8-opening`). If approved, Wave 9 receives those two drafts as written there (W9-C10).
+- **H-12, the two Management rows Wave 8 proposes to move here.** W8-C9 ("Move FIX-MGMT-010 ... to Wave 9 beside FIX-GROW-001 to 005 and FIX-VS-011") and W8-C10 ("Move FIX-MGMT-011 ... to Wave 9 beside FIX-INT-001 to 005"), Wave 8, proposed (`docs/execution/wave-8/outline.md` section 8 on `docs/wave-8-opening`, pull request #447). If approved, Wave 9 receives those two drafts as written there (W9-C10; section 2.7).
 - **H-13, minimum cell size.** HOME6-F2: "whether demand counts need a minimum cell size before a Management screen shows them" (`docs/implementation/FIX-HOME-006-plan.md`, follow-ups). OD-W9-15.
 - **H-14, the marketing consent.** FD-14 consequences: "Marketing messages | Engagement and Growth (`marketing_consent`) | Statement 1 | Growth and Engagement requirements" (`FD-14-retention-consent.md`). "Withdrawing marketing consent switches off every marketing channel at once" (`counsel-brief-2026-11.md`, citing FIX-ID-003 invariant 4).
 - **H-15, counsel on marketing.** Counsel brief state-law item 5 (marketing contact) unanswered; the messaging annex asks which messages "would be treated as commercial or marketing messages under federal or Texas rules" and what each email must contain ("an unsubscribe or preferences link ... how quickly must an opt-out take effect") and is not yet sent (`counsel-annex-messaging-2026-11.md`, questions M-1 and M-2). OD-W9-22.
@@ -198,7 +210,7 @@ So the earliest Wave 9 can begin is the founder round that approves this package
 | W9-C5 | New row FIX-DIAG-011, Wave 9, owner diagnosis-ai: register-version commands for `ModelVersion`, `PromptVersion` and `RuleVersion` (Wave 2 A-2) and an audited AI rollout record (which registered versions run per environment and, if OD-W9-17 allows, market or percentage), the routes `GET`/`POST /api/v1/manage/ai-rollouts`, and how the AI worker reads the active rollout while `DIAGNOSIS_AI_PROVIDER=none` stays the switch-off | G-3; A-6 |
 | W9-C6 | New row FIX-ENG-007, Wave 9, owner engagement: consume `CAMPAIGN_SEND_REQUESTED`; recheck marketing consent, preference, suppression and frequency at delivery; a promotional template class; the unsubscribe or preference link and its suppression; the `marketing` topic in the preference vocabulary (with Customer & Identity); delivery through the FIX-ENG-006 channel | G-4; H-2, H-3 |
 | W9-C7 | New row FIX-ENG-008, Wave 9, owner engagement: `Referral` (`CREATED -> SHARED -> ATTRIBUTED -> QUALIFIED/EXPIRED`), `CreateReferral`, `GetReferral`, `REFERRAL_CREATED`, `REFERRAL_QUALIFIED`; only if OD-W9-09 brings referrals into Wave 9 | G-5; H-1 |
-| W9-C8 | Move FIX-MGMT-009 (partner/integration administration) to Wave 10 beside FIX-ECO-001 to 005 and FIX-VS-012 | G-6; mirrors W8-C9, W8-C10 |
+| W9-C8 | Move FIX-MGMT-009 (partner/integration administration) to Wave 10 beside FIX-ECO-001 to 005 and FIX-VS-012; the Wave 10 package proposes the same move as W10-C4 (section 2.7), so either round's approval suffices | G-6; mirrors W8-C9, W8-C10 |
 | W9-C9 | FIX-MGMT-008: as OD-W9-19 decides (recommended: move it out of Wave 9 until a pricing or configuration owner exists; fee and money values stay policy versions through FIX-MGMT-004 and 005) | G-7; H-11 |
 | W9-C10 | If the Wave 8 round approves W8-C9 and W8-C10, FIX-MGMT-010 and FIX-MGMT-011 join this sequence after FIX-GROW-005 and FIX-INT-005, their Wave 8 drafts move to `docs/requirements/wave-9/` with their real dependencies, and FIX-VS-011 gains FIX-MGMT-010 | G-10; H-12 |
 | W9-C11 | Record that the Wave 9 exit gate is evidenced by section 7: a governed campaign end to end with rechecks, isolation and conversion facts; "incremental completed work, customer satisfaction, route density, and contribution" (Phase J) are recorded as raw facts where they exist and are not Wave 9 evidence until OD-W9-10, the feedback questions (OD-ENG-001-01) and FD-12 are decided | G-12; mirrors W7-C9 |

@@ -1,0 +1,45 @@
+# FIX-PLAT-010 - Feature flag store and governed write path
+
+**Status:** PROPOSED (correction W9-C4; not in the catalog)
+**Wave:** 9 - Growth + Intelligence (proposed)
+**Sequence:** none until added; would start early in lane C (depends only on merged work) and precede FIX-MGMT-006.
+**Priority:** P1 (proposed)
+**Owner:** platform
+**Participating domains:** none (platform)
+**Client applications:** - (used by FIX-MGMT-006)
+**Dependencies:** FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0012, ADR-0014
+**Required reading:** `platform/feature-flags/README.md`; `docs/implementation/FIX-PLAT-007-plan.md` (discrepancies 2 to 6, findings F-3 to F-13); Initial Deployment Specification section 38; Architecture Constitution section 13; API and Contract Specification (`/api/v1/manage/feature-flags`); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
+
+> Early draft of a **proposed** row (Wave 9 outline section 2.6 and section 8). **PROPOSED: no catalog row exists and the founder has not approved it.** It lives here, not under `docs/requirements/`, because a requirement file with no catalog row fails the progress metrics. If the founder approves its correction, the catalog row is added and this file moves to `docs/requirements/wave-9/` as a DRAFT, then READY with the sequence. No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Give the flags declared in code a durable, versioned, audited state that authorized staff can change and roll back, so that a rollout no longer needs a deployment. Today "no table, migration or environment variable" exists (`platform/feature-flags/README.md`, finding F-3).
+
+## Primary Flow
+
+1. A `platform.feature_flags` store (Initial Deployment Specification section 38: "can live in PostgreSQL with cached reads") holding versioned flag states in the shape `resolveFlag` reads (`{ flag, version, rules }`).
+2. A PostgreSQL `FlagSource` composed by the API and worker bootstraps; an unreadable store resolves off (FIX-PLAT-007 D-4).
+3. Governed write commands with an expected version, a reason and an audit row; a second person where OD-W9-18 requires; rollback as a new version.
+4. Routes `GET /api/v1/manage/feature-flags` and `POST /api/v1/manage/feature-flags/{id}/rollouts` (closes F-10's naming note).
+
+## Business Rules / Invariants
+
+- A flag never replaces authorization, consent or safety policy (Constitution section 13 rules 1 to 3); a state can only target the five dimensions of FIX-PLAT-007 D-3.
+- Only flags declared in code can hold state; no default value is ever stored.
+
+## Out of Scope
+
+The Management screen (FIX-MGMT-006); client delivery of resolved flags (F-13) unless the plan adds it; AI rollout (proposed FIX-DIAG-011).
+
+## Open Decisions
+
+OD-W9-18.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Definition of Done
+
+As the Wave 3 to Wave 7 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
