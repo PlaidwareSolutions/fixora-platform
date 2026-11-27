@@ -362,7 +362,7 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       'SERVICE_CLOSE_REASONS_UNCONFIGURED',
     ],
     ['the list unreadable', stage({ reasons: 'fail' }), {}, 'SERVICE_PORT_UNAVAILABLE'],
-  ] as const)('%s is refused (%s) and nothing is written', async (_name, s, extra, expected) => {
+  ] as const)('%s is refused and nothing is written', async (_name, s, extra, expected) => {
     const { code, log } = await run(s, extra);
     expect(code).toBe(expected);
     expect(writes(log)).toEqual([]);
