@@ -35,11 +35,11 @@ export function classifyReplay(settled: FindingSettled): ReplayClass {
     case 'correction_stale':
     case 'not_now':
       return 'CONFLICT';
-    case 'unconfirmed':
-    case 'not_delivered':
     // review MINOR-2: `failed` is reached only by `provider_unavailable`, `not_registered` and
     // `account_restricted`, answers about the sign-in, not about this finding: the server wrote
     // nothing and refused nothing of it, so it stays queued and claims no refusal
+    case 'unconfirmed':
+    case 'not_delivered':
     case 'failed':
       return 'RETRYABLE_FAILURE';
     case 'forbidden':

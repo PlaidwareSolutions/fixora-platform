@@ -1080,7 +1080,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       reporter.report({ kind: 'funnel', name: 'findings_viewed', route });
       apply({ phase: 'ready', view });
     })();
-  }, [api, session, reporter, requestId, attempt, store, valid, gate, offline]);
+  }, [api, session, reporter, requestId, attempt, store, valid, gate, offline, showReplay]);
 
   // FIX-TECH-016 D-8: the replayer's answers for this job are shown, and the findings read again
   useEffect(
