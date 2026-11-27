@@ -263,6 +263,7 @@ export async function getCompletionEvidence(
             max_size_bytes: limits.maxSizeBytes,
           }),
     can_complete_work: completion.canComplete,
+    work_order_version: workOrder.version,
     completion_check: completion.check,
   });
 }

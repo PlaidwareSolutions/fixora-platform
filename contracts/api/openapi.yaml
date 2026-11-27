@@ -23162,6 +23162,7 @@ components:
           can_add_evidence,
           evidence_limits,
           can_complete_work,
+          work_order_version,
           completion_check,
         ]
       additionalProperties: false
@@ -23187,6 +23188,10 @@ components:
         can_complete_work:
           description: "FIX-TECH-012 D-3: true exactly when completion_check.status is READY: the steps of completeWork, in its order, accept a completion now. False for anyone but the work order's technician. The command evaluates again and its answer stays final."
           type: boolean
+        work_order_version:
+          description: 'FIX-TECH-012 D-3: the version of the work order this statement was computed for, read in the same transaction (the expected_version completeWork compares).'
+          type: integer
+          minimum: 1
         completion_check:
           description: 'FIX-TECH-012 D-3: what completeWork would answer now, computed by its own steps in its order with the completion evidence policy previewed (no decision is recorded). NOT_NOW: the state rule refuses (SERVICE_INVALID_STATE_TRANSITION). CONDITIONS_UNCONFIGURED: no usable completion conditions (SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED; OD-W5-08). CONDITIONS_NOT_MET: evidence short of the governed minimums (SERVICE_COMPLETION_CONDITIONS_NOT_MET). UNAVAILABLE: a port could not answer (SERVICE_PORT_UNAVAILABLE). READY: no step refuses.'
           type: object

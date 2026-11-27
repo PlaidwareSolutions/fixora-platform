@@ -9,7 +9,14 @@ import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { ROUTES, evidencePath, findingsPath, partsPath, scopeChangePath } from '../lib/routes';
+import {
+  ROUTES,
+  completePath,
+  evidencePath,
+  findingsPath,
+  partsPath,
+  scopeChangePath,
+} from '../lib/routes';
 import {
   type NamedField,
   type ScopeSettled,
@@ -526,6 +533,7 @@ export function ScopeRegion({
   const changes = scopeChangePath(requestId);
   const parts = partsPath(requestId);
   const evidence = evidencePath(requestId);
+  const complete = completePath(requestId);
   let confirmPart: ReactNode = null;
   if (!busy && view.canConfirm) {
     confirmPart = (
@@ -611,6 +619,14 @@ export function ScopeRegion({
           <p>
             <Link href={evidence} data-testid="scope-evidence-link">
               Photos of this job
+            </Link>
+          </p>
+        )}
+        {/* FIX-TECH-012 D-1: after the photos link, and like it not drawn while a send or re-read is in flight */}
+        {complete === undefined || busy ? null : (
+          <p>
+            <Link href={complete} data-testid="scope-complete-link">
+              Complete the work
             </Link>
           </p>
         )}

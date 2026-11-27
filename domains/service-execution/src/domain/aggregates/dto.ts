@@ -301,6 +301,11 @@ export interface CompletionEvidenceListDto {
    * command's answer stays final.
    */
   readonly can_complete_work: boolean;
+  /**
+   * FIX-TECH-012 D-3: the work-order version this statement was computed for, read in the same
+   * transaction (the `expected_version` `CompleteWork` compares).
+   */
+  readonly work_order_version: number;
   /** FIX-TECH-012 D-3: what `CompleteWork` would answer now, and what completion needs. */
   readonly completion_check: CompletionCheckDto;
 }

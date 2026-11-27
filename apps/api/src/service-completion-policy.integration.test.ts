@@ -187,6 +187,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       });
       expect(read.status, JSON.stringify(read.body)).toBe(200);
       const body = (read.body as { data: Record<string, unknown> }).data;
+      // the statement names the version completeWork compares, read in the same transaction
+      expect(body.work_order_version).toBe(version);
       return { can: body.can_complete_work, check: body.completion_check };
     };
     expect(await check()).toEqual({

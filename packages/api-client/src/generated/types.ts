@@ -2290,6 +2290,7 @@ export type CompletionEvidenceListResponse = {
     readonly max_size_bytes: number;
   } | null;
   readonly can_complete_work: boolean;
+  readonly work_order_version: number;
   readonly completion_check: {
     readonly status: "READY" | "NOT_NOW" | "CONDITIONS_UNCONFIGURED" | "CONDITIONS_NOT_MET" | "UNAVAILABLE";
     readonly missing_kinds: ReadonlyArray<"BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION">;

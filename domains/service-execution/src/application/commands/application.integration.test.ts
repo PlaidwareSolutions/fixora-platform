@@ -631,6 +631,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         can_add_evidence: false,
         evidence_limits: limits,
         can_complete_work: false,
+        work_order_version: expect.any(Number),
         completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
       });
       const refused = () =>
@@ -760,6 +761,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       const previews = world.previews;
       expect(await app.queries.getCompletionEvidence(staff, id)).toMatchObject({
         can_complete_work: false,
+        work_order_version: expect.any(Number),
         completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
       });
       expect(world.previews).toBe(previews);
@@ -817,6 +819,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         can_add_evidence: true,
         evidence_limits: null,
         can_complete_work: false,
+        work_order_version: expect.any(Number),
         completion_check: {
           status: 'CONDITIONS_UNCONFIGURED',
           missing_kinds: [],
@@ -850,6 +853,7 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         can_add_evidence: true,
         evidence_limits: null,
         can_complete_work: false,
+        work_order_version: expect.any(Number),
         completion_check: {
           status: 'CONDITIONS_UNCONFIGURED',
           missing_kinds: [],
