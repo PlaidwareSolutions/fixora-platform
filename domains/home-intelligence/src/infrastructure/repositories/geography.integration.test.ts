@@ -582,6 +582,145 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     ).toEqual(['55501']);
   });
 
+  test('amendment of 2026-11-26 (plan M1, M2): recordCoveredPropertyMarkets records the market of the unresolved homes the region covers, and nothing else', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const active = newId();
+    const inactiveMarket = newId();
+    const inactive = newId();
+    await runAll([
+      region({ id: active }),
+      market({ id: inactiveMarket, status: 'INACTIVE' }),
+      region({ id: inactive, market_id: inactiveMarket }),
+    ]);
+    const home = (fields: {
+      status?: string;
+      marketId?: string | null;
+      address?: { postal: string; country: string } | null;
+    }): { id: string; steps: Statement[] } => {
+      const id = newId();
+      const steps = [
+        stmt(
+          'INSERT INTO home.properties (id, household_id, status, market_id) VALUES ($1, $2, $3, $4)',
+          id,
+          newId(),
+          fields.status ?? 'DRAFT',
+          fields.marketId ?? null,
+        ),
+      ];
+      const address =
+        fields.address === undefined ? { postal: '55511', country: 'US' } : fields.address;
+      if (address !== null) {
+        steps.push(
+          stmt(
+            "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', $2, $3)",
+            id,
+            address.postal,
+            address.country,
+          ),
+        );
+      }
+      return { id, steps };
+    };
+    const zip = home({});
+    const zip4 = home({ address: { postal: '55511-1234', country: 'US' } });
+    const recorded = home({ marketId: inactiveMarket });
+    const abroad = home({ address: { postal: '55511', country: 'CA' } });
+    const archived = home({ status: 'ARCHIVED' });
+    const elsewhere = home({ address: { postal: '55512', country: 'US' } });
+    const bare = home({ address: null });
+    const inInactive = home({ address: { postal: '55513', country: 'US' } });
+    const all = [zip, zip4, recorded, abroad, archived, elsewhere, bare, inInactive];
+    await runAll(all.flatMap((item) => item.steps));
+    // the coverage first, as the command does, then the re-resolution in the same transaction
+    const result = await db().transaction(async (tx) => {
+      await geographyRepository.replaceCoverage(tx, active, ['55511'], actor);
+      await geographyRepository.replaceCoverage(tx, inactive, ['55513'], actor);
+      return {
+        active: await geographyRepository.recordCoveredPropertyMarkets(tx, active),
+        inactive: await geographyRepository.recordCoveredPropertyMarkets(tx, inactive),
+      };
+    });
+    expect(result.active).toEqual(
+      [zip.id, zip4.id].sort().map((propertyId) => ({ propertyId, marketId: MARKET })),
+    );
+    expect(result.inactive).toEqual([]);
+    const markets = await adm().rows<{ id: string; market_id: string | null; version: number }>(
+      'SELECT id, market_id, version FROM home.properties WHERE id = ANY($1::uuid[])',
+      [all.map((item) => item.id)],
+    );
+    const marketOf = new Map(markets.map((row) => [row.id, row.market_id]));
+    expect(all.map((item) => marketOf.get(item.id))).toEqual([
+      MARKET,
+      MARKET,
+      inactiveMarket,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+    // derived data: no aggregate version step (D2)
+    expect(markets.every((row) => row.version === 1)).toBe(true);
+    // a second run finds nothing left to record
+    expect(
+      await db().transaction((tx) => geographyRepository.recordCoveredPropertyMarkets(tx, active)),
+    ).toEqual([]);
+    await expect(
+      geographyRepository.recordCoveredPropertyMarkets({} as never, active),
+    ).rejects.toThrow(TypeError);
+  });
+
+  test('amendment of 2026-11-26 (plan M2): an address change committed while the re-resolution waited is seen', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const covering = newId();
+    await runAll([region({ id: covering })]);
+    await db().transaction((tx) =>
+      geographyRepository.replaceCoverage(tx, covering, ['55521'], actor),
+    );
+    const id = newId();
+    await runAll([
+      stmt(
+        "INSERT INTO home.properties (id, household_id, status) VALUES ($1, $2, 'DRAFT')",
+        id,
+        newId(),
+      ),
+      stmt(
+        "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', '55521', 'US')",
+        id,
+      ),
+    ]);
+    // an address command holds the property row and moves the home out of the covered ZIP
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const mover = db().transaction(async (tx) => {
+      await tx.query('SELECT id FROM home.properties WHERE id = $1 FOR UPDATE', [id]);
+      await tx.query(
+        "UPDATE home.property_addresses SET postal_code = '55522' WHERE property_id = $1",
+        [id],
+      );
+      locked();
+      await released;
+    });
+    await holding;
+    const resolving = db().transaction((tx) =>
+      geographyRepository.recordCoveredPropertyMarkets(tx, covering),
+    );
+    // give the re-resolution time to reach the row lock, then let the move commit
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await mover;
+    expect(await resolving).toEqual([]);
+    expect(await adm().rows('SELECT market_id FROM home.properties WHERE id = $1', [id])).toEqual([
+      { market_id: null },
+    ]);
+  });
+
   test('AC-14: the facade answers existence and the full path, and not found otherwise', async () => {
     const facade = createHomeIntelligenceFacade({ database: db() });
     expect(await facade.getGeographyPath(MARKET)).toEqual({
