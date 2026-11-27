@@ -6,12 +6,14 @@ import type {
   CreateManualOverrideResult,
   ManualOverrideDto,
 } from '../commands/create-manual-override.js';
+import type { IncidentDto, OpenIncidentResult } from '../commands/open-incident.js';
 import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.js';
 import type { PolicyVersionDetailDto } from './get-policy-version.js';
 import type { PolicyDecisionDto } from './get-policy-decision.js';
 import type { RetentionHoldsResult } from './get-retention-holds.js';
 import type { EligibilityBlocksResult } from './get-eligibility-blocks.js';
 import type { OverrideHistoryResult } from './get-override-history.js';
+import type { IncidentListResult } from './list-incidents.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
 
@@ -359,5 +361,49 @@ export function overrideHistoryResponse(result: OverrideHistoryResult): Override
         }),
       ),
     ),
+  });
+}
+
+/** One incident (FIX-RISK-007 D-9): identifiers, the governed code, the list version and instants. */
+export interface IncidentResponse {
+  readonly incident_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly reason_code: string;
+  readonly policy_version: string;
+  readonly occurred_at: string;
+  readonly status: string;
+  readonly version: number;
+  readonly opened_at: string;
+}
+
+export function incidentResponse(incident: IncidentDto): IncidentResponse {
+  return Object.freeze({
+    incident_id: incident.id,
+    work_order_id: incident.workOrderId,
+    service_request_id: incident.serviceRequestId,
+    reason_code: incident.reasonCode,
+    policy_version: incident.policyVersion,
+    occurred_at: incident.occurredAt,
+    status: incident.status,
+    version: incident.version,
+    opened_at: incident.openedAt,
+  });
+}
+
+/** The answer of the open route: the incident only (a replay is the idempotency record's answer). */
+export function openIncidentResponse(result: OpenIncidentResult): IncidentResponse {
+  return incidentResponse(result.incident);
+}
+
+export interface IncidentListResponse {
+  readonly incidents: readonly IncidentResponse[];
+  readonly truncated: boolean;
+}
+
+export function incidentListResponse(result: IncidentListResult): IncidentListResponse {
+  return Object.freeze({
+    incidents: Object.freeze(result.incidents.map(incidentResponse)),
+    truncated: result.truncated,
   });
 }

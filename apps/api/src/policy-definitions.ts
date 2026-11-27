@@ -6,6 +6,8 @@ import {
   type DeclaredPolicyEntry,
   deletionVetoWindowContextSchema,
   deletionVetoWindowPolicy,
+  incidentReasonsContextSchema,
+  incidentReasonsPolicy,
   technicianComplianceContextSchema,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
@@ -30,4 +32,6 @@ export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze(
   // FIX-DIAG-008 (ADR-0017): the veto window of the deletion protocol, a value of a version only
   { definition: deletionVetoWindowPolicy, contextSchema: deletionVetoWindowContextSchema },
   { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
+  // FIX-RISK-007 D-2 (OD-W5-14): the incident reason list, the value of an approved version only
+  { definition: incidentReasonsPolicy, contextSchema: incidentReasonsContextSchema },
 ]);

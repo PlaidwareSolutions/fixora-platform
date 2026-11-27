@@ -1,0 +1,120 @@
+import {
+  type ApprovedScopePort,
+  COMMERCE_DECIDED_VALUE_POLICIES,
+  type CommercePolicyPort,
+  type OrganizationMembershipPort,
+  type PaymentPartiesPort,
+  composeCommerceApplication,
+  platformFeeContextSchema,
+  platformFeePolicy,
+  refundContextSchema,
+  refundPolicy,
+} from '@fixora/domain-commerce/application';
+import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import type { ServiceExecutionFacade } from '@fixora/domain-service-execution';
+import type { DeclaredPolicyEntry, TrustRiskFacade } from '@fixora/domain-trust-risk';
+
+/**
+ * The Commerce composition of `fixora-api` (FIX-COM-002 Part 1, plan D-7, D-8, D-21; ADR-0011 S2,
+ * S3, P1). The ports Commerce declares are implemented here over the provider domains' own public
+ * entries, each composed on the DECISION pool because a command reads them while its request
+ * transaction is open (P1): Service Execution's `getApprovedScopeVersion` (FIX-SVC-006), the payer
+ * and payee from Fulfillment's lookups and the Supply facade, the confirmer's organizations from
+ * Customer & Identity, and Trust & Risk's policy evaluation. Ids, instants, states and `Money` only;
+ * nothing here writes another domain. **No payment provider is composed** (OD-W6-17, OD-W6-09).
+ */
+
+/** Service Execution's approved scope, the price `Money` passed through as returned (never re-parsed). */
+export function createApprovedScopeAdapter(
+  facade: Pick<ServiceExecutionFacade, 'getApprovedScopeVersion'>,
+): ApprovedScopePort {
+  return Object.freeze({
+    approvedScope: async (workOrderId: string) => {
+      const view = await facade.getApprovedScopeVersion(workOrderId);
+      if (view === undefined) return undefined;
+      return Object.freeze({
+        workOrderId: view.workOrderId,
+        serviceRequestId: view.serviceRequestId,
+        current:
+          view.current === null
+            ? null
+            : Object.freeze({
+                scopeVersionId: view.current.scopeVersionId,
+                total: view.current.price === null ? null : view.current.price.total,
+              }),
+        changePending: view.changePending,
+      });
+    },
+  });
+}
+
+/** What the payer and payee are read from: Fulfillment's lookups and the Supply facade. */
+export interface PartiesSources {
+  readonly requestFacts: (
+    serviceRequestId: string,
+  ) => Promise<{ readonly requesterUserId: string } | undefined>;
+  readonly technicianOfRequest: (serviceRequestId: string) => Promise<string | undefined>;
+  readonly supply: Pick<MarketplaceSupplyFacade, 'technicianAffiliation'>;
+}
+
+/** The request's creator pays (OD-W6-18 A); the live assignment's contractor company is paid (FD-11). */
+export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPartiesPort {
+  return Object.freeze({
+    partiesOfRequest: async (serviceRequestId: string) => {
+      const facts = await sources.requestFacts(serviceRequestId);
+      if (facts === undefined) return null;
+      const technicianId = await sources.technicianOfRequest(serviceRequestId);
+      const affiliation =
+        technicianId === undefined
+          ? null
+          : await sources.supply.technicianAffiliation(technicianId);
+      return Object.freeze({
+        serviceRequestId,
+        payerUserId: facts.requesterUserId,
+        payeeOrganizationId: affiliation?.contractorId ?? null,
+      });
+    },
+  });
+}
+
+export function createOrganizationMembershipAdapter(
+  identity: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>,
+): OrganizationMembershipPort {
+  return Object.freeze({
+    organizationsOf: async (userId: string) =>
+      (await identity.getOrganizationMemberships(userId)).organizationIds,
+  });
+}
+
+/** Over Trust & Risk's facade, the FIX-SVC-002 review M4 adapter shape. */
+export function createCommercePolicyAdapter(
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues'>,
+): CommercePolicyPort {
+  return Object.freeze({
+    evaluate: (request: Parameters<CommercePolicyPort['evaluate']>[0]) =>
+      facade.evaluatePolicy({
+        policyName: request.policyName,
+        subject: request.subject,
+        scope: request.scope,
+        context: request.context,
+        operationId: request.operationId,
+        actor: request.actor,
+      }),
+    valuesOf: async (decision: Parameters<CommercePolicyPort['valuesOf']>[0]) =>
+      (
+        await facade.readDecidedPolicyValues({
+          policyName: decision.policyName,
+          policyVersion: decision.policyVersion,
+        })
+      ).values,
+  });
+}
+
+/** The Commerce policies this deployable hands to Trust & Risk (declaring opens nothing). */
+export const COMMERCE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
+  { definition: platformFeePolicy, contextSchema: platformFeeContextSchema },
+  { definition: refundPolicy, contextSchema: refundContextSchema },
+]);
+
+export { COMMERCE_DECIDED_VALUE_POLICIES, composeCommerceApplication };

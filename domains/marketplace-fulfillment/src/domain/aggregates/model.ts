@@ -314,6 +314,12 @@ export interface NewAssignment {
   readonly assignedAt: Date;
 }
 
+/** FIX-CON-009: the assignment counts of a set of technician rows. */
+export interface AssignmentCounts {
+  readonly live: number;
+  readonly ended: Readonly<Record<AssignmentEndReason, number>>;
+}
+
 export interface AssignmentRepository {
   /** A second active assignment for the request is `FULFILLMENT_WRITE_CONFLICT` (invariant 2). */
   createAssignment(tx: Transaction, input: NewAssignment): Promise<Assignment>;
@@ -335,6 +341,14 @@ export interface AssignmentRepository {
     limit: number,
     afterId?: string,
   ): Promise<readonly Assignment[]>;
+  /**
+   * FIX-CON-009 (plan D-1): how many assignments of the given technician rows are live, and how many
+   * ended by each reason (an ended row with no stored reason counts as `UNRECORDED`). Counts only.
+   */
+  countAssignmentsOfTechnicians(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<AssignmentCounts>;
   /** FIX-FUL-008: the request's most recently ended assignment, for the takeover's event. */
   loadLastEndedAssignment(
     tx: Transaction,

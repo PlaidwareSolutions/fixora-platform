@@ -114,6 +114,14 @@ describe('FIX-TECH-010 review m1: evidence limits without an object store', () =
       evidence: [],
       can_add_evidence: true,
       evidence_limits: null,
+      // FIX-TECH-012 D-3: this harness composes no completion policy port: not configured
+      can_complete_work: false,
+      work_order_version: expect.any(Number) as unknown,
+      completion_check: {
+        status: 'CONDITIONS_UNCONFIGURED',
+        missing_kinds: [],
+        required_evidence: [],
+      },
     });
     const asked = await call('requestCompletionEvidenceUpload', 'POST', `${base}/evidence`, {
       evidence_kind: 'BEFORE',

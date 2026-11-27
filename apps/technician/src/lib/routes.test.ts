@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   briefPath,
+  completePath,
   findingsPath,
   evidencePath,
   partsPath,
@@ -88,5 +89,15 @@ describe('evidencePath (FIX-TECH-010 D-1): the same guard as the brief link', ()
   it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
     expect(() => evidencePath(value)).not.toThrow();
     expect(evidencePath(value)).toBeUndefined();
+  });
+});
+
+describe('completePath (FIX-TECH-012 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(completePath(ID)).toBe(`/jobs/${ID}/complete`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => completePath(value)).not.toThrow();
+    expect(completePath(value)).toBeUndefined();
   });
 });

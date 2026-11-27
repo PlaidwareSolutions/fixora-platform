@@ -111,6 +111,15 @@ export const MANUAL_OVERRIDE_READ = declare(
   'Read the overrides recorded for one subject, without their reason text (GetOverrideHistory).',
 );
 
+export const INCIDENT_OPEN = declare(
+  'risk.incident.open',
+  'Open an incident on a work order, from the approved reason list (OpenIncident); staff only, nothing opens one automatically and no consequence follows (OD-W5-14).',
+);
+export const INCIDENT_READ = declare(
+  'risk.incident.read',
+  'Read one incident, or the incidents of one work order, without the operation identifier or the opener (GetIncident, ListIncidents).',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -136,7 +145,7 @@ function row(
   });
 }
 
-/** The seventeen Trust & Risk permissions, their resource types, holder and operations. */
+/** The nineteen Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -155,6 +164,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(ELIGIBILITY_BLOCK_READ, null, ['GetEligibilityBlocks']),
   row(MANUAL_OVERRIDE_CREATE, null, ['CreateManualOverride', 'GetEligibilityBlockSubject']),
   row(MANUAL_OVERRIDE_READ, null, ['GetOverrideHistory']),
+  row(INCIDENT_OPEN, null, ['OpenIncident']),
+  row(INCIDENT_READ, null, ['GetIncident', 'ListIncidents']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */

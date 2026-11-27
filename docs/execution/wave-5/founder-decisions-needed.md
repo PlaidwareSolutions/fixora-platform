@@ -170,6 +170,24 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** A, with B designed once counsel names the categories. No list, severity or time target is proposed.
 - **Placeholder until decided (fails closed).** `OpenIncident` accepts only a staff actor; nothing opens one automatically; no consequence, eligibility effect or notification follows.
 
+### OD-RISK-007-01 How long an incident record is kept, and what account erasure does to it (founder with counsel; raised by the FIX-RISK-007 plan, D-12)
+
+- **Question.** `risk.incidents` keeps references to a work order and its service request, the approved reason code and its list version, the time it occurred and the staff member who opened it. How long is an incident kept, does an incident's existence extend the retention of the work order it names, and may a staff description of what happened (free text about people) ever be stored on it?
+- **Why.** Trust & Risk invariant 5 preserves risk evidence "according to retention/legal policy"; no period exists for incidents, and FD-14 follow-up F-4 and OD-W6-14 cover other records.
+- **Blocks.** Nothing to build or run: incidents are refused until a reason list is approved (OD-W5-14), and once one is, the placeholder keeps every row.
+- **Options.** (A) Keep incidents as long as the work order they name (OD-W5-11 period, when set). (B) A founder and counsel-named period of their own. (C) Keep until a claim on the same work order is closed (FIX-RISK-009), then a named period.
+- **Recommendation.** None on the period. No description field until counsel answers.
+- **Placeholder until decided (fails closed).** The retention class `risk-incident` is deferred: every incident is kept, nothing is purged and the schema refuses DELETE; no free text is stored. Account erasure removes nothing from an incident, because it holds no personal content beyond the opener's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3).
+
+### OD-RISK-007-02 What follows an open incident: severity, closing and the link to a claim (founder; raised by the FIX-RISK-007 plan, D-4)
+
+- **Question.** OD-W5-14 decided who opens an incident and from what, not what happens next. Is there a severity scale; who closes or resolves an incident and with which closed reasons; and does a claim (FIX-RISK-009, OD-W6-16) reference the incident it arose from?
+- **Why.** The specification defines no incident state machine; every transition needs an explicit command (section 5).
+- **Blocks.** Any incident transition, an incident queue or workbench (Wave 8), and the incident reference on a claim (FIX-RISK-009 may add it as an optional link without this answer).
+- **Options.** (A) Incidents stay OPEN records with no lifecycle; claims and complaints carry the follow-up. (B) A short founder-approved lifecycle (for example OPEN, REVIEWED, CLOSED) with closed reasons, staff only. (C) Defer to Wave 8 with the workbench.
+- **Recommendation.** A for the alpha, revisited with the workbench. No severity, state or reason list is proposed.
+- **Placeholder until decided (fails closed).** The only status is `OPEN`; no command changes an incident and the table refuses every update; no severity is stored.
+
 ### OD-W5-15 Contractor job and performance report (founder (product mechanic; privacy))
 
 **Decided 2026-11-16 (founder, round 17): option A. The contractor sees counts and statuses of its own organization's assignments and completed work only: no rates, scores, rankings, comparisons or amounts, and never another organization's data.**
@@ -322,6 +340,14 @@ Not a founder decision. The evidence screen takes photos through `<input type="f
 
 Not a founder decision. The FIX-TECH-010 review found that the `PUBLIC_STORAGE_ORIGIN` check copied from the contractor app passed `https://*.r2.dev` and `https://a;b` into `connect-src` unchanged and silently dropped a path. The technician app now refuses a host that is not plain (letters, digits, dots, hyphens, or the loopback forms) and any path, query, fragment or credentials (`apps/technician/src/lib/settings.ts`). **Still open:** the contractor app's copy (`apps/contractor/src/lib/settings.ts`) and the homeowner app's (`apps/homeowner/src/lib/settings.ts`) have the same weakness and belong to other lanes; and the direct uploader (`putObject`, `xhrTransport`) exists in three copies (homeowner, contractor, technician). **Remedy (lead-owned):** apply the same check to the two other apps, and move the check and the uploader to a shared package.
 
+### G-TECH-012-1 Technician access stays open between the completion and the Fulfillment consumer (lead item, privacy and engineering; raised by the FIX-TECH-012 plan, F7)
+
+Not a founder decision (OD-W5-11 is decided, option A: the assignment ends at technician completion and access to customer data ends with it). As built, `CompleteWork` publishes `WORK_COMPLETED` and Marketplace Fulfillment's consumer (`fulfillment.work-completed`, FIX-SVC-004 D-10) ends the assignment afterwards, so between the commit and the consumer's run (normally seconds; until a person resolves it if the consumer keeps failing) every technician read of the job (the Service Execution reads and the brief) still answers. **Now:** the completion screen shows no job data once the server confirmed the completion, and every other screen follows the server's reads. **Remedy (lead-owned):** either the technician reads refuse a work order that is `COMPLETED` (a Service Execution rule on the shared `visibleWorkOrder` path, touching every sibling read), or the lead accepts the window as the decided design; owner: the lead.
+
+### G-TECH-012-2 The completion checklist holds evidence minimums only (lead item, contract; raised by the FIX-TECH-012 plan, F9)
+
+Not a founder decision today. OD-W5-08 option B decided one governed list; FIX-SVC-002 D-14 encoded it as four evidence minimums (before, after, scope change, completion), which is all `CompleteWork` checks. "No parts were used" has no record (G-TECH-011-2) and work tasks have no read (G-TECH-011-4), so neither is a completion condition and the screen shows neither as one. **Now:** the checklist is the server's list of evidence minimums with the verified count of each kind. **Remedy:** if the founder's list (when it arrives) names checklist items, parts or tasks, the policy shape, `CompleteWork` and this screen change together; owner: the lead with the founder for the content.
+
 ### OD-HO-011-01 May household members read the technician-written scope words (owner, privacy; FIX-SVC-002 H-7, raised by the FIX-HO-011 plan)
 
 **Decided 2026-11-25 (owner, question round): option A. Household members read what owners read: the technician-written scope words and the work status. The precondition of FIX-SVC-002 H-7 is met, and FIX-HO-011 merges as built. The price is a separate decision (OD-SVC-006-03, decided the same day: the request's creator only), and this screen shows no price.**
@@ -339,6 +365,10 @@ Not a founder decision. The homeowner screens take the NEWEST work order of `lis
 ### G-HO-011-2 No requirement shows the homeowner the technician-confirmed price (lead item, sequence; raised by the FIX-HO-011 plan, C-1)
 
 Not a founder decision. The FIX-SVC-006 hand-off written into `FIX-HO-011.md` (show `price` of a scope version and, in the approval status, `base_price`, `proposed_price` and `price_change`, formatted from the M-7 object with the currency's exponent, ADR-0018 M-16; price wording not for release until counsel answers, OD-W6-12; member visibility open, OD-SVC-006-03) is not built by FIX-HO-011, a Wave 5 row that OD-W5-04 A keeps free of amounts. **Held here until assigned** to the requirement that shows the homeowner a price (FIX-HO-012's Wave 6 change or FIX-HO-013; the companion of G-TECH-008-1 in the Wave 6 register). **Now:** no homeowner screen reads, shows or sends an amount field. **Known limit (FIX-HO-011 review N3; OD-W5-04):** the scope words are free text, so a technician can type an amount into them and the homeowner sees it as the server's words; the client does not filter server text (a filter would be a rule that rewrites what Fixora holds). Whether the server should refuse amounts in the words is for the owner of the price rules. **2026-11-26, FIX-HO-012:** the scope-change page also reads, shows and sends no price (the same FIX-SVC-006 items on `FIX-HO-012.md` are held here, its plan C-1). `getCustomerApprovalStatus` still serves `base_price`, `proposed_price` and `price_change` to every household reader, where founder round 21 (OD-SVC-006-03, option C) allows the request's creator only; the server change (round 21, follow-up 2) is owed before any screen shows a price, and FIX-HO-012 does not build it.
+
+### G-CON-009-1 The contractor job report counts live rows instead of reading a projection (lead item, engineering; raised by the FIX-CON-009 plan, D-2; adopted by the lead 2026-11-27)
+
+Not a founder decision. The Contractor App Specification section 8 names "read projections" for the assignments and jobs a contractor sees. FIX-CON-009 counts live instead: Marketplace Supply names the company's technician rows, Marketplace Fulfillment counts their assignments and Service Execution their work orders, each in its own transaction on the decision pool, composed by `fixora-api`. No projection table or consumer exists. **Known limits:** the three reads are not one snapshot (the answer carries `as_of`, when the reads began); the Fulfillment count uses no index for ended rows (the partial technician index covers live rows only), acceptable at pilot volumes; both counts refuse a list of more than 1,000 technician rows (an engineering bound on the input, review m3, not a product value), so a company with more rows gets a failed report (500), never a truncated count. **Remedy if volumes require it:** a projection table fed by the owners' events, with its own migration and consumer; owner: the lead with the Fulfillment and Service Execution owners.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
