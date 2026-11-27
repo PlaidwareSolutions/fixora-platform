@@ -182,6 +182,6 @@ The lead reversed its earlier ruling: founder round 21 says the creator-only cha
 | Browser, technician project: `tech-008`, `tech-009`, `ho-011-scope-live`, `ho-012-scope-change-live` | 35 passed (two mocked cases first failed on the new price title and were updated) |
 | Browser, chromium: `ho-011-scope-states`, `ho-012-scope-change-states` | 20 passed |
 | `pnpm contracts:generate`; `pnpm contracts:validate` | generated; against `origin/main` FAIL `OAS_BREAKING` (the contact-address paths of FIX-ID-008, merged to `origin/main` after this branch's merge base, are absent from the branch); against the merge base `7a098a2b` (`node platform/api-contract/dist/cli.js validate --baseline 7a098a2b`): OK, 239 operations, artefacts current. `pnpm test:contract`: 48 of 49, the one failure the same baseline comparison. A merge of the newer `main` clears both |
-| `pnpm test:architecture`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | 33 passed; 91/91; 93/93 (the existing homeowner warning); clean |
+| `pnpm test:architecture`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | 33 passed; 91/91; 93/93 (the existing homeowner warning); clean after `openapi.yaml` was reformatted (the edited descriptions had been left unwrapped) and regenerated |
 
 No member case was added to the homeowner browser specs: no existing spec drives a non-creator household member, and the homeowner screens show no price.
