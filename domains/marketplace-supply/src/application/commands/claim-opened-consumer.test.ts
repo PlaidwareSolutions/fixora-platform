@@ -10,13 +10,16 @@ import { CLAIM_OPENED_CONSUMER, createClaimOpenedConsumer } from './claim-opened
  * access are left untouched, and the answer is `skipped`.
  */
 
-function trap<T extends object>(label: string): T {
-  return new Proxy({} as T, {
-    get(_target, property) {
-      if (property === 'then') return undefined;
-      throw new Error(`${label}.${String(property)} was read`);
+function trap(label: string): object {
+  return new Proxy(
+    {},
+    {
+      get(_target, property) {
+        if (property === 'then') return undefined;
+        throw new Error(`${label}.${String(property)} was read`);
+      },
     },
-  });
+  );
 }
 
 describe('FIX-RISK-009 D-13: supply.claim-opened', () => {
@@ -34,7 +37,7 @@ describe('FIX-RISK-009 D-13: supply.claim-opened', () => {
   test('reads no field of the transaction or the event and reports skipped', async () => {
     const consumer = createClaimOpenedConsumer();
     await expect(
-      consumer.handle(trap<Transaction>('tx'), trap<EventEnvelope>('event')),
+      consumer.handle(trap('tx') as Transaction, trap('event') as EventEnvelope),
     ).resolves.toBe('skipped');
   });
 });

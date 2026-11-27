@@ -1,4 +1,3 @@
-import type { EventEnvelope } from '@fixora/event-types';
 import { type EventConsumer, defineEventConsumer } from '@fixora/platform-idempotency';
 
 import { CLAIM_OPENED_EVENT_TYPE } from '../../contracts/events.js';
@@ -25,8 +24,8 @@ export function createClaimOpenedConsumer(): EventConsumer {
     name: CLAIM_OPENED_CONSUMER,
     eventType: CLAIM_OPENED_EVENT_TYPE,
     versions: [1],
-    // the envelope and its payload are deliberately not read (D-13)
-    handle(_tx, _event: EventEnvelope) {
+    // the transaction, the envelope and its payload are deliberately not read (D-13)
+    handle() {
       return Promise.resolve('skipped');
     },
   });
