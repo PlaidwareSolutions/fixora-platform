@@ -106,3 +106,15 @@ Message channels (Wave 7); credential upload or renewal (FIX-CON-005, the contra
 **Break by hand (each committed first, restored after).** `alertsOf` raising nothing for `EXPIRED`: 3 tests fail. `EXPIRING` worded "Expiring soon": 4 fail. `EXPIRING` raising an alert: 3 fail. The domain owner guard removed: the domain integration test fails. The route resolving any record's organization: the API integration test fails.
 
 **Not done.** No notification, no lead-time warning, no company credentials (G-TECH-014-1), no training status.
+
+## 9. Review fix round and merge
+
+**Review of PR #461:** APPROVE with three minors and two notes. Rulings: D-2 stands (a person reads their own record in any technician status); G-TECH-014-1 goes to the owner in the next question round as registered.
+
+- **m1:** the `listTechnicians` paging loop in `supply-matrix.integration.test.ts` now asserts every row is company A's and the foreign row is never seen, so the exclusion is at least as strong as before the page-one change.
+- **m2:** an unknown eligibility reason shows its code beside the sentence (`eligibility-reason-code`, `isKnownReason` in `lib/credentials.ts`). Tested in the component test and the mocked browser spec. Broken by hand (code never shown): the component test fails.
+- **m3:** a component test proves `eligible: false` with an empty reason list never says "Yes". Broken by hand (Yes when no reason): it fails.
+- **Note 1:** "one snapshot" is corrected to "one READ COMMITTED transaction" in the plan, the contract (`getMyCredentialStatus`, `TechnicianCredentialStatusResponse`), the code comments, the README and the three specification amendments. Each statement sees what was committed when it ran; the three parts are not one snapshot.
+- **Note 2:** an API integration case: the own record of a person removed from the company (roles revoked, then membership ended) is refused 403 `AUTH_FORBIDDEN` and nothing is written.
+
+**Merge:** local `origin/main` at `eb8aa516` (FIX-CON-009 Part 1, FIX-COM-002 Part 1, FIX-ENG-005, FIX-ID-008, FIX-HO-017 Part 1, FIX-HOME-008 Part 1; migrations to 0074). Both sides kept in every conflict (the FIX-CON-009 and FIX-TECH-014 amendments of the Supply and API specifications, in that order). Re-derived pins, each confirmed by running its test: published operations 237 (`api.contract`), routes 240 (`bootstrap`), identity permissions 152 with links contractor_admin 19, homeowner 25, platform_admin 89, technician 20 (seeds), Supply permissions 33 (application contract), Supply matrix 49 routes, 33 public, 16 staff, 65 allows, 376 denials (unchanged: the job report route is not in the Supply route module). The migration stays `0078_identity-technician-credential-status-permission.sql` (0075 to 0077 are reserved for lanes ahead); local runs renamed it to 0075 and restored it.
