@@ -121,8 +121,8 @@ export interface GeographyRepository {
   /** The market of an `ACTIVE` market's region (open or closed) covering the ZIP, or `null` (D2). */
   resolveMarketId(tx: Transaction, countryCode: string, zipCode: string): Promise<string | null>;
   /**
-   * Review finding 2 (plan M2): the transaction-scoped advisory lock of each ZIP, in ascending
-   * order. `exclusive` is taken by `replaceCoverage` on the ZIPs it adds; `shared` by the property
+   * Review finding 2 (plan M2): the transaction-scoped advisory lock of each ZIP's bucket, the
+   * distinct keys in ascending key order (re-review N1: at most `ZIP_LOCK_BUCKETS` locks). `exclusive` is taken by `replaceCoverage` on the ZIPs it adds; `shared` by the property
    * commands on their address ZIP before they resolve a market, so a home created or moved into a
    * ZIP while a coverage change of that ZIP is uncommitted is ordered with it.
    */
@@ -300,12 +300,21 @@ export const RESOLVE_MARKET_SQL = `SELECT r.market_id FROM home.service_region_p
   WHERE c.postal_code = $2 AND m.country_code = $1 AND m.status = 'ACTIVE'`;
 export const SET_PROPERTY_MARKET_SQL =
   'UPDATE home.properties SET market_id = $2 WHERE id = $1 AND market_id IS DISTINCT FROM $2';
-// Review finding 2: one advisory lock per ZIP, keyed like the repository's other transaction locks
-// (`hashtextextended('<namespace>:' || key, 0)`, a stable 64-bit hash). A collision with another key
-// only makes two transactions wait for each other; the lock decides no data.
+// Review finding 2 and re-review N1: the ZIP locks. A ZIP maps to one of ZIP_LOCK_BUCKETS buckets
+// (the five-digit ZIP as a number, modulo the count) and the bucket to a namespaced 64-bit key
+// (`hashtextextended('home.zip-coverage:' || bucket, 0)`, the repository's form for transaction
+// locks), so one transaction holds at most ZIP_LOCK_BUCKETS advisory locks however long the list.
+// Two ZIPs in one bucket, or a key colliding with another namespace's, only make two transactions
+// wait for each other: the lock decides no data. This is the one derivation both modes use.
 export const ZIP_LOCK_NAMESPACE = 'home.zip-coverage:';
-export const LOCK_ZIP_SQL = `SELECT pg_advisory_xact_lock(hashtextextended('${ZIP_LOCK_NAMESPACE}' || $1::text, 0))`;
-export const LOCK_ZIP_SHARED_SQL = `SELECT pg_advisory_xact_lock_shared(hashtextextended('${ZIP_LOCK_NAMESPACE}' || $1::text, 0))`;
+/** An engineering value: 16% of PostgreSQL's default lock table (64 x 100 slots); plan M2, M9. */
+export const ZIP_LOCK_BUCKETS = 1024;
+export const ZIP_LOCK_KEYS_SQL = `SELECT k.key::text AS key FROM (
+    SELECT DISTINCT hashtextextended('${ZIP_LOCK_NAMESPACE}' || (z::integer % ${String(ZIP_LOCK_BUCKETS)})::text, 0) AS key
+    FROM unnest($1::text[]) AS z
+  ) k ORDER BY k.key`;
+export const LOCK_ZIP_KEY_SQL = 'SELECT pg_advisory_xact_lock($1::bigint)';
+export const LOCK_ZIP_KEY_SHARED_SQL = 'SELECT pg_advisory_xact_lock_shared($1::bigint)';
 // The 2026-11-26 amendment of D2: the properties with no market whose address ZIP (a US ZIP or
 // ZIP+4, as `addressZipCode` reads it) the region covers, locked in `created_at, id` order, the
 // order of every other multi-row locker of home.properties (`SELECT_PROPERTIES_SQL`, FOR SHARE), so
@@ -455,9 +464,13 @@ export function createGeographyRepository(): GeographyRepository {
     async lockZipCodes(tx, zipCodes, mode) {
       assertTransaction(tx, 'lockZipCodes');
       assertZipList(zipCodes, 'lockZipCodes');
-      // ascending, one statement each: the acquisition order is the array order, never a plan's
-      for (const code of [...new Set(zipCodes)].sort()) {
-        await tx.query(mode === 'exclusive' ? LOCK_ZIP_SQL : LOCK_ZIP_SHARED_SQL, [code]);
+      if (zipCodes.length === 0) return;
+      // the distinct bucket keys in ascending key order (deduplicated after bucketing), then one
+      // statement per key: SQL does not promise the evaluation order of a target list, so a single
+      // statement could take them in another order
+      const keys = await tx.query<{ key: string }>(ZIP_LOCK_KEYS_SQL, [[...zipCodes]]);
+      for (const { key } of keys.rows) {
+        await tx.query(mode === 'exclusive' ? LOCK_ZIP_KEY_SQL : LOCK_ZIP_KEY_SHARED_SQL, [key]);
       }
     },
 
