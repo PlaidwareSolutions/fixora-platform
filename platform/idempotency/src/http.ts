@@ -14,6 +14,7 @@ import { HTTP_RECORD_WINDOW } from './retention.js';
 import {
   CLAIM_HTTP_RECORD_SQL,
   COMPLETE_HTTP_RECORD_SQL,
+  FORGET_HTTP_RECORDS_OF_SQL,
   RELEASE_HTTP_RECORD_SQL,
   HTTP_OPERATION_PREFIX,
   READ_HTTP_RECORD_SQL,
@@ -99,6 +100,38 @@ export interface IdempotencyActor {
 /** The first 32 hexadecimal characters of SHA-256 over the identity: a caller's keys never meet another's. */
 export function actorScope(actor: IdempotencyActor): string {
   return sha256(`${actor.provider}\n${actor.subject}`).slice(0, 32);
+}
+
+/** The `actor_id` text an HTTP record stores for its caller: `provider:subject`. */
+const actorIdOf = (actor: IdempotencyActor): string => `${actor.provider}:${actor.subject}`;
+
+const isActor = (value: unknown): value is IdempotencyActor =>
+  isRecord(value) && typeof value.provider === 'string' && typeof value.subject === 'string';
+
+/**
+ * Deletes every HTTP idempotency record of the given verified identities, inside the caller's
+ * transaction, and resolves the number deleted (FIX-ID-008, G-ID-008-1). A record keeps the
+ * caller's `provider:subject` and a fingerprint of the request body for 30 days (FD-14 statement 8),
+ * so the account erasure (ADR-0017) calls this with the person's identity references before it
+ * deletes them, and the records go with the account. Only the `http:` namespace is touched; an empty
+ * list sends no statement. It is the platform's own operation on its own table: the caller never
+ * names the table.
+ */
+export async function forgetHttpRecordsOf(
+  tx: Transaction,
+  actors: readonly IdempotencyActor[],
+): Promise<number> {
+  if (!isTransaction(tx)) throw new TypeError('forgetHttpRecordsOf: tx must be a Transaction');
+  if (!Array.isArray(actors) || !(actors as unknown[]).every(isActor)) {
+    throw new TypeError(
+      'forgetHttpRecordsOf: actors must be a list of verified identities { provider, subject }',
+    );
+  }
+  if (actors.length === 0) return 0;
+  const result = await tx.query(FORGET_HTTP_RECORDS_OF_SQL, [
+    [...new Set(actors.map(actorIdOf))],
+  ]);
+  return result.rowCount;
 }
 
 /** The operation namespace of an HTTP operation's records. */
@@ -253,7 +286,7 @@ export async function runIdempotent(
   await tx.query(CLAIM_HTTP_RECORD_SQL, [
     operation,
     scopedKey,
-    `${input.actor.provider}:${input.actor.subject}`,
+    actorIdOf(input.actor),
     input.fingerprint,
     HTTP_RECORD_WINDOW?.years ?? null,
     HTTP_RECORD_WINDOW?.days ?? null,

@@ -1,3 +1,5 @@
+import { forgetHttpRecordsOf } from '@fixora/platform-idempotency';
+
 import {
   runAssignRole,
   runGrantPropertyAccess,
@@ -83,6 +85,8 @@ export interface IdentityStore {
   readonly findActiveGrant: typeof propertyAccessRepository.findActiveGrant;
   readonly loadAssignmentFacts: typeof roleCatalogRepository.loadAssignmentFacts;
   readonly erasePersonalData: typeof userAccountRepository.erasePersonalData;
+  /** FIX-ID-008 (G-ID-008-1): the platform's own deletion of the erased person's HTTP records. */
+  readonly forgetHttpRecordsOf: typeof forgetHttpRecordsOf;
   readonly listClosedUnerasedUsers: typeof userAccountRepository.listClosedUnerasedUsers;
   readonly recordDeletionRequest: typeof deletionRequestRepository.record;
   readonly findOpenDeletionRequest: typeof deletionRequestRepository.findOpen;
@@ -144,6 +148,8 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
     roleCatalogRepository.loadAssignmentFacts(...args),
   erasePersonalData: (...args: Parameters<typeof userAccountRepository.erasePersonalData>) =>
     userAccountRepository.erasePersonalData(...args),
+  forgetHttpRecordsOf: (...args: Parameters<typeof forgetHttpRecordsOf>) =>
+    forgetHttpRecordsOf(...args),
   listClosedUnerasedUsers: (
     ...args: Parameters<typeof userAccountRepository.listClosedUnerasedUsers>
   ) => userAccountRepository.listClosedUnerasedUsers(...args),

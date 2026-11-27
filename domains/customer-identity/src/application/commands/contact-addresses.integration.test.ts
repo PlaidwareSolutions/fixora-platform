@@ -9,6 +9,8 @@ import {
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
 import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import { requestFingerprint, runIdempotent } from '@fixora/platform-idempotency';
+import { readHttpRecordsOf } from '@fixora/platform-idempotency/testing';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -35,7 +37,11 @@ import { eraseUserPersonalData } from './erase-user.js';
 import { buildIdentitySection } from './privacy-export-preparation.js';
 import { IDENTITY_STORE } from './store.js';
 import { createCustomerIdentityFacade } from '../../contracts/public.js';
-import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
+import {
+  appRejection,
+  connectTestDatabase,
+  constraintOf,
+} from '../../infrastructure/repositories/identity.test-support.js';
 
 /**
  * FIX-ID-008 against a real PostgreSQL (plan section 3): the set and verify commands, the delivery
@@ -127,13 +133,36 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     const replaced = valueOf(await set(user.userId, second));
     expect(replaced.outcome).toBe('changed');
     expect(replaced.data).toMatchObject({ state: 'UNVERIFIED', verified_at: null, version: 3 });
+    // another person's row exists, so a read that dropped its owner filter would show it
+    const neighbour = await userAt(h(), 'ACTIVE');
+    const neighbourAddress = newAddress();
+    valueOf(await set(neighbour.userId, neighbourAddress));
     const own = await h().app.queries.getContactAddresses(user.userId);
     expect(own.contact_addresses).toEqual([
       expect.objectContaining({ channel: 'email', address: second, state: 'UNVERIFIED' }),
     ]);
+    expect(JSON.stringify(own)).not.toContain(neighbourAddress);
     // the proof of the old address does not verify the new one
     expect(valueOf(await verify(user.userId, first)).data.result).toBe('not-current');
     expect((await delivery(user.userId)).address).toBeNull();
+  });
+
+  test('SetContactAddress compares exactly (plan D-2): another spelling in case is another address and loses verification', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const local = `Person-${randomUUID()}`;
+    const capitalised = `${local}@Example.test`;
+    const lower = capitalised.toLowerCase();
+    valueOf(await set(user.userId, capitalised));
+    expect(valueOf(await verify(user.userId, capitalised)).data.result).toBe('verified');
+    const changed = valueOf(await set(user.userId, lower));
+    expect(changed.outcome).toBe('changed');
+    expect(changed.data).toMatchObject({ state: 'UNVERIFIED', verified_at: null, version: 3 });
+    const own = await h().app.queries.getContactAddresses(user.userId);
+    expect(own.contact_addresses).toEqual([
+      expect.objectContaining({ address: lower, state: 'UNVERIFIED', version: 3 }),
+    ]);
+    // and the proof of the capitalised spelling does not verify the lower-case one
+    expect(valueOf(await verify(user.userId, capitalised)).data.result).toBe('not-current');
   });
 
   test('SetContactAddress refuses a restricted account, an erased user and a bad address, and writes nothing', async () => {
@@ -263,6 +292,29 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     valueOf(await set(user.userId, address));
     valueOf(await verify(user.userId, address));
     valueOf(await set(other.userId, otherAddress));
+    // the HTTP records the contact-address PUT leaves for 30 days, one per person (G-ID-008-1)
+    const putRecord = (identity: { provider: string; subject: string }, body: string) =>
+      db().transaction((tx) =>
+        runIdempotent(
+          tx,
+          {
+            operationId: 'setContactAddress',
+            key: `key-${randomUUID()}`,
+            actor: identity,
+            fingerprint: requestFingerprint({
+              method: 'PUT',
+              operationId: 'setContactAddress',
+              params: { channel: 'email' },
+              query: [],
+              body: { address: body },
+            }),
+          },
+          () => Promise.resolve({ status: 200 }),
+        ),
+      );
+    await putRecord(user.identity, address);
+    await putRecord(other.identity, otherAddress);
+    expect(await readHttpRecordsOf(db(), user.identity)).toHaveLength(1);
     const section = JSON.parse(
       new TextDecoder().decode(
         await db().transaction((tx) => buildIdentitySection(runtime, tx, user.userId)),
@@ -299,6 +351,11 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
       ),
     );
     expect(erased.data.result).toBe('erased');
+    // G-ID-008-1: the erased person's HTTP records are gone, another person's stays
+    expect(await readHttpRecordsOf(db(), user.identity)).toEqual([]);
+    expect(await readHttpRecordsOf(db(), other.identity)).toEqual([
+      { operation: 'http:setContactAddress', status: 'completed' },
+    ]);
     expect(
       await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [user.userId]),
     ).toEqual([]);
@@ -350,34 +407,56 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     expect(events.filter((event) => JSON.stringify(event).includes(rowId))).toEqual([]);
   });
 
-  test('the schema refuses a second row per channel, another channel, a verified row without an instant and a verified address change', async () => {
+  test('the schema refuses a second row per channel, another channel, a verified row without an instant, a verified address change and a change of an identity column', async () => {
     const user = await userAt(h(), 'ACTIVE');
+    const other = await userAt(h(), 'ACTIVE');
+    const refusal = async (text: string, params: readonly unknown[] = []) =>
+      constraintOf(await appRejection(sql(text, params)));
     const insert = (channel: string, state: string, verified: boolean) =>
-      sql(
+      refusal(
         `INSERT INTO identity.contact_addresses (user_id, channel, address, state, verified_at) VALUES ($1, $2, $3, $4, ${verified ? 'now()' : 'NULL'})`,
         [user.userId, channel, newAddress(), state],
       );
-    await expect(insert('sms', 'UNVERIFIED', false)).rejects.toThrow();
-    await expect(insert('email', 'VERIFIED', false)).rejects.toThrow();
-    await expect(insert('email', 'UNVERIFIED', true)).rejects.toThrow();
-    await expect(
-      sql(
+    expect(await insert('sms', 'UNVERIFIED', false)).toBe('contact_addresses_channel_check');
+    expect(await insert('email', 'VERIFIED', false)).toBe('contact_addresses_verified_check');
+    expect(await insert('email', 'UNVERIFIED', true)).toBe('contact_addresses_verified_check');
+    expect(
+      await refusal(
         "INSERT INTO identity.contact_addresses (user_id, channel, address) VALUES ($1, 'email', 'has space@example.test')",
         [user.userId],
       ),
-    ).rejects.toThrow();
-    await insert('email', 'VERIFIED', true);
-    await expect(insert('email', 'UNVERIFIED', false)).rejects.toThrow();
-    await expect(
-      sql('UPDATE identity.contact_addresses SET address = $2 WHERE user_id = $1', [
+    ).toBe('contact_addresses_address_check');
+    await sql(
+      "INSERT INTO identity.contact_addresses (user_id, channel, address, state, verified_at) VALUES ($1, 'email', $2, 'VERIFIED', now())",
+      [user.userId, newAddress()],
+    );
+    expect(await insert('email', 'UNVERIFIED', false)).toBe('contact_addresses_user_channel_key');
+    expect(
+      await refusal('UPDATE identity.contact_addresses SET address = $2 WHERE user_id = $1', [
         user.userId,
         newAddress(),
       ]),
-    ).rejects.toThrow();
-    await expect(
-      sql("UPDATE identity.contact_addresses SET channel = 'sms' WHERE user_id = $1", [
-        user.userId,
-      ]),
-    ).rejects.toThrow();
+    ).toBe('contact_addresses_change_unverified');
+    // the identity columns are fixed: id, user, channel and creation instant
+    for (const [column, value] of [
+      ['id', randomUUID()],
+      ['user_id', other.userId],
+      ['channel', 'sms'],
+      ['created_at', '2020-01-01T00:00:00Z'],
+    ] as const) {
+      expect(
+        await refusal(`UPDATE identity.contact_addresses SET ${column} = $2 WHERE user_id = $1`, [
+          user.userId,
+          value,
+        ]),
+        column,
+      ).toBe('contact_addresses_identity_fixed');
+    }
+    expect(
+      await sql<{ n: number }>(
+        'SELECT count(*)::int AS n FROM identity.contact_addresses WHERE user_id = $1',
+        [other.userId],
+      ),
+    ).toEqual([{ n: 0 }]);
   });
 });

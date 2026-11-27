@@ -155,6 +155,7 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'findActiveGrant',
     'loadAssignmentFacts',
     'erasePersonalData',
+    'forgetHttpRecordsOf',
     'listClosedUnerasedUsers',
     'recordDeletionRequest',
     'findOpenDeletionRequest',
