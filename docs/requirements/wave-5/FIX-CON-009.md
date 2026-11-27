@@ -1,6 +1,6 @@
 # FIX-CON-009 - Job/performance reporting
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change  
 **Sequence:** 15 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`); moved out of Wave 3 by correction W3-C3 (founder round 8, 2026-11-08)  
 **Priority:** P1  
