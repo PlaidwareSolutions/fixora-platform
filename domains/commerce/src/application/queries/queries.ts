@@ -1,0 +1,117 @@
+import { AppError } from '@fixora/platform-errors';
+
+import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import {
+  type CommerceRuntime,
+  approvedScopeOf,
+  notParticipant,
+  portUnavailable,
+  readId,
+  requireDatabase,
+} from '../commands/runtime.js';
+import {
+  type PaymentDto,
+  type PaymentStatusDto,
+  type RefundDto,
+  type StaffPaymentDto,
+  toPaymentDto,
+  toRefundDto,
+  toStaffPaymentDto,
+} from './dto.js';
+import { readPaymentFacts, readStaffPaymentFacts } from './facts.js';
+
+/**
+ * The Part 1 queries of specification section 8 (FIX-COM-002 plan section 3): each runs in its own
+ * transaction on the request pool and enforces authorization itself (section 8: "Queries MUST
+ * enforce authorization"). A homeowner reads only a payment they pay (OD-W6-18 A; OD-SVC-006-03 C:
+ * the request's creator only); anyone else, an unknown payment included, answers as a
+ * non-participant. Staff read through the staff view.
+ */
+export type PaymentViewer =
+  { readonly kind: 'payer'; readonly userId: string } | { readonly kind: 'staff' };
+
+function assertViewer(viewer: unknown): asserts viewer is PaymentViewer {
+  const kind = (viewer as { readonly kind?: unknown } | null)?.kind;
+  if (kind !== 'staff' && kind !== 'payer') {
+    throw new TypeError('commerce queries: viewer must be payer or staff');
+  }
+}
+
+/** `GetPayment`: the payer's view, or the staff view with the fee split, intents and items. */
+export async function getPayment(
+  runtime: CommerceRuntime,
+  viewer: PaymentViewer,
+  paymentId: unknown,
+): Promise<PaymentDto | StaffPaymentDto> {
+  assertViewer(viewer);
+  const id = readId(paymentId, 'payment_id');
+  return requireDatabase(runtime).transaction(async (tx) => {
+    if (viewer.kind === 'staff')
+      return toStaffPaymentDto(await readStaffPaymentFacts(runtime, tx, id));
+    const facts = await readPaymentFacts(runtime, tx, id);
+    if (facts.payment.payerUserId !== viewer.userId) throw notParticipant();
+    return toPaymentDto(facts);
+  });
+}
+
+/**
+ * `GetPaymentStatus` of a work order: its newest payment's id, state and version, or none. Only the
+ * request's creator may read it (the parties port), so a household member learns nothing.
+ */
+export async function getPaymentStatus(
+  runtime: CommerceRuntime,
+  viewer: { readonly kind: 'payer'; readonly userId: string },
+  workOrderId: unknown,
+): Promise<PaymentStatusDto> {
+  const id = readId(workOrderId, 'work_order_id');
+  const scope = await approvedScopeOf(runtime, id);
+  if (scope === undefined) throw notParticipant();
+  if (runtime.parties === undefined) throw portUnavailable();
+  let parties;
+  try {
+    parties = await runtime.parties.partiesOfRequest(scope.serviceRequestId);
+  } catch {
+    throw portUnavailable();
+  }
+  if (parties?.payerUserId !== viewer.userId) throw notParticipant();
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const payments = (await runtime.payments.listPaymentsForWorkOrder(tx, id)).filter(
+      (p) => p.payerUserId === viewer.userId,
+    );
+    const newest = [...payments].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
+    )[0];
+    return Object.freeze({
+      work_order_id: id,
+      payment:
+        newest === undefined
+          ? null
+          : Object.freeze({
+              id: newest.id,
+              state: newest.state,
+              version: newest.version,
+              state_changed_at: newest.stateChangedAt.toISOString(),
+            }),
+    });
+  });
+}
+
+/** `GetRefund`: one refund of a payment the viewer pays, or any for staff. */
+export async function getRefund(
+  runtime: CommerceRuntime,
+  viewer: PaymentViewer,
+  paymentId: unknown,
+  refundId: unknown,
+): Promise<RefundDto> {
+  assertViewer(viewer);
+  const id = readId(paymentId, 'payment_id');
+  const refund = readId(refundId, 'refund_id');
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const payment = await runtime.payments.loadPayment(tx, id);
+    if (payment === undefined) throw notParticipant();
+    if (viewer.kind === 'payer' && payment.payerUserId !== viewer.userId) throw notParticipant();
+    const found = (await runtime.payments.listRefunds(tx, id)).find((r) => r.id === refund);
+    if (found === undefined) throw new AppError(COMMERCE_REFUND_NOT_FOUND);
+    return toRefundDto(found);
+  });
+}

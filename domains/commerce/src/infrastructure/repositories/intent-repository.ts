@@ -1,0 +1,252 @@
+import { basisPoints } from '@fixora/money';
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+
+import type {
+  IntentCommand,
+  IntentProviderOperation,
+  IntentRepository,
+  IntentResolution,
+  NewProviderCallIntent,
+  ProviderCallIntent,
+} from '../../domain/aggregates/model.js';
+import {
+  assertThat,
+  isDate,
+  isPolicyName,
+  isPositiveAmount,
+  isProviderReference,
+  isRate,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+  optional,
+} from '../../domain/value-objects/checks.js';
+import { amountOf, assertTransaction, insertOne, write } from './sql.js';
+
+/**
+ * The provider-call intent (FIX-COM-002 plan D-3; migration `0068`): what a command asked the
+ * provider for, recorded in the command's transaction before the call, under the operation id the
+ * provider receives (ADR-0019 PC-1, PC-4). What was asked is fixed once written; the resolution and
+ * the reconciliation item are each written once (a guard trigger holds both). Amounts are read as
+ * text and built with `@fixora/money` (ADR-0018 M-8). Nothing here is logged.
+ */
+
+/** The port operation each command calls (held by the table's shape CHECK too). */
+export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentProviderOperation>> =
+  Object.freeze({
+    AuthorizePayment: 'authorize',
+    AdjustAuthorization: 'adjustAuthorization',
+    CapturePayment: 'capture',
+    RefundPayment: 'refund',
+  });
+
+const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
+  amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
+  payment_method_reference, fee_policy_name, fee_policy_version, fee_rate_bps, asked_by_user_id,
+  asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
+
+interface IntentRow extends QueryRow {
+  readonly operation_id: string;
+  readonly payment_id: string;
+  readonly currency: string;
+  readonly command: IntentCommand;
+  readonly provider_operation: IntentProviderOperation;
+  readonly amount_minor: string;
+  readonly scope_version_id: string | null;
+  readonly payment_authorization_id: string | null;
+  readonly refund_id: string | null;
+  readonly payment_method_reference: string | null;
+  readonly fee_policy_name: string | null;
+  readonly fee_policy_version: number | null;
+  readonly fee_rate_bps: number | null;
+  readonly asked_by_user_id: string;
+  readonly asked_at: Date;
+  readonly resolution: IntentResolution | null;
+  readonly resolved_at: Date | null;
+  readonly reconciliation_item_id: string | null;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+const toIntent = (row: IntentRow): ProviderCallIntent =>
+  Object.freeze({
+    operationId: row.operation_id,
+    paymentId: row.payment_id,
+    command: row.command,
+    providerOperation: row.provider_operation,
+    amount: amountOf(row.amount_minor, row.currency),
+    scopeVersionId: row.scope_version_id,
+    paymentAuthorizationId: row.payment_authorization_id,
+    refundId: row.refund_id,
+    paymentMethodReference: row.payment_method_reference,
+    feePolicy:
+      row.fee_policy_name === null || row.fee_policy_version === null || row.fee_rate_bps === null
+        ? null
+        : Object.freeze({
+            policyName: row.fee_policy_name,
+            policyVersion: row.fee_policy_version,
+            rate: basisPoints(row.fee_rate_bps),
+          }),
+    askedByUserId: row.asked_by_user_id,
+    askedAt: row.asked_at,
+    resolution: row.resolution,
+    resolvedAt: row.resolved_at,
+    reconciliationItemId: row.reconciliation_item_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const isOptionalUuid = optional(isUuid);
+const isOptionalReference = optional(isProviderReference);
+const SELECT_SQL = `SELECT ${COLUMNS} FROM commerce.provider_call_intents WHERE operation_id = $1`;
+
+function assertNewIntent(input: NewProviderCallIntent, operation: string): void {
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+  assertThat(isUuid(input.paymentId), operation, 'paymentId', 'a lowercase uuid');
+  assertThat(
+    Object.hasOwn(INTENT_PROVIDER_OPERATION, input.command),
+    operation,
+    'command',
+    'a provider-calling command',
+  );
+  assertThat(isPositiveAmount(input.amount), operation, 'amount', 'a positive Money');
+  assertThat(isOptionalUuid(input.scopeVersionId), operation, 'scopeVersionId', 'a uuid');
+  assertThat(
+    isOptionalUuid(input.paymentAuthorizationId),
+    operation,
+    'paymentAuthorizationId',
+    'a uuid',
+  );
+  assertThat(isOptionalUuid(input.refundId), operation, 'refundId', 'a uuid');
+  assertThat(
+    isOptionalReference(input.paymentMethodReference),
+    operation,
+    'paymentMethodReference',
+    'an opaque provider reference',
+  );
+  const fee = input.feePolicy;
+  if (fee !== undefined && fee !== null) {
+    assertThat(isPolicyName(fee.policyName), operation, 'feePolicy.policyName', 'a policy name');
+    assertThat(
+      isVersionNumber(fee.policyVersion),
+      operation,
+      'feePolicy.policyVersion',
+      'a positive integer',
+    );
+    assertThat(isRate(fee.rate), operation, 'feePolicy.rate', 'a basis-point Rate');
+  }
+  assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
+  assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
+}
+
+export function createIntentRepository(): IntentRepository {
+  const load = async (tx: Transaction, id: string): Promise<ProviderCallIntent | undefined> => {
+    const row = (await tx.query<IntentRow>(SELECT_SQL, [id])).rows[0];
+    return row === undefined ? undefined : toIntent(row);
+  };
+  const reload = async (tx: Transaction, id: string, operation: string) => {
+    const found = await load(tx, id);
+    if (found === undefined) throw new Error(`${operation}: the intent cannot be read`);
+    return found;
+  };
+
+  return Object.freeze<IntentRepository>({
+    async recordIntent(tx: Transaction, input) {
+      const operation = 'recordIntent';
+      assertTransaction(tx, operation);
+      assertNewIntent(input, operation);
+      const fee = input.feePolicy ?? null;
+      const row = await insertOne<IntentRow>(
+        tx,
+        operation,
+        `INSERT INTO commerce.provider_call_intents
+           (operation_id, payment_id, currency, command, provider_operation, amount_minor,
+            scope_version_id, payment_authorization_id, refund_id, payment_method_reference,
+            fee_policy_name, fee_policy_version, fee_rate_bps, asked_by_user_id, asked_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         RETURNING ${COLUMNS}`,
+        [
+          input.operationId,
+          input.paymentId,
+          input.amount.currency,
+          input.command,
+          INTENT_PROVIDER_OPERATION[input.command],
+          input.amount.amountMinor,
+          input.scopeVersionId ?? null,
+          input.paymentAuthorizationId ?? null,
+          input.refundId ?? null,
+          input.paymentMethodReference ?? null,
+          fee?.policyName ?? null,
+          fee?.policyVersion ?? null,
+          fee === null ? null : Number(fee.rate.bps),
+          input.askedByUserId,
+          input.askedAt,
+        ],
+      );
+      return toIntent(row);
+    },
+
+    async loadIntent(tx: Transaction, operationId) {
+      assertTransaction(tx, 'loadIntent');
+      assertThat(isUuid(operationId), 'loadIntent', 'operationId', 'a lowercase uuid');
+      return load(tx, operationId);
+    },
+
+    async listIntentsForPayment(tx: Transaction, paymentId) {
+      const operation = 'listIntentsForPayment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${COLUMNS} FROM commerce.provider_call_intents WHERE payment_id = $1
+           ORDER BY asked_at, operation_id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
+    async linkReconciliationItem(tx: Transaction, operationId, reconciliationItemId) {
+      const operation = 'linkReconciliationItem';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isUuid(reconciliationItemId), operation, 'reconciliationItemId', 'a uuid');
+      const updated = await write(
+        tx,
+        `UPDATE commerce.provider_call_intents SET reconciliation_item_id = $2, updated_at = now()
+           WHERE operation_id = $1 AND reconciliation_item_id IS NULL AND resolution IS NULL`,
+        [operationId, reconciliationItemId],
+      );
+      return Object.freeze({
+        linked: updated.rowCount === 1,
+        intent: await reload(tx, operationId, operation),
+      });
+    },
+
+    async resolveIntent(tx: Transaction, operationId, input) {
+      const operation = 'resolveIntent';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(
+        (['APPLIED', 'RECONCILIATION'] as readonly unknown[]).includes(input.resolution),
+        operation,
+        'resolution',
+        'APPLIED or RECONCILIATION',
+      );
+      assertThat(isDate(input.resolvedAt), operation, 'resolvedAt', 'a valid Date');
+      const updated = await write(
+        tx,
+        `UPDATE commerce.provider_call_intents
+           SET resolution = $2, resolved_at = $3, updated_at = now()
+           WHERE operation_id = $1 AND resolution IS NULL`,
+        [operationId, input.resolution, input.resolvedAt],
+      );
+      return Object.freeze({
+        resolved: updated.rowCount === 1,
+        intent: await reload(tx, operationId, operation),
+      });
+    },
+  });
+}
+
+export const intentRepository: IntentRepository = createIntentRepository();

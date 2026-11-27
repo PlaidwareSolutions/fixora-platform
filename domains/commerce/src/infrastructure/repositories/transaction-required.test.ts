@@ -14,16 +14,18 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     })),
   );
 
-  test('the walk covers the six repositories and every method', () => {
+  // FIX-COM-002: the intent repository (five methods) and the items of a payment (one)
+  test('the walk covers the seven repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'customerPaymentProfileRepository',
+      'intentRepository',
       'operationRepository',
       'paymentRepository',
       'payoutRepository',
       'providerEventRepository',
       'reconciliationRepository',
     ]);
-    expect(entries).toHaveLength(33);
+    expect(entries).toHaveLength(39);
   });
 
   test.each(entries)('$name', async ({ call }) => {

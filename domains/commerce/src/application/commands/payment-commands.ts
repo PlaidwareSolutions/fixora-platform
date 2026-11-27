@@ -1,0 +1,515 @@
+import { type Money, basisPoints, fromWire, isMoneyError } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { isNoActiveVersion } from '@fixora/platform-policy';
+
+import type {
+  IntentCommand,
+  IntentFeePolicy,
+  NewProviderCallIntent,
+  Payment,
+  ProviderCallIntent,
+} from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYMENT_METHOD_NOT_READY,
+  COMMERCE_POLICY_NOT_CONFIGURED,
+} from '../../domain/errors/commerce-application-errors.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import {
+  latestHold,
+  prepareAuthorizationAdjustment,
+  preparePayment,
+  prepareRefund,
+  requestAuthorization,
+  requestCapture,
+} from '../../domain/state-machines/payment-operations.js';
+import { isProviderReference } from '../../domain/value-objects/checks.js';
+import { PLATFORM_FEE_POLICY_NAME, REFUND_POLICY_NAME } from '../../policies/commerce-policies.js';
+import type { PaymentParties } from '../ports/ports.js';
+import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
+import { readPaymentFacts } from '../queries/facts.js';
+import {
+  type CommandResult,
+  type CommerceRuntime,
+  type UserActor,
+  approvedPriceFrom,
+  approvedPriceOf,
+  approvedScopeOf,
+  auditPayment,
+  claimOperation,
+  handOver,
+  loadPayment,
+  notParticipant,
+  observed,
+  personOf,
+  portUnavailable,
+  readId,
+  requestInvalid,
+  requireExpectedVersion,
+  requireProviders,
+  userActor,
+} from './runtime.js';
+
+/**
+ * The ask step of the Part 1 commands (FIX-COM-002 plan section 3, D-2, D-3): each runs in the
+ * route's request transaction, reads every other domain's fact through a port before its first write,
+ * runs the FIX-COM-003 operation, saves the minted change (the save compares the version read), writes
+ * the children under the version the save returned, records the intent under a fresh operation id in
+ * `commerce.aggregate_operations` and `commerce.provider_call_intents`, and audits. It never calls
+ * the provider: it names the intent as the follow-up the route runs after the commit.
+ */
+
+export interface PaymentCommandData {
+  readonly payment: PaymentDto;
+  /** The provider call the command asked for, when it asked for one. */
+  readonly request?: { readonly operation_id: string; readonly status: 'WAITING' };
+  readonly [record: string]: unknown;
+}
+
+async function respond(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  outcome: CommandResult<unknown>['outcome'],
+  paymentId: string,
+  intent?: ProviderCallIntent,
+  extra: Readonly<Record<string, unknown>> = {},
+): Promise<CommandResult<PaymentCommandData>> {
+  const facts = await readPaymentFacts(runtime, tx, paymentId);
+  return Object.freeze({
+    outcome,
+    aggregateId: paymentId,
+    data: Object.freeze({
+      payment: toPaymentDto(facts),
+      ...(intent === undefined
+        ? {}
+        : {
+            request: Object.freeze({
+              operation_id: intent.operationId,
+              status: 'WAITING' as const,
+            }),
+          }),
+      ...extra,
+    }),
+    ...(intent === undefined
+      ? {}
+      : { followUp: Object.freeze({ operationId: intent.operationId, read: false }) }),
+  });
+}
+
+/** Records the intent under a fresh operation id, in the command's transaction (ADR-0019 PC-4). */
+async function recordIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: Omit<NewProviderCallIntent, 'operationId' | 'askedAt'> & {
+    readonly command: IntentCommand;
+  },
+): Promise<ProviderCallIntent> {
+  const operationId = runtime.newId();
+  // a fresh id is never a replay; a collision is a defect and fails loudly in the claim
+  await claimOperation(runtime, tx, input.paymentId, operationId, input.command);
+  return runtime.intents.recordIntent(tx, { ...input, operationId, askedAt: runtime.clock() });
+}
+
+// CreatePayment ---------------------------------------------------------------------------------
+
+export interface CreatePaymentInput {
+  readonly actor: unknown;
+  readonly workOrderId: unknown;
+}
+
+async function partiesOf(
+  runtime: CommerceRuntime,
+  serviceRequestId: string,
+): Promise<PaymentParties | null> {
+  if (runtime.parties === undefined) throw portUnavailable();
+  try {
+    return await runtime.parties.partiesOfRequest(serviceRequestId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+/**
+ * `CreatePayment` (plan D-7, D-8, D-10; OD-COM-002-01 placeholder A): the request's creator creates
+ * the payment of a work order whose current scope version has an approved price; the payee is the
+ * contractor company of the live assignment. At most one live payment per work order (the rule,
+ * then the partial unique index under a race). No provider call.
+ */
+export async function createPaymentCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: CreatePaymentInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'CreatePayment';
+  const actor = userActor(input.actor, name);
+  const workOrderId = readId(input.workOrderId, 'work_order_id');
+  return observed(runtime, name, undefined, async () => {
+    const scope = await approvedScopeOf(runtime, workOrderId);
+    if (scope === undefined) throw notParticipant();
+    const parties = await partiesOf(runtime, scope.serviceRequestId);
+    // the actor first: a non-payer learns nothing about the price or the payee
+    if (parties?.payerUserId !== actor.userId) throw notParticipant();
+    const price = approvedPriceFrom(scope);
+    if (parties.payeeOrganizationId === null) throw new AppError(COMMERCE_PARTIES_UNAVAILABLE);
+    const providers = requireProviders(runtime);
+    const existing = await runtime.payments.listPaymentsForWorkOrder(tx, workOrderId);
+    const prepared = preparePayment(
+      {
+        id: runtime.newId(),
+        workOrderId,
+        payerUserId: parties.payerUserId,
+        payeeOrganizationId: parties.payeeOrganizationId,
+        provider: providers.provider,
+        currency: price.amount.currency,
+      },
+      existing,
+    );
+    const payment = await runtime.payments.createPayment(tx, prepared);
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.create',
+      before: { id: payment.id, state: payment.state, version: 0 },
+      after: payment,
+      extra: { work_order_id: workOrderId },
+    });
+    return respond(runtime, tx, 'created', payment.id);
+  });
+}
+
+// AuthorizePayment ------------------------------------------------------------------------------
+
+export interface PaymentCommandInput {
+  readonly actor: unknown;
+  readonly paymentId: unknown;
+  /** The body's `expected_version` (FIX-API-004). */
+  readonly expectedVersion?: unknown;
+}
+
+export interface AuthorizePaymentInput extends PaymentCommandInput {
+  /** The provider's opaque reference of the method entered on its own page (never card data). */
+  readonly paymentMethodReference: unknown;
+}
+
+/** The payer only (OD-W6-18 option A): anyone else answers as a non-participant. */
+function requirePayerActor(payment: Payment, actor: UserActor): void {
+  if (payment.payerUserId !== actor.userId) throw notParticipant();
+}
+
+/**
+ * `AuthorizePayment` (plan D-7, D-9; OD-W6-03, OD-W6-04 A, OD-W6-18 A; FIX-SVC-006 D-6): the payer
+ * asks for a hold of exactly the approved price of the current scope version, read from Service
+ * Execution; the client sends no amount. `CREATED -> AUTHORIZATION_PENDING`; the provider is asked
+ * after the commit.
+ */
+export async function authorizePaymentCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: AuthorizePaymentInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'AuthorizePayment';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    if (!isProviderReference(input.paymentMethodReference)) {
+      throw requestInvalid(['payment_method_reference']);
+    }
+    const providers = requireProviders(runtime);
+    const payment = await loadPayment(runtime, tx, paymentId);
+    requirePayerActor(payment, actor);
+    const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+    if (payment.provider !== providers.provider)
+      throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
+    const profile = await runtime.profiles.loadProfileReference(
+      tx,
+      payment.payerUserId,
+      payment.provider,
+    );
+    if (profile === undefined) throw new AppError(COMMERCE_PAYMENT_METHOD_NOT_READY);
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    const asked = requestAuthorization(payment, { actor: personOf(actor), approvedPrice: price });
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: name,
+      amount: asked.hold.amount,
+      scopeVersionId: asked.hold.scopeVersionId,
+      paymentMethodReference: input.paymentMethodReference,
+      askedByUserId: actor.userId,
+    });
+    await handOver(runtime, tx, name, asked.transitions);
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.authorize',
+      before: payment,
+      after: saved,
+      extra: { operation_id: intent.operationId, scope_version_id: asked.hold.scopeVersionId },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent);
+  });
+}
+
+// AdjustAuthorization ---------------------------------------------------------------------------
+
+/**
+ * `AdjustAuthorization` (FIX-COM-003 D-7; OD-W6-03: the hold rises on approved extra work): the
+ * payer asks for a hold of the approved price of a newer scope version, strictly higher than the
+ * latest hold. The payment stays `AUTHORIZED`; the root is saved under the version read.
+ */
+export async function adjustAuthorizationCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: PaymentCommandInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'AdjustAuthorization';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    requireProviders(runtime);
+    const payment = await loadPayment(runtime, tx, paymentId);
+    requirePayerActor(payment, actor);
+    const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+    const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    const asked = prepareAuthorizationAdjustment(payment, {
+      actor: personOf(actor),
+      authorizations,
+      approvedPrice: price,
+    });
+    const held = latestHold(authorizations);
+    if (held === undefined) throw new Error('prepareAuthorizationAdjustment passed with no hold');
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: name,
+      amount: asked.hold.amount,
+      scopeVersionId: asked.hold.scopeVersionId,
+      paymentAuthorizationId: held.id,
+      askedByUserId: actor.userId,
+    });
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.authorization.adjust',
+      before: payment,
+      after: saved,
+      extra: { operation_id: intent.operationId, scope_version_id: asked.hold.scopeVersionId },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent);
+  });
+}
+
+// policy ----------------------------------------------------------------------------------------
+
+const policyNotConfigured = (policy: string): AppError =>
+  new AppError(COMMERCE_POLICY_NOT_CONFIGURED, { details: { policy } });
+
+/**
+ * Evaluates a Commerce policy through Trust & Risk (plan D-11, D-12; ADR-0010 PE-22): no active
+ * version, a `deny`, a `review` or an answer about another policy is "not configured" (nothing is
+ * changed); any other failure is the retryable port error, never a pass (S6). Returns the decided
+ * version's number and values on an allow.
+ */
+async function decidePolicy(
+  runtime: CommerceRuntime,
+  policyName: string,
+  payment: Payment,
+  actor: UserActor,
+): Promise<{
+  readonly policyVersion: number;
+  readonly values: Readonly<Record<string, unknown>>;
+}> {
+  if (runtime.policy === undefined) throw policyNotConfigured(policyName);
+  let decision;
+  try {
+    decision = await runtime.policy.evaluate({
+      policyName,
+      subject: { type: 'payment', id: payment.id },
+      scope: { geography: {} },
+      context: { payment_id: payment.id },
+      operationId: runtime.newId(),
+      actor: { type: 'user', id: actor.userId },
+    });
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      throw policyNotConfigured(policyName);
+    }
+    throw portUnavailable();
+  }
+  if (decision.policyName !== policyName) throw portUnavailable();
+  if (decision.outcome !== 'allow') throw policyNotConfigured(policyName);
+  const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
+  if (version === undefined) throw portUnavailable();
+  let values;
+  try {
+    values = await runtime.policy.valuesOf(decision);
+  } catch {
+    throw portUnavailable();
+  }
+  return { policyVersion: Number(version), values };
+}
+
+/** OD-W6-05: the rate of the active fee policy version, or "not configured"; never a default. */
+async function feePolicyOf(
+  runtime: CommerceRuntime,
+  payment: Payment,
+  actor: UserActor,
+): Promise<IntentFeePolicy> {
+  const decided = await decidePolicy(runtime, PLATFORM_FEE_POLICY_NAME, payment, actor);
+  const rate = decided.values.feeRateBasisPoints;
+  if (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate < 0 || rate > 10_000) {
+    throw policyNotConfigured(PLATFORM_FEE_POLICY_NAME);
+  }
+  return Object.freeze({
+    policyName: PLATFORM_FEE_POLICY_NAME,
+    policyVersion: decided.policyVersion,
+    rate: basisPoints(rate),
+  });
+}
+
+// CapturePayment --------------------------------------------------------------------------------
+
+/**
+ * `CapturePayment` (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge;
+ * OD-COM-001-01: exactly the held approved price; OD-W6-05: refused with no active fee policy, BEFORE
+ * any write and before the provider is asked). `AUTHORIZED -> CAPTURE_PENDING`; the fee policy
+ * version and rate are stored with the intent, and the split after the capture is computed from them.
+ */
+export async function capturePaymentCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: PaymentCommandInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'CapturePayment';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    requireProviders(runtime);
+    const payment = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
+    const fee = await feePolicyOf(runtime, payment, actor);
+    const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
+    const held = latestHold(authorizations);
+    const asked = requestCapture(payment, {
+      actor: personOf(actor),
+      authorizations,
+      currentApprovedPrice: price,
+      // the person charges exactly the held approved price (OD-COM-001-01); no client amount
+      amount: held?.amount ?? price.amount,
+    });
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: name,
+      amount: asked.capture.amount,
+      paymentAuthorizationId: asked.capture.paymentAuthorizationId,
+      feePolicy: fee,
+      askedByUserId: actor.userId,
+    });
+    await handOver(runtime, tx, name, asked.transitions);
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.capture',
+      before: payment,
+      after: saved,
+      extra: {
+        operation_id: intent.operationId,
+        fee_policy_name: fee.policyName,
+        fee_policy_version: fee.policyVersion,
+      },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent);
+  });
+}
+
+// RefundPayment ---------------------------------------------------------------------------------
+
+export interface RefundPaymentInput extends PaymentCommandInput {
+  /** The ADR-0018 wire amount the staff member refunds. */
+  readonly amount: unknown;
+  /** OD-COM-002-02 placeholder: a reason text, recorded in the audit only. */
+  readonly reason: unknown;
+}
+
+const MAX_REASON_LENGTH = 500;
+
+function reasonText(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    value.trim() === '' ||
+    value.length > MAX_REASON_LENGTH ||
+    /\p{Cc}/u.test(value)
+  ) {
+    throw requestInvalid(['reason']);
+  }
+  return value;
+}
+
+function wireAmount(value: unknown, field: string): Money {
+  try {
+    return fromWire(value);
+  } catch (error) {
+    if (isMoneyError(error)) throw requestInvalid([field]);
+    throw error;
+  }
+}
+
+/**
+ * `RefundPayment` (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a
+ * reason, nothing automatic): refused with no active `commerce.refund` version. The refund row is
+ * written `REQUESTED` under the version the save returned, and the intent names it, so the refund's
+ * completion is checked against its own recorded ask (the FIX-COM-006 final-check hand-off).
+ */
+export async function refundPaymentCommand(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: RefundPaymentInput,
+): Promise<CommandResult<PaymentCommandData>> {
+  const name = 'RefundPayment';
+  const actor = userActor(input.actor, name);
+  const paymentId = readId(input.paymentId, 'payment_id');
+  return observed(runtime, name, paymentId, async () => {
+    const amount = wireAmount(input.amount, 'amount');
+    const reason = reasonText(input.reason);
+    requireProviders(runtime);
+    const payment = await loadPayment(runtime, tx, paymentId);
+    requireExpectedVersion(payment.version, input.expectedVersion);
+    await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
+    const captures = await runtime.payments.listCaptures(tx, paymentId);
+    const refunds = await runtime.payments.listRefunds(tx, paymentId);
+    const now = runtime.clock();
+    const asked = prepareRefund(payment, {
+      actor: personOf(actor),
+      captures,
+      refunds,
+      amount,
+      requestedAt: now,
+    });
+    const saved = await runtime.payments.savePayment(tx, asked.change);
+    const { refund } = await runtime.payments.requestRefund(tx, paymentId, saved.version, {
+      id: runtime.newId(),
+      amount: asked.refund.amount,
+      requestedAt: asked.refund.requestedAt,
+    });
+    const intent = await recordIntent(runtime, tx, {
+      paymentId,
+      command: name,
+      amount: refund.amount,
+      refundId: refund.id,
+      askedByUserId: actor.userId,
+    });
+    const after = await loadPayment(runtime, tx, paymentId);
+    await auditPayment(runtime, tx, {
+      actor,
+      action: 'payment.refund',
+      before: payment,
+      after,
+      reason,
+      extra: { operation_id: intent.operationId, refund_id: refund.id },
+    });
+    return respond(runtime, tx, 'changed', paymentId, intent, { refund_id: refund.id });
+  });
+}
+
+/** Re-exported for the composition's typing of every command's records. */
+export type { TransitionRecord };

@@ -753,15 +753,30 @@ importers:
       '@fixora/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../../platform/adapters
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-observability':
+        specifier: workspace:*
+        version: link:../../platform/observability
       '@fixora/platform-payments':
         specifier: workspace:*
         version: link:../../platform/payments
+      '@fixora/platform-policy':
+        specifier: workspace:*
+        version: link:../../platform/policy
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -772,9 +787,6 @@ importers:
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
-      '@fixora/platform-observability':
-        specifier: workspace:*
-        version: link:../../platform/observability
       '@fixora/platform-retention':
         specifier: workspace:*
         version: link:../../platform/retention

@@ -442,6 +442,11 @@ export interface ReconciliationRepository {
     input: NewReconciliationItem,
   ): Promise<ReconciliationItem>;
   loadReconciliationItem(tx: Transaction, id: string): Promise<ReconciliationItem | undefined>;
+  /** FIX-COM-002: the items of one payment, oldest first. */
+  listReconciliationItemsForPayment(
+    tx: Transaction,
+    paymentId: string,
+  ): Promise<readonly ReconciliationItem[]>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -532,4 +537,77 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+}
+
+// provider-call intent (FIX-COM-002 plan D-3) ---------------------------------------------------
+
+/** The commands of Part 1 that ask the provider to move money, and the port operation each calls. */
+export type IntentCommand =
+  'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment' | 'RefundPayment';
+export type IntentProviderOperation = 'authorize' | 'adjustAuthorization' | 'capture' | 'refund';
+export type IntentResolution = 'APPLIED' | 'RECONCILIATION';
+
+/** The fee policy version a capture took (Commerce section 14; OD-W6-05: no rate in code). */
+export interface IntentFeePolicy {
+  readonly policyName: string;
+  readonly policyVersion: number;
+  readonly rate: Rate;
+}
+
+/**
+ * What a command asked the provider for, recorded in its own transaction BEFORE the call under the
+ * operation id the provider receives (ADR-0019 PC-1, PC-4). Not a child of the payment: it is written
+ * in the transaction that saved the payment's change (so under its version) and resolved once later.
+ */
+export interface ProviderCallIntent {
+  readonly operationId: string;
+  readonly paymentId: string;
+  readonly command: IntentCommand;
+  readonly providerOperation: IntentProviderOperation;
+  readonly amount: Money;
+  readonly scopeVersionId: string | null;
+  readonly paymentAuthorizationId: string | null;
+  readonly refundId: string | null;
+  readonly paymentMethodReference: string | null;
+  readonly feePolicy: IntentFeePolicy | null;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+  readonly resolution: IntentResolution | null;
+  readonly resolvedAt: Date | null;
+  readonly reconciliationItemId: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface NewProviderCallIntent {
+  readonly operationId: string;
+  readonly paymentId: string;
+  readonly command: IntentCommand;
+  readonly amount: Money;
+  readonly scopeVersionId?: string | null;
+  readonly paymentAuthorizationId?: string | null;
+  readonly refundId?: string | null;
+  readonly paymentMethodReference?: string | null;
+  readonly feePolicy?: IntentFeePolicy | null;
+  readonly askedByUserId: string;
+  readonly askedAt: Date;
+}
+
+export interface IntentRepository {
+  /** The same operation id twice is `COMMERCE_WRITE_CONFLICT`. */
+  recordIntent(tx: Transaction, input: NewProviderCallIntent): Promise<ProviderCallIntent>;
+  loadIntent(tx: Transaction, operationId: string): Promise<ProviderCallIntent | undefined>;
+  listIntentsForPayment(tx: Transaction, paymentId: string): Promise<readonly ProviderCallIntent[]>;
+  /** Links the open item once; `linked` is false when one was linked already (it is kept). */
+  linkReconciliationItem(
+    tx: Transaction,
+    operationId: string,
+    reconciliationItemId: string,
+  ): Promise<{ readonly linked: boolean; readonly intent: ProviderCallIntent }>;
+  /** Resolves an open intent once; `resolved` is false when it was resolved already (kept as it is). */
+  resolveIntent(
+    tx: Transaction,
+    operationId: string,
+    input: { readonly resolution: IntentResolution; readonly resolvedAt: Date },
+  ): Promise<{ readonly resolved: boolean; readonly intent: ProviderCallIntent }>;
 }
