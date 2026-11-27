@@ -19,6 +19,7 @@ export function loadClientSettings(
     PUBLIC_API_BASE_URL: config.technician.PUBLIC_API_BASE_URL,
     PUBLIC_AUTH_PROVIDER: config.technician.PUBLIC_AUTH_PROVIDER,
     PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: config.technician.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN,
+    PUBLIC_STORAGE_ORIGIN: config.technician.PUBLIC_STORAGE_ORIGIN,
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
   });
 }

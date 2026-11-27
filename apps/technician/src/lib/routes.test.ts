@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   briefPath,
   findingsPath,
+  evidencePath,
   partsPath,
   scopeChangePath,
   scopePath,
@@ -77,5 +78,15 @@ describe('partsPath (FIX-TECH-011 D-1): the same guard as the brief link', () =>
   it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
     expect(() => partsPath(value)).not.toThrow();
     expect(partsPath(value)).toBeUndefined();
+  });
+});
+
+describe('evidencePath (FIX-TECH-010 D-1): the same guard as the brief link', () => {
+  it('a valid UUID gives the route', () => {
+    expect(evidencePath(ID)).toBe(`/jobs/${ID}/evidence`);
+  });
+  it.each([['a\uD800'], ['..'], [''], [`${ID}/x`], ['<b>']])('%j: no link, no throw', (value) => {
+    expect(() => evidencePath(value)).not.toThrow();
+    expect(evidencePath(value)).toBeUndefined();
   });
 });

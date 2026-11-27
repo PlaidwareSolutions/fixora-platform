@@ -17,6 +17,7 @@ export function proxy(request: NextRequest): NextResponse {
     nonce,
     apiOrigin: settings.apiBaseUrl,
     provider: providerOrigins(settings.authProvider),
+    storageOrigin: settings.storageOrigin,
     developmentRuntime: process.env.NODE_ENV === 'development',
   });
   const forwarded = new Headers(request.headers);
