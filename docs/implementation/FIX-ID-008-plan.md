@@ -143,3 +143,5 @@ Break by hand (each after the round's commit `45a2cd46`, restored with `git chec
 | 12 | `SELECT_CONTACT_ADDRESSES_SQL` drops `WHERE user_id = $1` | "SetContactAddress: created UNVERIFIED ..." (two rows instead of one) |
 | 13 | The guard drops its `user_id` clause | "the schema refuses ... a change of an identity column" (`expected a rejection`) |
 
+
+Checks of the round (on `fc9e9be9`): `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture` (33 tests), `pnpm db:validate` (68 migrations, `0001..0068`), `node scripts/engineering-control/check-planning-docs.mjs` (165 files) pass. Unit: `@fixora/platform-idempotency` 60 tests, `@fixora/domain-customer-identity` 215 tests, pass. Integration under the mutex: `@fixora/platform-idempotency` 29 tests (4 files), `@fixora/domain-customer-identity` 320 tests (27 files), pass. Not run in this round: `pnpm build` of the whole workspace, `pnpm test` of every package, the contract and event checks, and the full `pnpm test:integration` (the `apps/api` suite included); no contract, route or event changed in this round. CI on the pull request is the full gate.
