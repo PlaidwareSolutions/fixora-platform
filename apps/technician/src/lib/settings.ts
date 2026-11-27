@@ -12,6 +12,8 @@ export interface ClientSettings {
   readonly apiBaseUrl: string;
   readonly authProvider: AuthProviderSetting;
   readonly providerPublicToken?: string;
+  /** The one storage origin evidence photos go to (FIX-TECH-010 D-6); unset, no upload is offered. */
+  readonly storageOrigin?: string;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
 }
 
@@ -20,10 +22,13 @@ export interface SettingsInput {
   readonly PUBLIC_API_BASE_URL: string;
   readonly PUBLIC_AUTH_PROVIDER: AuthProviderSetting;
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
+  readonly PUBLIC_STORAGE_ORIGIN?: string | undefined;
   readonly SERVICE_VERSION: string;
 }
 
 const VERSION = /^[A-Za-z0-9._:+/-]{1,128}$/;
+/** A host name of letters, digits, dots and hyphens only (FIX-TECH-010 review m5). */
+const PLAIN_HOST = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
 export function clientSettingsFrom(input: SettingsInput): ClientSettings {
   const development = input.PUBLIC_APP_ENV === 'development';
@@ -46,6 +51,40 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
   ) {
     throw new Error('PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN is required for the identity provider');
   }
+  // FIX-TECH-010 D-6 (the FIX-CON-005 copy): an origin only, https outside loopback development
+  let storageOrigin: string | undefined;
+  if (input.PUBLIC_STORAGE_ORIGIN !== undefined && input.PUBLIC_STORAGE_ORIGIN !== '') {
+    let storage: URL;
+    try {
+      storage = new URL(input.PUBLIC_STORAGE_ORIGIN);
+    } catch {
+      throw new Error('PUBLIC_STORAGE_ORIGIN must be an absolute URL');
+    }
+    const storageLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(storage.hostname);
+    if (storage.protocol !== 'https:' && !(development && storageLoopback)) {
+      throw new Error('PUBLIC_STORAGE_ORIGIN must be https (http only on loopback in development)');
+    }
+    // review m5: an origin only, with a plain host name (no wildcard or CSP punctuation reaches the
+    // connect-src), and nothing after it: no path, query, fragment or credentials
+    if (!storageLoopback && !PLAIN_HOST.test(storage.hostname)) {
+      throw new Error(
+        'PUBLIC_STORAGE_ORIGIN must name a plain host (letters, digits, dots, hyphens)',
+      );
+    }
+    if (
+      storage.username !== '' ||
+      storage.password !== '' ||
+      storage.search !== '' ||
+      storage.hash !== '' ||
+      storage.pathname !== '/' ||
+      /[?#]/.test(input.PUBLIC_STORAGE_ORIGIN)
+    ) {
+      throw new Error(
+        'PUBLIC_STORAGE_ORIGIN must be an origin only (no path, query, fragment or credentials)',
+      );
+    }
+    storageOrigin = storage.origin;
+  }
   const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
   return Object.freeze({
     appEnv: input.PUBLIC_APP_ENV,
@@ -55,6 +94,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN !== undefined
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
+    ...(storageOrigin === undefined ? {} : { storageOrigin }),
     client: Object.freeze({ app: 'technician-web', version, buildId: version }),
   });
 }

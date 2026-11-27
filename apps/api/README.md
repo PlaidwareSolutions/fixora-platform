@@ -544,7 +544,7 @@ FIX-HOME-005 adds the authorization matrix `home-matrix` (all 27 Home routes aga
 kinds of `src/test-support/home-actors.ts` - anonymous, stranger, a `market`-only holder, member,
 owner and admin - including the archived property, the precise 403/404 denies, hidden and unknown
 ids, another user's waitlist entry, the authoriser unavailable or malformed, and the denial log
-lines), the audit inventory `home-audit` (the 18 material actions, one minimised row each, and the
+lines), the audit inventory `home-audit` (the 19 material actions, one minimised row each, and the
 FIX-HOME-004 event per mapped command), `home-concurrency` (two commands at one version, two
 archives, two coverage replacements), two more `home-failures` cases (a geography command and a join
 failing after the audit write) and the unit suite `home-policy-review` (no `EvaluatePolicy` port, no

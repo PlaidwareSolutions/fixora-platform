@@ -87,6 +87,12 @@ export const NO_GEOGRAPHY: PropertyGeography = Object.freeze({
   communityName: null,
 });
 
+/** A property whose market a coverage change recorded (`recordCoveredPropertyMarkets`). */
+export interface RecordedPropertyMarket {
+  readonly propertyId: string;
+  readonly marketId: string;
+}
+
 export interface WaitlistEntryRecord {
   readonly id: string;
   readonly userId: string;
@@ -114,8 +120,30 @@ export interface GeographyNode {
 export interface GeographyRepository {
   /** The market of an `ACTIVE` market's region (open or closed) covering the ZIP, or `null` (D2). */
   resolveMarketId(tx: Transaction, countryCode: string, zipCode: string): Promise<string | null>;
+  /**
+   * Review finding 2 (plan M2): the transaction-scoped advisory lock of each ZIP's bucket, the
+   * distinct keys in ascending key order (re-review N1: at most `ZIP_LOCK_BUCKETS` locks). `exclusive` is taken by `replaceCoverage` on the ZIPs it adds; `shared` by the property
+   * commands on their address ZIP before they resolve a market, so a home created or moved into a
+   * ZIP while a coverage change of that ZIP is uncommitted is ordered with it.
+   */
+  lockZipCodes(
+    tx: Transaction,
+    zipCodes: readonly string[],
+    mode: 'exclusive' | 'shared',
+  ): Promise<void>;
   /** Records the property's market; no version change (D2). */
   setPropertyMarket(tx: Transaction, propertyId: string, marketId: string | null): Promise<void>;
+  /**
+   * The 2026-11-26 amendment of D2 (plan `home-market-after-coverage-change-plan.md` M1, M2): every
+   * property with no market, not archived, whose US address ZIP the region now covers, gets the
+   * region's market when that market is `ACTIVE` and of the address country. Recorded markets are
+   * never changed. Locks the candidates first, then re-checks every condition in a fresh statement,
+   * so an address change that committed meanwhile is seen. Returns what it recorded, by property id.
+   */
+  recordCoveredPropertyMarkets(
+    tx: Transaction,
+    serviceRegionId: string,
+  ): Promise<readonly RecordedPropertyMarket[]>;
   /** The geography of each property id that exists (D15). */
   readPropertyGeography(
     tx: Transaction,
@@ -272,6 +300,41 @@ export const RESOLVE_MARKET_SQL = `SELECT r.market_id FROM home.service_region_p
   WHERE c.postal_code = $2 AND m.country_code = $1 AND m.status = 'ACTIVE'`;
 export const SET_PROPERTY_MARKET_SQL =
   'UPDATE home.properties SET market_id = $2 WHERE id = $1 AND market_id IS DISTINCT FROM $2';
+// Review finding 2 and re-review N1: the ZIP locks. A ZIP maps to one of ZIP_LOCK_BUCKETS buckets
+// (the five-digit ZIP as a number, modulo the count) and the bucket to a namespaced 64-bit key
+// (`hashtextextended('home.zip-coverage:' || bucket, 0)`, the repository's form for transaction
+// locks), so one transaction holds at most ZIP_LOCK_BUCKETS advisory locks however long the list.
+// Two ZIPs in one bucket, or a key colliding with another namespace's, only make two transactions
+// wait for each other: the lock decides no data. This is the one derivation both modes use.
+export const ZIP_LOCK_NAMESPACE = 'home.zip-coverage:';
+/** An engineering value: 16% of PostgreSQL's default lock table (64 x 100 slots); plan M2, M9. */
+export const ZIP_LOCK_BUCKETS = 1024;
+export const ZIP_LOCK_KEYS_SQL = `SELECT k.key::text AS key FROM (
+    SELECT DISTINCT hashtextextended('${ZIP_LOCK_NAMESPACE}' || (z::integer % ${String(ZIP_LOCK_BUCKETS)})::text, 0) AS key
+    FROM unnest($1::text[]) AS z
+  ) k ORDER BY k.key`;
+export const LOCK_ZIP_KEY_SQL = 'SELECT pg_advisory_xact_lock($1::bigint)';
+export const LOCK_ZIP_KEY_SHARED_SQL = 'SELECT pg_advisory_xact_lock_shared($1::bigint)';
+// The 2026-11-26 amendment of D2: the properties with no market whose address ZIP (a US ZIP or
+// ZIP+4, as `addressZipCode` reads it) the region covers, locked in `created_at, id` order, the
+// order of every other multi-row locker of home.properties (`SELECT_PROPERTIES_SQL`, FOR SHARE), so
+// a homeowner's list read and a coverage change can never wait on each other in a cycle; then the write,
+// restricted to the locked ids, re-checking every condition in its own snapshot.
+const UNRESOLVED_COVERED_CONDITION = `p.market_id IS NULL AND p.status <> 'ARCHIVED'
+    AND a.country_code = 'US' AND a.postal_code ~ '^[0-9]{5}(-[0-9]{4})?$'
+    AND c.postal_code = left(a.postal_code, 5) AND c.service_region_id = $1`;
+export const LOCK_UNRESOLVED_COVERED_SQL = `SELECT p.id FROM home.properties p
+  JOIN home.property_addresses a ON a.property_id = p.id
+  JOIN home.service_region_postal_codes c ON c.postal_code = left(a.postal_code, 5)
+  WHERE ${UNRESOLVED_COVERED_CONDITION}
+  ORDER BY p.created_at, p.id FOR UPDATE OF p`;
+export const RECORD_COVERED_MARKETS_SQL = `UPDATE home.properties p SET market_id = m.id
+  FROM home.property_addresses a, home.service_region_postal_codes c, home.service_regions r,
+    home.markets m
+  WHERE p.id = ANY($2::uuid[]) AND a.property_id = p.id AND ${UNRESOLVED_COVERED_CONDITION}
+    AND r.id = c.service_region_id AND m.id = r.market_id AND m.status = 'ACTIVE'
+    AND m.country_code = a.country_code
+  RETURNING p.id AS property_id, p.market_id`;
 // The region and community are derived from current coverage within the recorded market (D2); a
 // community is the first, by id, whose ZIP list holds the address ZIP.
 export const PROPERTY_GEOGRAPHY_SQL = `SELECT p.id AS property_id, m.id AS market_id,
@@ -396,6 +459,36 @@ export function createGeographyRepository(): GeographyRepository {
       assertUuid(propertyId, 'setPropertyMarket', 'propertyId');
       if (marketId !== null) assertUuid(marketId, 'setPropertyMarket', 'marketId');
       await write(tx, SET_PROPERTY_MARKET_SQL, [propertyId, marketId]);
+    },
+
+    async lockZipCodes(tx, zipCodes, mode) {
+      assertTransaction(tx, 'lockZipCodes');
+      assertZipList(zipCodes, 'lockZipCodes');
+      if (zipCodes.length === 0) return;
+      // the distinct bucket keys in ascending key order (deduplicated after bucketing), then one
+      // statement per key: SQL does not promise the evaluation order of a target list, so a single
+      // statement could take them in another order
+      const keys = await tx.query<{ key: string }>(ZIP_LOCK_KEYS_SQL, [[...zipCodes]]);
+      for (const { key } of keys.rows) {
+        await tx.query(mode === 'exclusive' ? LOCK_ZIP_KEY_SQL : LOCK_ZIP_KEY_SHARED_SQL, [key]);
+      }
+    },
+
+    async recordCoveredPropertyMarkets(tx, serviceRegionId) {
+      assertTransaction(tx, 'recordCoveredPropertyMarkets');
+      assertUuid(serviceRegionId, 'recordCoveredPropertyMarkets', 'serviceRegionId');
+      const locked = await tx.query<{ id: string }>(LOCK_UNRESOLVED_COVERED_SQL, [serviceRegionId]);
+      if (locked.rows.length === 0) return Object.freeze([]);
+      const recorded = await write<{ property_id: string; market_id: string }>(
+        tx,
+        RECORD_COVERED_MARKETS_SQL,
+        [serviceRegionId, locked.rows.map((row) => row.id)],
+      );
+      return Object.freeze(
+        recorded.rows
+          .map((row) => Object.freeze({ propertyId: row.property_id, marketId: row.market_id }))
+          .sort((left, right) => (left.propertyId < right.propertyId ? -1 : 1)),
+      );
     },
 
     async readPropertyGeography(tx, propertyIds) {
@@ -526,6 +619,16 @@ export function createGeographyRepository(): GeographyRepository {
       assertZipList(zipCodes, 'replaceCoverage');
       assertUuid(actor.id, 'replaceCoverage', 'actor.id');
       const codes = [...new Set(zipCodes)].sort();
+      // review finding 2: the ZIPs this replacement adds are locked before the list is stored, so a
+      // property command resolving one of them waits for this transaction, and this transaction's
+      // re-resolution waits for one already under way (plan M2)
+      const current = await tx.query<{ postal_code: string }>(REGION_COVERAGE_SQL, [id]);
+      const kept = new Set(current.rows.map((row) => row.postal_code));
+      await repository.lockZipCodes(
+        tx,
+        codes.filter((code) => !kept.has(code)),
+        'exclusive',
+      );
       const elsewhere = await tx.query(COVERED_ELSEWHERE_SQL, [codes, id]);
       if (elsewhere.rows.length > 0) throw new AppError(HOME_POSTAL_CODE_COVERED);
       await write(tx, DELETE_COVERAGE_SQL, [id]);

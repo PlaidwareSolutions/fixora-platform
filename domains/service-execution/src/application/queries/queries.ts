@@ -37,6 +37,7 @@ import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors
 import { SERVICE_ACTOR_NOT_PERMITTED } from '../../domain/errors/service-rule-errors.js';
 import {
   type ScopeDecisionOptions,
+  evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
   rejectedChange,
@@ -49,6 +50,7 @@ import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-opera
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
+import { issuableEvidenceLimits } from '../commands/evidence-commands.js';
 import {
   type ServiceRuntime,
   isLiveAssignmentOf,
@@ -230,7 +232,10 @@ export async function getInstalledParts(
   });
 }
 
-/** `GetCompletionEvidence`: metadata only, never the key or the bucket (RESTRICTED objects). */
+/**
+ * `GetCompletionEvidence`: metadata only, never the key or the bucket (RESTRICTED objects), and
+ * (FIX-TECH-010 D-3) whether the evidence commands accept a photo now, with the configured limits.
+ */
 export async function getCompletionEvidence(
   runtime: ServiceRuntime,
   tx: Transaction,
@@ -240,9 +245,21 @@ export async function getCompletionEvidence(
   if (viewer.kind === 'HOMEOWNER') throw notParticipant();
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const evidence = await runtime.evidence.listEvidence(tx, workOrder.id);
+  // FIX-TECH-010 D-3: the commands' own state rule, for the technician the read has just admitted
+  const canAdd = viewer.kind === 'TECHNICIAN' && evidenceWriteOptions(workOrder).canAdd;
+  // review m1: the limits the upload request would check, null without limits or without a store
+  const limits = issuableEvidenceLimits(runtime);
   return Object.freeze({
     work_order_id: workOrder.id,
     evidence: Object.freeze(evidence.map(toCompletionEvidenceDto)),
+    can_add_evidence: canAdd,
+    evidence_limits:
+      limits === null
+        ? null
+        : Object.freeze({
+            allowed_content_types: Object.freeze([...limits.allowedContentTypes]),
+            max_size_bytes: limits.maxSizeBytes,
+          }),
   });
 }
 

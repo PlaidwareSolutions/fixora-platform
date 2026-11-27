@@ -19,8 +19,8 @@ import {
 
 /**
  * FIX-HOME-005 part A: the audit inventory (plan decisions D4 and D8; section 1.2.2) through the
- * real pipeline and PostgreSQL. Every one of the 18 material Home Intelligence actions runs once and
- * leaves exactly one audit row, with the internal actor id, the request and correlation ids of its
+ * real pipeline and PostgreSQL. Every one of the 19 material Home Intelligence actions runs once and
+ * leaves exactly one audit row of its action, with the internal actor id, the request and correlation ids of its
  * request and the resource, and with no address part, ZIP code, serial or model, fact or category
  * value, provider subject or e-mail address anywhere in the row (FD-14 statement 3). Queries and a
  * repeat join write none; refused and failed commands write none. AC-07's positive half: each
@@ -45,6 +45,8 @@ const MOVED = Object.freeze({
 });
 const COVERAGE = ['99751', '99752'];
 const WAITLIST_ZIP = '99761';
+/** A home created before its ZIP is covered (the amendment of 2026-11-26): no market until it is. */
+const LATE_ZIP = '99753';
 const CATEGORY_VALUES = ['heating_cooling', 'furnace', 'air_handler', 'plumbing'];
 
 /** FIX-HOME-004 D1: the event each property command appends. */
@@ -187,7 +189,7 @@ describe('FIX-HOME-005 audit inventory', () => {
     a().faults.beforeCommit(undefined);
   });
 
-  test('every material action leaves exactly one audit row (18 actions)', async () => {
+  test('every material action leaves exactly one audit row (19 actions)', async () => {
     const onProperty = (id: string) => (): [string, string] => ['property', id];
     const created = await material(
       'owner',
@@ -335,6 +337,39 @@ describe('FIX-HOME-005 audit inventory', () => {
     await onRegion('openServiceRegion', '/open', {}, 'home.service_region.open');
     await onRegion('closeServiceRegion', '/close', {}, 'home.service_region.close');
 
+    // the amendment of 2026-11-26 (FIX-VS-004 finding 1): a coverage change records the market of a
+    // home created before its ZIP was covered; that request writes two rows, the region's
+    // coverage.replace and the home's market.record, so the step is counted by hand
+    const late = await a().call({
+      operationId: 'createProperty',
+      method: 'POST',
+      path: '/api/v1/properties',
+      principal: principalOf('owner'),
+      body: { household_id: h().householdId, address: { ...ADDRESS, postal_code: LATE_ZIP } },
+    });
+    expect(late.status).toBe(201);
+    const lateId = late.data.property_id as string;
+    const beforeLate = await auditCount();
+    const covered = await a().call({
+      operationId: 'updateServiceRegionCoverage',
+      method: 'POST',
+      path: `/api/v1/manage/service-regions/${REGION}/coverage`,
+      principal: principalOf('admin'),
+      body: { expected_version: region, postal_codes: [...COVERAGE, LATE_ZIP] },
+    });
+    expect(covered.status).toBe(200);
+    region = covered.data.version as number;
+    expect(await auditCount()).toBe(beforeLate + 2);
+    inventory.push({
+      action: 'home.property.market.record',
+      resourceType: 'property',
+      resourceId: lateId,
+      actorType: 'user',
+      actorId: userOf('admin'),
+      correlationId: meta(covered).correlation_id,
+      requestId: meta(covered).request_id,
+    });
+
     // the waitlist, as a homeowner; the removal path as the registered system actor
     const join = (): Promise<CallResult> =>
       a().call({
@@ -397,15 +432,20 @@ describe('FIX-HOME-005 audit inventory', () => {
       requestId: null,
     });
 
-    // the 18 actions of the plan's section 1.2.2, each once (the rejoin is a second join)
-    expect(new Set(inventory.map((entry) => entry.action)).size).toBe(18);
-    expect(inventory).toHaveLength(18);
+    // the 18 actions of the plan's section 1.2.2 and the amendment's market.record, each once (the
+    // rejoin is a second join)
+    expect(new Set(inventory.map((entry) => entry.action)).size).toBe(19);
+    expect(inventory).toHaveLength(19);
   });
 
   test('AC-06: each row names the internal actor, the request and correlation ids and the resource, exactly once', async () => {
-    expect(inventory).toHaveLength(18);
+    expect(inventory).toHaveLength(19);
     for (const entry of inventory) {
-      const rows = await auditOf(entry.correlationId);
+      // one row of the entry's action per request (the market.record request also holds its
+      // coverage.replace row)
+      const rows = (await auditOf(entry.correlationId)).filter(
+        (row) => row.action === entry.action,
+      );
       expect(rows, entry.action).toHaveLength(1);
       expect(rows[0], entry.action).toMatchObject({
         actor_type: entry.actorType,
@@ -426,8 +466,9 @@ describe('FIX-HOME-005 audit inventory', () => {
       'SELECT * FROM platform.audit_events ORDER BY occurred_at, audit_id',
     );
     const home = rows.filter((row) => String(row.action).startsWith('home.'));
-    // the 18 of the inventory and the second join that the removal path then deleted
-    expect(home).toHaveLength(19);
+    // the 19 of the inventory, the second join that the removal path then deleted, and the late
+    // home's creation and its coverage replacement
+    expect(home).toHaveLength(22);
     const forbidden = [
       ...[ADDRESS, MOVED].flatMap((address) => [
         address.line1,
@@ -437,6 +478,7 @@ describe('FIX-HOME-005 audit inventory', () => {
       ]),
       ...COVERAGE,
       WAITLIST_ZIP,
+      LATE_ZIP,
       SERIAL,
       ...CATEGORY_VALUES,
       ...(['owner', 'admin', 'stranger'] as const).map((kind) => principalOf(kind).subject),
@@ -453,7 +495,7 @@ describe('FIX-HOME-005 audit inventory', () => {
   test.skipIf(!EVENTS_REGISTERED)(
     'AC-07: each command FIX-HOME-004 maps appends exactly one outbox row of its type; each FIX-HOME-006 command appends none',
     async () => {
-      expect(inventory).toHaveLength(18);
+      expect(inventory).toHaveLength(19);
       for (const entry of inventory) {
         const events = await outboxOf(entry.correlationId);
         const expected = EVENT_OF[entry.action];

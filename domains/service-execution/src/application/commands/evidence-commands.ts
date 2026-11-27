@@ -25,7 +25,7 @@ import {
 } from '../../domain/state-machines/evidence-operations.js';
 import { isContentType, isPositiveInteger } from '../../domain/value-objects/checks.js';
 import { type EvidenceKind, isEvidenceKind } from '../../domain/value-objects/vocabulary.js';
-import type { EvidenceStore } from '../ports/evidence-store.js';
+import type { EvidenceLimits, EvidenceStore } from '../ports/evidence-store.js';
 import {
   type CommandResult,
   type ServiceRuntime,
@@ -87,6 +87,20 @@ async function asTechnicianOf(
   // review M1: no link and no attachment once Fulfillment ended the assignment
   await requireLiveAssignment(runtime, workOrder);
   return { actor, workOrder, technician };
+}
+
+/**
+ * FIX-TECH-010 review m1: the limits an upload request would check, as its own first two
+ * configuration steps decide them, in their order: none while the limits are unset
+ * (`SERVICE_EVIDENCE_LIMITS_NOT_SET`) or while no object store is composed
+ * (`SERVICE_STORAGE_UNAVAILABLE`). The evidence read states exactly this, so it never offers an
+ * upload the command would always refuse.
+ */
+export function issuableEvidenceLimits(runtime: ServiceRuntime): EvidenceLimits | null {
+  const limits = runtime.evidenceLimits;
+  if (limits === null) return null;
+  if (runtime.store === undefined) return null;
+  return limits;
 }
 
 function storeOf(runtime: ServiceRuntime): EvidenceStore {

@@ -7,6 +7,7 @@ import { APPOINTMENT_OPERATIONS } from './appointments';
 import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
 import { CONTEXT_OPERATIONS } from './context';
+import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
@@ -88,6 +89,8 @@ describe('FIX-TECH-001 source scans', () => {
         ...SCOPE_CHANGE_OPERATIONS,
         // FIX-TECH-011: the job's installed parts and recording one
         ...PARTS_OPERATIONS,
+        // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
+        ...EVIDENCE_OPERATIONS,
         'acceptOrganizationInvitation',
         'registerUser',
       ].sort(),
@@ -646,10 +649,11 @@ describe('FIX-TECH-008 scope source scans', () => {
 
   it('links only to routes of this app: My jobs and the findings of the same job; the findings link to the scope', () => {
     const screen = code(join(SRC, 'components/scope.tsx'));
-    // FIX-TECH-009 D-1 adds the scope-change screen of the same job; FIX-TECH-011 D-1 its parts screen
+    // FIX-TECH-009 D-1 adds the scope-change screen of the same job; FIX-TECH-011 D-1 its parts
+    // screen; FIX-TECH-010 D-1 its evidence screen
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
       expect(attribute[1] ?? '', attribute[0]).toMatch(
-        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts)$/,
+        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts|evidence)$/,
       );
     }
     expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
@@ -918,5 +922,124 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(scope).toMatch(/const parts = partsPath\(requestId\);/);
     // FIX-TECH-009 item (d): the link is not drawn while a send or re-read is in flight
     expect(scope).toMatch(/\{parts === undefined \|\| busy \? null : \(/);
+  });
+});
+
+describe('FIX-TECH-010 evidence source scans', () => {
+  const evidenceFiles = [
+    'lib/evidence.ts',
+    'lib/uploader.ts',
+    'components/evidence.tsx',
+    'app/jobs/[requestId]/evidence/page.tsx',
+  ];
+
+  it('the evidence files exist and are scanned', () => {
+    for (const name of evidenceFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('AC-3: no evidence file touches device storage, a cache, a worker or the console', () => {
+    for (const name of evidenceFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\./,
+      );
+    }
+  });
+
+  it('AC-3: the upload link is read in one place, held in one ref, and never reaches state, a URL, a report or an error', () => {
+    const lib = code(join(SRC, 'lib/evidence.ts'));
+    // the only read of the link field of the answer
+    expect(lib.match(/'upload_url'/g)).toHaveLength(1);
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    expect(screen).not.toMatch(/upload_url|object_key|objectKey|bucket/);
+    // the link lives in linkRef only: assigned the slot's link, or dropped
+    for (const match of screen.matchAll(/linkRef\.current = ([^;]+);/g)) {
+      expect(match[1], match[0]).toMatch(/^(undefined|slot\.link)$/);
+    }
+    // no state setter is ever given a link or a slot
+    expect(screen).not.toMatch(/set[A-Z][A-Za-z]*\([^)]*(link|slot)\b/);
+    // nothing of a link is routed or reported
+    expect(screen).not.toMatch(/router\.|searchParams|pushState|replaceState/);
+    for (const span of callSpans(screen, 'reporter.report')) {
+      expect(span).not.toMatch(/link|url|slot|evidenceId|file|kind:\s*current/i);
+    }
+    // the uploader never reads the thrown value of a failed send (its message can hold the address)
+    const uploader = code(join(SRC, 'lib/uploader.ts'));
+    expect(uploader).toMatch(/\} catch \{\s*return \{ kind: 'network' \};/);
+  });
+
+  it('restates no rule: no evidence state, count, type or size is named outside the server statements', () => {
+    for (const name of ['lib/evidence.ts', 'components/evidence.tsx']) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /IN_PROGRESS|ARRIVED|SCOPE_CHANGE_PENDING|CUSTOMER_APPROVED|CUSTOMER_REJECTED|20_971_520|20971520/,
+      );
+    }
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    // the controls open only from the server's statements and the storage origin
+    expect(screen).toMatch(/!view\.canAdd/);
+    expect(screen).toMatch(/view\.limits === null \|\| !uploadOffered/);
+    // the file inputs accept exactly the server's list
+    expect(screen).toMatch(/const accept = limits\.allowedContentTypes\.join\(','\);/);
+    // no compression or re-encoding (Technician App Specification section 18)
+    expect(screen).not.toMatch(/canvas|toBlob|createImageBitmap|getUserMedia/);
+  });
+
+  it('nothing is sent while offline; never polled; every read applies through the latest-read gate', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(screen)?.[0] ?? '';
+    expect(run).not.toBe('');
+    expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
+    expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('requestSlot('));
+    expect(screen).not.toMatch(/setInterval\(|setTimeout\(/);
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen).toMatch(
+      /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+    );
+    expect(screen).toMatch(
+      /if \(background && viewRef\.current !== undefined\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
+    );
+  });
+
+  it('review m3: leaving the screen aborts the upload, and no step, attach or report follows an await once it is gone', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    expect(screen).toMatch(/abortRef\.current\?\.abort\(\);/);
+    expect(screen).toMatch(/signal: controller\.signal,/);
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(screen)?.[0] ?? '';
+    // each awaited step is followed by the liveness check before anything else
+    for (const call of ['requestSlot(', 'putObject(', 'attachPhoto(']) {
+      const at = run.indexOf(call);
+      expect(at, call).toBeGreaterThan(-1);
+      const after = run.slice(at);
+      expect(after.indexOf('if (!live()) return;'), call).toBeGreaterThan(-1);
+      expect(after.indexOf('if (!live()) return;'), call).toBeLessThan(after.indexOf(';\n') + 400);
+    }
+    // the success report comes after the check that follows the attach
+    const attach = run.indexOf('attachPhoto(');
+    expect(run.indexOf("'evidence_attached'")).toBeGreaterThan(
+      run.indexOf('if (!live()) return;', attach),
+    );
+  });
+
+  it('review m4: a run refuses a photo started on another work order', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(screen)?.[0] ?? '';
+    expect(run.indexOf('start.workOrderId !== view.workOrderId')).toBeGreaterThan(-1);
+    expect(run.indexOf('start.workOrderId !== view.workOrderId')).toBeLessThan(
+      run.indexOf('requestSlot('),
+    );
+  });
+
+  it('links only to routes of this app: the scope and parts screens of the same job and My jobs; the scope screen links here', () => {
+    const screen = code(join(SRC, 'components/evidence.tsx'));
+    for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.jobs|scope|parts)$/);
+    }
+    const scope = code(join(SRC, 'components/scope.tsx'));
+    expect(scope).toMatch(/const evidence = evidencePath\(requestId\);/);
+    expect(scope).toMatch(/\{evidence === undefined \|\| busy \? null : \(/);
   });
 });

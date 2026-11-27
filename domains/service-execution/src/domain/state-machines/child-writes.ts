@@ -690,6 +690,40 @@ export function prepareEvidence(
   });
 }
 
+/** What the two evidence steps would accept now, for the work order's own technician (FIX-TECH-010 D-3). */
+export interface EvidenceWriteOptions {
+  /**
+   * `prepareEvidence` accepts a photo now: `RequestCompletionEvidenceUpload` would issue a slot (for
+   * a body within the configured limits) and `AttachCompletionEvidence` would attach a pending one,
+   * since both run the same state rule.
+   */
+  readonly canAdd: boolean;
+}
+
+/**
+ * FIX-TECH-010 D-3: the evidence read states what the evidence commands accept, by running
+ * `prepareEvidence` ITSELF (review lesson 7) on a would-be photo of the work order's own technician.
+ * Only the state refusal (`SERVICE_WRITE_NOT_ALLOWED_IN_STATE`) answers "not now"; any other failure
+ * is a defect and propagates. The would-be photo is never written or returned. The actor checks
+ * stay the caller's (the technician read that uses this has already applied the command's own), and
+ * the configured limits are stated beside this answer, never folded into it.
+ */
+export function evidenceWriteOptions(workOrder: WorkOrder): EvidenceWriteOptions {
+  const operation = 'evidenceWriteOptions';
+  assertWorkOrder(workOrder, operation);
+  const canAdd = accepts(() => {
+    prepareEvidence(workOrder, {
+      actor: { kind: 'TECHNICIAN', technicianId: workOrder.technicianId },
+      evidenceKind: 'BEFORE',
+      bucket: 'would-be',
+      objectKey: 'would-be',
+      contentType: 'image/jpeg',
+      sizeBytes: 1,
+    });
+  }, SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code);
+  return Object.freeze({ canAdd });
+}
+
 /**
  * OD-W5-06 option A (FIX-SVC-002 review M3): after the homeowner rejected a scope change, the work
  * order's own technician records the path (RESUME on the last authorised scope, or CANCEL), once per

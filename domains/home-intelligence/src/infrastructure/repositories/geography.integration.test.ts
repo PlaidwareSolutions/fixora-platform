@@ -8,7 +8,8 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createHomeIntelligenceFacade } from '../../contracts/public.js';
-import { geographyRepository } from './geography-repository.js';
+import { ZIP_LOCK_BUCKETS, geographyRepository } from './geography-repository.js';
+import { propertyRepository } from './property-repository.js';
 import {
   appRejection,
   connectTestDatabase,
@@ -580,6 +581,266 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     expect(
       await db().transaction((tx) => geographyRepository.regionPostalCodes(tx, regionA)),
     ).toEqual(['55501']);
+  });
+
+  /** A home written directly: no market, US ZIP 55511 and `DRAFT` unless named. */
+  const home = (fields: {
+    id?: string;
+    status?: string;
+    marketId?: string | null;
+    createdAt?: string;
+    address?: { postal: string; country: string } | null;
+  }): { id: string; steps: Statement[] } => {
+    const id = fields.id ?? newId();
+    const steps = [
+      stmt(
+        'INSERT INTO home.properties (id, household_id, status, market_id, created_at) VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()))',
+        id,
+        newId(),
+        fields.status ?? 'DRAFT',
+        fields.marketId ?? null,
+        fields.createdAt ?? null,
+      ),
+    ];
+    const address =
+      fields.address === undefined ? { postal: '55511', country: 'US' } : fields.address;
+    if (address !== null) {
+      steps.push(
+        stmt(
+          "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', $2, $3)",
+          id,
+          address.postal,
+          address.country,
+        ),
+      );
+    }
+    return { id, steps };
+  };
+
+  test('amendment of 2026-11-26 (plan M1, M2): recordCoveredPropertyMarkets records the market of the unresolved homes the region covers, and nothing else', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const active = newId();
+    const inactiveMarket = newId();
+    const inactive = newId();
+    // review finding 3: a second region of the same ACTIVE market, so a missing region filter shows
+    const other = newId();
+    await runAll([
+      region({ id: active }),
+      region({ id: other }),
+      market({ id: inactiveMarket, status: 'INACTIVE' }),
+      region({ id: inactive, market_id: inactiveMarket }),
+    ]);
+    const zip = home({});
+    const zip4 = home({ address: { postal: '55511-1234', country: 'US' } });
+    const recorded = home({ marketId: inactiveMarket });
+    const abroad = home({ address: { postal: '55511', country: 'CA' } });
+    const archived = home({ status: 'ARCHIVED' });
+    const elsewhere = home({ address: { postal: '55512', country: 'US' } });
+    const bare = home({ address: null });
+    const inInactive = home({ address: { postal: '55513', country: 'US' } });
+    const inOther = home({ address: { postal: '55514', country: 'US' } });
+    const all = [zip, zip4, recorded, abroad, archived, elsewhere, bare, inInactive, inOther];
+    await runAll(all.flatMap((item) => item.steps));
+    // the coverage first, as the command does, then the re-resolution in the same transaction
+    const result = await db().transaction(async (tx) => {
+      await geographyRepository.replaceCoverage(tx, active, ['55511'], actor);
+      await geographyRepository.replaceCoverage(tx, inactive, ['55513'], actor);
+      await geographyRepository.replaceCoverage(tx, other, ['55514'], actor);
+      const first = await geographyRepository.recordCoveredPropertyMarkets(tx, active);
+      const untouched = (
+        await tx.query<{ market_id: string | null }>(
+          'SELECT market_id FROM home.properties WHERE id = $1',
+          [inOther.id],
+        )
+      ).rows;
+      return {
+        active: first,
+        untouched,
+        inactive: await geographyRepository.recordCoveredPropertyMarkets(tx, inactive),
+        other: await geographyRepository.recordCoveredPropertyMarkets(tx, other),
+      };
+    });
+    expect(result.active).toEqual(
+      [zip.id, zip4.id].sort().map((propertyId) => ({ propertyId, marketId: MARKET })),
+    );
+    expect(result.untouched).toEqual([{ market_id: null }]);
+    expect(result.inactive).toEqual([]);
+    expect(result.other).toEqual([{ propertyId: inOther.id, marketId: MARKET }]);
+    const markets = await adm().rows<{ id: string; market_id: string | null; version: number }>(
+      'SELECT id, market_id, version FROM home.properties WHERE id = ANY($1::uuid[])',
+      [all.map((item) => item.id)],
+    );
+    const marketOf = new Map(markets.map((row) => [row.id, row.market_id]));
+    expect(all.map((item) => marketOf.get(item.id))).toEqual([
+      MARKET,
+      MARKET,
+      inactiveMarket,
+      null,
+      null,
+      null,
+      null,
+      null,
+      MARKET,
+    ]);
+    // derived data: no aggregate version step (D2)
+    expect(markets.every((row) => row.version === 1)).toBe(true);
+    // a second run finds nothing left to record
+    expect(
+      await db().transaction((tx) => geographyRepository.recordCoveredPropertyMarkets(tx, active)),
+    ).toEqual([]);
+    await expect(
+      geographyRepository.recordCoveredPropertyMarkets({} as never, active),
+    ).rejects.toThrow(TypeError);
+  });
+
+  test('amendment of 2026-11-26 (plan M2): an address change committed while the re-resolution waited is seen', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const covering = newId();
+    await runAll([region({ id: covering })]);
+    await db().transaction((tx) =>
+      geographyRepository.replaceCoverage(tx, covering, ['55521'], actor),
+    );
+    const id = newId();
+    await runAll([
+      stmt(
+        "INSERT INTO home.properties (id, household_id, status) VALUES ($1, $2, 'DRAFT')",
+        id,
+        newId(),
+      ),
+      stmt(
+        "INSERT INTO home.property_addresses (property_id, line1, city, region_code, postal_code, country_code) VALUES ($1, '1 Fixture Road', 'Fixture', 'TX', '55521', 'US')",
+        id,
+      ),
+    ]);
+    // an address command holds the property row and moves the home out of the covered ZIP
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const mover = db().transaction(async (tx) => {
+      await tx.query('SELECT id FROM home.properties WHERE id = $1 FOR UPDATE', [id]);
+      await tx.query(
+        "UPDATE home.property_addresses SET postal_code = '55522' WHERE property_id = $1",
+        [id],
+      );
+      locked();
+      await released;
+    });
+    await holding;
+    const resolving = db().transaction((tx) =>
+      geographyRepository.recordCoveredPropertyMarkets(tx, covering),
+    );
+    // give the re-resolution time to reach the row lock, then let the move commit
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    release();
+    await mover;
+    expect(await resolving).toEqual([]);
+    expect(await adm().rows('SELECT market_id FROM home.properties WHERE id = $1', [id])).toEqual([
+      { market_id: null },
+    ]);
+  });
+
+  /** Waits until `count` sessions of this database wait on a lock (a deterministic interleaving). */
+  const lockWaiters = async (count: number): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const [row] = await adm().rows<{ n: number }>(
+        "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      );
+      if ((row?.n ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`fewer than ${String(count)} sessions waited on a lock`);
+  };
+
+  test('review finding 1: a coverage re-resolution and a homeowner list read lock homes in one order, so they never deadlock', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const covering = newId();
+    await runAll([region({ id: covering })]);
+    await db().transaction((tx) =>
+      geographyRepository.replaceCoverage(tx, covering, ['55531'], actor),
+    );
+    // the earlier-created home has the larger id: id order and created_at order disagree
+    const earlier = home({
+      id: `ffffffff${newId().slice(8)}`,
+      createdAt: '2026-01-01T00:00:00Z',
+      address: { postal: '55531', country: 'US' },
+    });
+    const later = home({
+      id: `00000000${newId().slice(8)}`,
+      createdAt: '2026-01-02T00:00:00Z',
+      address: { postal: '55531', country: 'US' },
+    });
+    await runAll([...earlier.steps, ...later.steps]);
+    // a third session holds the earlier home, so both lockers queue on it in a known order
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = db().transaction(async (tx) => {
+      await tx.query('SELECT id FROM home.properties WHERE id = $1 FOR UPDATE', [earlier.id]);
+      locked();
+      await released;
+    });
+    await holding;
+    // re-review N2: the holder is released whatever happens, so a failure here fails fast
+    let listing: Promise<unknown> | undefined;
+    let resolving: Promise<unknown> | undefined;
+    try {
+      listing = db().transaction((tx) =>
+        propertyRepository.listProperties(tx, [later.id, earlier.id]),
+      );
+      await lockWaiters(1);
+      resolving = db().transaction((tx) =>
+        geographyRepository.recordCoveredPropertyMarkets(tx, covering),
+      );
+      await lockWaiters(2);
+    } finally {
+      release();
+      await holder;
+    }
+    // with the id order the coverage side held the later home and waited on the earlier one while
+    // the list read held the earlier one and waited on the later one: 40P01 (reproduced in review)
+    const [listed, recorded] = (await Promise.all([listing, resolving])) as [
+      Awaited<ReturnType<typeof propertyRepository.listProperties>>,
+      Awaited<ReturnType<typeof geographyRepository.recordCoveredPropertyMarkets>>,
+    ];
+    expect(listed.map((item) => item.property.id)).toEqual([earlier.id, later.id]);
+    expect(recorded.map((item) => item.propertyId).sort()).toEqual([earlier.id, later.id].sort());
+  });
+
+  test('re-review N1: a coverage change adding more ZIPs than there are lock buckets succeeds and holds at most the bucket count of advisory locks', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const wide = newId();
+    await runAll([region({ id: wide })]);
+    const codes = Array.from({ length: ZIP_LOCK_BUCKETS + 476 }, (_, index) =>
+      String(10000 + index),
+    );
+    const held = await db().transaction(async (tx) => {
+      const stored = await geographyRepository.replaceCoverage(tx, wide, codes, actor);
+      expect(stored.coverageVersion).toBe(1);
+      // a shared lock of a ZIP this transaction already holds exclusively adds no key
+      await geographyRepository.lockZipCodes(tx, [codes[0] ?? '10000'], 'shared');
+      return (
+        await tx.query<{ n: number }>(
+          "SELECT count(*)::integer AS n FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND mode = 'ExclusiveLock'",
+        )
+      ).rows[0]?.n;
+    });
+    // consecutive ZIPs fill every bucket once: exactly the bucket count, never one per ZIP
+    expect(held).toBe(ZIP_LOCK_BUCKETS);
+    expect(
+      await db().transaction((tx) => geographyRepository.regionPostalCodes(tx, wide)),
+    ).toHaveLength(codes.length);
+    // leave the wide list out of the later cases
+    await db().transaction((tx) => geographyRepository.replaceCoverage(tx, wide, [], actor));
   });
 
   test('AC-14: the facade answers existence and the full path, and not found otherwise', async () => {

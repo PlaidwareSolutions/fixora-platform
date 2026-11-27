@@ -508,6 +508,178 @@ describe('FIX-HOME-006 geography through the API', () => {
     });
   });
 
+  // the amendment of 2026-11-26 to D2 (FIX-VS-004 finding 1; plan
+  // home-market-after-coverage-change-plan.md M1 to M6)
+  const geographyOf = async (propertyId: string): Promise<Record<string, unknown>> => {
+    const read = await a().call({
+      operationId: 'getProperty',
+      method: 'GET',
+      path: `/api/v1/properties/${propertyId}`,
+      principal: resident.principal,
+    });
+    expect(read.status).toBe(200);
+    return read.data.geography as Record<string, unknown>;
+  };
+  const marketRecords = (propertyId: string) => geographyAudit('property', propertyId);
+  const recordsOf = async (propertyId: string) =>
+    (await marketRecords(propertyId)).filter((row) => row.action === 'home.property.market.record');
+  const outboxCount = async (): Promise<number> =>
+    Number(
+      (
+        await a().admin.rows<{ n: string }>(
+          'SELECT count(*)::text AS n FROM platform.outbox_events',
+        )
+      )[0]?.n,
+    );
+  const regionCoverage = async (): Promise<string[]> => {
+    const [market] = await markets();
+    const [region] = (market?.service_regions ?? []) as { postal_codes: string[] }[];
+    return region?.postal_codes ?? [];
+  };
+
+  test('amendment of 2026-11-26: a coverage change records the market of homes created before their ZIP was covered, audited by the administrator, with no event; every other home is untouched', async () => {
+    const PRE = '99703';
+    const create = async (address: unknown): Promise<string> => {
+      const created = await createPropertyCall(a(), resident.principal, resident.householdId, {
+        address,
+      });
+      expect(created.status).toBe(201);
+      return created.data.property_id as string;
+    };
+    const early = await create({ ...ADDRESS, postal_code: `${PRE}-0042` });
+    const abroad = await create({
+      line1: '1 Fixture Road',
+      city: 'Fixture',
+      region_code: 'ON',
+      postal_code: PRE,
+      country_code: 'CA',
+    });
+    const bare = await create(null);
+    const outside = await create({ ...ADDRESS, postal_code: UNCOVERED });
+    const kept = await create({ ...ADDRESS, postal_code: COVERED });
+    const archived = await create({ ...ADDRESS, postal_code: PRE });
+    const archive = await a().call({
+      operationId: 'archiveProperty',
+      method: 'POST',
+      path: `/api/v1/properties/${archived}/archive`,
+      principal: resident.principal,
+      body: { expected_version: 1 },
+    });
+    expect(archive.status).toBe(200);
+    expect((await geographyOf(early)).market_id).toBeNull();
+
+    const before = await outboxCount();
+    const version = await regionVersion();
+    const list = [...new Set([...(await regionCoverage()), PRE])].sort();
+    const key = crypto.randomUUID();
+    a().recording.clearWrites();
+    const replaced = await a().call({
+      operationId: 'updateServiceRegionCoverage',
+      method: 'POST',
+      path: `/api/v1/manage/service-regions/${REGION}/coverage`,
+      principal: admin,
+      key,
+      body: { expected_version: version, postal_codes: list },
+    });
+    expect(replaced.status).toBe(200);
+    const coverageVersion = replaced.data.coverage_version as number;
+    lastWritesAreHomeOnly();
+
+    // the home whose ZIP is now covered has its market, and its region derives from it
+    expect(await geographyOf(early)).toMatchObject({
+      market_id: MARKET,
+      time_zone: 'America/Chicago',
+      service_region_id: REGION,
+    });
+    expect(await recordsOf(early)).toEqual([
+      {
+        actor_type: 'user',
+        actor_id: adminId,
+        action: 'home.property.market.record',
+        before_summary: { market_id: null },
+        after_summary: {
+          market_id: MARKET,
+          service_region_id: REGION,
+          coverage_version: coverageVersion,
+        },
+      },
+    ]);
+    expect(JSON.stringify(await marketRecords(early))).not.toContain(PRE);
+    // a non-US address, no address, a ZIP outside the list and an archived home: no market, no row
+    for (const untouched of [abroad, bare, outside, archived]) {
+      expect((await geographyOf(untouched)).market_id, untouched).toBeNull();
+      expect(await recordsOf(untouched)).toEqual([]);
+    }
+    // a home with a market keeps it and gets no row
+    expect((await geographyOf(kept)).market_id).toBe(MARKET);
+    expect(await recordsOf(kept)).toEqual([]);
+    // no event: the market is derived data (plan M3)
+    expect(await outboxCount()).toBe(before);
+
+    // a replay of the same key and a stale version write nothing new
+    const replay = await a().call({
+      operationId: 'updateServiceRegionCoverage',
+      method: 'POST',
+      path: `/api/v1/manage/service-regions/${REGION}/coverage`,
+      principal: admin,
+      key,
+      body: { expected_version: version, postal_codes: list },
+    });
+    expect([replay.status, replay.data]).toEqual([200, replaced.data]);
+    const stale = await manage(
+      admin,
+      'updateServiceRegionCoverage',
+      `/service-regions/${REGION}/coverage`,
+      { expected_version: version, postal_codes: list },
+    );
+    expect(stale.code).toBe('VERSION_CONFLICT');
+    expect(await recordsOf(early)).toHaveLength(1);
+    expect(await regionVersion()).toBe(version + 1);
+  });
+
+  test('amendment of 2026-11-26 (plan M5): re-applying the current list reaches a home whose ZIP was already covered when the fix shipped; a second re-application records nothing', async () => {
+    const created = await createPropertyCall(a(), resident.principal, resident.householdId, {
+      address: { ...ADDRESS, postal_code: COVERED },
+    });
+    const stuck = created.data.property_id as string;
+    // the state a home created before its ZIP was covered is left in by the code before this fix
+    // (FIX-VS-004 finding 1): simulated here, the one direct write of the suite
+    await a().admin.rows('UPDATE home.properties SET market_id = NULL WHERE id = $1', [stuck]);
+    expect((await geographyOf(stuck)).service_region_id).toBeNull();
+    const list = await regionCoverage();
+    expect(list).toContain(COVERED);
+    const version = await regionVersion();
+    const first = await manage(
+      admin,
+      'updateServiceRegionCoverage',
+      `/service-regions/${REGION}/coverage`,
+      { expected_version: version, postal_codes: list },
+    );
+    expect(first.status).toBe(200);
+    expect(first.data.postal_codes).toEqual(list);
+    expect(await geographyOf(stuck)).toMatchObject({
+      market_id: MARKET,
+      service_region_id: REGION,
+    });
+    expect(await recordsOf(stuck)).toHaveLength(1);
+    const second = await manage(
+      admin,
+      'updateServiceRegionCoverage',
+      `/service-regions/${REGION}/coverage`,
+      { expected_version: version + 1, postal_codes: list },
+    );
+    expect(second.status).toBe(200);
+    expect(await recordsOf(stuck)).toHaveLength(1);
+    // the first re-application's version is stale now
+    const stale = await manage(
+      admin,
+      'updateServiceRegionCoverage',
+      `/service-regions/${REGION}/coverage`,
+      { expected_version: version, postal_codes: list },
+    );
+    expect(stale.code).toBe('VERSION_CONFLICT');
+  });
+
   test('a ZIP another region covers is refused for a second region (HOME_POSTAL_CODE_COVERED), without echoing it', async () => {
     const second = '6c8f0b6a-6c58-4e4b-9a5c-2f0d6a9c4e21';
     await a().admin.rows(

@@ -613,6 +613,110 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
   });
 
   describe('evidence, completion, sign-off, outcome, closure', () => {
+    test('FIX-TECH-010 D-3: GetCompletionEvidence states what the evidence commands accept now and the configured limits', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      const staff = { kind: 'STAFF' as const, userId: STAFF };
+      const id = (await create(party)).aggregateId;
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      const limits = {
+        allowed_content_types: ['image/jpeg', 'image/png', 'image/heic'],
+        max_size_bytes: 20_971_520,
+      };
+      // in the technician's review the state rule refuses a photo, and the read says so
+      expect(await app.queries.getCompletionEvidence(tech, id)).toEqual({
+        work_order_id: id,
+        evidence: [],
+        can_add_evidence: false,
+        evidence_limits: limits,
+      });
+      const refused = () =>
+        inTx((tx) =>
+          app.commands.requestCompletionEvidenceUpload(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+            evidenceKind: 'BEFORE',
+            contentType: 'image/jpeg',
+            sizeBytes: 1000,
+          }),
+        );
+      expect(await codeOf(refused())).toBe('SERVICE_WRITE_NOT_ALLOWED_IN_STATE');
+      await inTx((tx) =>
+        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+      );
+      await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+      // in progress: the read offers it and the command accepts it
+      expect(await app.queries.getCompletionEvidence(tech, id)).toMatchObject({
+        can_add_evidence: true,
+        evidence_limits: limits,
+      });
+      const slot = await refused();
+      const listed = await app.queries.getCompletionEvidence(tech, id);
+      expect(listed.evidence).toEqual([slot.data.evidence]);
+      expect(JSON.stringify(listed)).not.toMatch(/work-orders\/|memory-bucket|upload_url/);
+      // staff never add evidence (prepareEvidence: the work order's own technician only)
+      expect(await app.queries.getCompletionEvidence(staff, id)).toMatchObject({
+        can_add_evidence: false,
+        evidence_limits: limits,
+      });
+    });
+
+    test('FIX-TECH-010 review m1: limits set but no object store: the read states no limits, as the command can issue no link', async () => {
+      fresh({ store: false });
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      expect(await app.queries.getCompletionEvidence(tech, id)).toEqual({
+        work_order_id: id,
+        evidence: [],
+        can_add_evidence: true,
+        evidence_limits: null,
+      });
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.requestCompletionEvidenceUpload(tx, {
+              actor: user(party.technicianUserId),
+              operationId: op(),
+              workOrderId: id,
+              evidenceKind: 'BEFORE',
+              contentType: 'image/jpeg',
+              sizeBytes: 1000,
+            }),
+          ),
+        ),
+      ).toBe('SERVICE_STORAGE_UNAVAILABLE');
+    });
+
+    test('FIX-TECH-010 D-3: with no limits configured the read says so (null) and the command issues nothing', async () => {
+      fresh({ limits: false });
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      expect(await app.queries.getCompletionEvidence(tech, id)).toEqual({
+        work_order_id: id,
+        evidence: [],
+        can_add_evidence: true,
+        evidence_limits: null,
+      });
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.requestCompletionEvidenceUpload(tx, {
+              actor: user(party.technicianUserId),
+              operationId: op(),
+              workOrderId: id,
+              evidenceKind: 'BEFORE',
+              contentType: 'image/jpeg',
+              sizeBytes: 1000,
+            }),
+          ),
+        ),
+      ).toBe('SERVICE_EVIDENCE_LIMITS_NOT_SET');
+    });
+
     test('the decided limits gate the link; the server verifies the object before attaching; a new request abandons the unconfirmed one', async () => {
       fresh();
       const party = seedAssignment(world, { appointmentState: 'ARRIVED' });

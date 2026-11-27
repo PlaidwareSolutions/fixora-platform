@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { WORK_ORDER_STATES, type WorkOrderState } from '../value-objects/vocabulary.js';
 import {
+  evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
   prepareCustomerSignoff,
@@ -820,6 +821,34 @@ describe('FIX-TECH-011 D-3: the parts read states what RecordInstalledPart accep
         confirmedScope(),
       ),
     ).toThrow();
+  });
+});
+
+describe('FIX-TECH-010 D-3: the evidence read states what the evidence commands accept, by their own rule', () => {
+  /** What `prepareEvidence` itself answers for the work order's own technician (the oracle). */
+  const accepted = (state: WorkOrderState): boolean => {
+    try {
+      drivers.evidence(state);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test('the state cross-product: every state answers without a defect, exactly as prepareEvidence would', () => {
+    for (const state of WORK_ORDER_STATES) {
+      expect(evidenceWriteOptions(workOrder(state)), state).toEqual({ canAdd: accepted(state) });
+    }
+    expect(WORK_ORDER_STATES.filter((s) => evidenceWriteOptions(workOrder(s)).canAdd)).toEqual([
+      ...CHILD_WRITE_STATES.evidence,
+    ]);
+  });
+
+  test('a defect propagates: a malformed work order is a programming error, never a false', () => {
+    expect(() =>
+      evidenceWriteOptions({ ...workOrder('IN_PROGRESS'), technicianId: 'x' }),
+    ).toThrow();
+    expect(() => evidenceWriteOptions({ ...workOrder('IN_PROGRESS'), id: 'x' })).toThrow();
   });
 });
 

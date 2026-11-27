@@ -91,6 +91,8 @@ export const TECHNICIAN_ENV: Readonly<Record<string, string>> = Object.freeze({
   PUBLIC_APP_ENV: 'development',
   PUBLIC_API_BASE_URL: API_ORIGIN,
   PUBLIC_AUTH_PROVIDER: 'fixture',
+  // FIX-TECH-010 D-6: the loopback storage the evidence photos go to (test-only, like the homeowner's)
+  PUBLIC_STORAGE_ORIGIN: STORAGE_ORIGIN,
   NEXT_TELEMETRY_DISABLED: '1',
 });
 

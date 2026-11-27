@@ -67,6 +67,7 @@ FIX-HOME-006 reaches sequence position 11 and its dependencies are DONE on `main
 - **Joining twice for the same ZIP code:** the existing entry is returned. There is never a second entry.
 - **A homeowner leaves the waitlist:** the entry is deleted (Data Architecture section 15, hard delete; FD-14 statement 2).
 - **An administrator replaces a region's ZIP list:** versioned and audited. It takes effect on the next check. Properties keep their recorded market reference unless their address changes (see Open Decisions).
+  *Amendment of 2026-11-26, following the FIX-VS-004 Staging finding (section 10.6, finding 1):* in the same transaction, a property with no market reference, not archived, whose United States address ZIP the region now covers is given the region's market, with one audit row each and no event. A recorded market reference is still kept until the address changes. Record: `docs/implementation/home-market-after-coverage-change-plan.md`.
 
 ## Failure Flows
 
@@ -185,7 +186,7 @@ None.
   - waitlist entries by user and by ZIP code;
   - a unique index on user and ZIP code;
   - properties by market.
-- **Backfill:** none. Properties created before this requirement keep a null market reference until their address changes.
+- **Backfill:** none. Properties created before this requirement keep a null market reference until their address changes. *Amendment of 2026-11-26:* or until a coverage replacement covers their ZIP (Alternative Flows); still no backfill migration.
 - **Retention/classification:**
   - Geography is INTERNAL reference data with no expiry.
   - Waitlist entries are CONFIDENTIAL personal data, kept while the user's consent stands and the account exists. They are deleted on leave (here), and on consent withdrawal or account deletion through the FIX-HOME-005 consumers (FD-14 statement 2 and the "Waitlist entries" row).

@@ -208,3 +208,8 @@ blockquote {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* FIX-TECH-010 D-10: the server's words of a photo (its media type) never widen the page */
+.evidence-text {
+  overflow-wrap: anywhere;
+}
