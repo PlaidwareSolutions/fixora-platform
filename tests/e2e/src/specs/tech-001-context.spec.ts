@@ -3,9 +3,11 @@ import type { Page, Route } from '@playwright/test';
 import {
   API_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
+  checkMockedAnswer,
   expect,
   mintPrincipal,
   registerFor,
+  takeContractViolations,
   test,
 } from '../harness/index.js';
 
@@ -60,6 +62,26 @@ const technician = (status: string, approved = false) => ({
   },
 });
 
+/** FIX-TECH-014: a clear credential status of the mocked technician (contract-checked when served). */
+const credentialStatus = {
+  data: {
+    technician_id: TECHNICIAN,
+    technician_status: 'DOCUMENTS_PENDING',
+    credentials: [],
+    eligibility: {
+      technician_id: TECHNICIAN,
+      eligible: false,
+      reason_codes: ['TECHNICIAN_NOT_ACTIVE'],
+      policy_name: null,
+      policy_version: null,
+    },
+  },
+};
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
 interface Mocks {
   readonly self: (route: Route) => Promise<void>;
 }
@@ -77,6 +99,16 @@ async function mockContext(page: Page, mocks: Mocks): Promise<string[]> {
     only((route) => answer(route, 200, memberships)),
   );
   await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/me`, only(mocks.self));
+  // FIX-TECH-014: the home screen also reads the technician's own credential status; the body is
+  // held to the published contract (an older spec serving a read the screen added)
+  await page.route(
+    `${API_ORIGIN}/api/v1/technicians/*/my-credential-status`,
+    only(async (route) => {
+      const body = credentialStatus;
+      await checkMockedAnswer(route.request(), 200, body);
+      return answer(route, 200, body);
+    }),
+  );
   await page.route(
     `${API_ORIGIN}/api/v1/contractors/*`,
     only((route) =>
@@ -163,6 +195,8 @@ test('AC-1: a signed-in technician sees their company and the status the server 
     '/api/v1/me/organization-memberships',
     `/api/v1/contractors/${CONTRACTOR}/technicians/me`,
     `/api/v1/contractors/${CONTRACTOR}`,
+    // FIX-TECH-014: the credential panel of the profile, after the context reads
+    `/api/v1/technicians/${TECHNICIAN}/my-credential-status`,
   ]);
 });
 

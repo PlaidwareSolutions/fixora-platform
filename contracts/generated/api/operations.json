@@ -8104,6 +8104,36 @@
       ]
     },
     {
+      "operationId": "getMyCredentialStatus",
+      "method": "GET",
+      "path": "/api/v1/technicians/{technicianId}/my-credential-status",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_TECHNICIAN_NOT_FOUND"
+      ]
+    },
+    {
       "operationId": "createTechnicianProfile",
       "method": "POST",
       "path": "/api/v1/technicians/{technicianId}/profile",

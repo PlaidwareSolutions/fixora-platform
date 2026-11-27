@@ -348,6 +348,14 @@ Not a founder decision (OD-W5-11 is decided, option A: the assignment ends at te
 
 Not a founder decision today. OD-W5-08 option B decided one governed list; FIX-SVC-002 D-14 encoded it as four evidence minimums (before, after, scope change, completion), which is all `CompleteWork` checks. "No parts were used" has no record (G-TECH-011-2) and work tasks have no read (G-TECH-011-4), so neither is a completion condition and the screen shows neither as one. **Now:** the checklist is the server's list of evidence minimums with the verified count of each kind. **Remedy:** if the founder's list (when it arrives) names checklist items, parts or tasks, the policy shape, `CompleteWork` and this screen change together; owner: the lead with the founder for the content.
 
+### G-TECH-014-1 The technician does not see the company's own credentials (lead item, privacy and product; raised by the FIX-TECH-014 plan, D-3)
+
+Not a founder decision today. Insurance is held by the company only, and the company's credentials are read under `credential.read` by its administrators. The technician's own read (`GetMyCredentialStatus`) lists the technician's credentials only; a lapsed company credential reaches the technician only as the eligibility reason `CREDENTIAL_NOT_CURRENT`, which does not say which credential. **Now:** the screens say a needed credential "can be one of yours or one your company holds". **Remedy:** if technicians should see the company's credential states, the read gains them (a decision on who reads company records); owner: the lead.
+
+### G-TECH-014-2 The server's expiry warning window and the app's lead-time warning are two decisions (lead item, product; raised by the FIX-TECH-014 plan, D-5)
+
+Not a founder decision by itself. Supply already marks a credential `EXPIRING` 30 days ahead (OD-SUP-004-01, decided 2026-11-08, a per-environment worker setting), while OD-W5-13 (decided option A) keeps the app from warning on it. **Now:** the app shows an `EXPIRING` credential exactly as a verified one, with no alert. **Remedy:** when the founder decides OD-W5-13 option B, the number should be the Supply setting (one number, and the app warns on the server's `EXPIRING`); a different number for the app would need a second server statement, since the client computes no window; owner: the lead, to put with OD-W5-13 option B.
+
 ### OD-HO-011-01 May household members read the technician-written scope words (owner, privacy; FIX-SVC-002 H-7, raised by the FIX-HO-011 plan)
 
 **Decided 2026-11-25 (owner, question round): option A. Household members read what owners read: the technician-written scope words and the work status. The precondition of FIX-SVC-002 H-7 is met, and FIX-HO-011 merges as built. The price is a separate decision (OD-SVC-006-03, decided the same day: the request's creator only), and this screen shows no price.**

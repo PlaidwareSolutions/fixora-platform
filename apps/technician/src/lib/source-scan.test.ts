@@ -8,6 +8,7 @@ import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
 import { COMPLETION_OPERATIONS } from './completion';
 import { CONTEXT_OPERATIONS } from './context';
+import { CREDENTIAL_OPERATIONS } from './credentials';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
@@ -95,6 +96,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...EVIDENCE_OPERATIONS,
           // FIX-TECH-012: the completion statement (the evidence read) and completing the work
           ...COMPLETION_OPERATIONS,
+          // FIX-TECH-014: the technician's own credential status (one self read)
+          ...CREDENTIAL_OPERATIONS,
           'acceptOrganizationInvitation',
           'registerUser',
         ]),
@@ -1141,5 +1144,48 @@ describe('FIX-TECH-012 completion source scans', () => {
     const scope = code(join(SRC, 'components/scope.tsx'));
     expect(scope).toMatch(/const complete = completePath\(requestId\);/);
     expect(scope).toMatch(/\{complete === undefined \|\| busy \? null : \(/);
+  });
+});
+
+describe('FIX-TECH-014 credential source scans', () => {
+  const credentialFiles = [
+    'lib/credentials.ts',
+    'components/credentials.tsx',
+    'app/credentials/page.tsx',
+  ];
+
+  it('the credential files exist and are scanned', () => {
+    for (const name of credentialFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('the client computes no date or window: no clock, no date arithmetic, no day count (OD-W5-13)', () => {
+    for (const name of credentialFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /Date\.now|new Date\(|Date\.parse|getTime\(|performance\.now|setInterval|setTimeout|\bdays?\b|soon/i,
+      );
+    }
+  });
+
+  it('reads only: no write, no command, no storage, no console; nothing is queued', () => {
+    for (const name of credentialFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /runCommand|method:\s*'POST'|localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|<form|<input|<textarea/,
+      );
+    }
+    expect(code(join(SRC, 'lib/credentials.ts')).match(/\bapi\.call\(/g)).toHaveLength(1);
+  });
+
+  it('an alert is drawn only from the three server states; EXPIRING raises none and reads as VERIFIED', () => {
+    const lib = code(join(SRC, 'lib/credentials.ts'));
+    const body = /export function alertsOf[\s\S]*?\n}\n/.exec(lib)?.[0] ?? '';
+    expect(body).toMatch(/'SUSPENDED'/);
+    expect(body).toMatch(/'ELIGIBILITY_BLOCKED'/);
+    expect(body).toMatch(/'EXPIRED'/);
+    expect(body).not.toMatch(/EXPIRING|expiresAt/);
+    expect(lib).toMatch(/EXPIRING: \{ heading: 'Verified', tone: 'ready' \}/);
   });
 });

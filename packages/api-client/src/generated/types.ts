@@ -1580,6 +1580,14 @@ export type TechnicianEligibilityResponse = {
   readonly policy_version: number | null;
 };
 
+/** The technician's own credential status, read in one transaction: the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only. */
+export type TechnicianCredentialStatusResponse = {
+  readonly technician_id: string;
+  readonly technician_status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
+  readonly credentials: readonly SupplyCredentialResponse[];
+  readonly eligibility: TechnicianEligibilityResponse;
+};
+
 /** A short-lived signed link to upload one private credential document. It is returned in this answer only. */
 export type CredentialEvidenceUploadResponse = {
   readonly evidence_id: string;
@@ -3722,6 +3730,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: SetAvailabilityRequest;
     readonly data: TechnicianResponse;
+  };
+  readonly getMyCredentialStatus: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianCredentialStatusResponse;
   };
   readonly createTechnicianProfile: {
     readonly params: { readonly technicianId: string; };

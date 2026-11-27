@@ -12,6 +12,7 @@ import {
   toTechnicianDto,
 } from '../../domain/aggregates/dto.js';
 import type { EligibilityResult } from '../../domain/state-machines/eligibility.js';
+import type { TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
 
 /**
  * The response DTOs of the command and query layer (FIX-SUP-002 decision D10; specification section
@@ -248,6 +249,31 @@ export const toEligibilityResponse = (
     reason_codes: Object.freeze([...result.reasons]),
     policy_name: result.policyName,
     policy_version: result.policyVersion,
+  });
+
+/**
+ * The technician's own credential status (FIX-TECH-014 D-2): the account status, the credentials the
+ * technician holds (not the company's) and the eligibility answer, read in one transaction so the three
+ * agree. It states server-held states only; no window or lead time is computed for the client.
+ */
+export interface MyCredentialStatusResponse {
+  readonly technician_id: string;
+  readonly technician_status: TechnicianStatus;
+  readonly credentials: readonly CredentialDto[];
+  readonly eligibility: EligibilityResponse;
+}
+
+export const toMyCredentialStatusResponse = (
+  technicianId: string,
+  status: TechnicianStatus,
+  credentials: readonly Credential[],
+  result: EligibilityResult,
+): MyCredentialStatusResponse =>
+  Object.freeze({
+    technician_id: technicianId,
+    technician_status: status,
+    credentials: Object.freeze(credentials.map(toCredentialDto)),
+    eligibility: toEligibilityResponse(technicianId, result),
   });
 
 export interface EvidenceUploadResponse {
