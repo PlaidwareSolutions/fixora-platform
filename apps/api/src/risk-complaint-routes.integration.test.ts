@@ -127,9 +127,16 @@ describe('FIX-RISK-008 the complaint routes', () => {
     // decides for them, and the technician role holds no complaint key
     const tech = await adminUser(a());
     technician = tech.principal;
+    // ADR-0012 R8 (0030 `role_assignments_organization_guard`): an organization-scoped assignment
+    // needs an active membership there first, as `e2e-fulfillment.ts` builds a technician
+    const organizationId = randomUUID();
+    await a().admin.rows(
+      'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2) RETURNING id',
+      [organizationId, tech.userId],
+    );
     await a().admin.rows(
       "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'technician' RETURNING id",
-      [tech.userId, randomUUID()],
+      [tech.userId, organizationId],
     );
     await assignPlatform(a(), staffId);
     // a work order of Service Execution, by its own columns (references only, no cross-schema key)
