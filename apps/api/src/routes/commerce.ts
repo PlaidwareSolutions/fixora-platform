@@ -31,8 +31,8 @@ import { staffAccess } from '../http/staff-access.js';
 /**
  * The Commerce routes of FIX-COM-002 Part 1 (plan sections 3, D-2, D-14, D-15; ADR-0011 S4, S5;
  * ADR-0019 PC-4). Every route declares `access`, authorised before any transaction opens: homeowner
- * routes on the property of the payment's work order's service request (resolve-then-authorize; an
- * unknown payment or work order resolves to a resource that exists for nobody), staff routes with
+ * routes on the caller's own user resource (the payer keys are the homeowner role's, never a
+ * household role's, ADR-0012 R15; the command narrows each to the request's creator), staff routes with
  * the staff session rules and a sign-in within 15 minutes. Every POST is idempotent (FIX-API-003)
  * and every money command carries `expected_version` (FIX-API-004). The actor is `request.actor`,
  * never a body field; bodies are closed, so no route accepts an amount for a hold or a charge, and
@@ -42,8 +42,6 @@ import { staffAccess } from '../http/staff-access.js';
  */
 export interface CommerceRoutesOptions {
   readonly application: CommerceApplication;
-  /** Built by the bootstrap over Service Execution and Fulfillment (S4): the property of a work order. */
-  readonly workOrderProperty: (workOrderId: string) => Promise<string | undefined>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -121,8 +119,8 @@ const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as J
 
 export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
   if (options === undefined) return [];
-  const { application, workOrderProperty } = options;
-  const { commands, queries, lookups, providerCalls } = application;
+  const { application } = options;
+  const { commands, queries, providerCalls } = application;
 
   function route(input: {
     readonly method: 'GET' | 'POST';
@@ -130,7 +128,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly operationId: string;
     readonly permission: CommercePermission;
     /** Who the route is for: the resource the permission is checked on. */
-    readonly audience: 'payer-payment' | 'payer-work-order' | 'staff';
+    readonly audience: 'payer' | 'staff';
     readonly versioned?: boolean;
     readonly recent?: boolean;
     readonly errors: readonly ErrorDefinition[];
@@ -138,11 +136,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
-      ...(input.audience === 'payer-payment'
-        ? { resource: propertyOfPayment }
-        : input.audience === 'payer-work-order'
-          ? { resource: propertyOfWorkOrder }
-          : {}),
+      ...(input.audience === 'payer' ? { resource: self } : {}),
       ...(input.recent === true ? { recentAuthentication: true } : {}),
     });
     return defineRoute({
@@ -178,17 +172,13 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     });
   }
 
-  /** `property:<id>` of the payment's work order; an unknown payment exists for nobody (403). */
-  async function propertyOfPayment(request: ApiRequest): Promise<{ type: string; id: string }> {
-    const id = pathId(request, 'paymentId', 'payment_id');
-    const facts = await lookups.paymentFacts(id);
-    const property = facts === undefined ? undefined : await workOrderProperty(facts.workOrderId);
-    return Object.freeze({ type: 'property', id: property ?? id });
-  }
-
-  async function propertyOfWorkOrder(request: ApiRequest): Promise<{ type: string; id: string }> {
-    const id = pathId(request, 'workOrderId', 'work_order_id');
-    return Object.freeze({ type: 'property', id: (await workOrderProperty(id)) ?? id });
+  /**
+   * The caller's own user resource (as the identity self-service and notification routes declare
+   * it): the homeowner keys are the `homeowner` role's, never a household role's (ADR-0012 R15), and
+   * the command narrows each to the payer, the request's creator (OD-W6-18 option A).
+   */
+  function self(request: ApiRequest): { type: string; id: string } | undefined {
+    return request.actor?.kind === 'user' ? { type: 'user', id: request.actor.id } : undefined;
   }
 
   /** ADR-0019 PC-4: the provider call runs once the ask committed, outside any transaction. */
@@ -216,7 +206,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/work-orders/:workOrderId/payments',
       operationId: 'createPayment',
       permission: PAYMENT_CREATE,
-      audience: 'payer-work-order',
+      audience: 'payer',
       errors: [
         ...COMMAND_ERRORS,
         error('COMMERCE_PARTIES_UNAVAILABLE'),
@@ -236,7 +226,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/work-orders/:workOrderId/payment-status',
       operationId: 'getPaymentStatus',
       permission: PAYMENT_READ,
-      audience: 'payer-work-order',
+      audience: 'payer',
       errors: READ_ERRORS,
       handle: async (request) =>
         ok(
@@ -251,7 +241,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/payments/:paymentId',
       operationId: 'getPayment',
       permission: PAYMENT_READ,
-      audience: 'payer-payment',
+      audience: 'payer',
       errors: READ_ERRORS,
       handle: async (request) =>
         ok(
@@ -266,7 +256,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/payments/:paymentId/refunds/:refundId',
       operationId: 'getRefund',
       permission: PAYMENT_READ,
-      audience: 'payer-payment',
+      audience: 'payer',
       errors: [...READ_ERRORS, error('COMMERCE_REFUND_NOT_FOUND')],
       handle: async (request) =>
         ok(
@@ -282,7 +272,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/payments/:paymentId/authorize',
       operationId: 'authorizePayment',
       permission: PAYMENT_AUTHORIZE,
-      audience: 'payer-payment',
+      audience: 'payer',
       versioned: true,
       recent: true,
       errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
@@ -302,7 +292,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       path: '/payments/:paymentId/adjust-authorization',
       operationId: 'adjustAuthorization',
       permission: PAYMENT_AUTHORIZE,
-      audience: 'payer-payment',
+      audience: 'payer',
       versioned: true,
       recent: true,
       errors: COMMAND_ERRORS,

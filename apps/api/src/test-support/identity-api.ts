@@ -1015,12 +1015,6 @@ export async function startIdentityApi(
               }),
             ),
           }),
-          workOrderProperty: async (workOrderId: string) => {
-            const scope = await serviceFacade.getApprovedScopeVersion(workOrderId);
-            return scope === undefined
-              ? undefined
-              : (await serviceFulfillment.lookups.requestFacts(scope.serviceRequestId))?.propertyId;
-          },
         };
   const server: ApiServer = createApiServer({
     router: createRouter(

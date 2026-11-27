@@ -52,8 +52,8 @@ export interface ApiDomains {
   /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
   readonly engagement: EngagementRoutesOptions;
   /**
-   * FIX-COM-002 Part 1: the Commerce payment routes, with the work-order property their homeowner
-   * routes are authorised on. Absent (a test composition without Commerce), no payment route exists.
+   * FIX-COM-002 Part 1: the Commerce payment routes. Absent (a test composition without Commerce),
+   * no payment route exists.
    */
   readonly commerce?: CommerceRoutesOptions;
 }

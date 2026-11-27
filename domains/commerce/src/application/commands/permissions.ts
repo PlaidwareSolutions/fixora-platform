@@ -5,44 +5,40 @@ import { DOMAIN } from './runtime.js';
 /**
  * The permissions of the Commerce Part 1 routes (FIX-COM-002 plan D-14). The rows equal to these are
  * seeded by Customer & Identity's migration `0069` (ADR-0012 R11); a route authorises one of them,
- * never a role name (R16). Homeowner keys are property-typed (the property of the work order's
- * service request) and every command narrows them to the request's creator (OD-W6-18 option A);
+ * never a role name (R16). Homeowner keys are held by the `homeowner` role and checked on the
+ * caller's own user resource; every command narrows them to the request's creator (OD-W6-18
+ * option A), so no household role carries payment authority (ADR-0012 R15);
  * staff keys are platform-typed and held by `platform_admin` for the audited fallback (OD-W6-08
  * option A). No technician or contractor key exists in Part 1.
  */
 export interface CommercePermission {
   readonly permission: PermissionDefinition;
-  readonly resourceType: 'property' | null;
+  readonly resourceType: null;
 }
 
 function declare(input: {
   readonly key: string;
   readonly description: string;
-  readonly resourceType?: 'property';
 }): CommercePermission {
   return Object.freeze({
     permission: definePermission({ key: input.key, owner: DOMAIN, description: input.description }),
-    resourceType: input.resourceType ?? null,
+    resourceType: null,
   });
 }
 
 export const PAYMENT_READ = declare({
   key: 'payment.read',
-  description:
-    'Read the payment of a work order on a property the caller may view (the payer only).',
-  resourceType: 'property',
+  description: 'Read a payment the caller pays (the request creator only).',
 });
 export const PAYMENT_CREATE = declare({
   key: 'payment.create',
   description:
     "Create the payment of a work order on the caller's request (the request's creator).",
-  resourceType: 'property',
 });
 export const PAYMENT_AUTHORIZE = declare({
   key: 'payment.authorize',
   description:
     'Authorize, or raise the authorization of, a payment the caller pays (the payer only).',
-  resourceType: 'property',
 });
 export const PAYMENT_CAPTURE = declare({
   key: 'payment.capture',

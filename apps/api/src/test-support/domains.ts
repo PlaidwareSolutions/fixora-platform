@@ -145,7 +145,6 @@ export function stubCommerceRoutes(): NonNullable<ApiDomains['commerce']> {
   });
   return Object.freeze({
     application: composeCommerceApplication({ logger, database: NO_DATABASE }),
-    workOrderProperty: () => Promise.reject(new Error('the route-table stub reads no work order')),
   });
 }
 

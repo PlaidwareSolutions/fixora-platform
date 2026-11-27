@@ -65,7 +65,6 @@ import {
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
-import { isUuid } from '../domain/value-objects/checks.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
@@ -195,13 +194,6 @@ export interface CommerceApplication {
       refundId: string,
     ) => Promise<RefundDto>;
   };
-  /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
-  readonly lookups: {
-    /** The work order of a payment; `undefined` when unknown. */
-    readonly paymentFacts: (
-      paymentId: string,
-    ) => Promise<{ readonly workOrderId: string } | undefined>;
-  };
   /** The sink in use, so a composition test can pin it. */
   readonly transitionSink: TransitionSink;
 }
@@ -264,17 +256,6 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>
         getRefund(runtime, viewer, paymentId, refundId),
-    }),
-    lookups: Object.freeze({
-      paymentFacts: async (paymentId: string) => {
-        if (!isUuid(paymentId)) return undefined;
-        return deps.database.transaction(async (tx) => {
-          const found = await paymentRepository.loadPayment(tx, paymentId);
-          return found === undefined
-            ? undefined
-            : Object.freeze({ workOrderId: found.workOrderId });
-        });
-      },
     }),
     transitionSink: sink,
   });

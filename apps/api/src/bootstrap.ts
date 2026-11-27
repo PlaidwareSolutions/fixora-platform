@@ -545,16 +545,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
-          // FIX-COM-002 (S4): the property of a work order, for the homeowner payment routes' resource
-          commerce: {
-            application: commerce,
-            workOrderProperty: async (workOrderId) => {
-              const scope = await serviceExecutionFacade.getApprovedScopeVersion(workOrderId);
-              return scope === undefined
-                ? undefined
-                : (await fulfillment.lookups.requestFacts(scope.serviceRequestId))?.propertyId;
-            },
-          },
+          // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
+          commerce: { application: commerce },
           serviceExecution: {
             application: serviceExecution,
             // S4: the property of a request, for the homeowner routes' resource (resolve-then-authorize)
