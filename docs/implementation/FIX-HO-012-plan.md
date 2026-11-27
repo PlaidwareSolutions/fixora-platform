@@ -77,7 +77,7 @@ None of D-1 to D-11 is a Constitution section 31 trigger: no route, operation, p
 - **G-HO-011-1 (inherited):** the current work order is the newest listed; the decision page inherits the residual window. Nothing new.
 - **G-HO-011-2 (inherited):** the FIX-SVC-006 price items on this requirement stay held there (C-1).
 - **Price restriction owed (F6):** the creator-only price (OD-SVC-006-03, round 21 follow-up 2) is a server change in Service Execution before any screen shows a price; not this lane.
-- New register entries, if any, are listed in section 8.
+- **No new register entry.** Nothing new was found that the register does not already hold: the price restriction is round 21's follow-up 2 (a dated note added under G-HO-011-2), withdrawal is outline A-2, the wording is OD-W5-03 and OD-W5-04's release gate, and the creator who is the technician is OD-SVC-005-01 (a dated note added there).
 
 ## 5. Out of scope
 
@@ -85,7 +85,13 @@ The technician's screen (FIX-TECH-009); notifications (Wave 7; OD-W5-07); paymen
 
 ## 6. Hand-offs
 
-Written at completion (section 8).
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-1 | **The creator-only price (OD-SVC-006-03 C; founder round 21, follow-up 2).** `getCustomerApprovalStatus` still serves `base_price`, `proposed_price` and `price_change` to every household reader (and `getCurrentScope` and `getScopeHistory` serve each version's `price`). This screen copies none of them. The server change belongs in Service Execution before the Wave 6 change of this screen or FIX-HO-013 shows a price; the FIX-SVC-006 items on this requirement stay under G-HO-011-2 | the lead / Service Execution (round 21 follow-up 2) |
+| H-2 | **Counsel wording.** The decision section's sentence, the two button labels and the outcome lines are placeholder wording marked "Placeholder text, not for release." (OD-W5-03: counsel confirms wording at release; OD-W5-04: release to real homeowners gated on counsel-approved wording). The page is not put before real homeowners until counsel answers | the lead, with counsel |
+| H-3 | **FIX-VS-006** can drive the homeowner side with `service-work-change-link`, `scope-version-change-link`, `change-pending`, `change-base-text`, `change-proposed-text`, `change-approve`, `change-reject`, `change-no-answer`, `change-outcome` (`data-answer`), `change-conflict`, `change-step-up`, `change-none` | FIX-VS-006 |
+| H-4 | **Withdrawal and expiry** of a scope change have no command (outline A-2; OD-W5-06 A: no expiry), so "a change that was withdrawn" is not reachable. If a withdrawal is added, `scopeDecisionOptions` needs no change (a withdrawn change is not `PENDING`), and the page shows "No change to the scope of work is waiting for an answer." | whoever adds a withdrawal |
+| H-5 | **G-HO-011-1 (inherited).** The change page finds the current work order as the scope screen does (the newest listed while the request is assigned or scheduled) and inherits that gap's residual window; the decision is still the server's (a decision on a superseded work order is refused by the live-assignment step) | the lead (register G-HO-011-1) |
 
 ## 7. Contradictions with higher-authority sources
 
@@ -93,4 +99,46 @@ Written at completion (section 8).
 
 ## 8. Completion record
 
-Written at completion.
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Review tier proposed: **HIGH** (a contract change on the household's approval read, computed from the decision commands' authorization steps); the screen is presentation.
+
+**Server (Service Execution, additive).** `domain/state-machines/child-writes.ts` `scopeDecisionOptions` (the pure steps of `approveScopeChange` / `rejectScopeChange` at the pending change's own version and proposal); `application/queries/queries.ts` `getCustomerApprovalStatus` (now the in-transaction part) and `withDecisionRights` (the actor steps after the transaction, a port failure propagated); `contracts/application.ts` composes the two; `domain/aggregates/dto.ts`; `contracts/api/openapi.yaml` (`CustomerApprovalStatusResponse` gains two required booleans; operation description), regenerated `contracts/generated/api/openapi.json` and `packages/api-client/src/generated/types.ts`. No route, operation, permission, policy, event, job or migration; no migration number is needed.
+
+**Client.** New: `app/service/[requestId]/scope-change/page.tsx`, `components/service-work/scope-change-screen.tsx`, `scope-change-view.tsx`, `lib/service-work/decision.ts`; `read.ts` `parseApprovalStatus`, `load.ts` `loadServiceChange`, `changeRefreshes`. Changed: `work-status.tsx` (the waiting copy and the "See the change" link), `scope-view.tsx` and `scope-screen.tsx` (the link on the proposed version), `tracking-screens.tsx` (the link on the request page), `routes.ts`, `pwa/critical.ts` (the page is critical), `README.md`. Tests: `decision.test.ts`, `read.test.ts`, `load.test.ts`, `source-scan.test.ts` (the decision only from `decision.ts`, the approval read only from `load.ts`, the controls only from the server statement), `scope-change-view.test.tsx`, `fixtures.test-support.ts`, `routes.test.ts`.
+
+**Browser.** `tests/e2e/src/specs/ho-012-scope-change-live.spec.ts` (unmocked, `technician` project), `ho-012-scope-change-states.spec.ts` (stubbed, contract-guarded, `chromium`); `playwright.config.ts` routes the live spec to the technician project.
+
+**Docs.** This plan; the Homeowner App Specification and Service Execution specification amendments of 2026-11-26; dated notes in the Wave 5 register (G-HO-011-2, OD-SVC-005-01); the requirement (IN PROGRESS, the C-1 note). No new register entry (section 4).
+
+**Pins (old -> new).** Published operations, routes, permissions, policies, events, migrations: unchanged. Homeowner pages classified by `critical.test.ts`: 30 -> 31 (one critical). Planning-docs check: 161 -> 162 files. Chromium browser project 271 -> 277 tests; technician project 202 -> 205 (`--no-deps`).
+
+### 8.1 Test evidence (2026-11-26, this worktree)
+
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm typecheck`, `pnpm lint` (one pre-existing warning in `diagnose-views.tsx`), `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs` (162 files) | all exit 0 |
+| `pnpm test` | exit 0: workspace node tests 1449 passed; package suites 8577 passed, 1 skipped, 1 todo, 0 failed (homeowner app 83 files, 717 passed) |
+| `pnpm test:integration --concurrency=1` (PostgreSQL 16 `fixora_test_ho012`, Redis database 13) | Run 1: every package passed (service execution 232, fulfillment 414, identity 311, trust and risk 579, and the rest) except 6 tests in 4 `apps/api` files that start the worker process: the run's `DATABASE_URL` named no user, and the worker is spawned with only `PATH`, so it could not connect (an environment error). Those 4 files re-run with `postgres://nawaz@localhost:5432/fixora_test_ho012`: 48 passed. Run 2 with that URL: 33 of 34 tasks passed, then `platform-retention` "AC-11: two instances ticking together" failed once (`['ran', 'ran']`); this branch does not touch that package, and the suite re-run three times passed 11 of 11 each time. The `apps/api` suites the change touches (`service-routes`, `service-matrix`) passed: 61 tests |
+| Browser, `ho-012-scope-change-live.spec.ts` (**unmocked**: no `page.route`) | 3 passed |
+| Browser, `ho-012-scope-change-states.spec.ts` (mocked, every 2xx held to the contract) | 6 passed |
+| Browser, whole `chromium` project (database `fixora_test_ho012_e2e`, API 5680, control 5681, storage 5682) | 277: 250 passed and 27 failed when the homeowner web port was moved to 3281; all 27 are in `ho-003`, `ho-009` and `ho-010`, whose stubs hard-code the CORS origin `http://127.0.0.1:3101` (a harness assumption, not this change). Those three specs re-run on web port 3101: 36 passed |
+| Browser, whole `technician` project (`--no-deps`, fresh database, web port 3101) | 205 passed, 0 failed |
+
+### 8.2 Break-by-hand (each restored with `git checkout`; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | `scopeDecisionOptions` approves whatever the state | unit "both answers are exactly what the commands accept, over every state and history" and "a decided change, no change, a stale base and a decision before the request are never offered" |
+| B2 | `withDecisionRights` skips the creator step | integration "the creator is offered both, and the command accepts; any other viewer is offered nothing, and the command refuses" |
+| B3 | a port failure read as false | integration "S6: a failed port read while a decision is possible is the retryable port error ..." |
+| B4 | the live-assignment step skipped | integration "review M1: once the assignment ended the change is offered to nobody ..." |
+| B5 | the independence step skipped | integration "OD-SVC-005-01 (fail closed): the creator who is the work order technician is offered nothing ..." (and the S6 test) |
+| B6 | the approve control offered from the state word | component "D-2: the answer controls appear exactly as the server states them", "a reader not offered an answer ..."; source scan "the answer controls are offered only from the server statement ..." |
+| B7 | the version sent plus one | unit "the body is the change version and the proposed version ..." and "approve and reject call their own operation ..." |
+| B8 | a stale sign-in treated as a plain failure | unit "every 409 ... a stale sign-in is the step-up ..." |
+| B9 | the base price copied into the view | unit "D-6: a priced body copies no amount ...", "reads the change ..."; source scan "reads no money field ..." |
+| B10 | a decision offered on no change accepted | unit "another work order, a missing or non-boolean statement, a decision offered on no change ... is unreadable" |
+| B11 | the double-submit guard removed (the in-flight ref and the disabled controls; homeowner rebuilt) | **unmocked** "AC-1, AC-3, D-8: ... one POST for a double tap ..." (the second POST met the server's 409) |
+
+### 8.3 Not run
+
+The `pwa` browser project (no worker or manifest change; the page classification is held by the unit test); anything deployed; no push, no pull request.
