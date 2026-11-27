@@ -38,6 +38,7 @@ const files = sources(SRC);
 /** FIX-TECH-021 D-8: the files that may name the technician's price (OD-W6-04 option A). */
 const PRICE_FILES: readonly string[] = [
   'lib/price-entry.ts',
+  'lib/confirm-state.ts',
   'components/price-fields.tsx',
   'lib/scope.ts',
   'lib/scope-intents.ts',
@@ -638,9 +639,7 @@ describe('FIX-TECH-008 scope source scans', () => {
       "begin('start', body)",
     ]);
     // FIX-TECH-021 D-7: the body is exactly what the confirm state named (version, words, price)
-    expect(screen).toMatch(
-      /const body: ConfirmBody = \{\s*expected_version: named\.version,\s*work_description: named\.words,\s*price: named\.price,\s*\};/,
-    );
+    expect(screen).toMatch(/const body: ConfirmBody = confirmedBody\(named\);/);
     expect(screen).toMatch(/const body: StartBody = \{ expected_version: view\.version \};/);
     // D-7: the online check comes before every begin, so an offline tap stores and sends nothing
     for (const handler of ['confirm', 'start']) {
@@ -769,10 +768,7 @@ describe('FIX-TECH-009 scope-change source scans', () => {
   });
 
   it('FIX-TECH-021 D-7: the confirm states send only what they named, and close when a read changes it', () => {
-    for (const [file, flag, version] of [
-      ['components/scope.tsx', 'view.canConfirm', 'view.version'],
-      ['components/scope-change.tsx', 'next.view.canRequest', 'next.view.scope.version'],
-    ] as const) {
+    for (const file of ['components/scope.tsx', 'components/scope-change.tsx']) {
       const screen = code(join(SRC, file));
       // opening the confirm state sends nothing: the review handler never begins a send
       const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
@@ -780,9 +776,9 @@ describe('FIX-TECH-009 scope-change source scans', () => {
       expect(review, file).not.toMatch(/begin\(|run\(|api\.|isOnline/);
       const cancel = /\n {4}cancel: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
       expect(cancel, file).not.toMatch(/begin\(|run\(|api\./);
-      // a read that names another version or no longer offers it closes the confirm state
-      expect(screen, file).toContain(`!${flag}`);
-      expect(screen, file).toContain(`${version} !== open.version`);
+      // a read that no longer names it closes it, the render offers it only while named, and the
+      // send is refused unless named (review MINOR-2: the rules live in lib/confirm-state.ts)
+      expect(screen.match(/stillNamed\(/g)?.length ?? 0, file).toBeGreaterThanOrEqual(3);
       expect(screen, file).toMatch(/setConfirmClosed\(true\)/);
     }
   });
@@ -805,9 +801,7 @@ describe('FIX-TECH-009 scope-change source scans', () => {
       "begin('path', body)",
     ]);
     // FIX-TECH-021 D-7: the body is exactly what the confirm state named
-    expect(screen).toMatch(
-      /const body: RequestBody = \{\s*expected_version: named\.version,\s*work_description: named\.words,\s*price: named\.price,\s*\};/,
-    );
+    expect(screen).toMatch(/const body: RequestBody = confirmedBody\(named\);/);
     expect(screen).toMatch(
       /const body: PathBody = \{ expected_version: current\.scope\.version, choice \};/,
     );

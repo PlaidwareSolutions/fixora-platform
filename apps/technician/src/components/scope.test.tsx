@@ -304,6 +304,10 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(html).toContain('data-testid="scope-confirm-cancel"');
     expect(html).toContain('data-testid="scope-confirm-not-for-release"');
     expect(html).not.toContain('data-testid="scope-form"');
+    // review MINOR-2: a re-read naming another work-order version: no Yes is offered
+    expect(
+      render(ready({ version: 7 }), EMPTY, undefined, undefined, false, { confirming }),
+    ).not.toContain('data-testid="scope-confirm-yes"');
     // the server no longer offers it: no confirm state, no form
     const closed = render(ready({ canConfirm: false }), EMPTY, undefined, undefined, false, {
       confirming,
@@ -325,7 +329,9 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
       { text: 'Words', price: { labor: '100', materials: '' } },
       { kind: 'settled', settled: { kind: 'confirm_invalid', fields: ['price_total'] } },
     );
-    expect(html).toContain('Fixora did not accept this scope as written');
+    // review MINOR-4: the price title, with the OD-W6-12 marker
+    expect(html).toContain('Fixora did not accept this price');
+    expect(html).toContain('data-testid="scope-refused-not-for-release"');
     expect(html).toContain('the total of the price');
     expect(html).toContain('Your amounts are kept below.');
     expect(html).toContain('value="100"');

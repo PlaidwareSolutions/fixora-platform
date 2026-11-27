@@ -233,3 +233,23 @@ export function amountProblemWords(problem: AmountProblem): string {
       return 'An amount must be more than zero. Leave the field empty if there is no such line.';
   }
 }
+
+/**
+ * Review NOTE (plan D-10): the amounts of a sent price as typed text again, so a refusal of a send
+ * found on this device restores them to the form exactly (the exact decimal text, never rounded).
+ */
+export function draftFromPrice(price: PriceWire): PriceDraft {
+  const view = readPrice(price);
+  if (view === undefined) return EMPTY_PRICE_DRAFT;
+  const text = (kind: PriceLineKind): string => {
+    const line = view.lines.find((l) => l.kind === kind);
+    return line === undefined ? '' : toDecimalString(line.amount);
+  };
+  return Object.freeze({ labor: text('LABOR'), materials: text('MATERIALS') });
+}
+
+export const isEmptyPriceDraft = (draft: PriceDraft): boolean =>
+  draft.labor.trim() === '' && draft.materials.trim() === '';
+
+/** Review MINOR-4 (plan D-10): whether a refusal named the price, and its title. */
+export const PRICE_REFUSED_TITLE = 'Fixora did not accept this price';

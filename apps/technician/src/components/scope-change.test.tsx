@@ -461,6 +461,10 @@ describe('FIX-TECH-021: the price of a change', () => {
     expect(render(ready(view({ canRequest: false })), { confirming })).not.toContain(
       'data-testid="change-confirm-yes"',
     );
+    // review MINOR-2: a re-read naming another work-order version: no Yes is offered
+    expect(render(ready(view({}, { version: 7 })), { confirming })).not.toContain(
+      'data-testid="change-confirm-yes"',
+    );
     expect(render(ready(view()), { confirming, refreshing: true })).not.toContain(
       'data-testid="change-confirm-yes"',
     );

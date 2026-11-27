@@ -10,9 +10,10 @@ import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
 import {
   EMPTY_PRICE_DRAFT,
+  PRICE_REFUSED_TITLE,
+  draftFromPrice,
+  isEmptyPriceDraft,
   type PriceDraft,
-  type PriceView,
-  type PriceWire,
   readPriceEntry,
 } from '../lib/price-entry';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
@@ -47,6 +48,7 @@ import {
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { type Confirming, confirmedBody, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
 import { StateView } from './state-view';
 
@@ -68,18 +70,10 @@ export interface Draft {
 }
 const EMPTY_DRAFT: Draft = Object.freeze({ text: '', price: EMPTY_PRICE_DRAFT });
 
-/**
- * FIX-TECH-021 D-7: the in-place confirmation. It names the work-order version, the words and the
- * price understood at the review; nothing is stored or sent until "Yes". It closes by itself when a
- * read names another version or no longer offers the confirmation.
- */
-export interface Confirming {
-  readonly workOrderId: string;
-  readonly version: number;
-  readonly words: string;
-  readonly price: PriceWire;
-  readonly view: PriceView;
-}
+/** FIX-TECH-021 D-7: the in-place confirmation (`lib/confirm-state.ts`). */
+export type { Confirming };
+const readNow = (view: ScopeView) =>
+  ({ workOrderId: view.workOrderId, version: view.version, offered: view.canConfirm }) as const;
 
 export type Screen =
   | { readonly phase: 'loading' }
@@ -210,6 +204,12 @@ const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
   price_line: 'an amount of the price',
 });
 
+/** Review MINOR-4 (D-10): a refusal that named the price gets the price title and the marker. */
+const refusedPrice = (settled: Settled): boolean =>
+  settled.kind === 'confirm_invalid' && settled.fields.some((f) => f !== 'work_description');
+const settledTitle = (settled: Settled): string =>
+  refusedPrice(settled) ? PRICE_REFUSED_TITLE : SETTLED_TITLES[settled.kind];
+
 /** What the persistent live region says; empty while nothing has changed yet. */
 export function announcementOf(outcome: Outcome | undefined): string {
   if (outcome === undefined) return '';
@@ -230,7 +230,7 @@ export function announcementOf(outcome: Outcome | undefined): string {
       ? 'We could not confirm whether work was started. It may or may not have been started.'
       : 'We could not confirm whether your scope was confirmed. It may or may not have been confirmed.';
   }
-  return SETTLED_TITLES[outcome.settled.kind];
+  return settledTitle(outcome.settled);
 }
 
 function Result({
@@ -329,7 +329,7 @@ function OutcomeView({
   }
   const { settled } = outcome;
   return (
-    <Result kind={settled.kind} title={SETTLED_TITLES[settled.kind]} focusRef={focusRef}>
+    <Result kind={settled.kind} title={settledTitle(settled)} focusRef={focusRef}>
       <p>{SETTLED_BODIES[settled.kind]}</p>
       {settled.kind === 'confirm_invalid' && settled.fields.length > 0 ? (
         <p data-testid="scope-invalid-fields">
@@ -340,6 +340,7 @@ function OutcomeView({
             : null}
         </p>
       ) : null}
+      {refusedPrice(settled) ? <NotForRelease testId="scope-refused-not-for-release" /> : null}
       {settled.kind === 'confirm_failed' || settled.kind === 'start_failed' ? (
         <p>
           Support reference: <code data-testid="support-reference">{settled.reference}</code>
@@ -632,7 +633,9 @@ export function ScopeRegion({
   const evidence = evidencePath(requestId);
   const complete = completePath(requestId);
   let confirmPart: ReactNode = null;
-  if (!busy && view.canConfirm && confirming !== undefined) {
+  // review MINOR-2: offered only while the read still names what the confirm state names
+  const named = confirming !== undefined && stillNamed(confirming, readNow(view));
+  if (!busy && named) {
     confirmPart = (
       <ConfirmStep confirming={confirming} handlers={handlers} headingRef={confirmRef} />
     );
@@ -973,8 +976,12 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       } else if (isConfirmRefusal(settled) && mounted.current) {
         // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
         // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
-        const words = (intent.body as ConfirmBody).work_description;
-        setDraft((current) => ({ ...current, text: words }));
+        const sent = intent.body as ConfirmBody;
+        // review NOTE (D-10): the amounts sent are restored when the form holds none (a reload)
+        setDraft((current) => ({
+          text: sent.work_description,
+          price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
+        }));
       }
       announce({
         kind: 'settled',
@@ -1056,10 +1063,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       viewRef.current = view;
       // FIX-TECH-021 D-7: the confirm state closes by itself when what it names changed
       const open = confirmingRef.current;
-      if (
-        open !== undefined &&
-        (!view.canConfirm || view.version !== open.version || view.workOrderId !== open.workOrderId)
-      ) {
+      if (open !== undefined && !stillNamed(open, readNow(view))) {
         confirmingRef.current = undefined;
         setConfirming(undefined);
         setConfirmClosed(true);
@@ -1148,11 +1152,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       const named = confirmingRef.current;
       if (view === undefined || named === undefined || refreshing || sendingRef.current) return;
       // the confirm state names one version of one work order; anything else sends nothing
-      if (
-        !view.canConfirm ||
-        view.version !== named.version ||
-        view.workOrderId !== named.workOrderId
-      ) {
+      if (!stillNamed(named, readNow(view))) {
         closeConfirm();
         setConfirmClosed(true);
         return;
@@ -1164,11 +1164,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       reporter.report({ kind: 'funnel', name: 'scope_confirmation_started', route });
-      const body: ConfirmBody = {
-        expected_version: named.version,
-        work_description: named.words,
-        price: named.price,
-      };
+      const body: ConfirmBody = confirmedBody(named);
       closeConfirm();
       begin('confirm', body);
     },
@@ -1192,8 +1188,11 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine?.action === 'confirm' && draft.text.trim() === '') {
-        const words = (mine.body as ConfirmBody).work_description;
-        setDraft((current) => ({ ...current, text: words }));
+        const sent = mine.body as ConfirmBody;
+        setDraft((current) => ({
+          text: sent.work_description,
+          price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
+        }));
       }
       announce(undefined);
       reread();
