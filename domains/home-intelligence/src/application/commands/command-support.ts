@@ -467,6 +467,25 @@ export async function lockAddressZip(
 }
 
 /**
+ * Re-review N3 (plan M2 (d)): the address a command saved must have the ZIP it locked before any row
+ * lock; otherwise recording the market would take a second ZIP lock while holding the property row,
+ * the one order the no-cycle argument excludes. True today because the address is stored as read
+ * (`readAddress`); address standardisation (OD-HOME-006-02) must revisit it. A violation is an
+ * internal error: the request transaction rolls back.
+ */
+export function assertLockedZip(
+  operation: string,
+  locked: { readonly countryCode: string; readonly postalCode: string } | null,
+  saved: { readonly countryCode: string; readonly postalCode: string } | null,
+): void {
+  if (addressZipCode(locked) !== addressZipCode(saved)) {
+    throw new Error(
+      `${operation}: the saved address ZIP differs from the ZIP locked before the property row (invariant, plan M2)`,
+    );
+  }
+}
+
+/**
  * FIX-HOME-006 D2: the market an address resolves to, `null` for no address, a non-US address or a
  * ZIP no `ACTIVE` market covers; recorded on the property in the request transaction. Never
  * refuses (OD-HOME-006-01).
@@ -524,13 +543,13 @@ export function runOnProperty<P, D>(
       const expectedVersion = readExpectedVersion(body);
       const fields = spec.read(body);
       // review finding 2: the ZIP lock before the property row lock (plan M2: no cycle)
-      if (spec.resolveMarket !== undefined) {
-        await lockAddressZip(runtime, tx, spec.resolveMarket(fields));
-      }
+      const lockedAddress = spec.resolveMarket?.(fields) ?? null;
+      if (spec.resolveMarket !== undefined) await lockAddressZip(runtime, tx, lockedAddress);
       const loaded = await loadForCommand(runtime, tx, propertyId, expectedVersion);
       const result = spec.run(loaded, fields, provenanceActor(actor));
       const saved = await runtime.repository.saveProperty(tx, result.state);
       if (spec.resolveMarket !== undefined) {
+        assertLockedZip(spec.operation, lockedAddress, saved.address);
         await recordPropertyMarket(runtime, tx, propertyId, saved.address);
       }
       const geography = await propertyGeography(runtime, tx, propertyId);

@@ -33,7 +33,12 @@ import {
 } from '../../domain/state-machines/operations.test-support.js';
 import { toFactResponse } from '../queries/mapping.js';
 import type { GeographyRepository } from '../../infrastructure/repositories/geography-repository.js';
-import { type CommandRuntime, createCommandRuntime, readBody } from './command-support.js';
+import {
+  type CommandRuntime,
+  assertLockedZip,
+  createCommandRuntime,
+  readBody,
+} from './command-support.js';
 import { addEquipment, addPropertySystem, identifyEquipment } from './equipment-commands.js';
 import { checkCorrection, disputePropertyFact, supersedePropertyFact } from './fact-commands.js';
 import {
@@ -80,7 +85,11 @@ function recordingOutbox(events: string[], appended: OutboxEventInput[]): Outbox
   };
 }
 
-function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): Harness {
+function harness(
+  aggregate: PropertyAggregate | undefined,
+  ids: string[] = [],
+  options: { readonly savedPostalCode?: string } = {},
+): Harness {
   const events: string[] = [];
   const saved: PropertyState[] = [];
   const audits: unknown[][] = [];
@@ -127,7 +136,13 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
       events.push('save');
       saved.push(next);
       if (aggregate === undefined) throw new Error('nothing loaded');
-      return Promise.resolve(reload(aggregate, next));
+      const stored = reload(aggregate, next);
+      // re-review N3: a save that changed the ZIP (no code path does today)
+      return Promise.resolve(
+        options.savedPostalCode === undefined || stored.address === null
+          ? stored
+          : { ...stored, address: { ...stored.address, postalCode: options.savedPostalCode } },
+      );
     },
     listFacts: () => Promise.resolve([]),
     listProperties: () => Promise.resolve([]),
@@ -136,7 +151,10 @@ function harness(aggregate: PropertyAggregate | undefined, ids: string[] = []): 
   // FIX-HOME-006: no market is known to the unit harness (the geography integration suites cover it)
   const geography = {
     // review finding 2: the shared ZIP lock is a statement the PostgreSQL suites cover
-    lockZipCodes: () => Promise.resolve(),
+    lockZipCodes: (_tx: Transaction, zipCodes: readonly string[]) => {
+      events.push(`lock:${zipCodes.join(',')}`);
+      return Promise.resolve();
+    },
     resolveMarketId: () => Promise.resolve(null),
     setPropertyMarket: () => {
       events.push('market');
@@ -481,7 +499,8 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
       }),
     );
     expect(error.code).toBe('HOME_PROPERTY_ARCHIVED');
-    expect(h.events).toEqual(['load']);
+    // review finding 2: the shared ZIP lock comes before the load (plan M2)
+    expect(h.events).toEqual(['lock:77036', 'load']);
   });
 
   test('review R1: on an ARCHIVED property a supersede answers HOME_PROPERTY_ARCHIVED before any correction rule', async () => {
@@ -599,6 +618,59 @@ describe('FIX-HOME-002 handler order (specification section 7)', () => {
       reasonCode: null,
     });
     expect(result.data).toMatchObject({ fact: { status: 'DISPUTED', category: 'INFERRED' } });
+  });
+});
+
+describe('re-review N3: the ZIP locked before the row is the ZIP saved', () => {
+  const moved = {
+    line1: 'A',
+    city: 'B',
+    region_code: 'TX',
+    postal_code: '77036',
+    country_code: 'US',
+  };
+
+  test('UpdatePropertyAddress locks the address ZIP before it loads the property, and records the market under it', async () => {
+    const { aggregate, ids } = fixture();
+    const h = harness(aggregate);
+    await inRequest(() =>
+      updatePropertyAddress(h.runtime, h.tx, {
+        actor,
+        propertyId: ids.propertyId,
+        body: { expected_version: 3, address: moved },
+      }),
+    );
+    expect(h.events.slice(0, 4)).toEqual(['lock:77036', 'load', 'save', 'lock:77036']);
+    expect(h.events).toContain('market');
+  });
+
+  test('a saved ZIP other than the locked one is an internal error before any second lock or market write', async () => {
+    const { aggregate, ids } = fixture();
+    const h = harness(aggregate, [], { savedPostalCode: '77037' });
+    let failure: unknown;
+    try {
+      await inRequest(() =>
+        updatePropertyAddress(h.runtime, h.tx, {
+          actor,
+          propertyId: ids.propertyId,
+          body: { expected_version: 3, address: moved },
+        }),
+      );
+    } catch (error) {
+      failure = error;
+    }
+    expect(isAppError(failure)).toBe(false);
+    expect((failure as Error).message).toMatch(/invariant, plan M2/);
+    expect(h.events).toEqual(['lock:77036', 'load', 'save']);
+  });
+
+  test('assertLockedZip compares ZIPs: a ZIP+4 of the same ZIP and two addresses with no ZIP pass', () => {
+    const us = (postalCode: string) => ({ countryCode: 'US', postalCode });
+    expect(() => assertLockedZip('X', us('77036'), us('77036-1234'))).not.toThrow();
+    expect(() =>
+      assertLockedZip('X', null, { countryCode: 'CA', postalCode: '77036' }),
+    ).not.toThrow();
+    expect(() => assertLockedZip('X', us('77036'), null)).toThrow(/invariant/);
   });
 });
 

@@ -16,6 +16,7 @@ import {
   type PropertyCommandInput,
   type UserActor,
   appendEvent,
+  assertLockedZip,
   assertUserActor,
   audit,
   lockAddressZip,
@@ -142,6 +143,7 @@ export function createProperty(
     const { property } = created;
     // FIX-HOME-006 D2: the market the address ZIP resolves to, or null; never a refusal
     // (OD-HOME-006-01)
+    assertLockedZip('CreateProperty', address, created.address);
     await recordPropertyMarket(runtime, tx, property.id, created.address);
     const geography = await propertyGeography(runtime, tx, property.id);
     await audit(tx, {
