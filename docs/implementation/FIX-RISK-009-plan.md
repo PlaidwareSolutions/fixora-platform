@@ -190,3 +190,22 @@ Each mutation was applied, the named test run, and the file restored with `git c
 ### 10.2 Results of the round
 
 `pnpm typecheck` 90 of 90; `pnpm lint` 92 of 92 (one homeowner-web warning already there); `pnpm format:check` clean; `pnpm test:architecture` 36 of 36; `check-planning-docs` OK (166 files); `node dist/cli.js validate --baseline bd597d20` OK (234 operations). Unit: Trust & Risk 58 files, 943 tests; its contract suite 7 files, 104 tests; Marketplace Supply 22 files, 165 tests; apps/api 53 files, 1088 tests. Under the lock (PostgreSQL 16, `fixora_test_risk009`, migrations renamed for the run only): Trust & Risk integration 37 files, 639 tests; `risk-claim-routes.integration.test.ts` 10 tests. Not merged with `main` (the lead's instruction).
+
+## 11. Merge with `d68e4942` (main `b60292d2` plus the staff close)
+
+Migrations renamed to `0078_risk-claims.sql` and `0079_identity-claim-permissions.sql` (`0ba33661`) and every reference updated; `d68e4942` merged in `b8a36792`. Both sides were kept in every shared list; where the complaints lane and this lane solved the same thing in a shared file, theirs was kept and claims were added after complaints (error list, permissions, routes, manifest, retention registry, policy snapshot and deployable lists, test teardown lists). Every count is a sum and was confirmed by running its test:
+
+| Pin | Value |
+| --- | --- |
+| published operations (`api.contract.test.ts`) | 254 |
+| Trust & Risk routes (`api.contract.test.ts`) | 32 |
+| started routes (api bootstrap) | 257 |
+| staff routes under `/manage` | 96 |
+| identity permissions (seeds) | 159 |
+| platform_admin links (seeds) | 97 |
+| declared policies (api and worker) | 18 |
+| risk triggers (schema test) | 55 |
+| Trust & Risk permissions | 26; commands 24, queries 14 |
+| `POWER_ACTIONS` | every entry of `d68e4942` plus `closeClaim` and `decideClaim` |
+
+Results: `pnpm contracts:generate`; `pnpm build` 55 of 55; `pnpm contracts:validate` OK (257 operations); `pnpm db:validate` OK (79 migrations, 0001 to 0079); `pnpm events:validate` OK (182 catalogued, 117 registered); `pnpm typecheck` 91 of 91; `pnpm lint` 93 of 93 (one homeowner-web warning already there); `pnpm format:check` clean; `pnpm test:architecture` 37 of 37; `pnpm test:contract` 49 of 49. Unit: apps/api 57 files, 1193 tests; apps/worker 13, 95; Trust & Risk 65, 1059; Marketplace Supply 22, 165; Customer & Identity 21, 215; platform-retention 7, 61; platform-database 24, 403. Integration under the lock (PostgreSQL 16, `fixora_test_risk009`, no rename needed): Trust & Risk 39 files, 679 tests (the claim monitor included); Supply's claim consumer 1, 1; Customer & Identity seeds and the two authorizer suites 3, 37; apps/api bootstrap, authorization matrix, staff routes, claim, complaint and risk-permission routes 6, 41; apps/worker bootstrap 1, 7; platform-retention 2, 11; platform-database migrations gate 1, 10.
