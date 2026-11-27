@@ -28,6 +28,7 @@ export const INBOX_WORDS = Object.freeze({
   stale: 'Fixora could not be reached just now, so this list may be out of date.',
   openNowhere: 'Fixora could not find the record this notice is about.',
   tryAgain: 'Try again',
+  preferences: 'Notification preferences',
 });
 
 const sent = new Intl.DateTimeFormat('en-US', {
