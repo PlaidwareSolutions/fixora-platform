@@ -15,7 +15,9 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { IDENTITY } from './application.test-support.js';
@@ -317,29 +319,34 @@ describe('FIX-ID-008 contact addresses for delivery', () => {
     valueOf(await set(user.userId, second));
     expect(codeOf(await set(user.userId, `${second} `))).toBe('IDENTITY_REQUEST_INVALID');
     await delivery(user.userId);
-    const actions = await sql<{ action: string }>(
-      "SELECT action FROM platform.audit_events WHERE action LIKE 'identity.contact_address.%' AND resource_id IN (SELECT id::text FROM identity.contact_addresses WHERE user_id = $1) ORDER BY occurred_at, audit_id",
+    const [row] = await sql<{ id: string }>(
+      'SELECT id::text AS id FROM identity.contact_addresses WHERE user_id = $1',
       [user.userId],
     );
-    expect(actions.map((row) => row.action)).toEqual([
+    const rowId = row?.id ?? '';
+    // every audit row the person and the verifier wrote, and every event on the user or the row
+    // (the whole-table scans run in the API suite, which may name platform tables)
+    const audits = [
+      ...(await readAuditEvents(db(), { actorId: user.userId })),
+      ...(await readAuditEvents(db(), { actorId: TEST_SYSTEM.id })),
+    ];
+    expect(
+      audits.filter((entry) => entry.resource_id === rowId).map((entry) => entry.action),
+    ).toEqual([
       'identity.contact_address.set',
       'identity.contact_address.verify',
       'identity.contact_address.set',
     ]);
+    const events = [
+      ...(await readOutboxEvents(db(), { aggregateId: user.userId })),
+      ...(await readOutboxEvents(db(), { aggregateId: rowId })),
+    ];
     for (const address of [first, second]) {
-      const pattern = `%${address}%`;
-      expect(
-        await sql('SELECT 1 FROM platform.audit_events a WHERE row_to_json(a)::text LIKE $1', [
-          pattern,
-        ]),
-      ).toEqual([]);
-      expect(
-        await sql('SELECT 1 FROM platform.outbox_events o WHERE row_to_json(o)::text LIKE $1', [
-          pattern,
-        ]),
-      ).toEqual([]);
+      expect(JSON.stringify(audits)).not.toContain(address);
+      expect(JSON.stringify(events)).not.toContain(address);
       expect(JSON.stringify(h().sink.records)).not.toContain(address);
     }
+    expect(events.filter((event) => JSON.stringify(event).includes(rowId))).toEqual([]);
   });
 
   test('the schema refuses a second row per channel, another channel, a verified row without an instant and a verified address change', async () => {
