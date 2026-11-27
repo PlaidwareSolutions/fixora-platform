@@ -174,6 +174,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
     'work-order.staff-read',
+    // OD-SVC-003-02 (0090): the staff close of a work order stranded after its assignment ended
+    'work-order.ended-assignment.close',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',

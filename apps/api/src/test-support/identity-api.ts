@@ -509,7 +509,7 @@ export interface StartIdentityApiOptions {
    * Trust & Risk facade with the suite's `declared` policies.
    */
   readonly serviceExecution?: Partial<
-    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes'>
+    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
   > & { readonly policy?: 'real' };
 }
 
@@ -945,6 +945,10 @@ export async function startIdentityApi(
       ...(options.serviceExecution?.outcomeCodes === undefined
         ? {}
         : { outcomeCodes: options.serviceExecution.outcomeCodes }),
+      // OD-SVC-003-02: the close reasons a suite configures (absent: none, as in production)
+      ...(options.serviceExecution?.closeReasons === undefined
+        ? {}
+        : { closeReasons: options.serviceExecution.closeReasons }),
       // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
       ...(options.serviceExecution?.policy === 'real'
         ? {
