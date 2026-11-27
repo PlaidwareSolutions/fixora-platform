@@ -413,6 +413,29 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
 - **Events** `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED` v1, `INTERNAL` (plan D-12).
 
+### Incidents (FIX-RISK-007)
+
+- **What an incident is.** `risk.incidents` (migration `0070_risk-incidents.sql`): a safety or loss event
+  during service, opened by a staff member (OD-W5-14): the work order and its service request as plain
+  references (Service Execution ids, no foreign key), a reason code, the `trust-risk.incident-reasons`
+  version that listed it, the time it occurred, the status `OPEN`, the opener and the operation id. No
+  free text, no severity, no party id, no media or evidence. Born `OPEN`; never updated (no transition
+  exists, OD-RISK-007-02); never deleted. Retention class `risk-incident` is deferred (OD-RISK-007-01).
+- **The reason list** is the value of a version of the declared policy `trust-risk.incident-reasons`
+  (`policies/incident-reasons.ts`, one `string-list` parameter): the founder and counsel approve it, the
+  owner activates it. No code exists in code. With no ACTIVE version, a placeholder, an empty or malformed
+  list, every open is `INCIDENT_REASONS_NOT_APPROVED`: fail closed.
+- **Command** `OpenIncident` (`open-incident.ts`): a person only (any system actor is
+  `RISK_ACTOR_NOT_PERMITTED`), the reason on the list in force (`INCIDENT_REASON_NOT_LISTED`), not in the
+  future (`INCIDENT_OCCURRED_AT_INVALID`); audit `risk.incident.open` and `INCIDENT_OPENED` (v1,
+  `CONFIDENTIAL`) in the caller's transaction; idempotent by operation id. It calls no other command or
+  domain: no block, override, hold, finding or notification follows.
+- **Routes** `POST /api/v1/manage/incidents` (`openIncident`; the route reads the work order from Service
+  Execution's facade on the decision pool and passes the two ids as input), `GET /api/v1/manage/incidents/{incidentId}`
+  (`getIncident`) and `GET /api/v1/manage/incidents?work_order_id=` (`listIncidents`), both reads audited.
+  Permissions `risk.incident.open` and `risk.incident.read`, `platform_admin` only
+  (`0071_identity-incident-permissions.sql`).
+
 ### Manual overrides (FIX-RISK-012)
 
 - **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block

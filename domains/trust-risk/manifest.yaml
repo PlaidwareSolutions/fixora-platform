@@ -71,6 +71,9 @@ operations:
     - GetEligibilityBlockSubject
     # Amendment 2026-11-24 (FIX-FUL-007)
     - PreviewPolicy
+    # Amendment 2026-11-27 (FIX-RISK-007)
+    - GetIncident
+    - ListIncidents
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation
