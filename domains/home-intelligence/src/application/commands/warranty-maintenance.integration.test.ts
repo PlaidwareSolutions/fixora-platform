@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { EventEnvelope } from '@fixora/event-types';
+import { type AuditEventRow, readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
@@ -126,15 +127,31 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     await count('SELECT count(*)::text AS n FROM home.maintenance_records WHERE property_id = $1', [
       propertyId,
     ]),
-    await count(
-      "SELECT count(*)::text AS n FROM platform.audit_events WHERE resource_id = $1 AND action LIKE 'home.%record'",
-      [propertyId],
-    ),
-    await count(
-      "SELECT count(*)::text AS n FROM platform.outbox_events WHERE payload_json->>'property_id' = $1 AND event_type IN ('fixora.home_intelligence.warranty_recorded', 'fixora.home_intelligence.maintenance_completed')",
-      [propertyId],
-    ),
+    (await recordAudits(propertyId)).length,
+    await recordEvents(propertyId),
   ];
+  /** The property's record audit rows, through the platform audit test reader (never raw SQL). */
+  const actorOf = new Map<string, string>();
+  async function recordAudits(propertyId: string): Promise<readonly AuditEventRow[]> {
+    const actorId = actorOf.get(propertyId);
+    if (actorId === undefined) return [];
+    return (await readAuditEvents(db(), { actorId })).filter(
+      (row) => row.resource_id === propertyId && /^home\.[a-z_]+\.record$/.test(row.action),
+    );
+  }
+  /** The record events of the property's records, through the platform outbox test reader. */
+  async function recordEvents(propertyId: string): Promise<number> {
+    const ids = await db().transaction((tx) =>
+      tx.query<{ id: string }>(
+        'SELECT id FROM home.warranties WHERE property_id = $1 UNION ALL SELECT id FROM home.maintenance_records WHERE property_id = $1',
+        [propertyId],
+      ),
+    );
+    let total = 0;
+    for (const row of ids.rows)
+      total += (await readOutboxEvents(db(), { aggregateId: row.id })).length;
+    return total;
+  }
 
   interface Home {
     readonly propertyId: string;
@@ -149,6 +166,7 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
       app.commands.createProperty(tx, { actor, body: { household_id: newId() } }),
     );
     const propertyId = created.aggregateId;
+    actorOf.set(propertyId, actor.userId);
     const system = await unitOfWork((tx) =>
       app.commands.addPropertySystem(tx, {
         actor,
@@ -596,12 +614,13 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
       { subject: { type: 'system', id: h.systemId }, performed_on: END, description: DESCRIPTION },
       m.aggregateId,
     );
-    const audits = await db().transaction((tx) =>
-      tx.query<{ action: string; before_summary: unknown; after_summary: unknown }>(
-        "SELECT action, before_summary, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action LIKE 'home.%record' ORDER BY occurred_at, audit_id",
-        [h.propertyId],
-      ),
-    );
+    const audits = {
+      rows: (await recordAudits(h.propertyId)).map((row) => ({
+        action: row.action,
+        before_summary: row.before_summary,
+        after_summary: row.after_summary,
+      })),
+    };
     expect(audits.rows).toEqual([
       {
         action: 'home.warranty.record',
