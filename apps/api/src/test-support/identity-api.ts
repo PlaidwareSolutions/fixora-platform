@@ -949,7 +949,11 @@ export async function startIdentityApi(
   };
   // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
   const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });
-  const jobReportFailure: Partial<Record<'supply' | 'fulfillment' | 'service', Error>> = {};
+  const jobReportFailure: Record<'supply' | 'fulfillment' | 'service', Error | undefined> = {
+    supply: undefined,
+    fulfillment: undefined,
+    service: undefined,
+  };
   // FIX-ENG-002: the real Engagement application, as the bootstrap composes it
   const contactAdapter = createEngagementContactFactsAdapter(identityFacade);
   let contactFailure: Error | undefined;
@@ -1125,8 +1129,7 @@ export async function startIdentityApi(
     engagement,
     jobReport: {
       fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
-        if (error === undefined) delete jobReportFailure[source];
-        else jobReportFailure[source] = error;
+        jobReportFailure[source] = error;
       },
     },
     declared,

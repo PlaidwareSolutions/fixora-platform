@@ -62,7 +62,9 @@ function closedCounts<K extends string>(
   what: string,
 ): Readonly<Record<K, number>> {
   const extra = Object.keys(answer).filter((key) => !(keys as readonly string[]).includes(key));
-  if (extra.length > 0) throw new TypeError(`contractor job report: unknown ${what} ${extra[0]}`);
+  if (extra.length > 0) {
+    throw new TypeError(`contractor job report: unknown ${what} ${extra.join(', ')}`);
+  }
   const result = {} as Record<K, number>;
   for (const key of keys) {
     const value = answer[key];
