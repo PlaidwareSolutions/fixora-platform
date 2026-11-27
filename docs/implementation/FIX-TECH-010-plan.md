@@ -177,3 +177,46 @@ The first run of B2 was built together with B1 and was not caught by its own ass
 - The chromium and pwa browser projects (no homeowner file changed; the technician project ran with `--no-deps`).
 - Anything deployed. No network use (no fetch, pull or push), no pull request.
 - A real phone camera (G-TECH-010-3).
+
+## 9. Review record (independent review at `c162e175`: approve with minor fixes, no Major)
+
+Lead rulings on the open questions: H-1 (the storage origin on `technician-web` and the bucket CORS) is a separate configuration change after merge; offering all four kinds is accepted; G-TECH-010-2 stays registered and the lead takes it for the three upload routes.
+
+| Item | Finding | Outcome | Commit |
+| --- | --- | --- | --- |
+| m1 | The read could offer a photo while the upload request, with no object store composed, always answers 503 | The read states the limits only when the command could issue a link: `issuableEvidenceLimits` (in `evidence-commands.ts`) applies the command's own two configuration steps in its order (no limits, then no store); with either missing `evidence_limits` is null. `can_add_evidence` stays the state rule. **Why null limits and not `can_add_evidence: false`:** the screen then says "Photo upload is not available yet" (a configuration fact) instead of "Fixora does not offer adding photos to this job right now. The scope screen shows where the job stands" (a job fact, wrong here); and "Check with Fixora" on an open slot is no longer offered, since attaching needs the store too. OpenAPI description of `evidence_limits` changed and regenerated (`openapi.json`; the response shape is unchanged). **Bootstrap refusal not added:** both Railway manifests (`deploy/railway/development.json` and `staging.json`) carry `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES`, `SERVICE_EVIDENCE_MAX_SIZE_BYTES` and the storage keys (`R2_ACCOUNT_ID`, `R2_BUCKET`, `STORAGE_SIGNED_URL_TTL_SECONDS`, sealed `R2_ACCESS_KEY` and `R2_SECRET_KEY`) on `fixora-api` only, and the optional storage section already refuses a partial set at boot, so no manifest-described environment runs the limits without a store. The guard would add a new deployable refusal and a new platform error shared in shape with the Supply and Diagnosis limits, which have the same gap; the read now tells the truth either way. Left to the lead as a follow-up for all three. Manifests not changed | `55cd58b3`, `3aba73c0` (the client's check offer) |
+| m2 | No type and size check on the device before the request | `localRefusal` (in `lib/evidence.ts`) checks the photo against the server's stated `allowed_content_types` and `max_size_bytes` before anything is stored or sent; the refusal is `file_refused` marked `local`, says "Nothing was sent" and names the server limits. The server stays final (its 422 has its own case). The plan's earlier claim that the screen sends without checking was corrected (D-5, section 3) | `3aba73c0`, `8321d5d0` |
+| m3 | Leaving the screen did not stop the upload; the photo could be attached unseen | One `AbortController` per run, passed to `putObject`, aborted on unmount; every awaited step is followed by a liveness check, so no further step, attach or report runs after leaving. An attach already sent before leaving may still complete at Fixora (stated in D-5) | `3aba73c0` |
+| m4 | An attempt was not bound to its work order | `Attempt.workOrderId`; a run refuses a photo started on another work order; a read naming another work order drops the attempt and the chosen photo and says "This job now has another work order ... nothing was attached to the new one" | `3aba73c0` |
+| m5 | The storage origin check passed a wildcard and CSP punctuation and dropped a path | The technician check now refuses a host that is not plain (`[a-z0-9.-]`, or the loopback forms) and any path, query, fragment or credentials. The contractor and homeowner copies and the three uploader copies: gap G-TECH-010-4 | `3aba73c0`, `8321d5d0` |
+| n5 | Record drift (`lib/evidence-upload.ts`, a state reducer, the AC-2 expiry case) | D-5, sections 3 and 5 corrected to the real files and cases | `8321d5d0` |
+| n6 | No proof of the `isAttached` guard | Mocked case: attach answers 200 with the slot still pending; the screen says "may or may not" and shows no confirmation | `3aba73c0` |
+| n7 | The notice said "listed" while the list showed the old read | The notice "Photo attached ... It is listed under Photos on this job" appears only once the re-read lists the slot as attached; while the re-read runs it says "Fixora confirmed the photo is attached. The list of photos is being read again."; if the re-read fails or does not list it, "The list below does not show it yet. Read the photos again to check." (with the existing re-read failure notice). D-5 and D-9 now say exactly what is shown from what | `3aba73c0` |
+
+### 9.1 Break-by-hand of the review (committed tree first; each restored with `git checkout -- <the one file>`; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| F1 | the read states the configured limits with no store (`runtime.evidenceLimits` directly) | domain integration "FIX-TECH-010 review m1: limits set but no object store ..."; API integration "the read states no limits and the command refuses with the storage code ..." |
+| F2u | `localRefusal` ignores the size | unit "refuses a type outside the list and a size above the largest ..." |
+| F2 | the device check skipped before the request (browser build B-R, with F4b, F6 and F3b) | mocked "review m2: a type or size outside the server-stated limits is refused on the device ..." |
+| F3a | the unmount does not abort | source scan "review m3: leaving the screen aborts the upload ..." |
+| F3 | no abort, no signal and no liveness check (browser build alone) | mocked "review m3: leaving the screen during the upload abandons the attempt: no attach is sent". In build B-R only the liveness check was broken and this test passed: the abort on unmount alone already ends the send, so the check is the second guard |
+| F4a | the run's work-order guard removed | source scan "review m4: a run refuses a photo started on another work order" |
+| F4b | the read no longer drops an attempt of another work order (build B-R) | mocked "review m4: a re-read naming another work order drops the photo ..." |
+| F5 | the plain-host check removed | unit "review m5: refuses a wildcard host", "... CSP punctuation in the host", "... an underscore" |
+| F5b | the path check removed | unit "review m5: refuses a path", "... a loopback path in development" |
+| F6 | `isAttached` dropped from the step loop (build B-R) | mocked "review n6: an attach answered 200 with the photo NOT attached is not a confirmation" |
+| F7 | the notice says "listed" whatever the list holds | component "review n7: after the attach the notice and the list agree ..." |
+
+### 9.2 Evidence of the review round
+
+| Suite | Result |
+| --- | --- |
+| `pnpm build` (55 tasks), `pnpm typecheck` (90), `pnpm lint` (92 tasks; the same pre-existing homeowner warning), `pnpm format:check`, `pnpm test:architecture` (33 passed), `pnpm contracts:validate` (223 operations, generated artefacts current, baseline compared), `pnpm test:contract` (48 tasks), `pnpm events:validate`, `pnpm db:validate` (67 migrations), `check-planning-docs` (162 files) | all exit 0 |
+| `pnpm test` (workspace:test 1449 passed; turbo 81 tasks) | exit 0. Technician app 971 passed, 1 todo (was 954); Service Execution unit 320; API unit 1040; `@fixora/api-client` 35 |
+| `pnpm test:integration --concurrency=1` (database `fixora_test_tech010`, Redis 12) | exit 0, 56 tasks. Service Execution 18 files, 231 passed (1 new); API 79 files, 748 passed, 1 todo (1 new file, `service-evidence-no-store.integration.test.ts`) |
+| Browser, mocked `tech-010-evidence-states.spec.ts` | 14 passed (5 new: m2, n6, m3, m4, n7) |
+| Browser, whole technician project (`--no-deps`, database `fixora_test_tech010_e2e`, ports 5520 to 5526) | 222 passed, 0 failed (217 before; 5 new) |
+
+Not run in this round: the chromium and pwa projects, anything deployed. No network use.
