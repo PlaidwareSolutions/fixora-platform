@@ -65,7 +65,7 @@ describe('FIX-RISK-009: no consequence can follow from a claim', () => {
       "import { y } from './record-risk-finding.js';",
       "import { z } from './credential-expired-consumer.js';",
       "import { c } from '@fixora/domain-commerce/application';",
-      "const s = await import('@fixora/domain-marketplace-supply');",
+      "const s = await import('@fixora/domain-marketplace-fulfillment');",
     ];
     for (const line of injected) {
       expect(specifiersOf(line).some(isConsequence), line).toBe(true);
