@@ -6,8 +6,8 @@ import { assertTransaction, write } from '../repositories/sql.js';
  * The service-history read model of Home Intelligence (FIX-HOME-008 plan D-1 to D-6, D-11; ADR-0011
  * R2): projections in the `home` schema built from Service Execution's and Marketplace Fulfillment's
  * events, non-authoritative (specification section 6, invariant 6). Imported only by the consumers
- * (`src/application/consumers/`) and the queries (`ARCH_PROJECTION_IMPORT`), never by a command or
- * the domain layer: a projection serves display, never a command invariant.
+ * (`service-history-consumers.ts`, beside it) and the queries, never by a command or the domain
+ * layer (`ARCH_PROJECTION_IMPORT`): a projection serves display, never a command invariant.
  *
  * Every table is insert-only and keyed by the projected record's id (migration `0074`). A record is
  * written with `INSERT ... ON CONFLICT DO NOTHING`; when it already exists, the stored row is read

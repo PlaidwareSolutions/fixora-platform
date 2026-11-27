@@ -409,6 +409,12 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
+        // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
+        'home-service-request-link',
+        'home-service-history-entry',
+        'home-service-history-finding',
+        'home-installed-part-projection',
+        'home-service-history-outcome',
       ],
     });
     const finished = sink.records.find(

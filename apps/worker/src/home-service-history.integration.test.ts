@@ -316,7 +316,7 @@ describe('FIX-HOME-008: a forced projection failure leaves the work order untouc
       });
       const outboxRow = () =>
         ta().rows<Record<string, unknown>>(
-          'SELECT event_id, event_type, payload FROM platform.outbox_events WHERE event_id = $1',
+          'SELECT id, event_type, payload_json FROM platform.outbox_events WHERE id = $1',
           [completed.event_id],
         );
       const outboxBefore = await outboxRow();
@@ -359,7 +359,11 @@ describe('FIX-HOME-008: a forced projection failure leaves the work order untouc
       ).toBe(false);
 
       // the person re-drives it (the redispatch path re-enqueues the same event): projected once
+      // (the failed job keeps its id in the queue, so the queue's keys go first, as a re-drive of a
+      // job BullMQ has forgotten; the FIX-SVC-005 suite does the same)
       forced = false;
+      const keys = await harness.remainingKeys();
+      if (keys.length > 0) await connection.client.del(...keys);
       await publisher.publish(completed);
       await until(async () => (await homeRows(workOrderId)) === 1);
       expect(await workOrder()).toEqual([before]);

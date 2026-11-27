@@ -473,7 +473,10 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
     expect(await deliver(PART_INSTALLED_CONSUMER, copy)).toMatchObject({ result: 'skipped' });
     // the error names no value
     const error = await rejection(deliver(PART_INSTALLED_CONSUMER, altered));
-    expect(String(error)).not.toContain('3');
+    const partId = (part.payload as Record<string, string>).installed_part_id ?? '';
+    expect(String(error)).toBe(
+      `TypeError: service history: a delivered installed part differs from the stored installed part ${partId}`,
+    );
   });
 
   test('D-7: an archived property is recorded and not read; an unknown property is refused and nothing is written', async () => {
