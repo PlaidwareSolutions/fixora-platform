@@ -17,6 +17,7 @@ import {
   COMMERCE_WRITE_CONFLICT,
   COMMERCE_WRITE_REJECTED,
 } from '../../domain/errors/commerce-errors.js';
+import { COMMERCE_LIVE_PAYMENT_EXISTS } from '../../domain/errors/commerce-rule-errors.js';
 
 /**
  * What the Commerce repositories share (the `sql.ts` pattern of FIX-SUP-001, FIX-FUL-001 and
@@ -69,7 +70,15 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   'customer_payment_profile_references_pkey',
   'customer_payment_profile_references_reference_key',
   'customer_payment_profile_references_payer_key',
+  // FIX-COM-002 (migration 0071): an intent recorded twice under one operation id
+  'provider_call_intents_pkey',
 ]);
+
+/**
+ * FIX-COM-002 plan D-10 (FIX-COM-003 D-2, D-13): the partial unique index on the live payment of a
+ * work order. A racing second creation is the rule's own refusal, not a generic conflict.
+ */
+export const LIVE_PAYMENT_CONSTRAINT = 'payments_live_work_order_key';
 
 /** The constraint PostgreSQL named, read from the cause chain. */
 function constraintOf(error: unknown): string | undefined {
@@ -98,6 +107,9 @@ export function assertTransaction(tx: unknown, operation: string): asserts tx is
 export function translateWriteFailure(error: unknown): unknown {
   if (isAppError(error) && REJECTED_WRITE_CODES.has(error.code)) {
     const constraint = constraintOf(error);
+    if (constraint === LIVE_PAYMENT_CONSTRAINT) {
+      return new AppError(COMMERCE_LIVE_PAYMENT_EXISTS, { cause: error });
+    }
     if (constraint !== undefined && CONFLICT_CONSTRAINTS.has(constraint)) {
       return new AppError(COMMERCE_WRITE_CONFLICT, { cause: error });
     }

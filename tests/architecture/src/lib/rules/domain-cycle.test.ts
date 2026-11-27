@@ -138,8 +138,15 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       );
     // FIX-ID-004 D11 adds Customer & Identity's RetentionHolds query port on Trust & Risk;
     // FIX-DIAG-010 adds Diagnosis's TradeCatalog query port on Marketplace Supply;
-    // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence
+    // FIX-TECH-020 adds Fulfillment's RegionTimeZone query port on Home Intelligence;
+    // FIX-COM-002 adds Commerce's six (plan D-25): none points back at Commerce
     expect(declared).toEqual([
+      'domains/commerce ApprovedScope service-execution',
+      'domains/commerce PaymentPayer marketplace-fulfillment',
+      'domains/commerce PaymentPayee marketplace-supply',
+      'domains/commerce ConfirmerMemberships customer-identity',
+      'domains/commerce CommercePolicy trust-risk',
+      'domains/commerce DecidedPolicyValues trust-risk',
       'domains/customer-identity RetentionHolds trust-risk',
       'domains/diagnosis-ai MediaConsent customer-identity',
       'domains/diagnosis-ai SafetyPolicy trust-risk',

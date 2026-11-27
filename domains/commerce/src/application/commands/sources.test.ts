@@ -1,0 +1,118 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { stripComments } from '../../domain/state-machines/strip-comments.test-support.js';
+
+/**
+ * Source scans of the FIX-COM-002 application layer (plan section 6; the FIX-COM-006 hand-off:
+ * "a source scan of this domain's `application/` holds that no call sits inside a
+ * `database.transaction` callback"). Lexical, so they see what the text says, not what runs: a call
+ * hidden behind an alias would pass. They pin the shape the review reads.
+ *
+ * 1. Only `commands/advance.ts` names `callPaymentProvider` or `resolvePaymentCall`, and never inside
+ *    the parentheses of a `.transaction(` call.
+ * 2. The commands that run in the route's request transaction (the ask) name neither, so a provider
+ *    is never reached from inside it (ADR-0019 PC-4).
+ * 3. No module reaches a port method directly (`.gateway.`, `.payouts.`): every call goes through the
+ *    payments package's one orchestrator.
+ * 4. No port of another domain is handed a transaction: the cross-domain reads open their own on the
+ *    decision pool (ADR-0011 T2, P1; the FIX-SVC-006 hand-off).
+ * 5. No shipped module imports a `/testing` entry or names the test fact builder.
+ */
+const root = fileURLToPath(new URL('../', import.meta.url));
+const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ts') && !/\.(test|test-support)\.ts$/.test(name))
+  .map((name) => ({ name, text: stripComments(readFileSync(`${root}${name}`, 'utf8')) }));
+
+const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall)\s*\(/g;
+
+/** The index ranges inside the parentheses of every `.transaction(` call. */
+function transactionRanges(text: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (const match of text.matchAll(/\.transaction\s*\(/g)) {
+    const open = match.index + match[0].length - 1;
+    let depth = 0;
+    for (let i = open; i < text.length; i += 1) {
+      const c = text[i];
+      if (c === '(') depth += 1;
+      else if (c === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          ranges.push([open, i]);
+          break;
+        }
+      }
+    }
+  }
+  return ranges;
+}
+
+function callsInsideTransactions(text: string): string[] {
+  const ranges = transactionRanges(text);
+  return [...text.matchAll(PROVIDER_CALLS)]
+    .filter((m) => ranges.some(([from, to]) => m.index > from && m.index < to))
+    .map((m) => m[1] ?? '');
+}
+
+describe('FIX-COM-002: the application layer reaches the provider only outside a transaction', () => {
+  test('the scan sees the application modules', () => {
+    const names = sources.map((s) => s.name).sort();
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'commands/advance.ts',
+        'commands/payment-commands.ts',
+        'commands/reconcile.ts',
+        'queries/queries.ts',
+      ]),
+    );
+  });
+
+  test('only the advance names the provider orchestrator, and never inside a .transaction( callback', () => {
+    for (const { name, text } of sources) {
+      const named = [...text.matchAll(PROVIDER_CALLS)].length > 0;
+      expect(named, name).toBe(name === 'commands/advance.ts');
+      expect(callsInsideTransactions(text), name).toEqual([]);
+    }
+  });
+
+  test('the probe is real: a call inside a transaction callback is found', () => {
+    expect(
+      callsInsideTransactions(
+        'await db.transaction(async (tx) => { await callPaymentProvider(db, p, c, x); });',
+      ),
+    ).toEqual(['callPaymentProvider']);
+    expect(
+      callsInsideTransactions(
+        'const a = await db.transaction((tx) => read(tx)); await callPaymentProvider(db, p, c, x);',
+      ),
+    ).toEqual([]);
+  });
+
+  test('no module reaches a port method directly', () => {
+    for (const { name, text } of sources) {
+      expect(/\.(gateway|payouts)\./.test(text), name).toBe(false);
+    }
+  });
+
+  test('no cross-domain port is handed a transaction', () => {
+    const portCalls =
+      /\.(approvedScope|partiesOfRequest|organizationsOf|evaluate|valuesOf)\s*\(([^)]*)\)/g;
+    for (const { name, text } of sources) {
+      for (const match of text.matchAll(portCalls)) {
+        expect(/\btx\b/.test(match[2] ?? ''), `${name}: ${match[0]}`).toBe(false);
+      }
+    }
+  });
+
+  test('no shipped module imports a /testing entry or names the test fact builder', () => {
+    for (const { name, text } of sources) {
+      expect(/from '[^']*\/testing'/.test(text), name).toBe(false);
+      expect(
+        /testPaymentFact|createScriptedPaymentProvider|registerPaymentProviders/.test(text),
+        name,
+      ).toBe(false);
+    }
+  });
+});

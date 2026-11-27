@@ -26,6 +26,7 @@ describe('the entry point', () => {
       'consumeOnce',
       'consumerOperation',
       'defineEventConsumer',
+      'forgetHttpRecordsOf',
       'httpOperation',
       'isConsumerName',
       'isEventProcessed',

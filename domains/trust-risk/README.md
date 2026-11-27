@@ -438,8 +438,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 
 ### Complaints (FIX-RISK-008)
 
-- **What a complaint is.** `risk.complaints` (migration `0073_risk-complaints.sql`, number reserved; the
-  lead renumbers at merge): a complaint about a job, the technician on it or the contractor on it
+- **What a complaint is.** `risk.complaints` (migration `0075_risk-complaints.sql`): a complaint about a job, the technician on it or the contractor on it
   (`subject_kind`), opened by a staff member (OD-W6-15 placeholder): the work order and its service
   request as plain references, the category code and the `trust-risk.complaint-categories` version that
   listed it, the status, the opener and the operation id. No free text, no severity, no party id, no
@@ -466,7 +465,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 investigate, propose-resolution, resolve, close}` (version-checked), `GET
 /api/v1/manage/complaints/{complaintId}` and `GET /api/v1/manage/complaints?work_order_id=`, both reads
   audited. Permissions `risk.complaint.open`, `risk.complaint.advance` and `risk.complaint.read`,
-  `platform_admin` only (`0074_identity-complaint-permissions.sql`).
+  `platform_admin` only (`0076_identity-complaint-permissions.sql`).
 
 ### Manual overrides (FIX-RISK-012)
 

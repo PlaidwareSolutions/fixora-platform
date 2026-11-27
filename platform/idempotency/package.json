@@ -2,12 +2,16 @@
   "name": "@fixora/platform-idempotency",
   "version": "0.0.0",
   "private": true,
-  "description": "Consumer idempotency and dedupe foundation for the Fixora backend deployables (FIX-EVT-004): consumeOnce records a processed event in platform.idempotency_records inside the consumer's own transaction, so a redelivered event applies no second effect. Server-only. It dispatches nothing, opens no transaction and holds no database handle; since FIX-API-003 it runs externally retried HTTP operations at most once per caller and key inside the transaction that carries their effects. Since FIX-DATA-007 an HTTP record expires 30 days after creation (the retention registry window) and HTTP_IDEMPOTENCY_RETENTION deletes expired HTTP records for the retention-expiry job.",
+  "description": "Consumer idempotency and dedupe foundation for the Fixora backend deployables (FIX-EVT-004): consumeOnce records a processed event in platform.idempotency_records inside the consumer's own transaction, so a redelivered event applies no second effect. Server-only. It dispatches nothing, opens no transaction and holds no database handle; since FIX-API-003 it runs externally retried HTTP operations at most once per caller and key inside the transaction that carries their effects. Since FIX-DATA-007 an HTTP record expires 30 days after creation (the retention registry window) and HTTP_IDEMPOTENCY_RETENTION deletes expired HTTP records for the retention-expiry job. Since FIX-ID-008 forgetHttpRecordsOf deletes an erased person's HTTP records inside the erasure transaction; the ./testing entry holds a test-only reader for integration suites.",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "files": [

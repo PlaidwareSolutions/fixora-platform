@@ -1,4 +1,4 @@
--- 0074_identity-complaint-permissions.sql (FIX-RISK-008)
+-- 0076_identity-complaint-permissions.sql (FIX-RISK-008)
 -- owner: customer-identity
 --
 -- The permissions Trust & Risk declares for complaints (FIX-RISK-008 decision D-13; OD-W6-15

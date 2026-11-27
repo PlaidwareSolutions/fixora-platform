@@ -3,7 +3,7 @@
  * D-6): `OPEN -> TRIAGED -> INVESTIGATING -> RESOLUTION_PENDING -> RESOLVED -> CLOSED`, one step at
  * a time, no skip and no way back; `CLOSED` is terminal. Each step has exactly one command
  * (specification section 5: "Every state transition MUST have an explicit command"). The
- * `complaints_transition` guard of `0073_risk-complaints.sql` and the `complaint_transitions_step_check`
+ * `complaints_transition` guard of `0075_risk-complaints.sql` and the `complaint_transitions_step_check`
  * CHECK repeat this table in the database. Pure: no clock, no I/O.
  */
 

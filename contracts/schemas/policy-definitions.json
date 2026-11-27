@@ -251,6 +251,34 @@
     {
       "modules": [
         {
+          "path": "domains/commerce/src/policies/platform-fee.ts",
+          "sha256": "015b0bc9d701ed3214e1db795ff9dd813b5a0440898383fd1fcbdf9f5309b014"
+        }
+      ],
+      "name": "commerce.platform-fee",
+      "owner": "commerce",
+      "parameters": {
+        "feeRateBps": "integer"
+      },
+      "reasons": ["RATE_SET", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/commerce/src/policies/refund.ts",
+          "sha256": "d00fe300698dbf936da6af33a6a6f15814f983e00b438238f8a72c2b62817fb8"
+        }
+      ],
+      "name": "commerce.refund",
+      "owner": "commerce",
+      "parameters": {
+        "staffRefundsAllowed": "boolean"
+      },
+      "reasons": ["STAFF_REFUNDS_ALLOWED", "STAFF_REFUNDS_NOT_ALLOWED"]
+    },
+    {
+      "modules": [
+        {
           "path": "domains/trust-risk/src/policies/complaint-categories.ts",
           "sha256": "ff442a754c6177ed9d6ff7ebc5d2e4af88e92011596691d7ec84cca08359b2c2"
         }

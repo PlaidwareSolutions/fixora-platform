@@ -1,4 +1,4 @@
--- 0073_risk-complaints.sql (FIX-RISK-008)
+-- 0075_risk-complaints.sql (FIX-RISK-008)
 -- owner: trust-risk
 --
 -- The Complaint tables of the risk schema (Trust & Risk Domain Specification sections 3, 5, 6 and

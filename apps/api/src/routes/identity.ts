@@ -20,6 +20,8 @@ import {
   CONSENT_GRANT,
   CONSENT_READ,
   CONSENT_WITHDRAW,
+  CONTACT_ADDRESS_READ,
+  CONTACT_ADDRESS_SET,
   DATA_EXPORT_DOWNLOAD,
   DATA_EXPORT_READ,
   DATA_EXPORT_REQUEST,
@@ -469,6 +471,34 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
             actor: actingUser(request),
             channel: request.params.channel ?? '',
             topic: request.params.topic ?? '',
+            body: request.body,
+          }),
+        ),
+    }),
+    // FIX-ID-008 (plan D-6): the caller's own contact addresses. The read is the only answer that
+    // carries an address; the set answers the state only, because its response is stored as the
+    // idempotency record and must hold no copy of the address.
+    route({
+      method: 'GET',
+      path: '/me/contact-addresses',
+      operationId: 'getContactAddresses',
+      access: access(CONTACT_ADDRESS_READ, self),
+      errors: [STATE_INVALID],
+      handle: async (request) => ok(await queries.getContactAddresses(actingUser(request).userId)),
+    }),
+    route({
+      method: 'PUT',
+      path: '/me/contact-addresses/:channel',
+      operationId: 'setContactAddress',
+      body: 'json',
+      idempotency: 'required',
+      access: access(CONTACT_ADDRESS_SET, self),
+      errors: COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.setContactAddress(transactionOf(request), {
+            actor: actingUser(request),
+            channel: request.params.channel ?? '',
             body: request.body,
           }),
         ),
