@@ -142,6 +142,45 @@ The technician's screen (FIX-TECH-009); notifications (Wave 7; OD-W5-07); paymen
 | B10 | a decision offered on no change accepted | unit "another work order, a missing or non-boolean statement, a decision offered on no change ... is unreadable" |
 | B11 | the double-submit guard removed (the in-flight ref and the disabled controls; homeowner rebuilt) | **unmocked** "AC-1, AC-3, D-8: ... one POST for a double tap ..." (the second POST met the server's 409) |
 
-### 8.3 Not run
+### 8.3 Review fix round (2026-11-27; independent review: approve with minor fixes, no Major)
+
+| Finding | What was done | Commit |
+| --- | --- | --- |
+| minor-1 Nothing below the unmocked spec tied each button to its answer | Component tests "click" each button (the app has no DOM library, so the element's own `onClick` is found in the element tree; function components are expanded by calling them): Approve chooses approve, Decline chooses reject, and in the confirm state confirm sends and go back closes. The mocked spec asserts the exact path sent after each confirmed answer (one `/reject`, then only `/approve`) | `7b8ef750`, `dcfad794` |
+| minor-2 The re-sign-in test would not catch an automatic resend | Live AC-4: after the in-place sign-in panel closes, the count of sent decisions is recorded; the confirm state is still open for the same change; after 3 s the count is unchanged and the server still reads `SCOPE_CHANGE_PENDING`; only then is confirm tapped. The one-key assertion is kept | `dcfad794` |
+| minor-3 The success message stayed beside a newer change | Each notice carries the id of the change it is about; `noticeFor` shows it only while no change is pending or the same change is shown. Component test and a mocked case (approve, a new change appears, no success message) | `7b8ef750`, `dcfad794` |
+| minor-4 Wrong test file named | Sections 3 and 8 name `domains/service-execution/src/application/commands/authorization-matrix.integration.test.ts` | `d7effaca` |
+| note-5 What the booleans cover | The OpenAPI descriptions and the Service Execution amendment state that true covers exactly the pure rules, the creator, independence and a live assignment, and that `scope-change.decide` and the recent sign-in are checked by the route and are not part of the statement; `openapi.json` regenerated | `d7effaca` |
+| note-7 Confirm each answer (lead-adopted 2026-11-27) | D-12: the in-place confirm state, the key taken at confirm, the confirm state bound to the change it names (`lib/service-work/confirm.ts`), closed and said so when the change shown changes, focus to the confirm heading and back to the button, the confirm state kept after a stale sign-in with no automatic send; a dated line in the Homeowner App Specification amendment | `7b8ef750`, `dcfad794`, `c7599431` |
+| note-8 Conflict wording | "Nothing was recorded from this answer. The change had already been answered, perhaps by an earlier answer of yours, or it had changed. This page now shows what Fixora holds." | `7b8ef750` |
+| Lead rulings | H-6 (the hard-coded `3101` CORS origin in older mocked specs, a separate fix) and H-7 (the creator-only price, its own lane) | `c7599431` |
+
+**Break-by-hand of the round** (all work committed before each break; each restored with `git checkout`; the homeowner app rebuilt for the browser runs and rebuilt clean after the last):
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | Decline's handler sends `approve` | component "Approve chooses approve and Decline chooses reject ..."; mocked "review minor-1: each confirmed answer sends its own path ..." and "review note-7 ..." (2 of 8) |
+| R2 | an automatic resend after the in-place sign-in | **unmocked** AC-4 (the server already read `IN_PROGRESS` where `SCOPE_CHANGE_PENDING` was required) |
+| R3 | the answer sent on the first tap (no confirm state) | mocked 4 of 8 (stale, minor-1, note-7, minor-3); **unmocked** AC-1 |
+| R4 | a notice shown beside any change | component "kept while no change is pending ... dropped beside another change"; mocked "review minor-3 ..." |
+| R5 | the confirm state never closes on another change | unit `confirm.test.ts` "closes on another change ..."; mocked "review note-7 ..." |
+
+**Checks of the round** (head `c7599431`, then this record):
+
+| Suite | Result |
+| --- | --- |
+| `pnpm build`, `typecheck`, `lint` (the pre-existing `diagnose-views.tsx` warning), `format:check`, `test:architecture`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate`, `check-planning-docs` (162 files) | all exit 0 |
+| `pnpm test` | exit 0: workspace node tests 1449 passed; package suites 8585 passed, 1 skipped, 1 todo (homeowner app 84 files, 725 tests) |
+| `pnpm test:integration --concurrency=1`, first run of the round (`postgres://nawaz@localhost:5432/fixora_test_ho012`, Redis 13) | **exit 1**: `platform-database` `migrations.integration.test.ts` 13 failed, 44 passed (first: "db:migrate --plan on a fresh database is non-mutating", `holders()` received 1); turbo stopped there. **Cause established:** `holders()` is `advisoryLockHolders` (`platform/database/src/test-support/pg-test-admin.ts`, `LOCK_HOLDERS_SQL`), which counts `pg_locks` advisory rows for the migration lock key across the **whole server** (no `database` filter), while advisory locks are per database. The FIX-TECH-010 lane's own `turbo run test:integration` (started 23:32:01) was running on the same PostgreSQL server when this run started (23:53:40); its migrations take the same key in its own database. The later assertions (`DATABASE_MIGRATION_INVALID` where drift or unavailable was expected) follow from the earlier failed tests on the shared ledger |
+| Re-run alone while that lane was still running: `platform/database` | 6 files, 57 passed |
+| `domains/service-execution` | 18 files, 232 passed |
+| `apps/api` | 78 files, 746 passed, 1 todo |
+| `pnpm test:integration --concurrency=1` with no other lane on the server | exit 0, 56 of 56 tasks: platform-database 57, platform-retention 11 (AC-11 passed), service execution 232, fulfillment 414, identity 311, trust and risk 579, home intelligence 220, diagnosis 200, supply 135, engagement 118, commerce 68, the other platform packages 99, ai-worker 82 (2 skipped), `apps/api` 746 (1 todo), worker 75; 0 failed (no other session on the server's `fixora_*` databases when it started) |
+| Browser, `ho-012-scope-change-states` (mocked) / `ho-012-scope-change-live` (unmocked) | 8 passed / 3 passed |
+| Browser, `chromium` and `technician` projects together (fresh `fixora_test_ho012_e2e`, web port 3101, free) | 484 passed, 0 failed (chromium 279, technician 205), 11.9 min |
+
+**Follow-up (lead, engineering):** the migration tests count advisory-lock holders server-wide, so they fail whenever another database on the same PostgreSQL server runs migrations at the same time. Either lanes that share one PostgreSQL must not run integration suites at the same time, or `LOCK_HOLDERS_SQL` should be scoped to the current database (`AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`). Not changed here (`platform/database` is outside this requirement).
+
+### 8.4 Not run
 
 The `pwa` browser project (no worker or manifest change; the page classification is held by the unit test); anything deployed; no push, no pull request.
