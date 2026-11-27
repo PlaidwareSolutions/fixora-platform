@@ -282,6 +282,16 @@ export const CONTRACTOR_AGREEMENT_ACCEPT = declare(
   'Record that the contractor company accepted the active agreement version.',
   'organization',
 );
+/**
+ * FIX-CON-009 (plan D-5; lead ruling on B-1, 2026-11-27): the company's own job report (counts and
+ * statuses only, OD-W5-15 A). Held by `contractor_admin` only: staff do not read it until a staff
+ * grant is decided with the Wave 8 Operations work (the 0039 precedent of `contractor.agreement.accept`).
+ */
+export const CONTRACTOR_JOB_REPORT_READ = declare(
+  'contractor.job-report.read',
+  "Read the counts and statuses of the contractor company's own assignments and work orders.",
+  'organization',
+);
 export const TECHNICIAN_INVITE = declare(
   'technician.invite',
   'Add an invited technician to a contractor.',
@@ -382,6 +392,7 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   CONTRACTOR_READ,
   CONTRACTOR_UPDATE,
   CONTRACTOR_AGREEMENT_ACCEPT,
+  CONTRACTOR_JOB_REPORT_READ,
   TECHNICIAN_INVITE,
   TECHNICIAN_READ,
   TECHNICIAN_DEACTIVATE,

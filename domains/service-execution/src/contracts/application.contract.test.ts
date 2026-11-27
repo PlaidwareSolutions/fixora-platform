@@ -105,7 +105,7 @@ describe('FIX-SVC-002 application entry', () => {
         ['technician.work-order.record', 'organization'],
         ['technician.work-order.scope', 'organization'],
         ['work-order.create', null],
-        // OD-SVC-003-02 (migration 0090)
+        // OD-SVC-003-02 (migration 0077)
         ['work-order.ended-assignment.close', null],
         ['work-order.homeowner-instruction', null],
         ['work-order.read', 'property'],

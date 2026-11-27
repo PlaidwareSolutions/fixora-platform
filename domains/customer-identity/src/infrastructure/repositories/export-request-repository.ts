@@ -231,8 +231,8 @@ export const exportRequestRepository = Object.freeze({
 
   /**
    * The requester's own Identity records for the export section (HIGH review): profile fields,
-   * communication preferences and provider identity references (provider and subject). Ids, settings and
-   * instants only; no other person's row.
+   * communication preferences, provider identity references (provider and subject) and, since FIX-ID-008,
+   * contact addresses. Ids, settings, instants and the requester's own addresses; no other person's row.
    */
   async readSubjectRecords(tx: Transaction, userId: string) {
     assertTransaction(tx, 'ExportRequestRepository.readSubjectRecords');
@@ -253,10 +253,24 @@ export const exportRequestRepository = Object.freeze({
       'SELECT id, provider, subject, created_at FROM identity.auth_identity_references WHERE user_id = $1 ORDER BY created_at, id',
       [userId],
     );
+    // FIX-ID-008 (plan D-9): the requester's own contact addresses, the address included (their data)
+    const addresses = await tx.query<
+      QueryRow & {
+        channel: string;
+        address: string;
+        state: string;
+        verified_at: Date | null;
+        updated_at: Date;
+      }
+    >(
+      'SELECT channel, address, state, verified_at, updated_at FROM identity.contact_addresses WHERE user_id = $1 ORDER BY channel',
+      [userId],
+    );
     return Object.freeze({
       profile: profile.rows[0] ?? null,
       preferences: Object.freeze(preferences.rows),
       references: Object.freeze(references.rows),
+      contactAddresses: Object.freeze(addresses.rows),
     });
   },
 

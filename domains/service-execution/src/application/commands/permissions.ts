@@ -72,7 +72,7 @@ export const WORK_ORDER_REJECTION_PATH_CONFIRM = declare({
   description:
     'Confirm the path a technician recorded after a rejected scope change (staff; OD-W5-06).',
 });
-/** OD-SVC-003-02 (founder round 21): seeded by Customer & Identity's migration `0090`. */
+/** OD-SVC-003-02 (founder round 21): seeded by Customer & Identity's migration `0077`. */
 export const WORK_ORDER_ENDED_ASSIGNMENT_CLOSE = declare({
   key: 'work-order.ended-assignment.close',
   description:

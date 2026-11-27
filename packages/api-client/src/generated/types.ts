@@ -217,6 +217,32 @@ export type CommunicationPreferenceResponse = {
   readonly enabled: boolean;
 };
 
+/** The address to hold for the channel: 3 to 254 characters, one @ with 1 to 64 characters before it and a dotted domain after it, no whitespace or control character (FIX-ID-008 D-2). Kept as sent. */
+export type SetContactAddressRequest = {
+  readonly address: string;
+};
+
+/** The state of one contact address, without the address itself (FIX-ID-008 D-6). */
+export type ContactAddressStateResponse = {
+  readonly channel: string;
+  readonly state: "UNVERIFIED" | "VERIFIED";
+  readonly verified_at: string | null;
+  readonly version: number;
+  readonly updated_at: string;
+};
+
+/** The acting user's own contact addresses, by channel. */
+export type ContactAddressesResponse = {
+  readonly contact_addresses: ReadonlyArray<{
+    readonly channel: string;
+    readonly address: string;
+    readonly state: "UNVERIFIED" | "VERIFIED";
+    readonly verified_at: string | null;
+    readonly version: number;
+    readonly updated_at: string;
+  }>;
+};
+
 /** Closure at the version the client read (FIX-API-004). */
 export type CloseOwnAccountRequest = {
   readonly expected_version: number;
@@ -1444,6 +1470,40 @@ export type RecordBackgroundCheckRequest = {
   readonly provider_reference: string;
 };
 
+/** FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A). */
+export type ContractorJobReportResponse = {
+  readonly contractor_id: string;
+  readonly as_of: string;
+  readonly assignments: {
+    readonly live: number;
+    readonly ended_by_reason: {
+      readonly REQUEST_CANCELLED: number;
+      readonly STAFF_TAKEOVER: number;
+      readonly WORK_COMPLETED: number;
+      readonly UNRECORDED: number;
+    };
+  };
+  readonly work_orders: {
+    readonly by_state: {
+      readonly CREATED: number;
+      readonly ACCEPTED: number;
+      readonly TECH_REVIEW: number;
+      readonly SCOPE_CONFIRMED: number;
+      readonly SCHEDULED: number;
+      readonly EN_ROUTE: number;
+      readonly ARRIVED: number;
+      readonly IN_PROGRESS: number;
+      readonly COMPLETED: number;
+      readonly CUSTOMER_REVIEW: number;
+      readonly CLOSED: number;
+      readonly SCOPE_CHANGE_PENDING: number;
+      readonly CUSTOMER_APPROVED: number;
+      readonly CUSTOMER_REJECTED: number;
+      readonly CANCELLED: number;
+    };
+  };
+};
+
 /** A contractor company. */
 export type ContractorResponse = {
   readonly id: string;
@@ -1999,6 +2059,154 @@ export type SignedMoney = {
 export type PositiveMoney = {
   readonly amount_minor: number;
   readonly currency: string;
+};
+
+/** CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object. */
+export type CreatePaymentRequest = Readonly<Record<string, never>>;
+
+/** A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server. */
+export type PaymentVersionRequest = {
+  readonly expected_version: number;
+};
+
+/** The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount. */
+export type AuthorizePaymentRequest = {
+  readonly expected_version: number;
+  readonly payment_method_reference: string;
+};
+
+/** A staff refund (OD-W6-06 placeholder): the version read, the positive amount to refund and a reason recorded in the audit only (OD-COM-002-02). */
+export type RefundPaymentRequest = {
+  readonly expected_version: number;
+  readonly amount: PositiveMoney;
+  readonly reason: string;
+};
+
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
+export type ReconcilePaymentRequest = {
+  readonly expected_version: number;
+  readonly operation_id: string;
+  readonly action: "READ" | "CONFIRM";
+  readonly reason: string;
+};
+
+/** A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number. */
+export type PaymentAuthorization = {
+  readonly id: string;
+  readonly sequence_number: number;
+  readonly scope_version_id: string;
+  readonly amount: PositiveMoney;
+  readonly authorized_at: string;
+};
+
+/** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
+export type PaymentRequestStatus = {
+  readonly operation_id: string;
+  readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+  readonly asked_at: string;
+  readonly status: "WAITING" | "RESOLVED";
+};
+
+/** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
+export type RefundResponse = {
+  readonly id: string;
+  readonly payment_id: string;
+  readonly amount: PositiveMoney;
+  readonly status: "REQUESTED" | "COMPLETED";
+  readonly requested_at: string;
+  readonly completed_at: string | null;
+};
+
+/** A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field. */
+export type PaymentResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+  readonly version: number;
+  readonly currency: string;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+  readonly authorizations: readonly PaymentAuthorization[];
+  readonly capture: {
+    readonly id: string;
+    readonly amount: PositiveMoney;
+    readonly captured_at: string;
+  } | null;
+  readonly refunds: readonly RefundResponse[];
+  readonly requests: readonly PaymentRequestStatus[];
+};
+
+/** What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact. */
+export type PaymentCommandResponse = {
+  readonly payment: PaymentResponse;
+  readonly request?: {
+    readonly operation_id: string;
+    readonly status: "WAITING";
+  };
+  readonly refund_id?: string;
+  readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION" | "RESOLVED" | "WAITING";
+};
+
+/** The newest payment of a work order the caller's request created, or null. */
+export type PaymentStatusResponse = {
+  readonly work_order_id: string;
+  readonly payment: {
+    readonly id: string;
+    readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+    readonly version: number;
+    readonly state_changed_at: string;
+  } | null;
+};
+
+/** A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field. */
+export type StaffPaymentResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+  readonly version: number;
+  readonly currency: string;
+  readonly state_changed_at: string;
+  readonly created_at: string;
+  readonly authorizations: readonly PaymentAuthorization[];
+  readonly capture: {
+    readonly id: string;
+    readonly amount: PositiveMoney;
+    readonly captured_at: string;
+  } | null;
+  readonly refunds: readonly RefundResponse[];
+  readonly requests: readonly PaymentRequestStatus[];
+  readonly payer_user_id: string;
+  readonly payee_organization_id: string;
+  readonly fee_splits: ReadonlyArray<{
+    readonly payment_capture_id: string;
+    readonly scope_version_id: string;
+    readonly basis: Money;
+    readonly rate_bps: number;
+    readonly platform_fee: Money;
+    readonly payee_amount: Money;
+    readonly policy_name: string;
+    readonly policy_version: number;
+  }>;
+  readonly intents: ReadonlyArray<{
+    readonly operation_id: string;
+    readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly amount: PositiveMoney;
+    readonly asked_by_user_id: string;
+    readonly asked_at: string;
+    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolved_at: string | null;
+    readonly reconciliation_item_id: string | null;
+  }>;
+  readonly reconciliation_items: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly status: "OPEN" | "RESOLVED";
+    readonly difference: SignedMoney;
+    readonly detected_at: string;
+    readonly resolved_by_user_id: string | null;
+    readonly resolved_at: string | null;
+    readonly version: number;
+  }>;
 };
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
@@ -2569,6 +2777,12 @@ export interface OperationTypes {
     readonly body: RecordInsuranceRequest;
     readonly data: SupplyCredentialResponse;
   };
+  readonly getContractorJobReport: {
+    readonly params: { readonly contractorId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContractorJobReportResponse;
+  };
   readonly updateContractorProfile: {
     readonly params: { readonly contractorId: string; };
     readonly query: undefined;
@@ -2886,6 +3100,30 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: NotificationDeliveryStatusResponse;
+  };
+  readonly getPaymentAsStaff: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: StaffPaymentResponse;
+  };
+  readonly capturePayment: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: PaymentVersionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly reconcilePayment: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: ReconcilePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly refundPayment: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: RefundPaymentRequest;
+    readonly data: PaymentCommandResponse;
   };
   readonly listPendingScopeChanges: {
     readonly params: undefined;
@@ -3247,6 +3485,18 @@ export interface OperationTypes {
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
   };
+  readonly getContactAddresses: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContactAddressesResponse;
+  };
+  readonly setContactAddress: {
+    readonly params: { readonly channel: string; };
+    readonly query: undefined;
+    readonly body: SetContactAddressRequest;
+    readonly data: ContactAddressStateResponse;
+  };
   readonly getPrivacyExportStatus: {
     readonly params: undefined;
     readonly query: undefined;
@@ -3366,6 +3616,30 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ChangeOrganizationMemberRolesRequest;
     readonly data: ChangedOrganizationMemberRolesResponse;
+  };
+  readonly getPayment: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PaymentResponse;
+  };
+  readonly adjustAuthorization: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: PaymentVersionRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly authorizePayment: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: AuthorizePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly getRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: RefundResponse;
   };
   readonly listProperties: {
     readonly params: undefined;
@@ -3828,6 +4102,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ServiceOutcomeViewResponse;
+  };
+  readonly getPaymentStatus: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PaymentStatusResponse;
+  };
+  readonly createPayment: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: CreatePaymentRequest;
+    readonly data: PaymentCommandResponse;
   };
   readonly getCurrentScope: {
     readonly params: { readonly workOrderId: string; };

@@ -1,0 +1,125 @@
+import { defineError } from '@fixora/platform-errors';
+
+const OWNER = 'FIX-COM-002';
+
+/**
+ * The stable codes of the Commerce application layer (FIX-COM-002 plan D-19). The repository codes
+ * (FIX-COM-001) and the rule codes (FIX-COM-003) stay theirs. Messages are fixed text; `details`
+ * hold closed values only, never an id, an amount or a provider reference. A provider failure code
+ * never reaches a client: an unclear answer becomes a reconciliation item (plan D-4).
+ */
+
+export const COMMERCE_REQUEST_INVALID = defineError({
+  code: 'COMMERCE_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The request is not valid.',
+  owner: OWNER,
+  description: 'details.fields names the fields that are missing, malformed or not accepted.',
+});
+
+export const COMMERCE_IDEMPOTENCY_MISMATCH = defineError({
+  code: 'COMMERCE_IDEMPOTENCY_MISMATCH',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The operation id was already used for another command.',
+  owner: OWNER,
+});
+
+export const COMMERCE_PORT_UNAVAILABLE = defineError({
+  code: 'COMMERCE_PORT_UNAVAILABLE',
+  category: 'INTERNAL',
+  status: 503,
+  retryable: true,
+  message: 'A fact this command needs could not be read; nothing was changed.',
+  owner: OWNER,
+});
+
+/** OD-W6-17, OD-W6-09: no payment provider is composed in this deployable. */
+export const COMMERCE_PROVIDER_NOT_CONFIGURED = defineError({
+  code: 'COMMERCE_PROVIDER_NOT_CONFIGURED',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: false,
+  message: 'No payment provider is configured in this environment; nothing was changed.',
+  owner: OWNER,
+});
+
+/** Commerce section 14 (OD-W6-05, OD-W6-06): no active policy version; nothing was changed. */
+export const COMMERCE_POLICY_NOT_CONFIGURED = defineError({
+  code: 'COMMERCE_POLICY_NOT_CONFIGURED',
+  category: 'POLICY',
+  status: 409,
+  retryable: false,
+  message: 'The policy this command needs has no usable version; nothing was changed.',
+  owner: OWNER,
+  description: 'details.policy names the policy (commerce.platform-fee or commerce.refund).',
+});
+
+/** FIX-SVC-006 hand-off: the approved price could not be established; never read as zero. */
+export const COMMERCE_APPROVED_PRICE_UNAVAILABLE = defineError({
+  code: 'COMMERCE_APPROVED_PRICE_UNAVAILABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The work order has no approved price to use; nothing was changed.',
+  owner: OWNER,
+  description:
+    'details.reason is WORK_ORDER_UNKNOWN, SCOPE_NOT_CONFIRMED, PRICE_NOT_RECORDED, CHANGE_PENDING or CURRENCY_MISMATCH.',
+});
+
+/** Plan D-8: the payer or the payee company of the work order could not be established. */
+export const COMMERCE_PARTIES_UNAVAILABLE = defineError({
+  code: 'COMMERCE_PARTIES_UNAVAILABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The payer or the payee of the work order could not be established.',
+  owner: OWNER,
+});
+
+/** Plan D-9 (G-COM-002-1): the payer has no recorded customer reference at the provider. */
+export const COMMERCE_PAYMENT_METHOD_NOT_READY = defineError({
+  code: 'COMMERCE_PAYMENT_METHOD_NOT_READY',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The payer has no payment method ready at the provider.',
+  owner: OWNER,
+});
+
+export const COMMERCE_INTENT_NOT_FOUND = defineError({
+  code: 'COMMERCE_INTENT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'No provider call of this payment is recorded under that operation id.',
+  owner: OWNER,
+});
+
+/** Plan D-6: the reconciliation action does not apply to the call as it is recorded now. */
+export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
+  code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The provider call is not in a state this reconciliation action applies to.',
+  owner: OWNER,
+  description:
+    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_A_READ or OPEN (the call is still unclear).',
+});
+
+export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
+  COMMERCE_REQUEST_INVALID,
+  COMMERCE_IDEMPOTENCY_MISMATCH,
+  COMMERCE_PORT_UNAVAILABLE,
+  COMMERCE_PROVIDER_NOT_CONFIGURED,
+  COMMERCE_POLICY_NOT_CONFIGURED,
+  COMMERCE_APPROVED_PRICE_UNAVAILABLE,
+  COMMERCE_PARTIES_UNAVAILABLE,
+  COMMERCE_PAYMENT_METHOD_NOT_READY,
+  COMMERCE_INTENT_NOT_FOUND,
+  COMMERCE_RECONCILIATION_NOT_APPLICABLE,
+]);

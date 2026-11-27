@@ -1,4 +1,4 @@
--- 0090_identity-ended-assignment-close-permission.sql (OD-SVC-003-02)
+-- 0077_identity-ended-assignment-close-permission.sql (OD-SVC-003-02)
 -- owner: customer-identity
 --
 -- The permission Service Execution declares for the staff close of a work order stranded after its

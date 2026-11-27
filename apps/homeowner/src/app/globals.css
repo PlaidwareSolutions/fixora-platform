@@ -169,3 +169,11 @@ button.secondary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* FIX-HO-017: a notice's words keep their line breaks; the unread count beside the header link */
+.notice-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.badge {
+  font-weight: 700;
+}

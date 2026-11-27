@@ -85,10 +85,13 @@ operations:
     - GetWaitlistDemand
     - GetGeographyPath
     - ListServiceRegions
+    # Amendment 2026-11-27 (FIX-HOME-008 D-10): the completed work of a property
+    - ListServiceHistory
   # Section 16
   jobs:
     - MaintenanceDueScan
     - WarrantyExpirationScan
+    # FIX-HOME-008: built as the five consumers of section 10, not a scheduled job (plan D-15)
     - ServiceHistoryProjection
     - PropertyFactReconciliation
     - DocumentMetadataExtraction
@@ -126,6 +129,9 @@ consumes:
   - TRUST_RISK_DELETION_REOPENED
   # Amendment 2026-11-14 (FIX-ID-006 Part C, founder round 15): the privacy export section
   - PRIVACY_EXPORT_REQUESTED
+  # Amendment 2026-11-27 (FIX-HOME-008 D-1): the property of a service request, for the
+  # service-history projections (no port on Fulfillment or Service Execution, ADR-0011 S4)
+  - SERVICE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

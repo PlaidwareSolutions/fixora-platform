@@ -184,6 +184,7 @@ describe('FIX-ID-003 invariant 5 guards', () => {
       'GrantConsent',
       'AcceptTerms',
       'EnableCommunicationPreference',
+      'VerifyContactAddress',
     ];
     expect([...SUBJECT_OPERATIONS].sort()).toEqual(
       [
