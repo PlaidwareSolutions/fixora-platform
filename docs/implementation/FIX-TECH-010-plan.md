@@ -1,0 +1,113 @@
+# FIX-TECH-010 - Phase 1 Plan and Implementation Record (technician: evidence capture and upload)
+
+**Requirement:** `docs/requirements/wave-5/FIX-TECH-010.md` (Wave 5, sequence 11 of 23, P1; owner platform (client); app `apps/technician`). Review tier: **HIGH** for the server read of D-3 (a contract change to `GetCompletionEvidence`) and the storage path, **STANDARD** for the screen.
+**Branch / worktree:** `req/FIX-TECH-010-evidence-capture`, `/Users/nawaz/projects/fixora-wt-tech010`, from `origin/main` at `b87e7eba`.
+**Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. No founder, legal or commercial value is set.
+**Server, contract, migration, permission, event:** two additive fields on an existing read (D-3): `can_add_evidence` and `evidence_limits` on `CompletionEvidenceListResponse` (`GET /api/v1/technician/work-orders/{workOrderId}/evidence`, `getCompletionEvidence`). No route, operation, permission, policy, event, migration or state is added. The E2E composition gains the object store and E2E evidence limits for Service Execution (test-only).
+
+## 1. Understanding
+
+The assigned technician adds photos to the work order on `/jobs/:id/evidence`, each labelled as before, after, scope-change or completion evidence. A photo is not evidence until the server attaches it: the screen asks Fixora for an upload slot, sends the photo straight to private storage with the short signed link, then asks Fixora to attach it; Fixora checks the stored object and only then lists it as attached. The server side exists (FIX-SVC-002 D-17, proved over HTTP by FIX-SVC-005). The read of it does not say whether evidence may be added now or what files Fixora takes (F6), and D-3 adds that.
+
+### 1.1 Facts from the code (base `b87e7eba`)
+
+| # | Fact | Where | Consequence |
+| --- | --- | --- | --- |
+| F1 | **Step 1, `requestCompletionEvidenceUpload`:** `POST /technician/work-orders/{id}/evidence`, body exactly `{evidence_kind, content_type, size_bytes}` (`EvidenceUploadRequest`: kind one of `BEFORE`, `AFTER`, `SCOPE_CHANGE`, `COMPLETION`; type 3..255 characters; size an integer of at least 1), `Idempotency-Key` required, **no `expected_version`**, permission `technician.work-order.record`. Answer 201 `WorkOrderCommandResponse` with `evidence` (metadata) and `upload` (`method` PUT, `upload_url`, `expires_at`, `required_headers`). **Check order:** actor and live assignment (one 403), kind, type, size (400 naming the field), limits unset (`SERVICE_EVIDENCE_LIMITS_NOT_SET`), no store (503 `SERVICE_STORAGE_UNAVAILABLE`), type or size outside the limits (`SERVICE_EVIDENCE_LIMIT_EXCEEDED`), then `prepareEvidence` (state, `SERVICE_WRITE_NOT_ALLOWED_IN_STATE`) | `evidence-commands.ts` `requestCompletionEvidenceUpload`; `routes/service-execution.ts`; `openapi.yaml` | The screen sends the file's own type and size and nothing else |
+| F2 | **One unconfirmed slot per work order:** a new request abandons (`REJECTED`) every earlier `PENDING_UPLOAD` row of the work order. The route makes a fresh evidence id per handler run, so a request with a new key is a new slot; an HTTP replay (same key and body) returns the stored answer, **signed link included** (FIX-SVC-002 review m3 (b); FIX-HO-005 hand-off on the idempotency record) | `evidence-commands.ts`; `FIX-SVC-002-plan.md` D-17, m3 | Photos go one at a time. A retry after a lost answer may ask again with a new key: the old slot is abandoned, nothing is attached twice |
+| F3 | **Step 2, `attachCompletionEvidence`:** `POST .../evidence/{evidenceId}/attach`, empty body, key required. The server inspects the stored object: missing is `SERVICE_EVIDENCE_NOT_UPLOADED`, a different size or type is `SERVICE_EVIDENCE_MISMATCH` (fields named), a slot no longer pending is `SERVICE_EVIDENCE_NOT_PENDING`, a store that cannot answer is 503. An `UPLOADED` row answers 200 unchanged, so **attach is idempotent in the domain**, whatever the key | `attachCompletionEvidence` | Re-attaching is safe: "Check with Fixora" on a pending slot sends attach again and cannot attach twice |
+| F4 | **The state rule** is `CHILD_WRITE_STATES.evidence`: `ARRIVED`, `IN_PROGRESS`, `SCOPE_CHANGE_PENDING`, `CUSTOMER_APPROVED`, `CUSTOMER_REJECTED`. Both steps run it (`prepareEvidence` in the first, `requireChildWriteState` in the second); only the work order's own technician passes `prepareEvidence` | `transitions.ts`, `child-writes.ts` | D-3 computes `can_add_evidence` by running `prepareEvidence` itself (lesson 7) |
+| F5 | **Limits** are configuration (`SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES`, `SERVICE_EVIDENCE_MAX_SIZE_BYTES`, both or neither), OD-SVC-001-01 decided: JPEG, PNG, HEIC, 20,971,520 bytes, set on `fixora-api` in Development and Staging. With them unset `runtime.evidenceLimits` is `null` and no link is issued | `apps/api/src/config.ts`; `FIX-SVC-002-plan.md` D-17 | D-3 states them (or `null`); the screen holds no type or size of its own |
+| F6 | **`GetCompletionEvidence`** answers `{work_order_id, evidence[]}`: metadata only (id, kind, type, size, `processing_status` of `PENDING_UPLOAD`, `UPLOADED` or `REJECTED`, `uploaded_at`, version), every row, never the key or the bucket; the household is refused; staff reach no route of it. No statement of what the commands accept and no limits | `queries.ts`; `CompletionEvidenceListResponse` | D-3 |
+| F7 | **No read link exists** for work-order evidence: who may view it is undecided (OD-W5-10 keeps the homeowner's view separate; FIX-SVC-002 m3) | `evidence-commands.ts` | The screen lists what is attached but cannot show the photo itself (gap G-TECH-010-1) |
+| F8 | **The E2E composition** composes Service Execution with no store and no limits ("nothing configured"), so every upload request there is `SERVICE_EVIDENCE_LIMITS_NOT_SET`. The loopback storage of FIX-HO-005 D10 (`e2e-storage.ts`, CORS for every app origin of `E2E_WEB_ORIGIN`, the technician's included) already runs for Diagnosis and Supply | `test-support/e2e-server.ts`, `e2e-storage.ts`, `harness/servers.ts` | The E2E composition passes `storage.store` and E2E limits (test data) to Service Execution; the technician app gets `PUBLIC_STORAGE_ORIGIN` under test |
+| F9 | **The technician app** has no storage origin in its CSP (`connect-src` is self, the API and the sign-in provider), no uploader, no service worker, and `Permissions-Policy: camera=()` | `lib/security-headers.ts`, `lib/public-config.ts` | D-6 and D-7 |
+| F10 | **No event** is published by either step; `CompletionEvidence` moves are handed over as transition records and audited (`work-order.evidence.request`, `work-order.evidence.attach`) | `evidence-commands.ts` | The screen promises nothing beyond "Fixora confirmed it" |
+
+### 1.2 Decisions the requirement depends on (Wave 5 register)
+
+- **OD-SVC-001-01 (decided 2026-11-23):** photos only (JPEG, PNG, HEIC), 20 MB each, as configuration. The screen reads them from the server (D-3) and never names a number or a type in code.
+- **OD-SVC-002-01 (open, blocks nothing; placeholder: no total):** no count is applied by the server or the screen. The one structural guard (one unconfirmed upload per work order) is why photos go one at a time.
+- **OD-W5-08 (decided B; the list's content has not arrived):** which evidence completion needs is the governed list's, read by `CompleteWork` (FIX-TECH-012). This screen states no minimum and never says that the evidence is enough.
+- **OD-W5-10 (decided A):** evidence shown to the homeowner is a separate privacy decision; nothing here changes what the homeowner sees.
+- **OD-W5-11 (decided A):** nothing is deleted; an abandoned slot keeps its `REJECTED` row. The screen offers no delete.
+- **OD-W5-12 (decided A):** evidence metadata may queue offline only through the queue of FIX-TECH-016 (out of scope). Here nothing is queued; local job data clears at sign-out, and this screen keeps none on the device at all (D-5).
+
+## 2. Decisions
+
+| ID | Topic | Adopted option | Rejected alternatives |
+| --- | --- | --- | --- |
+| D-1 | Route and entry | `/jobs/[requestId]/evidence`, built only by a UUID-guarded `evidencePath`. **Entry:** "Photos of this job" on the scope screen, drawn after the parts link and, like it, not while a send or re-read is in flight. **Links out:** the scope and parts screens of the same job and My jobs, below everything, only while nothing is in flight | A link from My jobs (not asked) |
+| D-2 | Finding the work order | FIX-TECH-007's `findWorkOrder`, unchanged, then the evidence read. **Not polled:** only this person's sends change the list; "Read the photos again" re-reads by hand | Polling |
+| D-3 | **Server: what the evidence read states (HIGH look)** | `CompletionEvidenceListResponse` gains two required fields. **`can_add_evidence`:** a new pure function `evidenceWriteOptions(workOrder)` beside `installedPartWriteOptions` runs `prepareEvidence` ITSELF on a would-be photo for the work order's own technician; only `SERVICE_WRITE_NOT_ALLOWED_IN_STATE` answers false, anything else is a defect and propagates. True only for a technician viewer; staff false (as the sibling reads). It covers both steps, since attach runs the same state rule. **`evidence_limits`:** `{allowed_content_types, max_size_bytes}` from the environment's configuration, or `null` while unset (the FIX-HO-005 A-23 `media_limits` precedent). Not a rule of the read: the commands' answers stay final. The household is still refused | A new route (option B: the read exists and is the evidence read); limits in the technician app's configuration (option C: two copies of one value); the client trying a request to learn the state (option D: a request abandons the open slot) |
+| D-4 | The capture | **Two controls**, both `<input type="file">` with `accept` from the server's `allowed_content_types` and no `multiple`: "Take a photo" (`capture="environment"`: the device's own camera, opened only by the person's tap) and "Choose a photo from this device". **Camera permission:** the page calls no camera interface itself and asks nothing at load; the device asks when the camera opens. When the camera returns no photo (the `cancel` event or an empty choice) the screen says "No photo was taken. If the camera is blocked for this app, allow it in the device settings, or choose a photo from this device instead." and keeps everything else (Client Experience Standard section 17). **Kind:** a required choice of the contract's four kinds, in plain words ("Before work", "After work", "Scope change", "Completion"), pinned to the contract's enum. **No compression or resizing:** the photo is sent as the device made it (Technician App Specification section 18: only when evidence requirements allow, and OD-W5-08's list has not said so). **No preview:** the CSP allows no `blob:` image and the screen shows the photo's type and size only (gap G-TECH-010-1 covers viewing) | `getUserMedia` with a live view (re-encodes the photo, needs `camera=(self)`); client resizing |
+| D-5 | **The upload and its recovery (pure `lib/evidence-upload.ts`)** | The media states of Client Experience Standard section 16 with `CAPTURED_LOCAL`: `captured` (on this page, not evidence) -> `requesting` -> `uploading` (progress) -> `attaching` -> attached (shown only from the re-read of the server). Every step answers into one closed outcome by code (section 3). **"Try again" is one step chosen by `nextStep`:** attach again when the photo reached storage (`stored` or 412 `exists`) and the attach failed retryably or unknowably; send the photo again on the held link when it has not expired by the device clock and has failed at most once; otherwise ask for a new slot (a new key; the server abandons the old one). Nothing runs by itself: every try is a tap. **Metadata is never lost:** the photo, its kind and the server's evidence id stay on the page through every failure until it is attached or the person removes it. **The link** lives in a ref of the running attempt only: never in state shown on the page, a URL, a log, a report, browser storage or an error message (the thrown value of a failed send is never read) | A persisted intent (the photo cannot be kept on the device, and a stored key would replay a stored link) |
+| D-6 | Storage origin and CSP | Optional `PUBLIC_STORAGE_ORIGIN` in the technician public section and settings (https; http only on loopback in development), added alone to `connect-src` (the FIX-CON-005 D-10 copy). With it unset the screen offers no capture and says that photo upload is not available in this app yet. `Permissions-Policy` stays `camera=()`, since the page never calls a camera interface. The uploader (`putObject`, `xhrTransport`) is copied from the contractor app as FIX-CON-005 copied it; no shared package is changed | A shared upload package (a larger change than this row) |
+| D-7 | Offline | Not queued (OD-W5-12 A; FIX-TECH-016). A tap while the device says it is offline sends nothing ("You are offline, so nothing was sent. The photo stays on this page"). A send that fails in flight keeps the photo for "Try again" | A queue |
+| D-8 | Server-held list | "Photos on this job" lists, from the read and in its order: attached photos (`UPLOADED`: kind, type, size, attached time in UTC with the label, "Attached. Fixora confirmed it."); the one open slot (`PENDING_UPLOAD`: "Started, not confirmed by Fixora. It is not evidence yet."), with "Check with Fixora" (attach) offered only when `can_add_evidence` is true and no photo of this page is in flight; and slots that were not attached (`REJECTED`: "Not attached"). Nothing is hidden or rewritten. With no row: "No photos are attached to this job." | Hiding abandoned slots |
+| D-9 | Copy and completability | "Attached" is said only after the server's attach answer and is shown only from the re-read. Every unknown outcome says "may or may not". The screen never says the photos are enough to complete, never names a minimum, never says who will see them (OD-W5-10) | |
+| D-10 | Accessibility and selectors | Its own polite live region `evidence-live`; the result takes focus; headings per region; links in a labelled `nav`; labelled controls with descriptions; the kind choice is a `fieldset` of radio buttons with a legend and its own problem; progress as text ("Sending the photo: 40%") and a `progress` element with a label; axe on every state of both browser specs | |
+
+None of D-1 to D-10 is a Constitution section 31 trigger. D-3 is two additive fields on an existing read under an existing permission inside one domain (the FIX-TECH-007 and FIX-TECH-011 D-3 precedent: no ADR), with contract, tests and pins.
+
+## 3. The outcome table (`lib/evidence-upload.ts`)
+
+| Step and answer | Outcome | Copy (gist) | Try again does |
+| --- | --- | --- | --- |
+| request 201 | link held | "Sending the photo" | |
+| request 400 | `not_accepted` | "Fixora did not accept this file" (the fields named in plain words) | nothing; choose another photo |
+| request `SERVICE_EVIDENCE_LIMITS_NOT_SET` | `not_set_up` | "Fixora is not taking photos yet" | nothing |
+| request `SERVICE_EVIDENCE_LIMIT_EXCEEDED` | `too_large_or_type` | "Fixora does not take this file", with the server's types and size | nothing; choose another photo |
+| `SERVICE_WRITE_NOT_ALLOWED_IN_STATE` (either step) | `not_now` | "Photos cannot be added to this job right now"; the list is read again | nothing |
+| 403, 404 (either step) | `forbidden` | "Fixora did not let you add this photo" | nothing |
+| attach `SERVICE_EVIDENCE_NOT_UPLOADED` | `not_stored` | "The photo did not reach Fixora" | send again (or a new slot) |
+| attach `SERVICE_EVIDENCE_MISMATCH`, `SERVICE_EVIDENCE_NOT_PENDING`, `SERVICE_COMPLETION_EVIDENCE_NOT_FOUND` | `start_over` | "This upload cannot be finished" | a new slot |
+| 503 `SERVICE_STORAGE_UNAVAILABLE`, unavailable, rate limited, session expired | `not_taken` | "Fixora could not take it right now. It is not attached" | the same step |
+| timeout, offline in flight, in progress, unreadable, `DATABASE_COMMIT_UNKNOWN` | `unknown` | "We could not confirm whether the photo was attached" | the same step (attach is idempotent; a new request abandons the old slot) |
+| storage PUT 2xx or 412 | stored | then attach | |
+| storage PUT expired by the clock, refused, network | `upload_failed` | "The photo could not be sent to storage" | per D-5 |
+| (offline at the tap) | `offline` | "You are offline, so nothing was sent" | |
+| anything else | `failed` | unknown, with the support reference | the same step |
+
+## 4. Completability (rule 7)
+
+| Server state (as the screen reads it) | What the screen shows and offers |
+| --- | --- |
+| No work order of the job in the person's lists | "Fixora lists no work order of this job for you, so no photo can be added here." + Read again + links |
+| `can_add_evidence` false | The list (read-only) + "Fixora does not offer adding photos to this job right now. The scope screen shows where the job stands." A photo already on the page stays shown, unsent |
+| `evidence_limits` null, or no storage origin in the app | The list + "Photo upload is not available yet." No capture control |
+| `can_add_evidence` true with limits and a storage origin | The capture controls, the kind choice, the list with "Check with Fixora" on an open slot |
+| Completed, assignment ended, suspended, foreign, unknown | The one neutral refusal: "The photos of this job are not available to you." + Read again + links (the read answers 403 alike) |
+| An outage | The error state with the support reference and "Try again"; on a background re-read, the last view with a notice |
+
+## 5. Test matrix mapped to the acceptance criteria
+
+| Acceptance criterion / rule | Tests |
+| --- | --- |
+| AC-1 An upload round-trips and the attachment is shown only after server confirmation | Browser, **unmocked** `tests/e2e/src/specs/tech-010-evidence.spec.ts` (no `page.route`): the visit through the real Fulfillment routes, the work order by the real staff route, work started through the real routes, the evidence screen opened from the scope screen; a photo chosen with a kind; the page says it is not evidence yet; one upload request, one PUT to the loopback storage, one attach; "Attached" only after the attach answer; the list equals the real `getCompletionEvidence` (one `UPLOADED` row). Unit `evidence-upload.test.ts` (the step order), component `evidence.test.tsx` (attached comes only from the read) |
+| AC-2 A failed upload shows recovery and loses no metadata | Unmocked: the storage refuses the next PUT; the screen shows the failure with the photo's kind, type and size kept and "Try again"; one tap finishes it; the server holds one `UPLOADED` row. Unmocked: links expired before the tap; Try again asks for a new slot; the server holds one `UPLOADED` and one `REJECTED` row. Unit: `nextStep` for every outcome; the photo and kind survive every failure (state reducer) |
+| AC-3 No link or object key persists in client storage | Unmocked: after each journey `localStorage`, `sessionStorage` (beyond the fixture session), IndexedDB, Cache Storage, cookies and the page URL hold no upload link, no storage origin path and no `work-orders/` key; no console message holds them. Source scans: the evidence files use no storage API, no `console`, and the link is read in one place. Unit: the read's allowlist copies no key, bucket or link; a failed send's thrown message is never read |
+| D-3 server read | Domain unit `child-writes.test.ts`: the state cross-product (every work-order state answers without a defect and exactly as `prepareEvidence`), a defect propagates. Domain integration `application.integration.test.ts`: the read states true in progress, false before arrival and after completion, false for staff, and the limits or `null`. `authorization-matrix.integration.test.ts` unchanged rows still pass. API integration `service-routes.integration.test.ts`: over HTTP the two fields, the household refused, a non-participant answers as the stranger |
+| Rules 4 to 8 | Unit outcome table, settings, CSP; component per state; mocked contract-guarded `tech-010-evidence-states.spec.ts` (limits unset, `can_add_evidence` false, a type refused, storage unavailable, a lost attach answer then Check with Fixora, the camera returning no photo, offline at the tap, a refused read, 360 px with no horizontal scroll) |
+
+## 6. Open decisions and gaps
+
+No founder decision is opened; nothing is invented. Registered in `docs/execution/wave-5/founder-decisions-needed.md` as lead gaps:
+
+- **G-TECH-010-1:** no read link exists for work-order evidence, so the technician cannot see an attached photo again (who may view evidence is OD-W5-10's separate privacy decision). The screen lists kind, type, size and time only.
+- **G-TECH-010-2:** the signed upload link is kept for 30 days in the HTTP idempotency record of the upload request (FIX-SVC-002 m3 (b), the FIX-HO-005 hand-off, inherited by this route). The client keeps it in memory only; the server copy is the open part.
+- **G-TECH-010-3:** whether `capture` on a file input is affected by `Permissions-Policy: camera=()` on every target phone browser is not proved by the desktop browser suite; a real-device check belongs to FIX-VS-005 or FIX-TECH-019.
+- **G-TECH-007-2 (open):** this screen keeps no job data on the device, so it adds nothing to that gap.
+
+## 7. Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-1 | `PUBLIC_STORAGE_ORIGIN` on `technician-web` in `deploy/railway/development.json` and `staging.json` (the contractor's value), and the bucket CORS rule allowing `PUT` from the technician origin, before any deployed technician app offers upload. Not set here (the FIX-CON-005 precedent) | the lead / owner |
+| H-2 | FIX-TECH-012 reads what completion needs (OD-W5-08) and may link to this screen | FIX-TECH-012 |
+| H-3 | FIX-TECH-016 decides whether evidence metadata queues offline (OD-W5-12 A allows it) | FIX-TECH-016 |
+| H-4 | FIX-VS-005 can drive the screen with the test ids of `tech-010-evidence.spec.ts` | FIX-VS-005 |
+
+## 8. Completion record
+
+(Written after implementation.)
