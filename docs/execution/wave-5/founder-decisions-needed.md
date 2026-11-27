@@ -212,6 +212,15 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation (lead).** N as the minimum that un-dead-ends the decided takeover without creating a general cancel; A if the founder wants a general pre-work cancel. B only after counsel has reviewed what a cancellation mid-work means for the homeowner. Fees and consequences stay Commerce (Wave 6) and FD-09; none is proposed.
 - **Placeholder until decided (fails closed; superseded by the decision above).** No other cancel edge exists: the operation is refused with `SERVICE_INVALID_STATE_TRANSITION`; a second work order for the request is refused with `SERVICE_OPEN_WORK_ORDER_EXISTS` (non-retryable): the `TECHNICIAN_ASSIGNED` consumer records it for a person through the OD-W5-02 path and never loops on it or drops it silently; the old work order waits in its state and reaches a person.
 
+### OD-SVC-003-02 Closing a work order whose assignment ended during the visit (owner; raised by the G-TECH-009-1 plan, F7 and F8; DECIDED 2026-11-25)
+
+**Decided 2026-11-25 (owner, question round; `docs/01-business/founder-decisions/founder-round-21.md`): staff close it.** An audited staff action closes a work order whose assignment has ended, with a recorded reason, by a staff member independent of the job. Until an operations screen exists the named engineer finds these work orders through a staff list (the OD-W5-02 path). OD-SVC-003-01 is otherwise unchanged: no general cancel is added.
+
+- **Question.** A homeowner can reject a scope change and then cancel the request while the visit is under way (`docs/implementation/G-TECH-009-1-rejection-paths-plan.md`, F8 (a)). The assignment ends, and the work order waits in `CUSTOMER_REJECTED` with no command that moves it: a `RESUME` path cannot be confirmed without a live assignment, and OD-SVC-003-01 gives a started work order no general cancel. How is such a work order closed?
+- **Options.** (A) Staff close it through an audited action with a recorded reason. (B) Cancelling the request cancels its work order in the same step. (C) The homeowner cannot cancel once the technician has arrived.
+- **Not decided.** Any fee or refund for a cancellation during a visit (Commerce, FD-09); the closed list of reasons and the retention of the record.
+- **Until built (fails closed).** No command closes the work order; it stays in its state and is not on the unconfirmed-rejection-paths list when no path was recorded. Not built: the staff action, the list, and the specification amendment that adds the edge into `CANCELLED`.
+
 ### OD-SVC-002-01 How many evidence files a work order may hold (founder; raised by the FIX-SVC-002 plan)
 
 - **Question.** OD-SVC-001-01 decided what a work-order evidence file may be (JPEG, PNG or HEIC, at most 20 MB each) and left how many a work order may hold to the FIX-SVC-002 plan, asking whether a number is needed. Is there a maximum number of evidence photos per work order, in total or per kind (before, after, scope change, completion)?
