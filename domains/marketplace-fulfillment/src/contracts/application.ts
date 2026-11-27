@@ -123,6 +123,7 @@ import {
 import type { VisitAction } from '../domain/state-machines/visit-allowance.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import type { AssignmentEndReason } from '../domain/value-objects/vocabulary.js';
+import type { AssignmentCounts } from '../domain/aggregates/model.js';
 import { appointmentRepository } from '../infrastructure/repositories/appointment-repository.js';
 import { assignmentRepository } from '../infrastructure/repositories/assignment-repository.js';
 import { dispatchAttemptRepository } from '../infrastructure/repositories/dispatch-attempt-repository.js';
@@ -285,6 +286,7 @@ export interface RequestFacts {
  * of Service Execution: "Fulfillment for assignment/appointment context"), through the port it
  * declares and the composition root implements over this lookup. Ids, an instant and a state only.
  */
+export type { AssignmentCounts } from '../domain/aggregates/model.js';
 export interface AssignmentContextFacts {
   readonly assignmentId: string;
   readonly serviceRequestId: string;
@@ -504,6 +506,16 @@ export interface FulfillmentApplication {
     readonly assignmentContext: (
       assignmentId: string,
     ) => Promise<AssignmentContextFacts | undefined>;
+    /**
+     * FIX-CON-009 (plan D-1, D-2; OD-W5-15 A): how many assignments of the named technician rows are
+     * live and how many ended by each reason, for the contractor job report. Which rows belong to a
+     * company is Supply's answer, passed in by the composition. Counts only. Each call reads in its
+     * own transaction; a failed read rejects and is never read as zero (ADR-0011 S6), and a
+     * composition with no database rejects too.
+     */
+    readonly assignmentCountsOfTechnicians: (
+      technicianIds: readonly string[],
+    ) => Promise<AssignmentCounts>;
   };
   /** The transition sink in use, so a composition test can pin it (guard G-2). */
   readonly transitionSink: TransitionSink;
@@ -663,6 +675,15 @@ export function composeFulfillmentApplication(
     getTechnicianEta: (requestId) => read((tx) => getTechnicianEta(runtime, tx, requestId)),
   });
   const lookups: FulfillmentApplication['lookups'] = Object.freeze({
+    assignmentCountsOfTechnicians: async (technicianIds: readonly string[]) => {
+      const database = deps.database;
+      if (database === undefined) {
+        throw new TypeError('assignmentCountsOfTechnicians: the composition has no database');
+      }
+      return database.transaction((tx) =>
+        runtime.assignments.countAssignmentsOfTechnicians(tx, technicianIds),
+      );
+    },
     technicianOfOffer: async (id: string) => {
       if (deps.database === undefined || !isUuid(id)) return undefined;
       return deps.database.transaction(

@@ -5,12 +5,14 @@ import { describe, expect, test } from 'vitest';
 import {
   actorScope,
   canonicalJson,
+  forgetHttpRecordsOf,
   isIdempotencyKey,
   requestFingerprint,
   requireIdempotencyKey,
   runIdempotent,
 } from './http.js';
 import { IDEMPOTENCY_ERRORS } from './http-errors.js';
+import { FORGET_HTTP_RECORDS_OF_SQL } from './sql.js';
 
 /** An in-memory stand-in for the records table and the advisory locks, enough for the protocol. */
 function fakeStore() {
@@ -426,5 +428,41 @@ describe('runIdempotent, the 30-day window (FIX-DATA-007 D5)', () => {
     expect(claim?.sql).toContain(
       "(now() AT TIME ZONE 'UTC' + make_interval(years => $5::int, days => $6::int)) AT TIME ZONE 'UTC'",
     );
+  });
+});
+
+describe('forgetHttpRecordsOf (FIX-ID-008, G-ID-008-1)', () => {
+  const recorder = () => {
+    const sent: { sql: string; params: readonly QueryParam[] }[] = [];
+    const tx: Transaction = {
+      query<Row extends QueryRow = QueryRow>(sql: string, params: readonly QueryParam[] = []) {
+        sent.push({ sql, params });
+        return Promise.resolve({ rows: [], rowCount: 2 } as unknown as QueryResult<Row>);
+      },
+    };
+    return { sent, tx };
+  };
+
+  test('one statement over the http namespace, keyed by the provider:subject text the claim stores', async () => {
+    const { sent, tx } = recorder();
+    expect(
+      await forgetHttpRecordsOf(tx, [actor, { provider: 'fake', subject: 'user-2' }, actor]),
+    ).toBe(2);
+    expect(sent).toEqual([
+      { sql: FORGET_HTTP_RECORDS_OF_SQL, params: [['fake:user-1', 'fake:user-2']] },
+    ]);
+    expect(FORGET_HTTP_RECORDS_OF_SQL).toMatch(/operation LIKE 'http:%'/);
+    expect(FORGET_HTTP_RECORDS_OF_SQL).toMatch(/^DELETE FROM platform\.idempotency_records /);
+  });
+
+  test('an empty list sends nothing; a bad argument is a TypeError before any statement', async () => {
+    const { sent, tx } = recorder();
+    expect(await forgetHttpRecordsOf(tx, [])).toBe(0);
+    await expect(forgetHttpRecordsOf({} as never, [actor])).rejects.toThrow(TypeError);
+    await expect(forgetHttpRecordsOf(tx, [{ provider: 'fake' }] as never)).rejects.toThrow(
+      TypeError,
+    );
+    await expect(forgetHttpRecordsOf(tx, actor as never)).rejects.toThrow(TypeError);
+    expect(sent).toEqual([]);
   });
 });

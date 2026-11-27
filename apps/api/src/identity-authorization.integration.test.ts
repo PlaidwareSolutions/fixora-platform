@@ -484,9 +484,12 @@ describe('FIX-ID-005 authorisation through the API with the real Authorizer', ()
     // checks exactly that, blanket. This first sweep is a wider tripwire of this suite's own:
     // technician.payment-readiness.confirm (FIX-SUP-002, founder round 8 W3-C5) is the one
     // allowed match - a platform-typed staff key that records the manual PAYMENT_PENDING
-    // confirmation and moves no money. Any other payment-shaped key still trips it.
+    // confirmation and moves no money. FIX-COM-002's seven payment.* keys are the others allowed:
+    // the payer keys are the homeowner ROLE's on the caller's own user resource (each command
+    // narrows them to the request's creator) and the rest platform_admin's, so the household join
+    // below stays empty (R15). Any other payment-shaped key still trips it.
     const payerKeys = await a().admin.rows<{ key: string }>(
-      "SELECT key FROM identity.permissions WHERE key ~* '(payer|payment|billing|invoice|charge)' AND key <> 'technician.payment-readiness.confirm'",
+      "SELECT key FROM identity.permissions WHERE key ~* '(payer|payment|billing|invoice|charge)' AND key <> 'technician.payment-readiness.confirm' AND key NOT IN ('payment.read', 'payment.create', 'payment.authorize', 'payment.capture', 'payment.refund', 'payment.reconcile', 'payment.staff-read')",
     );
     expect(payerKeys).toEqual([]);
     const payerLinks = await a().admin.rows<{ household_role: string; key: string }>(
