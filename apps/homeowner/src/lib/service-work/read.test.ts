@@ -4,6 +4,7 @@ import { doc, schema, validate } from '../property-dashboard/contract-schema.tes
 import {
   MAX_WORK_DESCRIPTION,
   MAX_WORK_ORDERS,
+  parseApprovalStatus,
   parseServiceScope,
   readCurrentWorkOrder,
   versionLabel,
@@ -16,6 +17,7 @@ import {
   V1,
   V2,
   WO,
+  approvalStatus,
   currentScope,
   history,
   pending,
@@ -143,5 +145,65 @@ describe('FIX-HO-011 D-5, D-6: the scope reads through the allowlist', () => {
       [null, h],
     ] as const)
       expect(parseServiceScope(c, hh, WO)).toEqual({ kind: 'unreadable' });
+  });
+});
+
+describe('FIX-HO-012 D-3: the approval status through the allowlist', () => {
+  it('reads the change, its version, the two texts and the server statement; the fixture is the contract', () => {
+    const body = approvalStatus('SCOPE_CHANGE_PENDING', { canApprove: true, canReject: true });
+    expect(validate(schema('CustomerApprovalStatusResponse'), body)).toEqual([]);
+    expect(parseApprovalStatus(body, WO)).toEqual({
+      kind: 'change',
+      view: {
+        outcome: 'change_waiting',
+        pending: {
+          id: '88888888-8888-4888-8888-888888888888',
+          version: 2,
+          requestedAt: AT,
+          baseText: 'Clear the condensate line',
+          proposedId: V2,
+          proposedText: 'Clear the line and replace the trap',
+        },
+        canApprove: true,
+        canReject: true,
+      },
+    });
+  });
+
+  it('D-6: a priced body copies no amount and no decision word', () => {
+    const body = approvalStatus('SCOPE_CHANGE_PENDING', { priced: true });
+    expect(validate(schema('CustomerApprovalStatusResponse'), body)).toEqual([]);
+    const read = JSON.stringify(parseApprovalStatus(body, WO));
+    expect(read).not.toMatch(/price|amount|currency|USD|12500|last_decision|status/);
+  });
+
+  it('a reader not offered an answer reads the change with both statements false; no change pending is shown as none', () => {
+    const member = parseApprovalStatus(approvalStatus('SCOPE_CHANGE_PENDING'), WO);
+    expect(member).toMatchObject({ kind: 'change', view: { canApprove: false, canReject: false } });
+    expect(parseApprovalStatus(approvalStatus('IN_PROGRESS', { pending: false }), WO)).toEqual({
+      kind: 'change',
+      view: { outcome: 'in_progress', pending: null, canApprove: false, canReject: false },
+    });
+  });
+
+  it('another work order, a missing or non-boolean statement, a decision offered on no change, or a malformed part is unreadable', () => {
+    const good = approvalStatus('SCOPE_CHANGE_PENDING', { canApprove: true });
+    expect(parseApprovalStatus(good, '99999999-9999-4999-8999-999999999999')).toEqual({
+      kind: 'unreadable',
+    });
+    for (const broken of [
+      { ...good, can_approve_scope_change: 'yes' },
+      Object.fromEntries(Object.entries(good).filter(([k]) => k !== 'can_reject_scope_change')),
+      { ...approvalStatus('IN_PROGRESS', { pending: false }), can_approve_scope_change: true },
+      { ...good, pending: { ...(good.pending as object), version: 0 } },
+      { ...good, pending: { ...(good.pending as object), proposed_scope_version_id: 'x' } },
+      { ...good, pending: { ...(good.pending as object), proposed_work_description: '   ' } },
+      { ...good, pending: { ...(good.pending as object), requested_at: 'never' } },
+      { ...good, pending: 'pending' },
+      null,
+    ])
+      expect(parseApprovalStatus(broken, WO), JSON.stringify(broken)).toEqual({
+        kind: 'unreadable',
+      });
   });
 });

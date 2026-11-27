@@ -3,9 +3,9 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * FIX-HO-011 source scans over the lane's own roots: no money (OD-W5-04), no decision, evidence or
- * sign-off call (D-6), no storage, no spread of a server response, no state word read outside the
- * one copy table (D-3).
+ * FIX-HO-011 source scans over the lane's own roots: no money (OD-W5-04), no evidence or sign-off
+ * call (D-6), no storage, no spread of a server response, no state word read outside the one copy
+ * table (D-3). FIX-HO-012 extends the same roots: the decision is sent only from `decision.ts`.
  */
 const SRC = resolve(import.meta.dirname, '../..');
 const roots = [
@@ -29,7 +29,7 @@ const code = (f: string): string =>
 
 describe('FIX-HO-011 source scans', () => {
   it('finds the modules it is meant to scan', () => {
-    expect(files.length).toBeGreaterThanOrEqual(7);
+    expect(files.length).toBeGreaterThanOrEqual(11);
   });
 
   it('writes no price, amount, estimate or payment word and no currency sign, and formats no money', () => {
@@ -57,15 +57,33 @@ describe('FIX-HO-011 source scans', () => {
       );
   });
 
-  it('calls no decision, approval-status, evidence, outcome or sign-off operation (D-6, OD-W5-10)', () => {
+  it('calls no evidence, outcome or sign-off operation (D-6, OD-W5-10); FIX-HO-012: the decision only from its one module, the approval status only from the loader', () => {
     const all = [...files, resolve(SRC, 'components/tracking/tracking-screens.tsx')];
-    for (const f of all)
+    for (const f of all) {
+      const t = code(f);
       expect(
-        /approveScopeChange|rejectScopeChange|getCustomerApprovalStatus|getCompletionEvidence|getServiceOutcome|customer-signoff|recordCustomerSignoff/.test(
-          code(f),
-        ),
+        /getCompletionEvidence|getServiceOutcome|customer-signoff|recordCustomerSignoff/.test(t),
         f,
       ).toBe(false);
+      if (!f.endsWith('lib/service-work/decision.ts'))
+        expect(/approveScopeChange|rejectScopeChange/.test(t), f).toBe(false);
+      if (!f.endsWith('lib/service-work/load.ts'))
+        expect(t.includes('getCustomerApprovalStatus'), f).toBe(false);
+    }
+    const decision = code(resolve(SRC, 'lib/service-work/decision.ts'));
+    expect(decision).toContain("'approveScopeChange'");
+    expect(decision).toContain("'rejectScopeChange'");
+  });
+
+  it('FIX-HO-012 D-2: the answer controls are offered only from the server statement, never from a state word', () => {
+    const view = code(resolve(SRC, 'components/service-work/scope-change-view.tsx'));
+    expect(view).toMatch(/props\.canApprove \? \(/);
+    expect(view).toMatch(/props\.canReject \? \(/);
+    expect(view).not.toMatch(/change_waiting|outcome ===/);
+    const read = code(resolve(SRC, 'lib/service-work/read.ts'));
+    expect(read).toContain("'can_approve_scope_change'");
+    expect(read).toContain("'can_reject_scope_change'");
+    expect(read).not.toMatch(/'last_decision'/);
   });
 
   it('reads the work-order state only through the one copy table (D-3)', () => {
