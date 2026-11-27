@@ -96,6 +96,10 @@ OD-W7-09 (who sees the history), OD-W7-14 (retention class).
 
 Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is invented.
 
+## Amendments
+
+**2026-11-27, A-1: two parts; the history route moves to FIX-HO-015.** Lead ruling on the independent review of PR #454, under delegated spec-amendment authority. **Part 1** (PR #454): the five consumers, the five `home` projections and the `ListServiceHistory` query with no route; the query returns only the entries whose linked request the requesting user created (OD-W7-09 placeholder C, enforced in the query). **Part 2**: technician-confirmed equipment facts (primary flow step 3) and `PROPERTY_FACT_CONFIRMED` (step 5's events), which wait on G-HOME-008-1; until then no equipment fact is written and OD-W7-08 option A's equipment-fact half is not delivered. Primary flow step 4 (the authorised history read route and its OpenAPI operation) moves to FIX-HO-015 (its amendment A-1). Person references in the projections on an account erasure, and the technician's export, are G-HOME-008-2. Plan: `docs/implementation/FIX-HOME-008-plan.md` sections 8 and 9.
+
 ## Definition of Done
 
 As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.

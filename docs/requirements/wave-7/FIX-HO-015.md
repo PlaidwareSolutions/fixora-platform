@@ -47,7 +47,7 @@ Server-side. Property access is authorised in the API pipeline (ADR-0011 S5). Th
 
 ## API Contracts
 
-A history read of Home Intelligence added by FIX-HOME-008 (specification amendment). Set by the plan.
+The authorised history route and its OpenAPI operation, added by this requirement (amendment A-1 below) over Home Intelligence's `ListServiceHistory` query, which FIX-HOME-008 Part 1 added by specification amendment. Set by the plan within A-1.
 
 ## Events Published
 
@@ -63,7 +63,7 @@ None.
 
 ## Data Changes
 
-None (client only; local cache and drafts follow the Client Experience Standard and are non-authoritative).
+None (no migration; local cache and drafts follow the Client Experience Standard and are non-authoritative). The route of amendment A-1 reads existing projections only.
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
@@ -90,6 +90,10 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 OD-W7-09, OD-W7-20.
 
 Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is invented.
+
+## Amendments
+
+**2026-11-27, A-1: the history route moves here from FIX-HOME-008.** Was: the history read "added by FIX-HOME-008" and this requirement client only ("Data Changes: None (client only)"). Now: FIX-HOME-008 Part 1 delivers the consumers, the five projections and the `ListServiceHistory` query with no route; this requirement adds the authorised history read route (for example `GET /api/v1/properties/{propertyId}/service-history`) and its OpenAPI operation, regenerated contracts and API client. (1) The route authorises property access in the API pipeline (ADR-0011 S5) and passes the principal's internal user id to `ListServiceHistory`, which returns only entries whose linked service request that user created: OD-W7-09 placeholder C, enforced in the query; the route neither widens nor repeats it. (2) FIX-HOME-008 does not store `trade_code`, nor any finding or part text: the route reads the trade of each entry's request, and any text the placeholder lets the creator see ("findings, parts and outcome as text"), from the owning domain through its port or facade by route composition (ADR-0011 S4), by the ids the entry carries, never from Home's tables (FIX-HOME-008 plan hand-offs H-1 and H-2). (3) A route test must prove that a household member who did not create the request, and a later owner of the house, see no entry (and that a property the caller may not access is indistinguishable from not-found). The review tier of the part that adds the route is HIGH (a new API contract and an authorization path), the screen STANDARD. Lead ruling of 2026-11-27 on the FIX-HOME-008 review, under delegated spec-amendment authority.
 
 ## Definition of Done
 

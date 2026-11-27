@@ -328,7 +328,9 @@ describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migrati
           expect(partial.entries.length).toBe(both ? 1 : 0);
         }
       }
-      reads.push(normalised(await listServiceHistory({ database: db() }, one.propertyId, REQUESTER)));
+      reads.push(
+        normalised(await listServiceHistory({ database: db() }, one.propertyId, REQUESTER)),
+      );
     }
     expect(reads[1]).toEqual(reads[0]);
     expect(reads[2]).toEqual(reads[0]);
@@ -492,11 +494,12 @@ describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migrati
     for (const [name, event] of archived.all) await deliver(name, event);
     expect(await count('service_history_entries', archived.workOrderId)).toBe(1);
     expect(
-      (await appRejection(listServiceHistory({ database: db() }, archived.propertyId, REQUESTER))).code,
+      (await appRejection(listServiceHistory({ database: db() }, archived.propertyId, REQUESTER)))
+        .code,
     ).toBe(HOME_PROPERTY_NOT_FOUND.code);
-    expect((await appRejection(listServiceHistory({ database: db() }, newId(), REQUESTER))).code).toBe(
-      HOME_PROPERTY_NOT_FOUND.code,
-    );
+    expect(
+      (await appRejection(listServiceHistory({ database: db() }, newId(), REQUESTER))).code,
+    ).toBe(HOME_PROPERTY_NOT_FOUND.code);
 
     const unknown = job(newId());
     const request = eventOf(unknown, SERVICE_REQUESTED_CONSUMER);
@@ -551,7 +554,7 @@ describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migrati
     ).toBe('HOME_REQUEST_INVALID');
   });
 
-  test('D-10, OD-W7-09 placeholder C: only the request\'s creator reads an entry; an unlinked entry is never read', async () => {
+  test("D-10, OD-W7-09 placeholder C: only the request's creator reads an entry; an unlinked entry is never read", async () => {
     const propertyId = await newProperty();
     const OTHER = newId(); // another household member who created a request of their own
     const LATER = newId(); // a member who created nothing, or a later owner of the house
@@ -566,9 +569,7 @@ describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migrati
     expect(await count('service_history_entries', unlinked.workOrderId)).toBe(1);
     const read = (user: string, after?: string) =>
       listServiceHistory({ database: db() }, propertyId, user, after);
-    expect((await read(REQUESTER)).entries.map((e) => e.work_order_id)).toEqual([
-      mine.workOrderId,
-    ]);
+    expect((await read(REQUESTER)).entries.map((e) => e.work_order_id)).toEqual([mine.workOrderId]);
     expect((await read(OTHER)).entries.map((e) => e.work_order_id)).toEqual([theirs.workOrderId]);
     expect(await read(LATER)).toEqual({ property_id: propertyId, entries: [], next_after: null });
     // a cursor naming another creator's entry, or the unlinked one, is no position

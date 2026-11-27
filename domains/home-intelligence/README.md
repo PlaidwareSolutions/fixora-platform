@@ -458,7 +458,7 @@ The completed-work learning projections (ADR-0011 R2; record `docs/implementatio
 
 | Consumer                                        | Event                             | Writes                                                                              |
 | ----------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
-| `home-intelligence.service-requested`           | `SERVICE_REQUESTED` (Fulfillment) | `home.service_request_links`: the property and the creator of the request          |
+| `home-intelligence.service-requested`           | `SERVICE_REQUESTED` (Fulfillment) | `home.service_request_links`: the property and the creator of the request           |
 | `home-intelligence.work-completed`              | `WORK_COMPLETED`                  | `home.service_history_entries`                                                      |
 | `home-intelligence.technician-finding-recorded` | `TECHNICIAN_FINDING_RECORDED`     | `home.service_history_findings` (a reference, never the text)                       |
 | `home-intelligence.part-installed`              | `PART_INSTALLED`                  | `home.installed_part_projections` (quantity and instants; no make, model or serial) |
