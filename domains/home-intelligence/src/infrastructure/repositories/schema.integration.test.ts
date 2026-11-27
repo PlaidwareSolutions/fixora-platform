@@ -56,6 +56,12 @@ const GEOGRAPHY_TABLES: ReadonlySet<string> = new Set([
   'waitlist_entries',
   // FIX-HOME-007's `0046` (covered by `waitlist-deletion.integration.test.ts`)
   'waitlist_deletion_intents',
+  // FIX-HOME-008's migration (covered by `projections/service-history.integration.test.ts`)
+  'service_request_links',
+  'service_history_entries',
+  'service_history_findings',
+  'installed_part_projections',
+  'service_history_outcomes',
 ]);
 const GEOGRAPHY_PREFIXES = [...GEOGRAPHY_TABLES].map((table) => `${table}_`);
 const GEOGRAPHY_ON_PROPERTIES: ReadonlySet<string> = new Set([

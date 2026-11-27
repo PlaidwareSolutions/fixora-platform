@@ -58,6 +58,17 @@ import {
   createOpenIncident,
 } from '../application/commands/open-incident.js';
 import {
+  type OpenComplaintInput,
+  createOpenComplaint,
+} from '../application/commands/open-complaint.js';
+import {
+  type AdvanceComplaintInput,
+  createAdvanceComplaint,
+} from '../application/commands/advance-complaint.js';
+import {
+  COMPLAINT_ADVANCE,
+  COMPLAINT_OPEN,
+  COMPLAINT_READ,
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
@@ -88,10 +99,13 @@ import {
 } from '../application/commands/record-risk-finding.js';
 import { createReleaseRetentionHold } from '../application/commands/release-retention-hold.js';
 import {
+  readComplaintQuery,
+  readComplaintStep,
   readCreateVersion,
   readHoldQuery,
   readId,
   readIncidentQuery,
+  readOpenComplaint,
   readOpenIncident,
   readOverrideBlock,
   readPlaceHold,
@@ -105,6 +119,8 @@ import { createGetEligibilityBlockSubject } from '../application/queries/get-eli
 import { createGetEligibilityBlocks } from '../application/queries/get-eligibility-blocks.js';
 import { createGetIncident } from '../application/queries/get-incident.js';
 import { createListIncidents } from '../application/queries/list-incidents.js';
+import { createGetComplaint } from '../application/queries/get-complaint.js';
+import { createListComplaints } from '../application/queries/list-complaints.js';
 import { createGetOverrideHistory } from '../application/queries/get-override-history.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
@@ -112,6 +128,8 @@ import { createGetRetentionHolds } from '../application/queries/get-retention-ho
 import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
+  type ComplaintListResponse,
+  type ComplaintResponse,
   type EligibilityBlocksResponse,
   type IncidentListResponse,
   type IncidentResponse,
@@ -124,6 +142,9 @@ import {
   type RetentionHoldResponse,
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
+  complaintCommandResponse,
+  complaintListResponse,
+  complaintResponse,
   eligibilityBlocksResponse,
   incidentListResponse,
   incidentResponse,
@@ -142,6 +163,11 @@ import {
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
 export {
+  COMPLAINT_CATEGORIES_NOT_APPROVED,
+  COMPLAINT_CATEGORY_NOT_LISTED,
+  COMPLAINT_NOT_FOUND,
+  COMPLAINT_TRANSITION_INVALID,
+  COMPLAINT_WORK_ORDER_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
@@ -175,6 +201,9 @@ export {
   RISK_WRITE_REJECTED,
 } from '../domain/errors/risk-errors.js';
 export {
+  COMPLAINT_ADVANCE,
+  COMPLAINT_OPEN,
+  COMPLAINT_READ,
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
@@ -203,6 +232,7 @@ export type {
 } from '../application/commands/permissions.js';
 export type {
   CreateVersionRequest,
+  OpenComplaintRequest,
   OpenIncidentRequest,
   OverrideBlockRequest,
   PlaceHoldRequest,
@@ -312,6 +342,40 @@ export interface TrustRiskCommands {
    * order facts it read from Service Execution's facade. Refused until a list is approved.
    */
   readonly openIncident: Command<OpenIncidentCommand, IncidentResponse>;
+  /**
+   * `OpenComplaint` and the five steps of the complaint machine (FIX-RISK-008 D-6 to D-8; OD-W6-15
+   * placeholder): staff only, no consequence. The routes under `/manage/complaints` are the only
+   * callers; the open route passes the work order facts it read from Service Execution's facade.
+   * Every open is refused until a category list is approved.
+   */
+  readonly openComplaint: Command<OpenComplaintCommand, ComplaintResponse>;
+  readonly triageComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly startComplaintInvestigation: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly proposeComplaintResolution: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly resolveComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly closeComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+}
+
+/** The input of `openComplaint`: the route's facts and body, the request's internal user. */
+export interface OpenComplaintCommand extends Omit<OpenComplaintInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
+}
+
+/** The input of a complaint step: the complaint, the version the caller read, the request's user. */
+export interface ComplaintStepCommand extends Omit<AdvanceComplaintInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface ComplaintQuery {
+  readonly complaintId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface WorkOrderComplaintsQuery {
+  readonly workOrderId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
 }
 
 /** The input of `openIncident`: the route's facts and body, the request's internal user. */
@@ -355,6 +419,10 @@ export interface TrustRiskQueries {
   readonly getIncident: (query: IncidentQuery) => Promise<IncidentResponse>;
   /** `ListIncidents` (FIX-RISK-007 D-9); the read is audited in its own transaction, with a count. */
   readonly listIncidents: (query: WorkOrderIncidentsQuery) => Promise<IncidentListResponse>;
+  /** `GetComplaint` (FIX-RISK-008 D-12); the read is audited in its own transaction. */
+  readonly getComplaint: (query: ComplaintQuery) => Promise<ComplaintResponse>;
+  /** `ListComplaints` (FIX-RISK-008 D-12); audited in its own transaction, with a count. */
+  readonly listComplaints: (query: WorkOrderComplaintsQuery) => Promise<ComplaintListResponse>;
 }
 
 export interface EligibilityBlocksQuery {
@@ -376,6 +444,9 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   overrideBlock: readOverrideBlock,
   openIncident: readOpenIncident,
   incidentQuery: readIncidentQuery,
+  openComplaint: readOpenComplaint,
+  complaintStep: readComplaintStep,
+  complaintQuery: readComplaintQuery,
   holdQuery: readHoldQuery,
   id: readId,
   invalid: requestInvalid,
@@ -456,6 +527,14 @@ export function createTrustRiskApplication(
   const openIncident = createOpenIncident({ ...shared, outbox });
   const getIncident = createGetIncident(shared);
   const listIncidents = createListIncidents(shared);
+  const openComplaint = createOpenComplaint({ ...shared, outbox });
+  const triageComplaint = createAdvanceComplaint('triage', { ...shared, outbox });
+  const investigateComplaint = createAdvanceComplaint('investigate', { ...shared, outbox });
+  const proposeResolution = createAdvanceComplaint('propose-resolution', { ...shared, outbox });
+  const resolveComplaint = createAdvanceComplaint('resolve', { ...shared, outbox });
+  const closeComplaint = createAdvanceComplaint('close', { ...shared, outbox });
+  const getComplaint = createGetComplaint(shared);
+  const listComplaints = createListComplaints(shared);
   const getEligibilityBlocks = createGetEligibilityBlocks(shared);
   const getOverrideHistory = createGetOverrideHistory(shared);
   const getEligibilityBlockSubject = createGetEligibilityBlockSubject(shared);
@@ -485,6 +564,18 @@ export function createTrustRiskApplication(
     clearEligibilityBlock: (tx, input) => clearBlock.handle(tx, input),
     createManualOverride: (tx, input) => createOverride.handle(tx, input),
     openIncident: async (tx, input) => openIncidentResponse(await openIncident.handle(tx, input)),
+    openComplaint: async (tx, input) =>
+      complaintCommandResponse(await openComplaint.handle(tx, input)),
+    triageComplaint: async (tx, input) =>
+      complaintCommandResponse(await triageComplaint.handle(tx, input)),
+    startComplaintInvestigation: async (tx, input) =>
+      complaintCommandResponse(await investigateComplaint.handle(tx, input)),
+    proposeComplaintResolution: async (tx, input) =>
+      complaintCommandResponse(await proposeResolution.handle(tx, input)),
+    resolveComplaint: async (tx, input) =>
+      complaintCommandResponse(await resolveComplaint.handle(tx, input)),
+    closeComplaint: async (tx, input) =>
+      complaintCommandResponse(await closeComplaint.handle(tx, input)),
   };
   const queries: TrustRiskQueries = {
     listPolicies: () =>
@@ -576,6 +667,31 @@ export function createTrustRiskApplication(
         });
         return incidentListResponse(result);
       }),
+    // FIX-RISK-008 D-12: the staff read of one complaint is audited in the read's own transaction,
+    // with the complaint reference only, never its category code
+    getComplaint: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getComplaint.handle(tx, { complaintId: query.complaintId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: COMPLAINT_READ.key,
+          resource: { type: 'complaint', id: result.id },
+          after: { count: 1 },
+        });
+        return complaintResponse(result);
+      }),
+    // D-12: the staff read of one work order's complaints is audited with the size of the answer only
+    listComplaints: (query) =>
+      database.transaction(async (tx) => {
+        const result = await listComplaints.handle(tx, { workOrderId: query.workOrderId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: COMPLAINT_READ.key,
+          resource: { type: 'work_order', id: query.workOrderId.toLowerCase() },
+          after: { count: result.complaints.length, truncated: result.truncated },
+        });
+        return complaintListResponse(result);
+      }),
   };
   const observations: TrustRiskObservations = {
     retiredByCommand: () => {
@@ -614,6 +730,14 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   openIncident: INCIDENT_OPEN,
   getIncident: INCIDENT_READ,
   listIncidents: INCIDENT_READ,
+  openComplaint: COMPLAINT_OPEN,
+  triageComplaint: COMPLAINT_ADVANCE,
+  startComplaintInvestigation: COMPLAINT_ADVANCE,
+  proposeComplaintResolution: COMPLAINT_ADVANCE,
+  resolveComplaint: COMPLAINT_ADVANCE,
+  closeComplaint: COMPLAINT_ADVANCE,
+  getComplaint: COMPLAINT_READ,
+  listComplaints: COMPLAINT_READ,
 } as const);
 
 export interface TrustRiskWorkerOptions {

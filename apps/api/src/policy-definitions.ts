@@ -6,6 +6,8 @@ import {
   type DeclaredPolicyEntry,
   deletionVetoWindowContextSchema,
   deletionVetoWindowPolicy,
+  complaintCategoriesContextSchema,
+  complaintCategoriesPolicy,
   incidentReasonsContextSchema,
   incidentReasonsPolicy,
   technicianComplianceContextSchema,
@@ -34,4 +36,6 @@ export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze(
   { definition: technicianCompliancePolicy, contextSchema: technicianComplianceContextSchema },
   // FIX-RISK-007 D-2 (OD-W5-14): the incident reason list, the value of an approved version only
   { definition: incidentReasonsPolicy, contextSchema: incidentReasonsContextSchema },
+  // FIX-RISK-008 D-3 (OD-W6-15): the complaint category list, the value of an approved version only
+  { definition: complaintCategoriesPolicy, contextSchema: complaintCategoriesContextSchema },
 ]);

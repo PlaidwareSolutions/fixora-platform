@@ -7,6 +7,7 @@ const AUTHORING = 'FIX-RISK-005';
 const ELIGIBILITY = 'FIX-RISK-010';
 const OVERRIDE = 'FIX-RISK-012';
 const INCIDENT = 'FIX-RISK-007';
+const COMPLAINT = 'FIX-RISK-008';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -280,7 +281,8 @@ export const RISK_INPUT_SOURCE_UNAVAILABLE = defineError({
   retryable: true,
   message: 'A fact the change depends on could not be read; try again later.',
   owner: AUTHORING,
-  description: 'details.source is geography, sole-holder or work-order.',
+  description:
+    'details.source is geography, sole-holder, work-order, reason-list (FIX-RISK-007) or category-list (FIX-RISK-008).',
 });
 
 /** No eligibility block has the given id (FIX-RISK-010 decision D-3). */
@@ -447,6 +449,70 @@ export const INCIDENT_NOT_FOUND = defineError({
   owner: INCIDENT,
 });
 
+/**
+ * No approved complaint category list is in force (FIX-RISK-008 decision D-4; OD-W6-15: categories
+ * are the founder and counsel's, none is invented): no ACTIVE version of
+ * `trust-risk.complaint-categories`, a version that still names a governed placeholder, an ambiguous
+ * resolution, or a list the policy refuses (empty, or an entry outside the token grammar). Nothing
+ * was written. Until a list is approved every open is refused.
+ */
+export const COMPLAINT_CATEGORIES_NOT_APPROVED = defineError({
+  code: 'COMPLAINT_CATEGORIES_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'No approved complaint category list is in force, so no complaint can be opened yet.',
+  owner: COMPLAINT,
+});
+
+/** The category code is not on the approved list in force (FIX-RISK-008 decision D-4). */
+export const COMPLAINT_CATEGORY_NOT_LISTED = defineError({
+  code: 'COMPLAINT_CATEGORY_NOT_LISTED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The category is not on the approved complaint category list.',
+  owner: COMPLAINT,
+  description:
+    'details.policy_version is the v<n> label of the list in force; nothing was written.',
+});
+
+/** The work order the complaint names does not exist in Service Execution (FIX-RISK-008 D-10). */
+export const COMPLAINT_WORK_ORDER_UNKNOWN = defineError({
+  code: 'COMPLAINT_WORK_ORDER_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The work order was not found.',
+  owner: COMPLAINT,
+});
+
+/** No complaint has the given id (FIX-RISK-008 decisions D-8 and D-12). */
+export const COMPLAINT_NOT_FOUND = defineError({
+  code: 'COMPLAINT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The complaint was not found.',
+  owner: COMPLAINT,
+});
+
+/**
+ * The step is not the next one from the complaint's state (FIX-RISK-008 decisions D-5 and D-8):
+ * section 5's machine moves one step forward and never back, and `CLOSED` is terminal. A repeat with
+ * the same operation id is a replay, not this error.
+ */
+export const COMPLAINT_TRANSITION_INVALID = defineError({
+  code: 'COMPLAINT_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The complaint cannot make this change from its current state.',
+  owner: COMPLAINT,
+  description:
+    'details.from is the complaint status and details.operation is triage, investigate, propose-resolution, resolve or close; nothing was written.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -482,4 +548,9 @@ export const RISK_ERRORS = Object.freeze([
   INCIDENT_OCCURRED_AT_INVALID,
   INCIDENT_WORK_ORDER_UNKNOWN,
   INCIDENT_NOT_FOUND,
+  COMPLAINT_CATEGORIES_NOT_APPROVED,
+  COMPLAINT_CATEGORY_NOT_LISTED,
+  COMPLAINT_WORK_ORDER_UNKNOWN,
+  COMPLAINT_NOT_FOUND,
+  COMPLAINT_TRANSITION_INVALID,
 ] as const);

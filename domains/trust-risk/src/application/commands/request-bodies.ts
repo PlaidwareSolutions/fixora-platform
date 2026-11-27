@@ -2,6 +2,10 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import { isEligibilityBlockClearReasonCode } from '../../domain/aggregates/eligibility-block.js';
+import {
+  isComplaintCategoryCode,
+  isComplaintSubjectKind,
+} from '../../domain/aggregates/complaint.js';
 import { isIncidentReasonCode } from '../../domain/aggregates/incident.js';
 import { policyConditions } from '../../domain/aggregates/policy-version.js';
 import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
@@ -244,6 +248,47 @@ export function readOpenIncident(body: unknown): OpenIncidentRequest {
 
 /** The query of `GET /manage/incidents` (FIX-RISK-007 D-9): exactly one `work_order_id`. */
 export function readIncidentQuery(query: URLSearchParams): string {
+  if ([...query.keys()].some((key) => key !== 'work_order_id')) throw requestInvalid(['query']);
+  const ids = query.getAll('work_order_id');
+  if (ids.length !== 1) throw requestInvalid(['work_order_id']);
+  return readId(ids[0], 'work_order_id');
+}
+
+/** The body of `POST /manage/complaints` (FIX-RISK-008 D-11): every field required. */
+export interface OpenComplaintRequest {
+  readonly workOrderId: string;
+  /** `WORK_ORDER`, `TECHNICIAN` or `CONTRACTOR`. */
+  readonly subjectKind: string;
+  /** An upper-case token; whether it is on the approved list is the command's check. */
+  readonly categoryCode: string;
+}
+
+export function readOpenComplaint(body: unknown): OpenComplaintRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['work_order_id', 'subject_kind', 'category_code']);
+  const faults: string[] = [];
+  if (!isUuid(fields.work_order_id)) faults.push('work_order_id');
+  if (!isComplaintSubjectKind(fields.subject_kind)) faults.push('subject_kind');
+  if (!isComplaintCategoryCode(fields.category_code)) faults.push('category_code');
+  if (faults.length > 0) throw requestInvalid(faults);
+  return Object.freeze({
+    workOrderId: (fields.work_order_id as string).toLowerCase(),
+    subjectKind: fields.subject_kind as string,
+    categoryCode: fields.category_code as string,
+  });
+}
+
+/**
+ * The body of a complaint step (`POST /manage/complaints/{complaintId}/<step>`, FIX-RISK-008 D-11):
+ * `{ expected_version }` only, which the pipeline reads (FIX-API-004). A step carries no content
+ * (OD-RISK-008-02), so any other key is refused.
+ */
+export function readComplaintStep(body: unknown): void {
+  readBody(body, ['expected_version']);
+}
+
+/** The query of `GET /manage/complaints` (FIX-RISK-008 D-12): exactly one `work_order_id`. */
+export function readComplaintQuery(query: URLSearchParams): string {
   if ([...query.keys()].some((key) => key !== 'work_order_id')) throw requestInvalid(['query']);
   const ids = query.getAll('work_order_id');
   if (ids.length !== 1) throw requestInvalid(['work_order_id']);

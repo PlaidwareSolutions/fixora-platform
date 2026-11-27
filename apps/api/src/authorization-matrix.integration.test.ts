@@ -171,6 +171,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-RISK-007 (0071): the two incident keys, platform_admin only
     'risk.incident.open',
     'risk.incident.read',
+    // FIX-RISK-008 (0076): the three complaint keys, platform_admin only
+    'risk.complaint.open',
+    'risk.complaint.advance',
+    'risk.complaint.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',

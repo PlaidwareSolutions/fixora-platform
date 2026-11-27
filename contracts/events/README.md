@@ -182,6 +182,19 @@ an upper-case token but not a schema enumeration, and it ties a safety or loss e
 No description, severity, party id, media or evidence. The producer is Trust & Risk's `OpenIncident`,
 called only by a staff member; no consumer exists, and nothing follows automatically.
 
+## Trust & Risk complaint events (FIX-RISK-008)
+
+`fixora.trust_risk.complaint_opened` v1 and `fixora.trust_risk.complaint_resolved` v1 under
+`trust-risk/` (producer `trust-risk`, aggregate `Complaint`), `additionalProperties: false`, every
+field required, payload types in the Trust & Risk `./events` entry. Both are **`CONFIDENTIAL`** with
+retention class `delivered-outbox-event`: the payload carries identifiers (complaint, work order,
+service request, policy version), a closed subject kind (the job, the technician on it or the
+contractor on it) and a category code that is a member of the approved list of a
+`trust-risk.complaint-categories` policy version (OD-W6-15), an upper-case token but not a schema
+enumeration, and it ties a complaint to a work order. No description, severity, party id, media or
+evidence. The producers are Trust & Risk's `OpenComplaint` and `ResolveComplaint`, called only by a
+staff member; no consumer exists, and nothing follows automatically.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the
