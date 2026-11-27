@@ -14,7 +14,11 @@
 -- child to its entry, because children (findings, parts) are recorded before the work is completed.
 --
 -- Identifiers, closed codes, counts and instants only (D-2): no free text, no make, model or serial
--- number, no price, no address, no requester, no evidence. On every row: the actor of the source
+-- number, no price, no address, no evidence. The request link keeps the requester's internal user id
+-- from SERVICE_REQUESTED, so ListServiceHistory returns an entry only to the request's creator
+-- (OD-W7-09 placeholder C, enforced in the query). Actor and requester ids are pseudonymous person
+-- references; what happens to them on an account erasure is G-HOME-008-2 (until decided, rows are
+-- kept and nothing is erased; deciding it needs a migration relaxing these triggers). On every row: the actor of the source
 -- record (from the consumed envelope: the technician, or the staff user for an outcome), the source
 -- record's own instant, the consumed event id and the recording consumer's system actor id
 -- (recorded_by), and recorded_at. The tables are retained under deferred classes (D-12) and refuse
@@ -23,6 +27,7 @@
 CREATE TABLE home.service_request_links (
   service_request_id uuid PRIMARY KEY,
   property_id uuid NOT NULL CONSTRAINT service_request_links_property_id_fkey REFERENCES home.properties (id),
+  requester_user_id uuid NOT NULL,
   requested_at timestamptz NOT NULL,
   actor_type text NOT NULL CONSTRAINT service_request_links_actor_type_check CHECK (actor_type IN ('user', 'system')),
   actor_id uuid NOT NULL,
@@ -30,9 +35,9 @@ CREATE TABLE home.service_request_links (
   recorded_by uuid NOT NULL,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX service_request_links_property_id_idx ON home.service_request_links (property_id);
+CREATE INDEX service_request_links_property_id_idx ON home.service_request_links (property_id, requester_user_id);
 COMMENT ON TABLE home.service_request_links IS
-  'CONFIDENTIAL. The property of a Fulfillment service request, from SERVICE_REQUESTED (FIX-HOME-008 D-1): ids and the request instant only.';
+  'CONFIDENTIAL. The property of a Fulfillment service request, from SERVICE_REQUESTED (FIX-HOME-008 D-1): the property, the requester (OD-W7-09 placeholder C) and the request instant; ids only.';
 
 CREATE TABLE home.service_history_entries (
   work_order_id uuid PRIMARY KEY,

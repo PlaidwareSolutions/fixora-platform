@@ -30,8 +30,10 @@ import {
  * table, never a `Property` row, and call no other domain: the property of a work order is learnt
  * from Fulfillment's `SERVICE_REQUESTED` (D-1), because a port on Service Execution or Fulfillment
  * would close a cycle (ADR-0011 S4). Nothing but identifiers, closed codes, counts and instants is
- * stored (D-2): the requester, the Supply technician row, the assignment, the policy decision, the
- * evidence and every free text stay where they are. No equipment fact is written (D-3, G-HOME-008-1)
+ * stored (D-2): the request's creator is kept on the request link only, so the read can apply
+ * OD-W7-09's placeholder C; the Supply technician row, the assignment, the policy decision, the
+ * evidence and every free text stay where they are. Actor and requester ids are pseudonymous person
+ * references (G-HOME-008-2). No equipment fact is written (D-3, G-HOME-008-1)
  * and no event is published (D-9).
  *
  * Duplicate and out-of-order delivery: every record is inserted once under its own id and its links
@@ -163,7 +165,8 @@ interface ConsumerSpec {
 
 const SPECS: readonly ConsumerSpec[] = Object.freeze([
   {
-    // the property of a request (D-1); the requester and every other field stay with Fulfillment
+    // the property and the creator of a request (D-1; the creator for OD-W7-09 placeholder C,
+    // D-10); every other field stays with Fulfillment
     name: SERVICE_REQUESTED_CONSUMER,
     eventType: SERVICE_REQUESTED_EVENT_TYPE,
     apply: (tx, read, provenance) =>
@@ -171,6 +174,7 @@ const SPECS: readonly ConsumerSpec[] = Object.freeze([
         ...provenance,
         serviceRequestId: read.uuid('service_request_id' satisfies keyof ServiceRequestedPayloadV1),
         propertyId: read.uuid('property_id' satisfies keyof ServiceRequestedPayloadV1),
+        requesterUserId: read.uuid('requester_user_id' satisfies keyof ServiceRequestedPayloadV1),
         requestedAt: read.instant('requested_at' satisfies keyof ServiceRequestedPayloadV1),
       }),
   },

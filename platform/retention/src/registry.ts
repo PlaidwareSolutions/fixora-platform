@@ -568,7 +568,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       [
         'home-service-request-link',
         'home.service_request_links',
-        'The property of a Fulfillment service request, projected from SERVICE_REQUESTED: ids and the request instant only (append only).',
+        'The property and the creator of a Fulfillment service request, projected from SERVICE_REQUESTED: ids and the request instant only (append only).',
       ],
       [
         'home-service-history-entry',
@@ -600,7 +600,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       description,
       status: 'deferred' as const,
       reason:
-        'The service history stays with the house (FD-14 statement 2) and no period is named for it (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window, by one reviewed registry change.',
+        'The service history stays with the house (FD-14 statement 2) and no period is named for it (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activating a window needs a migration that relaxes the append-only triggers on this table (they refuse DELETE and TRUNCATE) as well as the reviewed registry change; a registry change alone cannot purge a row.',
       blockedBy:
         'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; named by the FIX-HOME-008 requirement)',
     }),

@@ -9,7 +9,7 @@ import { assertTransaction, write } from '../repositories/sql.js';
  * (`service-history-consumers.ts`, beside it) and the queries, never by a command or the domain
  * layer (`ARCH_PROJECTION_IMPORT`): a projection serves display, never a command invariant.
  *
- * Every table is insert-only and keyed by the projected record's id (migration `0074`). A record is
+ * Every table is insert-only and keyed by the projected record's id (FIX-HOME-008's migration). A record is
  * written with `INSERT ... ON CONFLICT DO NOTHING`; when it already exists, the stored row is read
  * and compared with the delivered one: the same content is a duplicate (`'duplicate'`), a different
  * content is a conflicting copy and throws, naming the kind and the id, never a value (D-5). The
@@ -28,6 +28,12 @@ export interface ProjectionProvenance {
 export interface RequestLinkRecord extends ProjectionProvenance {
   readonly serviceRequestId: string;
   readonly propertyId: string;
+  /**
+   * The request's creator (`SERVICE_REQUESTED.requester_user_id`), a pseudonymous person reference
+   * kept only so the read returns an entry to its creator alone (OD-W7-09 placeholder C; plan
+   * D-2, D-10; its fate on account erasure is G-HOME-008-2).
+   */
+  readonly requesterUserId: string;
   readonly requestedAt: Date;
 }
 
@@ -134,6 +140,7 @@ export const serviceHistoryProjection = Object.freeze({
       columns: [
         ['service_request_id', record.serviceRequestId],
         ['property_id', record.propertyId],
+        ['requester_user_id', record.requesterUserId],
         ['requested_at', record.requestedAt],
         ...provenanceColumns(record),
       ],
@@ -265,17 +272,21 @@ export async function propertyStatusOf(
   return found.rows[0]?.status;
 }
 
-/** The position of an entry of this property, for a cursor naming it; `undefined` otherwise. */
+/**
+ * The position of an entry of this property visible to `requesterUserId`, for a cursor naming it;
+ * `undefined` otherwise (an entry of another property or another requester is not a position).
+ */
 export async function entryCursorOf(
   tx: Transaction,
   propertyId: string,
+  requesterUserId: string,
   workOrderId: string,
 ): Promise<EntryCursor | undefined> {
   const found = await tx.query<{ completed_at: Date; work_order_id: string }>(
     `SELECT e.completed_at, e.work_order_id FROM home.service_history_entries e
      JOIN home.service_request_links l ON l.service_request_id = e.service_request_id
-     WHERE l.property_id = $1 AND e.work_order_id = $2`,
-    [propertyId, workOrderId],
+     WHERE l.property_id = $1 AND l.requester_user_id = $2 AND e.work_order_id = $3`,
+    [propertyId, requesterUserId, workOrderId],
   );
   const row = found.rows[0];
   return row === undefined
@@ -283,24 +294,29 @@ export async function entryCursorOf(
     : { completedAt: row.completed_at, workOrderId: row.work_order_id };
 }
 
-/** Completed entries of a property, newest first, after `cursor`; at most `limit` rows. */
+/**
+ * Completed entries of a property whose linked request `requesterUserId` created (OD-W7-09
+ * placeholder C, in the query: an entry without a request link, or of another requester, is never
+ * returned), newest first, after `cursor`; at most `limit` rows.
+ */
 export async function listEntries(
   tx: Transaction,
   propertyId: string,
+  requesterUserId: string,
   cursor: EntryCursor | undefined,
   limit: number,
 ): Promise<readonly EntryRow[]> {
   const base = `SELECT e.work_order_id, e.service_request_id, e.completed_at, e.source_type
      FROM home.service_history_entries e
      JOIN home.service_request_links l ON l.service_request_id = e.service_request_id
-     WHERE l.property_id = $1`;
+     WHERE l.property_id = $1 AND l.requester_user_id = $2`;
   const order = 'ORDER BY e.completed_at DESC, e.work_order_id DESC';
   const found =
     cursor === undefined
-      ? await tx.query<EntryRow>(`${base} ${order} LIMIT $2`, [propertyId, limit])
+      ? await tx.query<EntryRow>(`${base} ${order} LIMIT $3`, [propertyId, requesterUserId, limit])
       : await tx.query<EntryRow>(
-          `${base} AND (e.completed_at, e.work_order_id) < ($2, $3) ${order} LIMIT $4`,
-          [propertyId, cursor.completedAt, cursor.workOrderId, limit],
+          `${base} AND (e.completed_at, e.work_order_id) < ($3, $4) ${order} LIMIT $5`,
+          [propertyId, requesterUserId, cursor.completedAt, cursor.workOrderId, limit],
         );
   return found.rows;
 }

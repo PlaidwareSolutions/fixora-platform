@@ -292,11 +292,13 @@ export interface HomeIntelligenceQueries {
   readonly getWaitlistDemand: () => Promise<WaitlistDemandResponse>;
   /**
    * FIX-HOME-008 D-10: `ListServiceHistory`, one page of a property's completed work (newest first;
-   * `after` is the previous page's `next_after`). Not authorised here: the route of hand-off H-1
-   * authorises property access and applies OD-W7-09's placeholder.
+   * `after` is the previous page's `next_after`), only the entries whose request
+   * `requestingUserId` created (OD-W7-09 placeholder C, enforced in the query). Property access is
+   * authorised by the route (FIX-HO-015).
    */
   readonly listServiceHistory: (
     propertyId: string,
+    requestingUserId: string,
     after?: string,
   ) => Promise<ServiceHistoryResponse>;
 }
@@ -382,7 +384,8 @@ export function createHomeIntelligenceApplication(
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
     getWaitlistDemand: () => getWaitlistDemand(geographyReads),
-    listServiceHistory: (propertyId, after) => listServiceHistory({ database }, propertyId, after),
+    listServiceHistory: (propertyId, requestingUserId, after) =>
+      listServiceHistory({ database }, propertyId, requestingUserId, after),
   };
   const observations: HomeIntelligenceObservations = {
     waitlistSize: () => observeWaitlistSize(geographyReads),

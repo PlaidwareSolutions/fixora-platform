@@ -117,7 +117,6 @@ describe.each(consumers.map((c) => [c.name, c] as const))('%s', (name, consumer)
     Object.keys(valid).filter(
       (field) =>
         ![
-          'requester_user_id',
           'diagnostic_case_id',
           'trade_code',
           'service_region_id',

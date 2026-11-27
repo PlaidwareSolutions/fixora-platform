@@ -34,13 +34,15 @@ import {
 } from './service-history-consumers.js';
 
 /**
- * FIX-HOME-008 on a real PostgreSQL (migration `0074`; plan decisions D-1 to D-7, D-10, D-11): the
+ * FIX-HOME-008 on a real PostgreSQL (FIX-HOME-008's migration; plan decisions D-1 to D-7, D-10, D-11): the
  * five completed-work learning consumers through `consumeOnce`, and `ListServiceHistory` over what
  * they recorded. Duplicate, concurrent and marker-less deliveries record once; every delivery order
  * of one job's events gives the same read; a different copy of a stored record is refused and writes
  * nothing; each row carries its source, actor, instant, consumed event and recording consumer; a
  * superseded record stays, linked to its successor; the tables refuse UPDATE, DELETE and TRUNCATE;
- * an archived property's work is recorded but not read; an unknown property is refused.
+ * an archived property's work is recorded but not read; an unknown property is refused; only the
+ * request's creator reads an entry (OD-W7-09 placeholder C, in the query); each table's columns are
+ * pinned exactly.
  */
 
 const TABLES = [
@@ -78,6 +80,7 @@ const markerless = (name: string, event: EventEnvelope) =>
 
 const TECHNICIAN = newId(); // the technician's internal user id (the envelope actor)
 const STAFF = newId();
+const REQUESTER = newId(); // the homeowner who created the requests (SERVICE_REQUESTED.requester_user_id)
 
 function envelope(
   eventType: string,
@@ -116,6 +119,7 @@ async function newProperty(status: 'DRAFT' | 'ARCHIVED' = 'DRAFT'): Promise<stri
 
 interface Job {
   readonly propertyId: string;
+  readonly requesterId: string;
   readonly workOrderId: string;
   readonly events: Readonly<Record<string, readonly (readonly [string, EventEnvelope])[]>>;
   /** Every event of the job, each with its consumer. */
@@ -123,7 +127,11 @@ interface Job {
 }
 
 /** One completed job: its request, two findings (one corrects the other), two parts (one replaced), two outcomes. */
-function job(propertyId: string, completedAt = '2026-11-27T12:00:00.000Z'): Job {
+function job(
+  propertyId: string,
+  completedAt = '2026-11-27T12:00:00.000Z',
+  requesterId: string = REQUESTER,
+): Job {
   const requestId = newId();
   const workOrderId = newId();
   const [finding1, finding2, part1, part2, outcome1, outcome2] = [
@@ -136,7 +144,7 @@ function job(propertyId: string, completedAt = '2026-11-27T12:00:00.000Z'): Job 
   ];
   const request = envelope('fixora.marketplace_fulfillment.service_requested', {
     service_request_id: requestId,
-    requester_user_id: newId(),
+    requester_user_id: requesterId,
     property_id: propertyId,
     diagnostic_case_id: newId(),
     trade_code: 'HVAC',
@@ -210,7 +218,7 @@ function job(propertyId: string, completedAt = '2026-11-27T12:00:00.000Z'): Job 
       ],
     ] as const,
   };
-  return { propertyId, workOrderId, events, all: Object.values(events).flat() };
+  return { propertyId, requesterId, workOrderId, events, all: Object.values(events).flat() };
 }
 
 /** The `index`th event a job delivers to `name`. */
@@ -261,7 +269,7 @@ afterAll(async () => {
   }
 });
 
-describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () => {
+describe("FIX-HOME-008 completed-work learning consumers (FIX-HOME-008's migration)", () => {
   test('the five consumers, by name and event type, version 1', () => {
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [SERVICE_REQUESTED_CONSUMER, 'fixora.marketplace_fulfillment.service_requested', [1]],
@@ -313,14 +321,14 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
         await deliver(name, event);
         if (index < sequence.length - 1) {
           // an entry is absent until both its completion and its request link have arrived
-          const partial = await listServiceHistory({ database: db() }, one.propertyId);
+          const partial = await listServiceHistory({ database: db() }, one.propertyId, REQUESTER);
           const both =
             sequence.slice(0, index + 1).some(([n]) => n === WORK_COMPLETED_CONSUMER) &&
             sequence.slice(0, index + 1).some(([n]) => n === SERVICE_REQUESTED_CONSUMER);
           expect(partial.entries.length).toBe(both ? 1 : 0);
         }
       }
-      reads.push(normalised(await listServiceHistory({ database: db() }, one.propertyId)));
+      reads.push(normalised(await listServiceHistory({ database: db() }, one.propertyId, REQUESTER)));
     }
     expect(reads[1]).toEqual(reads[0]);
     expect(reads[2]).toEqual(reads[0]);
@@ -329,7 +337,7 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
   test('AC-2: the read shows superseded records with their successors, statuses and instants; no actor, no text', async () => {
     const one = job(await newProperty());
     for (const [name, event] of one.all) await deliver(name, event);
-    const read = await listServiceHistory({ database: db() }, one.propertyId);
+    const read = await listServiceHistory({ database: db() }, one.propertyId, REQUESTER);
     const ids = (key: string) =>
       (one.events[key] ?? []).map(([, e]) => {
         const payload = e.payload as Record<string, string>;
@@ -484,9 +492,9 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
     for (const [name, event] of archived.all) await deliver(name, event);
     expect(await count('service_history_entries', archived.workOrderId)).toBe(1);
     expect(
-      (await appRejection(listServiceHistory({ database: db() }, archived.propertyId))).code,
+      (await appRejection(listServiceHistory({ database: db() }, archived.propertyId, REQUESTER))).code,
     ).toBe(HOME_PROPERTY_NOT_FOUND.code);
-    expect((await appRejection(listServiceHistory({ database: db() }, newId()))).code).toBe(
+    expect((await appRejection(listServiceHistory({ database: db() }, newId(), REQUESTER))).code).toBe(
       HOME_PROPERTY_NOT_FOUND.code,
     );
 
@@ -518,7 +526,7 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
         await deliver(name, event);
       }
     }
-    const first = await listServiceHistory({ database: db() }, propertyId);
+    const first = await listServiceHistory({ database: db() }, propertyId, REQUESTER);
     expect(first.entries).toHaveLength(SERVICE_HISTORY_PAGE_LIMIT);
     expect(first.entries.map((e) => e.work_order_id)).toEqual(
       [...workOrders].reverse().slice(0, SERVICE_HISTORY_PAGE_LIMIT),
@@ -527,6 +535,7 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
     const second = await listServiceHistory(
       { database: db() },
       propertyId,
+      REQUESTER,
       first.next_after ?? undefined,
     );
     expect(second.entries.map((e) => e.work_order_id)).toEqual(workOrders.slice(0, 2).reverse());
@@ -534,12 +543,56 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
     const other = job(await newProperty());
     for (const [name, event] of other.all) await deliver(name, event);
     expect(
-      (await appRejection(listServiceHistory({ database: db() }, propertyId, other.workOrderId)))
-        .code,
+      (
+        await appRejection(
+          listServiceHistory({ database: db() }, propertyId, REQUESTER, other.workOrderId),
+        )
+      ).code,
     ).toBe('HOME_REQUEST_INVALID');
   });
 
-  test('D-11: the tables refuse UPDATE, DELETE and TRUNCATE, and no column can hold text, a requester or a part identifier', async () => {
+  test('D-10, OD-W7-09 placeholder C: only the request\'s creator reads an entry; an unlinked entry is never read', async () => {
+    const propertyId = await newProperty();
+    const OTHER = newId(); // another household member who created a request of their own
+    const LATER = newId(); // a member who created nothing, or a later owner of the house
+    const mine = job(propertyId, '2026-11-27T12:00:00.000Z', REQUESTER);
+    const theirs = job(propertyId, '2026-11-27T13:00:00.000Z', OTHER);
+    const unlinked = job(propertyId, '2026-11-27T14:00:00.000Z', REQUESTER);
+    for (const [name, event] of [...mine.all, ...theirs.all]) await deliver(name, event);
+    // everything of the third job except its request link
+    for (const [name, event] of unlinked.all) {
+      if (name !== SERVICE_REQUESTED_CONSUMER) await deliver(name, event);
+    }
+    expect(await count('service_history_entries', unlinked.workOrderId)).toBe(1);
+    const read = (user: string, after?: string) =>
+      listServiceHistory({ database: db() }, propertyId, user, after);
+    expect((await read(REQUESTER)).entries.map((e) => e.work_order_id)).toEqual([
+      mine.workOrderId,
+    ]);
+    expect((await read(OTHER)).entries.map((e) => e.work_order_id)).toEqual([theirs.workOrderId]);
+    expect(await read(LATER)).toEqual({ property_id: propertyId, entries: [], next_after: null });
+    // a cursor naming another creator's entry, or the unlinked one, is no position
+    for (const [user, workOrder] of [
+      [LATER, mine.workOrderId],
+      [REQUESTER, theirs.workOrderId],
+      [REQUESTER, unlinked.workOrderId],
+    ] as const) {
+      expect((await appRejection(read(user, workOrder))).code).toBe('HOME_REQUEST_INVALID');
+    }
+    // the requesting user is required: a missing or malformed id is a programming error
+    await expect(
+      listServiceHistory({ database: db() }, propertyId, undefined as unknown as string),
+    ).rejects.toThrow(TypeError);
+    await expect(read('not-a-uuid')).rejects.toThrow(TypeError);
+    // the creator is stored on the link only
+    const links = await rows<{ requester_user_id: string }>(
+      'SELECT requester_user_id FROM home.service_request_links WHERE property_id = $1',
+      [propertyId],
+    );
+    expect(links.map((row) => row.requester_user_id).sort()).toEqual([REQUESTER, OTHER].sort());
+  });
+
+  test('D-11: the tables refuse UPDATE, DELETE and TRUNCATE, and each table holds exactly its pinned columns', async () => {
     const one = job(await newProperty());
     for (const [name, event] of one.all) await deliver(name, event);
     for (const table of TABLES) {
@@ -552,28 +605,62 @@ describe('FIX-HOME-008 completed-work learning consumers (migration 0074)', () =
        WHERE table_schema = 'home' AND table_name = ANY($1::text[]) ORDER BY table_name, ordinal_position`,
       [`{${TABLES.join(',')}}`],
     );
-    const names = columns.map((c) => c.column_name);
-    for (const forbidden of [
-      'description',
-      'summary',
-      'manufacturer',
-      'model_number',
-      'serial_number',
-      'requester_user_id',
-      'technician_id',
-      'evidence_ids',
-      'price',
-      'postal_code',
-    ]) {
-      expect(names).not.toContain(forbidden);
-    }
-    // the only text columns are closed codes
-    expect(
-      columns
-        .filter((c) => c.data_type === 'text')
-        .map((c) => c.column_name)
-        .filter((name, index, all) => all.indexOf(name) === index)
-        .sort(),
-    ).toEqual(['actor_type', 'outcome_code', 'source_type']);
+    const byTable: Record<string, string[]> = {};
+    for (const c of columns) (byTable[c.table_name] ??= []).push(`${c.column_name} ${c.data_type}`);
+    // Every column, in order, with its type: an added column (a person reference, a text, a part
+    // identifier) fails here. The only person references are actor_id on every table and
+    // requester_user_id on the request link (pseudonymous; G-HOME-008-2).
+    const UUID = 'uuid';
+    const AT = 'timestamp with time zone';
+    const provenance = [
+      `actor_type text`,
+      `actor_id ${UUID}`,
+      `source_event_id ${UUID}`,
+      `recorded_by ${UUID}`,
+      `recorded_at ${AT}`,
+    ];
+    expect(byTable).toEqual({
+      service_request_links: [
+        `service_request_id ${UUID}`,
+        `property_id ${UUID}`,
+        `requester_user_id ${UUID}`,
+        `requested_at ${AT}`,
+        ...provenance,
+      ],
+      service_history_entries: [
+        `work_order_id ${UUID}`,
+        `service_request_id ${UUID}`,
+        `technician_completion_id ${UUID}`,
+        `completed_at ${AT}`,
+        'source_type text',
+        ...provenance,
+      ],
+      service_history_findings: [
+        `finding_id ${UUID}`,
+        `work_order_id ${UUID}`,
+        `observed_at ${AT}`,
+        `supersedes_finding_id ${UUID}`,
+        'source_type text',
+        ...provenance,
+      ],
+      installed_part_projections: [
+        `installed_part_id ${UUID}`,
+        `work_order_id ${UUID}`,
+        `work_task_id ${UUID}`,
+        'quantity integer',
+        `installed_at ${AT}`,
+        `supersedes_installed_part_id ${UUID}`,
+        'source_type text',
+        ...provenance,
+      ],
+      service_history_outcomes: [
+        `service_outcome_id ${UUID}`,
+        `work_order_id ${UUID}`,
+        'outcome_code text',
+        `recorded_at_source ${AT}`,
+        `supersedes_outcome_id ${UUID}`,
+        ...provenance,
+      ],
+    });
   });
 });

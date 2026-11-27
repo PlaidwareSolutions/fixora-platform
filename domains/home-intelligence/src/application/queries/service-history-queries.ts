@@ -23,10 +23,11 @@ import { readId, requestInvalid } from '../commands/command-support.js';
  * text, no price (W7-C10), no evidence (OD-W7-09 placeholder). A read model (ADR-0011 R2): Service
  * Execution remains the authority (invariant 6).
  *
- * Authorization is not here: the route that serves it (Part 2, hand-off H-1) authorises property
- * access in the pipeline (ADR-0011 S5) and applies OD-W7-09's placeholder (only the request's
- * creator sees an entry), reading the requester from Fulfillment by route composition (S4); each
- * entry names its `service_request_id` for that. An unknown or `ARCHIVED` property answers
+ * OD-W7-09's placeholder C is enforced here, in the query: the caller passes the requesting user's
+ * internal id (required), and only entries whose linked service request that user created are
+ * returned; an entry whose request link has not arrived, or whose request another user created
+ * (another household member, a later owner), is never returned. Property access itself is the
+ * route's (FIX-HO-015, ADR-0011 S5); this query does not widen or replace it. An unknown or `ARCHIVED` property answers
  * `HOME_PROPERTY_NOT_FOUND`, as `GetPropertyContextForTechnician` does. An entry appears once its
  * work order is completed and its request is linked to this property (D-4); until both events have
  * arrived it is simply absent.
@@ -172,24 +173,33 @@ function toOutcomes(rows: readonly OutcomeRow[]): readonly ServiceHistoryOutcome
   );
 }
 
-/** `ListServiceHistory`: one page; `after` is the `next_after` of the previous page. */
+/**
+ * `ListServiceHistory`: one page of the entries `requestingUserId` may see (the requests they
+ * created, placeholder C); `after` is the `next_after` of the previous page.
+ */
 export async function listServiceHistory(
   runtime: ServiceHistoryQueryRuntime,
   propertyId: string,
+  requestingUserId: string,
   after?: string,
 ): Promise<ServiceHistoryResponse> {
   const id = readId(propertyId, 'property_id');
+  // the caller's own principal, never client input: a wrong value is a programming error
+  if (!isUuid(requestingUserId)) {
+    throw new TypeError('ListServiceHistory: requestingUserId must be a uuid');
+  }
+  const requester = requestingUserId;
   if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
   return runtime.database.transaction(async (tx) => {
     const status = await propertyStatusOf(tx, id);
     if (status === undefined || status === 'ARCHIVED') throw new AppError(HOME_PROPERTY_NOT_FOUND);
     let cursor: EntryCursor | undefined;
     if (after !== undefined) {
-      cursor = await entryCursorOf(tx, id, after);
+      cursor = await entryCursorOf(tx, id, requester, after);
       if (cursor === undefined) throw requestInvalid(['after']);
     }
     // one row more than the page tells whether another page follows
-    const rows = await listEntries(tx, id, cursor, SERVICE_HISTORY_PAGE_LIMIT + 1);
+    const rows = await listEntries(tx, id, requester, cursor, SERVICE_HISTORY_PAGE_LIMIT + 1);
     const page = rows.slice(0, SERVICE_HISTORY_PAGE_LIMIT);
     const children = await listChildren(
       tx,
