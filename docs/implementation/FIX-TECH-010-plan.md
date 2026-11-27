@@ -139,4 +139,39 @@ No founder decision is opened; nothing is invented. Registered in `docs/executio
 
 ### 8.1 Test evidence
 
-(Filled below with the runs of this branch.)
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build` (55 tasks), `pnpm typecheck` (90), `pnpm lint` (92 tasks; one pre-existing homeowner warning, no file of this branch), `pnpm format:check`, `pnpm test:architecture` (33 passed), `pnpm contracts:validate` (223 operations, generated artefacts current, baseline compared), `pnpm test:contract` (48 tasks), `pnpm events:validate` (182 / 111), `pnpm db:validate` (67 migrations), `check-planning-docs` (162 files) | all exit 0 |
+| `pnpm test` (workspace:test 1449 passed; turbo 81 tasks) | exit 0. Technician app 51 files, 954 passed, 1 todo; Service Execution unit 26 files, 320 passed; API unit 52 files, 1040 passed; `@fixora/api-client` 35 passed |
+| `pnpm test:integration --concurrency=1` (database `fixora_test_tech010`, Redis 12) | exit 0, 56 tasks. Service Execution 18 files, 230 passed (2 new); API 78 files, 747 passed, 1 todo (1 new) |
+| Browser, **unmocked** `tech-010-evidence.spec.ts` (real E2E composition, no `page.route`) | 6 passed |
+| Browser, mocked `tech-010-evidence-states.spec.ts` (every 2xx held to the contract) | 9 passed |
+| Browser, whole technician project (`--no-deps`, database `fixora_test_tech010_e2e`, ports 5520 to 5526) | 217 passed, 0 failed |
+
+### 8.2 Break-by-hand (committed tree first; each restored with `git checkout -- <the one file>`; the tree was clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | `evidenceWriteOptions` always offers a photo | unit "the state cross-product ..."; domain integration "FIX-TECH-010 D-3: GetCompletionEvidence states what the evidence commands accept now ..." |
+| S2 | staff told a photo may be added (viewer check dropped) | domain integration "FIX-TECH-010 D-3: GetCompletionEvidence states ..." |
+| S3 | the configured limits never stated (always null) | domain integration "FIX-TECH-010 D-3: GetCompletionEvidence states ..."; API integration "FIX-TECH-010 D-3: the evidence read over HTTP ..." |
+| C1 | a truthy non-boolean opens the controls | unit "only the exact boolean true opens the controls ..." |
+| C2 | a stored photo is sent again instead of attached | unit "a photo that reached storage is attached again, never sent again" |
+| C3 | a final answer offers Try again | unit "a final answer runs nothing ..."; component "a final answer offers no Try again ..." |
+| C4 | `SERVICE_EVIDENCE_LIMIT_EXCEEDED` read as retryable | unit "problemOf ... SERVICE_EVIDENCE_LIMIT_EXCEEDED -> file_refused" |
+| C5 | an open slot shown as attached | component "AC-1: attached is said only for rows the server holds as attached ..." |
+| C6 | the offline check removed | source scan "nothing is sent while offline ..." |
+| C7 | the link written to `sessionStorage` | source scans "AC-3: no evidence file touches device storage ..." and "AC-3: the upload link is read in one place ..." |
+| C8 | the storage origin left out of `connect-src` | unit "FIX-TECH-010 D-6: adds exactly the one storage origin ..." |
+| C9 | a failure drops the photo | unit "AC-2: no failure loses the photo ..." and two `nextStep` tests |
+| C10 | the scope screen's evidence link drawn while busy | component "offers the link after the parts link ... never while a send or a re-read is in flight" |
+| B1 | a failed step clears the photo from the page (browser build, with B2) | mocked "a type or size Fixora does not take ...", "final refusals ...", "AC-1: while the attach answer is outstanding ..."; unmocked "AC-2: a refused upload shows recovery ..." (the serial describe then skipped the remaining unmocked tests) |
+| B2 | "attached" announced when storage took the photo, before the server attached it (browser build, alone) | mocked "AC-1: while the attach answer is outstanding nothing says attached ..."; unmocked "AC-2: a refused upload ..." |
+
+The first run of B2 was built together with B1 and was not caught by its own assertion: the check matched "Attached" with a capital letter, and the notice says "Photo attached". The check is now case-insensitive (commit `db56df3d`) and B2 alone fails it.
+
+### 8.3 Not run
+
+- The chromium and pwa browser projects (no homeowner file changed; the technician project ran with `--no-deps`).
+- Anything deployed. No network use (no fetch, pull or push), no pull request.
+- A real phone camera (G-TECH-010-3).
