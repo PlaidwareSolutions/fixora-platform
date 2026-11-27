@@ -5,7 +5,7 @@
 **Decision rule:** the owner auto-adopts recommended options on mechanics. No founder, legal or commercial value is set or invented.
 **Binding sources:** OD-W5-15 (decided 2026-11-16, founder round 17, option A: counts and statuses of the organization's own assignments and completed work only; no rates, scores, rankings, comparisons or amounts; never another organization's data); Contractor App Specification sections 4 (`/contractor/jobs`), 7, 8 (assignments and jobs are Fulfillment and Service Execution reads) and 17 (organization-scoped, no unnecessary customer personal data); ADR-0011 (S2 facades, P1 decision pool, T2 no shared transaction), ADR-0012 (R9 organization resolved from the resource, R10 opaque role keys, R11 only Customer & Identity writes identity rows, R17 permission seeds); FIX-CON-008 plan (contractor app conventions); FIX-FUL-007 plan (the visit read model); FIX-SVC-002 and FIX-SVC-005 plans (the work-order reads).
 
-**State: BLOCKED at the authorization decision (B-1).** The plan is complete; no code is written. See section 5.
+**State:** Part 1 built (section 7). B-1 was ruled by the lead on 2026-11-27: option (1), the new key `contractor.job-report.read`, held by `contractor_admin` only, seeded by reserved migration 0076. Staff are refused for now: a staff grant, if wanted, comes with the Wave 8 Operations work and is not decided here. Part 2 (the screen) waits for the lead.
 
 ## 1. Check before building
 
@@ -34,11 +34,11 @@ The server read is the larger half and carries the authorization; the requiremen
 | D-2 | Where the counting happens | Each owner counts its own rows behind its facade, on the decision pool, in its own transaction (ADR-0011 S2, P1, T2): Supply `technicianIdsOfContractor(contractorId)` (every row, any status, bounded by the existing roster bound), Fulfillment `countAssignmentsOfTechnicians(ids)`, Service Execution `countWorkOrdersOfTechnicians(ids)`. The `apps/api` composition calls the three in that order and sums nothing but what they return. No domain imports another; no table outside a domain's schema is read | One SQL join across `supply`, `fulfillment` and `service` (cross-domain read); a projection table (needs a migration and a consumer, none reserved) |
 | D-3 | Point in time | A count is as of the read; the response carries `as_of` (server clock). The three reads are not one snapshot (three transactions); the response says so in its description and the screen calls it "about" nothing: it shows the time | One shared transaction (forbidden, T2) |
 | D-4 | Route | `GET /api/v1/contractors/{contractorId}/job-report`, operation `getContractorJobReport`, organization resolved by `ofContractor` (R9). No query parameter, no paging (counts only), no date filter (no period is decided) | A period filter (invents a reporting window) |
-| D-5 | Authorization | **Blocked, B-1.** The brief requires that staff are refused. No existing organization-typed key is held by `contractor_admin` and not by `platform_admin` except `contractor.agreement.accept`, which means something else. Recommended: a new key `contractor.job-report.read`, `organization`-typed, held by `contractor_admin` only, declared by Marketplace Supply beside its other contractor keys and seeded by a Customer & Identity migration (R11, R17, as 0039 did for `contractor.agreement.accept`). That needs one migration number | (a) reuse `technician.read`: staff are allowed, as on `listTechnicians` (conflicts with the brief); (b) a second membership check in the route beside the authoriser (a second authorization mechanism outside the Authorizer, an ADR-0012 change); (c) reuse `contractor.agreement.accept` (wrong meaning) |
+| D-5 | Authorization | **Ruled by the lead 2026-11-27 (B-1 option (1)).** The brief requires that staff are refused. No existing organization-typed key is held by `contractor_admin` and not by `platform_admin` except `contractor.agreement.accept`, which means something else. Adopted: a new key `contractor.job-report.read`, `organization`-typed, held by `contractor_admin` only, declared by Marketplace Supply beside its other contractor keys and seeded by a Customer & Identity migration (R11, R17, as 0039 did for `contractor.agreement.accept`). Migration 0076 (`0076_identity-contractor-job-report-permission.sql`). A staff grant, if wanted, comes with the Wave 8 Operations work and is not decided here | (a) reuse `technician.read`: staff are allowed, as on `listTechnicians` (conflicts with the brief); (b) a second membership check in the route beside the authoriser (a second authorization mechanism outside the Authorizer, an ADR-0012 change); (c) reuse `contractor.agreement.accept` (wrong meaning) |
 | D-6 | Refusals | Anonymous 401 `AUTH_REQUIRED`; a signed-in user with no role, a technician of the organization, an administrator or technician of another organization, a removed member, a homeowner (household roles hold no partner key) and staff: 403 `AUTH_FORBIDDEN`, the one answer for an unknown contractor id as well (no existence oracle). Proven by a matrix row in the style of `supply-matrix.integration.test.ts` | Distinct codes per refusal (an oracle) |
 | D-7 | Failure | A failed owner read fails the request with that owner's retryable code; no partial report and no zero is shown for an owner that did not answer (S6) | A partial report |
 | D-8 | Not changed | No event, no command, no write, no audit row (a read), no idempotency, no configuration key | |
-| D-9 | Shared files | `domains/service-execution`: one NEW file `application/queries/organization-counts.ts` and one additive export line in `contracts/public.ts`; nothing in `queries.ts`, `child-writes.ts`, `dto.ts` or `contracts/application.ts` (FIX-TECH-012 is changing them). `domains/marketplace-fulfillment` and `domains/marketplace-supply`: one new query file each and an additive facade export. `contracts/api/openapi.yaml`, generated files and `apps/api` route registration: additive | |
+| D-9 | Shared files | `domains/service-execution`: one NEW file `application/queries/organization-counts.ts` and one additive export statement in `contracts/public.ts` (plus its pin in `public.contract.test.ts` and a new integration test file); nothing in `queries.ts`, `child-writes.ts`, `dto.ts` or `contracts/application.ts` (FIX-TECH-012 is changing them). `domains/marketplace-fulfillment`: the count in the assignment repository and model, and a lookup in `contracts/application.ts` (Fulfillment's public entry exports vocabularies only, so its cross-domain reads are application lookups, as `assignmentContext`). `domains/marketplace-supply`: a repository read and a facade method; the key in `runtime.ts`. `contracts/api/openapi.yaml`, generated files and `apps/api` route registration: additive | |
 
 ## 4. Acceptance criteria and tests (Part 1)
 
@@ -55,10 +55,41 @@ Break by hand (each committed first, restored after): drop the organization filt
 
 ## 5. Open decisions and gaps
 
-- **B-1 (blocker; for the lead).** D-5 needs one migration number for the `contractor.job-report.read` seed, and none is reserved for this lane. Alternatively the lead rules that staff may read the report under `technician.read` as they read the roster (option (a)), and Part 1 then needs no migration. Work stops here until one of the two is given.
-- **G-CON-009-1.** Specification section 8 calls the jobs reads "read projections". Counting live in the owners is adopted for the pilot (D-2); a projection is a later decision if volumes require it.
+- **B-1 (closed 2026-11-27).** The lead gave migration 0076 for the `contractor.job-report.read` seed (option (1)); staff are refused for now, and a staff grant, if wanted, comes with the Wave 8 Operations work.
+- **G-CON-009-1** (registered in `docs/execution/wave-5/founder-decisions-needed.md`). Specification section 8 calls the jobs reads "read projections". Counting live in the owners is adopted for the pilot (D-2); a projection is a later decision if volumes require it.
 - No owner decision is opened: OD-W5-15 answers the measures.
 
 ## 6. Out of scope
 
 Payout reports (Commerce, FIX-TECH-013 and later), any job list or job detail, any per-technician figure, any date range or period, exports.
+
+## 7. Implementation record (Part 1)
+
+**What existed:** the organization resolution through Supply (`ofContractor`), the authoriser with organization-typed keys, the paged roster read, the assignment and work-order tables with technician indexes. **What was added:**
+
+| Area | Change |
+| --- | --- |
+| Migration | `platform/database/migrations/0076_identity-contractor-job-report-permission.sql`: the key, `organization`-typed, linked to `contractor_admin` only (the 0039 precedent) |
+| Supply | `CONTRACTOR_JOB_REPORT_READ` in `application/commands/runtime.ts` and `SUPPLY_PERMISSIONS` (32 keys), exported from `contracts/application.ts`; `listTechnicianIdsOfContractor` (model, repository); facade `technicianIdsOfContractor` |
+| Fulfillment | `AssignmentCounts` and `countAssignmentsOfTechnicians` (model, assignment repository: one grouped statement; an ended row with no stored reason is `UNRECORDED`); lookup `assignmentCountsOfTechnicians` in `contracts/application.ts` (rejects when composed without a database) |
+| Service Execution | NEW `application/queries/organization-counts.ts` (`createServiceExecutionWorkOrderCounts`, every state present); one export statement in `contracts/public.ts` |
+| API | NEW `composition/contractor-job-report.ts` (Supply first, then both counts with `Promise.all`; closed keys checked, an out-of-contract answer refused); NEW `routes/contractor-job-report.ts` (`getContractorJobReport`); `routes/index.ts` (`ApiDomains.contractorJobReport`); `bootstrap.ts` (decision pool); test harnesses `test-support/identity-api.ts` (switchable owner failures), `e2e-server.ts`, `domains.ts` |
+| Contract | `contracts/api/openapi.yaml`: the path and `ContractorJobReportResponse`; regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*` |
+| Pins | `apps/api/src/api.contract.test.ts` (221 operations), `domains/marketplace-supply/src/contracts/application.contract.test.ts` (32 keys), `apps/api/src/authorization-matrix.integration.test.ts` (contractor_admin keys), `domains/customer-identity/src/infrastructure/repositories/seeds.integration.test.ts` (140 keys, contractor_admin 19 links), `domains/service-execution/src/contracts/public.contract.test.ts` (runtime exports) |
+| Docs | Dated amendments of 2026-11-27 in `docs/04-domains/04-marketplace-supply.md`, `05-marketplace-fulfillment.md`, `06-service-execution.md`; G-CON-009-1 in the Wave 5 register |
+
+**Response** (`data`): `contractor_id`, `as_of`, `assignments.live`, `assignments.ended_by_reason` (the four closed reasons), `work_orders.by_state` (the fifteen closed states). Nothing else.
+
+**Tests:** `domains/marketplace-supply/src/application/queries/technician-ids-of-contractor.integration.test.ts` (2), `domains/marketplace-fulfillment/src/infrastructure/repositories/assignment-counts.integration.test.ts` (3), `domains/service-execution/src/application/queries/organization-counts.integration.test.ts` (4), `apps/api/src/composition/contractor-job-report.test.ts` (4), `apps/api/src/contractor-job-report.integration.test.ts` (6: A's exact counts and no other field or id, B's own counts, an empty company, every refusal with the one 403 and nothing written (technician of A, administrator and technician of B, homeowner, no role, staff, removed administrator, unknown company; 401 anonymous; 400 malformed id), the seed held by `contractor_admin` only, each owner failure giving 500 with no data).
+
+**Break by hand** (each committed first, restored after):
+
+| Rule | Broken | Failed |
+| --- | --- | --- |
+| Supply names one company's rows | `WHERE contractor_id = $1` replaced by a tautology | both Supply facade tests; API "A's exact counts", "B's counts only", "empty company" |
+| Fulfillment counts only the named rows | `technician_id = ANY($1)` replaced by a tautology | "live and ended by reason, only the named technicians" |
+| Service Execution counts only the named rows | the same in `organization-counts.ts` | "every state of the closed list ... only the named technicians counted" |
+| Staff refused | the 0076 link extended to `platform_admin` | API "every refused caller gets the one answer" and "the key is seeded for contractor_admin only"; Identity seeds AC-06 |
+| No partial report | the work-order count's rejection caught as zeros | composition "any owner rejecting rejects the whole report"; API "a failed owner read fails the request" |
+
+**Migration number and the validator.** `db:validate` requires contiguous versions (`MIGRATION_VERSION_GAP`: 0068 expected, 0076 found), because 0068 to 0075 are other lanes'. Every local integration run renamed the file to 0068 for the run and back after; the committed file is 0076, and the lead renumbers at merge.
