@@ -75,26 +75,76 @@ Actor shapes: the recipient (`{ type: 'user' }`), another user, a staff user (co
 | Audit summaries without message content | `audit.integration.test.ts` (21 actions, the forbidden scan of rows and logs); the API matrix's log scan |
 | Each key rule broken by hand once | Section 10 |
 
-## 6. Open decisions and gaps
+## 6. Open decisions
 
-Registered in `docs/execution/wave-7/founder-decisions-needed.md` when found (section 8 lists what was registered).
+| Id | Decision | Fails closed meanwhile |
+| --- | --- | --- |
+| OD-W7-19 (lead-adopted A) | The person's tool until Operations | Proved: a `FAILED_FINAL` notice is moved or resent by nothing; its resolution is the final-failure record (audit row with reason and `escalate`, `NOTIFICATION_FAILED` final); what is missing for a person is G-ENG-005-1 |
+| OD-W7-12 (essential), OD-W7-10, OD-ENG-002-02, OD-ENG-003-01 | As in FIX-ENG-002 section 9 | Unchanged; the battery proves each placeholder sends less, never more |
+
+Nothing is invented: no quiet hour, cap, consent wording, retention period or retry count. The retry budgets in the tests are the engineering settings `fixora-worker` already binds (FIX-ENG-004 D-10) or the test's own (one attempt).
 
 ## 7. Production changes
 
-Section 9 (filled as findings are proved).
+Two, each forced by a proof (section 9). No migration, route, contract, permission, event, consumer, job or retention class. No dated specification amendment: neither change alters behaviour the specification describes (F-1 adds two closed fields to an audit summary; F-2 makes the export section do what its record already said, "a retry rewrites nothing").
 
-## 8. Gaps registered
+## 8. Gaps registered (Wave 7 register, `docs/execution/wave-7/founder-decisions-needed.md`)
 
-Filled during implementation.
+| Id | Gap | Why not fixed here |
+| --- | --- | --- |
+| **G-ENG-005-1** | No command records that a person resolved a flagged notice; the staff delivery-status read shows neither the final nor the withheld reason; no staff list of flagged notices exists (the engineer uses the runbook's read-only queries) | A command, a list or new response fields change the API contract; the requirement adds none. Recommended for the OD-W5-02 option B surface before invited users |
+| **G-ENG-005-2** | The system commands accept any registered system actor, another domain's included | Not an exposure (only a composition root reaches them); narrowing changes FIX-ENG-002's decided rule and another suite's actor |
+| Not proved | A port that never settles (no per-port deadline; the FIX-FUL-005 H-F5-1 position) | Platform-wide; the decision pool's acquire wait and statement timeout bound the real adapter |
+| Note for the lead | Home Intelligence's and Diagnosis's export-section consumers have the shape F-2 fixed here (an audit row on every handler run); not verified, outside this domain | Another domain's code |
 
 ## 9. Findings
 
-Filled during implementation.
+| ID | Finding | Change | Test |
+| --- | --- | --- | --- |
+| F-1 | A retry decision recorded nowhere which retry settings and version it used: the transition record carried them, but `scheduleRetry` publishes no event and the audit rows of `retry-scheduled`, `failed-final` (from `decideFailed`) and the resend's `sent` named none, although FIX-ENG-003 review m6 and FIX-ENG-004 D-10 say the decision's record names them | `notification-commands.ts`: those three audit rows carry `retry_settings` and `retry_settings_version` (`null` when nothing readable was configured) | `failures.integration` "retry settings, a changed version" (failed on the unchanged source: every value `undefined`); B11 |
+| F-2 | The export-section consumer, reached without its platform marker (the house's marker-less redelivery), wrote the section again and a second `engagement.privacy_export.section_written` audit row, and would recreate a section the export cleanup had removed | `privacy-export-section.ts`: an operation key derived from the consumer and the export, claimed in the audit row's transaction (the `recordNeedsPerson` shape); a second run writes nothing and answers `skipped` | `failures.integration` "engagement.privacy-export: ... marker-less redelivery changes nothing" (failed on the unchanged source: `applied`); B8 |
 
 ## 10. Break-by-hand table
 
-Filled during implementation.
+Each key rule broken once by a scripted one-edit mutation, the named suites run under the integration lock, the file restored with `git checkout`; the tree was clean afterwards. **23 of 23 caught**, with two qualifications. (1) The script rebuilt the domain package before a suite in `apps/` only for a mutation that needed it and did not rebuild after restoring it, so the `apps/api` runs of B2 to B5 carried B1's mutation and those of B16 and B17 carried B15's in `dist`: B4 and B16 are still caught by tests that do not read `dist` (the inventory, the `createSuppression` row), and B17 was re-run alone on a clean build. (2) B17 is an **equivalent mutant at the HTTP level** (another layer still refuses the weak staff sessions; the clean re-run passed 13 of 13); it is caught by the unit suites `apps/api/src/staff-routes.test.ts` and `routes/engagement.test.ts`. B23 is caught bluntly: the extra arrow breaks the machine's own table validation, so every send in the suite fails. The API suite was run three more times on the clean tree: 13 of 13 each time.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| B1 | Mark-read without the recipient check (D-11) | `authorization-matrix`, `engagement-matrix` |
+| B2 | The anonymous registry entry accepted as a system actor | `authorization-matrix` (every system row) |
+| B3 | The command refusal not mapped to the Authorizer's answer | `engagement-matrix` (byte-for-byte rows) |
+| B4 | A route without a matrix row | `engagement-matrix` inventory |
+| B5 | An application command without a matrix row | `authorization-matrix` inventory |
+| B6 | A notice consumer creates a notice per delivery | `failures` (the six notice consumers) |
+| B7 | An erasure consumer audits a duplicate | `failures` (`engagement.deletion-due`) |
+| B8 | F-2 undone | `failures` (`engagement.privacy-export`) |
+| B9 | The queue move writes no audit row | `audit` (inventory and lifecycle) |
+| B10 | An audit row carries the recipient | `audit` (forbidden scan) |
+| B11 | F-1 undone | `failures` (changed settings version) |
+| B12 | A consent nobody decided read as granted | `failures` (first send, retry, creation) |
+| B13 | A port failure read as a pass | `failures` (first send, retry) and `engagement-matrix` (D-7) |
+| B14 | A quiet-hours value accepted (OD-W7-10) | `failures` (quiet hours) |
+| B15 | The retry budget allows one attempt too many | `failures` and `engagement-matrix` (OD-W7-19) |
+| B16 | `createSuppression` no longer a power action | `engagement-matrix` (inventory, `staffNotRecent` cell) |
+| B17 | The delivery-status read loses the staff session rules | unit `staff-routes`, `routes/engagement` (HTTP-level equivalent) |
+| B18 | The inbox reads every recipient's notices | `authorization-matrix`, `engagement-matrix` |
+| B19 | A log line carries the suppressed person's id | `audit` (log scan), `engagement-matrix` (log scan) |
+| B20 | A new audit action without an inventory entry | `audit` inventory |
+| B21 | A stale `expected_version` accepted | `failures` (stale versions) |
+| B22 | A replayed operation applies again | `failures` (replays) |
+| B23 | An arrow out of `FAILED_FINAL` (a final failure resent) | `failures` (every send; table validation) |
 
 ## 11. Completion record
 
-Filled at the end.
+Built on `req/FIX-ENG-005-engagement-failure-tests` from `origin/main` at `6acb6c13`, not pushed. Review tier HIGH is proposed (header); the reviewer reads D-5, D-7, D-11, sections 8 and 9.
+
+### What changed
+
+- **Engagement** (`domains/engagement`): F-1 (`notification-commands.ts`), F-2 (`privacy-export-section.ts`); new suites `authorization-matrix.integration.test.ts` (19 tests), `failures.integration.test.ts` (55), `audit.integration.test.ts` (3); `proving.test-support.ts`; `engagement-app.test-support.ts` exposes the world's log sink; README section.
+- **API**: `apps/api/src/engagement-matrix.integration.test.ts` (13 tests).
+- **Worker**: one test added to `apps/worker/src/engagement-delivery.integration.test.ts` (forged job, exhaustion, recovery).
+- **Docs**: this record; G-ENG-005-1 and -2 in the Wave 7 register; the requirement status IN PROGRESS.
+
+### Validation
+
+Filled below.

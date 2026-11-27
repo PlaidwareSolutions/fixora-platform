@@ -394,6 +394,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** B or C if any claim or legal hold could rest on a job's communications; A only if counsel says job communications are never evidence a hold must preserve. Engineering does not choose: it is a legal-preservation question.
 - **Placeholder until decided (fails closed).** The pass is not scheduled; nothing of Engagement is erased. When scheduled after the decision, it runs together with Identity's pass.
 
+### G-ENG-005-1 No record that a person resolved a flagged notice (lead; raised by the FIX-ENG-005 plan, 2026-11-27; OD-W7-19 option A)
+
+- **Question.** OD-W7-19 option A (lead-adopted) has the named engineer act through Engagement commands only. FIX-ENG-005 proved the placeholder: a `FAILED_FINAL` notice is moved or resent by nothing, and its resolution is the record of the final failure itself (the `engagement.notification.failed-final` audit row with its reason and `escalate: true`, and `NOTIFICATION_FAILED` with `final: true`). No command records that a person looked at a flagged notice (a final failure, an unresolved answer `NEEDS_PERSON`, a stale `SENT`, a withheld first send, a consumer's `needs-person` row) or what they did, and the staff read `getNotificationDeliveryStatus` shows neither the final reason nor the withheld reason (the engineer reads them with the runbook's read-only queries, `docs/runbooks/account-erasure.md`). No staff list of flagged notices exists.
+- **Why.** Specification section 20 asks for an `OpsCase` (Wave 8). FIX-ENG-005's requirement adds no API contract ("None new"), so neither a resolution command nor a staff list nor new delivery-status fields were built.
+- **Blocks.** Nothing in Wave 7 (the placeholder sends less, never more). The minimal Operations surface OD-W5-02 option B pulls forward before invited users should carry it.
+- **Options.** (A) As built until Wave 8: the audit rows and the runbook queries. (B) An acknowledgement command and a staff list of flagged notices with their reasons (a contract change, its own row). (C) Fold it into the OD-W5-02 option B surface.
+- **Engineering recommendation.** C before invited users; A for the internal alpha.
+- **Placeholder until decided (fails closed).** A: a flagged notice stays as it is, nothing is resent by hand, the reasons are read from the audit rows.
+
+### G-ENG-005-2 Engagement's system commands accept any registered system actor (lead; raised by the FIX-ENG-005 plan, 2026-11-27)
+
+- **Question.** The commands the consumers, jobs and channels run (`createNotification`, `queueNotification`, `sendMessage`, `recordDeliveryStatus`, `requestReview` and the two retry steps) accept any registered non-anonymous system actor, another domain's included (FIX-ENG-002 `systemActor`; proved by the FIX-ENG-005 command-level matrix, shape `foreignSystem`). Should they accept only Engagement's own actors?
+- **Why.** Only a composition root can reach these commands (no route, `./application` is importable from `apps/` only), so it is not an exposure today; narrowing would make a wiring mistake fail loudly. The audit row names the actor either way.
+- **Blocks.** Nothing.
+- **Options.** (A) As built. (B) Only actors whose key starts `engagement.` (the API route suite's test actor would change).
+- **Engineering recommendation.** B at the next Engagement row that touches the commands; not a defect.
+- **Placeholder until decided (fails closed).** A, as built.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
