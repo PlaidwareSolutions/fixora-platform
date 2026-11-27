@@ -183,7 +183,7 @@ test('AC-1: a signed-in technician sees their company and the status the server 
     self: (route) => answer(route, 200, technician('DOCUMENTS_PENDING')),
   });
   await page.goto('/home');
-  await expect(page.getByRole('heading', { name: 'Acme Heating LLC' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Acme Heating LLC', exact: true })).toBeVisible();
   await expect(page.getByTestId('technician-status')).toHaveText('Documents pending');
   await expect(page.getByTestId('technician-status-code')).toHaveText('DOCUMENTS_PENDING');
   await expect(page.getByTestId('service-profile')).toHaveText('Not approved yet');
