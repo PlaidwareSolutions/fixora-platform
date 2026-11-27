@@ -129,3 +129,17 @@ Independent review verdict: approve with minor fixes. Lead rulings: no event (M3
 | `pnpm db:validate` | OK, 67 migrations |
 | `node scripts/engineering-control/check-planning-docs.mjs` | OK, 162 files |
 | `pnpm test:integration --concurrency=1` | exit 0, 56 of 56 tasks, 3,353 tests passed (`api` 749, `domain-home-intelligence` 227) |
+
+### 6.2 Second fix round, after the re-review (2026-11-26)
+
+All five review findings closed; one new minor (N1) and three notes.
+
+| # | Item | Fix | Proof | Commits |
+| --- | --- | --- | --- | --- |
+| N1 | A long list of added ZIPs could exhaust the shared lock table (one advisory lock per ZIP) | Locks on 1,024 ZIP buckets (M2 (c)): one derivation, `ZIP_LOCK_KEYS_SQL` in `geography-repository.ts`, used by both modes; the distinct keys deduplicated after bucketing and taken in ascending key order, one statement per key. Collision and no-cycle arguments in M2 (d); bucket count justified there and in M9 | `geography.integration.test.ts` "re-review N1": 1,500 added ZIPs succeed and the transaction holds exactly 1,024 exclusive advisory locks (`pg_locks`); `coverage-race.integration.test.ts` "a home in another ZIP of the same lock bucket only waits, and ends correct" (the sibling ZIP computed from the bucket count); the four earlier race tests pass | `912ad194`, `2c98a1f8` |
+| N2 | A failing race test left paused transactions open (60 s teardown, cascading time-outs) | `coverage-race.integration.test.ts` registers every paused transaction and releases and settles them in `afterEach`; the deadlock test in `geography.integration.test.ts` releases its holder in `finally` | With the ZIP locks removed by hand, all five race tests failed in 49 to 92 ms each and the whole file finished in about 5 s (it had cascaded into 30 s time-outs); restored | `2c98a1f8` |
+| N3 | The no-cycle argument needs the saved ZIP to equal the ZIP locked early | Invariant stated in M2 (d) with OD-HOME-006-02 named; `assertLockedZip` in `command-support.ts`, called in `runOnProperty` and `CreateProperty` before any second lock; an internal error, the transaction rolls back | `commands.test.ts` "re-review N3" (three tests: lock before load and again under the held key; a changed saved ZIP fails with no second lock and no market write; the comparison) | `d78b5bfd` |
+| N4 | A market recorded from a region whose ZIP later moves to another market | Recorded as HMC-F5 (D2 as written, out of scope) | Documentation | `db5bffb6` |
+| - | M9 figures | Marked "estimate" | Documentation | `db5bffb6` |
+
+Lint fixes `cd09525b`. **Checks at `cd09525b`** (database `fixora_test_homemkt`, Redis database 11): `pnpm typecheck` exit 0, 90 of 90 tasks; `pnpm lint` exit 0, 92 of 92; `pnpm format:check` exit 0; `pnpm test:architecture` 33 passed; `pnpm test` exit 0, `workspace:test` 1,449 of 1,449, Home Intelligence unit 346 passed, 81 of 81 tasks; `check-planning-docs.mjs` OK, 162 files; `pnpm test:integration --concurrency=1` exit 0, 56 of 56 tasks, 3,355 passed (`api` 749, `domain-home-intelligence` 229).
