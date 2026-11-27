@@ -7,7 +7,8 @@
  * `@fixora/platform-events` validates a value against them, and these types never make a value
  * trustworthy by themselves. Every other event of `manifest.yaml` `publishes` stays `pending` until
  * the requirement that adds its entity registers it (FIX-RISK-006 registered RISK_FINDING_CREATED; FIX-RISK-010 registered
- * ELIGIBILITY_BLOCK_CREATED and ELIGIBILITY_BLOCK_CLEARED; FIX-RISK-007 registered INCIDENT_OPENED).
+ * ELIGIBILITY_BLOCK_CREATED and ELIGIBILITY_BLOCK_CLEARED; FIX-RISK-007 registered INCIDENT_OPENED; FIX-RISK-009 registered CLAIM_OPENED, CLAIM_DECIDED and
+ * CLAIM_CLOSED).
  * Trust & Risk consumes SAFETY_ESCALATED from FIX-RISK-006 on and CREDENTIAL_EXPIRED from FIX-RISK-010 on; each consumer reads its
  * payload type from `@fixora/event-types`, never from the publisher's package.
  *
@@ -70,6 +71,31 @@ export const ELIGIBILITY_BLOCK_CLEARED = Object.freeze({
 export const INCIDENT_OPENED = Object.freeze({
   constant: 'INCIDENT_OPENED',
   eventType: 'fixora.trust_risk.incident_opened',
+  version: 1,
+} as const);
+
+/**
+ * A staff member opened a claim (FIX-RISK-009 decision D-8; Trust & Risk specification section 9;
+ * OD-W6-16 placeholder). One event per new claim, appended in the transaction that stores it; a
+ * replay appends none. Commerce holds the work order's payout on it (FIX-COM-004).
+ */
+export const CLAIM_OPENED = Object.freeze({
+  constant: 'CLAIM_OPENED',
+  eventType: 'fixora.trust_risk.claim_opened',
+  version: 1,
+} as const);
+
+/** A claim was decided by a person who did not open it (FIX-RISK-009 decisions D-3, D-5, D-8). */
+export const CLAIM_DECIDED = Object.freeze({
+  constant: 'CLAIM_DECIDED',
+  eventType: 'fixora.trust_risk.claim_decided',
+  version: 1,
+} as const);
+
+/** A claim was closed after its remediation (FIX-RISK-009 decision D-8); Commerce releases its hold. */
+export const CLAIM_CLOSED = Object.freeze({
+  constant: 'CLAIM_CLOSED',
+  eventType: 'fixora.trust_risk.claim_closed',
   version: 1,
 } as const);
 
@@ -189,4 +215,40 @@ export interface IncidentOpenedPayloadV1 {
   readonly status: 'OPEN';
   /** RFC 3339: when the person states the incident occurred. */
   readonly incident_occurred_at: string;
+}
+
+/** The `aggregate_type` of the three claim events. */
+export const CLAIM_AGGREGATE = 'Claim';
+
+/** The payload of `fixora.trust_risk.claim_opened` version 1 (FIX-RISK-009 D-8). */
+export interface ClaimOpenedPayloadV1 {
+  readonly claim_id: string;
+  /** Plain references to the Service Execution records the claim is about. */
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  /** The incident of this domain the claim names, or `null`. */
+  readonly incident_id: string | null;
+  readonly status: 'OPEN';
+}
+
+/** The payload of `fixora.trust_risk.claim_decided` version 1 (FIX-RISK-009 D-8). */
+export interface ClaimDecidedPayloadV1 {
+  readonly claim_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  /** A member of the approved list of the policy version below: an upper-case token, never free text. */
+  readonly outcome_code: string;
+  /** The `trust-risk.claim-outcomes` version that listed the outcome code. */
+  readonly policy_version_id: string;
+  readonly status: 'DECISION';
+}
+
+/** The payload of `fixora.trust_risk.claim_closed` version 1 (FIX-RISK-009 D-8). */
+export interface ClaimClosedPayloadV1 {
+  readonly claim_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly outcome_code: string;
+  readonly policy_version_id: string;
+  readonly status: 'CLOSED';
 }

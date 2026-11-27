@@ -7,6 +7,7 @@ const AUTHORING = 'FIX-RISK-005';
 const ELIGIBILITY = 'FIX-RISK-010';
 const OVERRIDE = 'FIX-RISK-012';
 const INCIDENT = 'FIX-RISK-007';
+const CLAIM = 'FIX-RISK-009';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -280,7 +281,8 @@ export const RISK_INPUT_SOURCE_UNAVAILABLE = defineError({
   retryable: true,
   message: 'A fact the change depends on could not be read; try again later.',
   owner: AUTHORING,
-  description: 'details.source is geography, sole-holder or work-order.',
+  description:
+    'details.source is geography, sole-holder, work-order, reason-list or claim-outcomes.',
 });
 
 /** No eligibility block has the given id (FIX-RISK-010 decision D-3). */
@@ -447,6 +449,111 @@ export const INCIDENT_NOT_FOUND = defineError({
   owner: INCIDENT,
 });
 
+/** No claim has the given id (FIX-RISK-009 decision D-9). */
+export const CLAIM_NOT_FOUND = defineError({
+  code: 'CLAIM_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The claim was not found.',
+  owner: CLAIM,
+});
+
+/** The work order a claim names does not exist in Service Execution (FIX-RISK-009 D-6). */
+export const CLAIM_WORK_ORDER_UNKNOWN = defineError({
+  code: 'CLAIM_WORK_ORDER_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The work order was not found.',
+  owner: CLAIM,
+});
+
+/** The incident a claim names does not exist (FIX-RISK-009 D-6). */
+export const CLAIM_INCIDENT_UNKNOWN = defineError({
+  code: 'CLAIM_INCIDENT_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The incident was not found.',
+  owner: CLAIM,
+});
+
+/** The incident a claim names concerns another work order (FIX-RISK-009 D-6). */
+export const CLAIM_INCIDENT_MISMATCH = defineError({
+  code: 'CLAIM_INCIDENT_MISMATCH',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The incident concerns another work order.',
+  owner: CLAIM,
+});
+
+/** The work order or incident named as evidence does not exist (FIX-RISK-009 D-6). */
+export const CLAIM_EVIDENCE_REFERENCE_UNKNOWN = defineError({
+  code: 'CLAIM_EVIDENCE_REFERENCE_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The evidence reference was not found.',
+  owner: CLAIM,
+  description: 'details.kind is WORK_ORDER or INCIDENT; nothing was written.',
+});
+
+/** The claim already holds this evidence reference (FIX-RISK-009 D-7). */
+export const CLAIM_EVIDENCE_ALREADY_RECORDED = defineError({
+  code: 'CLAIM_EVIDENCE_ALREADY_RECORDED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The claim already holds this evidence reference.',
+  owner: CLAIM,
+});
+
+/** The claim cannot make this change from its current state (FIX-RISK-009 D-2). */
+export const CLAIM_TRANSITION_INVALID = defineError({
+  code: 'CLAIM_TRANSITION_INVALID',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The claim cannot make this change from its current state.',
+  owner: CLAIM,
+  description:
+    'details.from is the claim status and details.operation is record-evidence, submit-review, decide, start-remediation or close.',
+});
+
+/** The person who opened the claim may not decide it (FIX-RISK-009 D-5; role separation). */
+export const CLAIM_DECISION_SEPARATION_REQUIRED = defineError({
+  code: 'CLAIM_DECISION_SEPARATION_REQUIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'A claim must be decided by someone other than the person who opened it.',
+  owner: CLAIM,
+});
+
+/** No approved claim outcome list is in force (FIX-RISK-009 decision D-3; OD-W6-16). */
+export const CLAIM_OUTCOMES_NOT_APPROVED = defineError({
+  code: 'CLAIM_OUTCOMES_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'No approved claim outcome list is in force, so no claim can be decided yet.',
+  owner: CLAIM,
+});
+
+/** The outcome code is not on the approved list in force (FIX-RISK-009 decision D-3). */
+export const CLAIM_OUTCOME_NOT_LISTED = defineError({
+  code: 'CLAIM_OUTCOME_NOT_LISTED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The outcome is not on the approved claim outcome list.',
+  owner: CLAIM,
+  description:
+    'details.policy_version is the v<n> label of the list in force; nothing was written.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -482,4 +589,14 @@ export const RISK_ERRORS = Object.freeze([
   INCIDENT_OCCURRED_AT_INVALID,
   INCIDENT_WORK_ORDER_UNKNOWN,
   INCIDENT_NOT_FOUND,
+  CLAIM_NOT_FOUND,
+  CLAIM_WORK_ORDER_UNKNOWN,
+  CLAIM_INCIDENT_UNKNOWN,
+  CLAIM_INCIDENT_MISMATCH,
+  CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
+  CLAIM_EVIDENCE_ALREADY_RECORDED,
+  CLAIM_TRANSITION_INVALID,
+  CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_OUTCOMES_NOT_APPROVED,
+  CLAIM_OUTCOME_NOT_LISTED,
 ] as const);

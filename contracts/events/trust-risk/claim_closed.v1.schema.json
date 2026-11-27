@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:claim_closed:v1",
+  "title": "fixora.trust_risk.claim_closed payload, version 1",
+  "description": "A staff member closed a claim after its remediation (Trust & Risk specification sections 5 and 9; FIX-RISK-009 decisions D-2 and D-8). One event per claim, appended in the transaction of the move REMEDIATION -> CLOSED; a replay appends none. outcome_code and policy_version_id repeat the decision. work_order_id and service_request_id are plain references to the Service Execution records the claim is about, so the payout of that work order can be found (FIX-COM-004). Identifiers, governed codes and a status only: never a description, a category, an amount, a party id, media or evidence content. Commerce releases this claim's payout hold on it (FIX-COM-004).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "work_order_id",
+    "service_request_id",
+    "outcome_code",
+    "policy_version_id",
+    "status"
+  ],
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome_code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "policy_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["CLOSED"]
+    }
+  }
+}

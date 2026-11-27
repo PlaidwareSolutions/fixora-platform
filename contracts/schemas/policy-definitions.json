@@ -247,6 +247,20 @@
         "reasonCodes": "string-list"
       },
       "reasons": ["REASON_LIST_PUBLISHED", "REASON_LIST_EMPTY", "REASON_LIST_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/trust-risk/src/policies/claim-outcomes.ts",
+          "sha256": "2a8f51f6a449c66997c853f7154cc280e9e2973f3181f29beb81dfd1e5bb2b15"
+        }
+      ],
+      "name": "trust-risk.claim-outcomes",
+      "owner": "trust-risk",
+      "parameters": {
+        "outcomeCodes": "string-list"
+      },
+      "reasons": ["OUTCOME_LIST_PUBLISHED", "OUTCOME_LIST_EMPTY", "OUTCOME_LIST_INVALID"]
     }
   ]
 }

@@ -157,6 +157,8 @@ export interface CommandLogContext {
   block_reason_code?: string;
   /** An incident's id (FIX-RISK-007); never its reason code or work order. */
   incident_id?: string;
+  /** A claim's id (FIX-RISK-009); never its outcome code or work order. */
+  claim_id?: string;
   /** A manual override's id and closed kind (FIX-RISK-012). */
   override_id?: string;
   override_kind?: string;

@@ -120,6 +120,23 @@ export const INCIDENT_READ = declare(
   'Read one incident, or the incidents of one work order, without the operation identifier or the opener (GetIncident, ListIncidents).',
 );
 
+export const CLAIM_OPEN = declare(
+  'risk.claim.open',
+  'Open a claim on a work order, optionally naming an incident of it (OpenClaim); staff only, nothing opens one automatically (OD-W6-16).',
+);
+export const CLAIM_PROGRESS = declare(
+  'risk.claim.progress',
+  'Move a claim along its state machine other than deciding it: record an evidence reference, submit it for review, start its remediation, close it (RecordClaimEvidence, SubmitClaimForReview, StartClaimRemediation, CloseClaim).',
+);
+export const CLAIM_DECIDE = declare(
+  'risk.claim.decide',
+  'Decide a claim in review with an outcome from the approved list, never a claim the same person opened (DecideClaim).',
+);
+export const CLAIM_READ = declare(
+  'risk.claim.read',
+  'Read one claim with its evidence references and steps, or the claims of one work order or one state, without operation identifiers or actors (GetClaim, ListClaims).',
+);
+
 /** One row of the Authorization table (requirement step 2; ADR-0012 R11). */
 export interface PermissionTableRow {
   readonly permission: PermissionDefinition;
@@ -145,7 +162,7 @@ function row(
   });
 }
 
-/** The nineteen Trust & Risk permissions, their resource types, holder and operations. */
+/** The twenty-three Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -166,6 +183,15 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(MANUAL_OVERRIDE_READ, null, ['GetOverrideHistory']),
   row(INCIDENT_OPEN, null, ['OpenIncident']),
   row(INCIDENT_READ, null, ['GetIncident', 'ListIncidents']),
+  row(CLAIM_OPEN, null, ['OpenClaim']),
+  row(CLAIM_PROGRESS, null, [
+    'RecordClaimEvidence',
+    'SubmitClaimForReview',
+    'StartClaimRemediation',
+    'CloseClaim',
+  ]),
+  row(CLAIM_DECIDE, null, ['DecideClaim']),
+  row(CLAIM_READ, null, ['GetClaim', 'ListClaims']),
 ]);
 
 /** Every Trust & Risk permission, for a composition root's permission catalogue. */
