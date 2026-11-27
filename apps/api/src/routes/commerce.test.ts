@@ -19,7 +19,10 @@ const document = JSON.parse(
     fileURLToPath(new URL('../../../../contracts/generated/api/openapi.json', import.meta.url)),
     'utf8',
   ),
-) as { paths: Record<string, Record<string, Schema>>; components: { schemas: Record<string, Schema> } };
+) as {
+  paths: Record<string, Record<string, Schema>>;
+  components: { schemas: Record<string, Schema> };
+};
 
 const OPERATIONS = [
   'createPayment',
@@ -69,7 +72,8 @@ function propertyNames(schema: Schema, seen = new Set<Schema>()): string[] {
 }
 
 function requestSchema(op: Schema): Schema | undefined {
-  const body = op.requestBody as { content: { 'application/json': { schema: Schema } } } | undefined;
+  const body = op.requestBody as
+    { content: { 'application/json': { schema: Schema } } } | undefined;
   return body === undefined ? undefined : resolve(body.content['application/json'].schema);
 }
 
@@ -87,9 +91,11 @@ const CARD_DATA =
 
 describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
   test('the routes are exactly the ten published operations', () => {
-    expect(commerceRoutes(stubCommerceRoutes()).map((r) => r.operationId).sort()).toEqual(
-      [...OPERATIONS].sort(),
-    );
+    expect(
+      commerceRoutes(stubCommerceRoutes())
+        .map((r) => r.operationId)
+        .sort(),
+    ).toEqual([...OPERATIONS].sort());
     expect(commerceRoutes(undefined)).toEqual([]);
   });
 
@@ -110,7 +116,9 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     '%s takes no amount: the server reads the approved or held price',
     (id) => {
       const request = requestSchema(operation(id));
-      expect(Object.keys((request?.properties as object | undefined) ?? {})).not.toContain('amount');
+      expect(Object.keys((request?.properties as object | undefined) ?? {})).not.toContain(
+        'amount',
+      );
     },
   );
 });

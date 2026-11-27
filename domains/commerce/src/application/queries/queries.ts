@@ -37,21 +37,30 @@ function assertViewer(viewer: unknown): asserts viewer is PaymentViewer {
   }
 }
 
-/** `GetPayment`: the payer's view, or the staff view with the fee split, intents and items. */
+/** `GetPayment`: the payer's view. */
 export async function getPayment(
   runtime: CommerceRuntime,
-  viewer: PaymentViewer,
+  viewer: { readonly kind: 'payer'; readonly userId: string },
   paymentId: unknown,
-): Promise<PaymentDto | StaffPaymentDto> {
+): Promise<PaymentDto> {
   assertViewer(viewer);
   const id = readId(paymentId, 'payment_id');
   return requireDatabase(runtime).transaction(async (tx) => {
-    if (viewer.kind === 'staff')
-      return toStaffPaymentDto(await readStaffPaymentFacts(runtime, tx, id));
     const facts = await readPaymentFacts(runtime, tx, id);
     if (facts.payment.payerUserId !== viewer.userId) throw notParticipant();
     return toPaymentDto(facts);
   });
+}
+
+/** `GetPayment`, the staff view: with the fee split, the intents and the reconciliation items. */
+export async function getPaymentAsStaff(
+  runtime: CommerceRuntime,
+  paymentId: unknown,
+): Promise<StaffPaymentDto> {
+  const id = readId(paymentId, 'payment_id');
+  return requireDatabase(runtime).transaction(async (tx) =>
+    toStaffPaymentDto(await readStaffPaymentFacts(runtime, tx, id)),
+  );
 }
 
 /**

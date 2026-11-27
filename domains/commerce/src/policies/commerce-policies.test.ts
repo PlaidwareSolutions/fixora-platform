@@ -28,7 +28,9 @@ describe('the Commerce policies hold no founder value', () => {
   test('the fee policy allows any rate a version names within 0 to 10,000 basis points, and nothing else', () => {
     const context = { payment_id: '00000000-0000-4000-8000-000000000001' };
     for (const rate of [0, 1, 1_250, 10_000]) {
-      expect(platformFeePolicy.evaluate(context, { feeRateBasisPoints: rate }).outcome).toBe('allow');
+      expect(platformFeePolicy.evaluate(context, { feeRateBasisPoints: rate }).outcome).toBe(
+        'allow',
+      );
     }
     for (const rate of [-1, 10_001, 1.5]) {
       expect(platformFeePolicy.evaluate(context, { feeRateBasisPoints: rate })).toEqual({

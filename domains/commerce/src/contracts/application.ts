@@ -61,6 +61,7 @@ import type {
 import {
   type PaymentViewer,
   getPayment,
+  getPaymentAsStaff,
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
@@ -174,9 +175,10 @@ export interface CommerceApplication {
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
     readonly getPayment: (
-      viewer: PaymentViewer,
+      viewer: { readonly kind: 'payer'; readonly userId: string },
       paymentId: string,
-    ) => Promise<PaymentDto | StaffPaymentDto>;
+    ) => Promise<PaymentDto>;
+    readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
     readonly getPaymentStatus: (
       viewer: { readonly kind: 'payer'; readonly userId: string },
       workOrderId: string,
@@ -246,7 +248,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         }),
     }),
     queries: Object.freeze({
-      getPayment: (viewer: PaymentViewer, id: string) => getPayment(runtime, viewer, id),
+      getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
+        getPayment(runtime, viewer, id),
+      getPaymentAsStaff: (id: string) => getPaymentAsStaff(runtime, id),
       getPaymentStatus: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPaymentStatus(runtime, viewer, id),
       getRefund: (viewer: PaymentViewer, paymentId: string, refundId: string) =>

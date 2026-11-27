@@ -396,9 +396,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       errors: [...READ_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
       handle: async (request) => {
         try {
-          return ok(
-            await queries.getPayment({ kind: 'staff' }, pathId(request, 'paymentId', 'payment_id')),
-          );
+          return ok(await queries.getPaymentAsStaff(pathId(request, 'paymentId', 'payment_id')));
         } catch (failure) {
           // staff see a missing payment as missing, not as a refusal
           if (isAppError(failure) && failure.code === NOT_PERMITTED.code) {

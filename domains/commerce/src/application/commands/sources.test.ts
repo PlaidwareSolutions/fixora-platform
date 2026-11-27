@@ -32,7 +32,7 @@ const PROVIDER_CALLS = /\b(callPaymentProvider|resolvePaymentCall)\s*\(/g;
 function transactionRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
   for (const match of text.matchAll(/\.transaction\s*\(/g)) {
-    const open = (match.index ?? 0) + match[0].length - 1;
+    const open = match.index + match[0].length - 1;
     let depth = 0;
     for (let i = open; i < text.length; i += 1) {
       const c = text[i];
@@ -52,7 +52,7 @@ function transactionRanges(text: string): [number, number][] {
 function callsInsideTransactions(text: string): string[] {
   const ranges = transactionRanges(text);
   return [...text.matchAll(PROVIDER_CALLS)]
-    .filter((m) => ranges.some(([from, to]) => (m.index ?? 0) > from && (m.index ?? 0) < to))
+    .filter((m) => ranges.some(([from, to]) => m.index > from && m.index < to))
     .map((m) => m[1] ?? '');
 }
 
@@ -109,9 +109,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
   test('no shipped module imports a /testing entry or names the test fact builder', () => {
     for (const { name, text } of sources) {
       expect(/from '[^']*\/testing'/.test(text), name).toBe(false);
-      expect(/testPaymentFact|createScriptedPaymentProvider|registerPaymentProviders/.test(text), name).toBe(
-        false,
-      );
+      expect(
+        /testPaymentFact|createScriptedPaymentProvider|registerPaymentProviders/.test(text),
+        name,
+      ).toBe(false);
     }
   });
 });

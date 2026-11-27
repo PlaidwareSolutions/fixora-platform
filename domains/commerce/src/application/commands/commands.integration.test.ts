@@ -13,7 +13,11 @@ import {
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
-import type { CommerceApplication, PaymentCommandData } from '../../contracts/application.js';
+import type {
+  ApprovedScopeView,
+  CommerceApplication,
+  PaymentCommandData,
+} from '../../contracts/application.js';
 import {
   appRejection,
   useTestDatabase,
@@ -25,6 +29,7 @@ import {
   TEST_FEE_BPS,
   approveChange,
   composeFor,
+  followUpOf,
   newWorld,
   person,
   seedJob,
@@ -96,7 +101,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
     return payment.id;
   }
 
-  const paymentOf = (id: string) => app.queries.getPayment({ kind: 'staff' }, id);
+  const paymentOf = (id: string) => app.queries.getPaymentAsStaff(id);
 
   describe('CreatePayment', () => {
     test("the request's creator creates the payment; the payee is the job's contractor company", async () => {
@@ -118,7 +123,9 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
 
     test('anyone but the creator is the non-participant answer, before the price is looked at', async () => {
       const job = seedJob(world);
-      world.scopes.set(job.workOrderId, { ...world.scopes.get(job.workOrderId)!, current: null });
+      const view: ApprovedScopeView | undefined = world.scopes.get(job.workOrderId);
+      if (view === undefined) throw new Error('no scope');
+      world.scopes.set(job.workOrderId, { ...view, current: null });
       const error = await appRejection(
         inTx((tx) =>
           app.commands.createPayment(tx, {
@@ -202,7 +209,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           paymentMethodReference: 'pm_declined',
         }),
       );
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect((await paymentOf(payment.id)).state).toBe('AUTH_FAILED');
       const next = await inTx((tx) =>
         app.commands.createPayment(tx, {
@@ -246,7 +253,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       );
       expect(asked.data.payment.state).toBe('AUTHORIZATION_PENDING');
       expect(fake.scripts.authorize.callCount).toBe(0);
-      const operationId = asked.followUp!.operationId;
+      const operationId = followUpOf(asked).operationId;
       expect(asked.data.request).toEqual({ operation_id: operationId, status: 'WAITING' });
       // ADR-0019 PC-4: the intent and the operation key are recorded before the call
       const [intent] = await rows<{ amount_minor: string; scope_version_id: string }>(
@@ -261,7 +268,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         ),
       ).toEqual([{ command: 'AuthorizePayment' }]);
 
-      const outcome = await app.providerCalls.advance(asked.followUp!);
+      const outcome = await app.providerCalls.advance(followUpOf(asked));
       expect(outcome.kind).toBe('APPLIED');
       expect(fake.sentOperationIds('authorize')).toEqual([operationId]);
       expect(fake.sentInputs('authorize')[0]).toMatchObject({ amount: job.price });
@@ -281,7 +288,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         ['AUTHORIZATION_PENDING->AUTHORIZED'],
       ]);
       // idempotent: the advance again answers its resolution and calls nothing
-      expect(await app.providerCalls.advance(asked.followUp!)).toEqual({
+      expect(await app.providerCalls.advance(followUpOf(asked))).toEqual({
         kind: 'RESOLVED',
         resolution: 'APPLIED',
       });
@@ -302,7 +309,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           paymentMethodReference: 'pm_test_1',
         }),
       );
-      const operationId = asked.followUp!.operationId;
+      const operationId = followUpOf(asked).operationId;
       // the call was made and completed, then the process stopped before Commerce applied it
       const outcome = await callPaymentProvider(
         db(),
@@ -320,7 +327,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       );
       expect(outcome.kind).toBe('RESULT');
       expect((await paymentOf(payment.id)).state).toBe('AUTHORIZATION_PENDING');
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.scripts.authorize.callCount).toBe(1);
       expect((await paymentOf(payment.id)).state).toBe('AUTHORIZED');
     });
@@ -337,7 +344,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           paymentMethodReference: 'pm_declined',
         }),
       );
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       const now = await paymentOf(payment.id);
       expect(now.state).toBe('AUTH_FAILED');
       expect(now.authorizations).toEqual([]);
@@ -355,7 +362,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           paymentMethodReference: 'pm_test_1',
         }),
       );
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({
         kind: 'RECONCILIATION',
         reconciliationKind: 'PROVIDER_FACT_REFUSED',
         resolved: true,
@@ -436,7 +443,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       );
       expect(asked.data.payment.state).toBe('AUTHORIZED');
       expect(fake.sentInputs('adjustAuthorization')).toEqual([]);
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.sentInputs('adjustAuthorization')[0]).toMatchObject({
         authorizationReference: 'pi_1',
         amount: usd(15_000n),
@@ -461,7 +468,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           expectedVersion: before.version,
         }),
       );
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       const now = await paymentOf(paymentId);
       expect(now.authorizations).toHaveLength(1);
       expect(now.state).toBe('AUTHORIZED');
@@ -512,7 +519,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         version: 4,
         values: { feeRateBasisPoints: 0 },
       });
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.sentInputs('capture')[0]).toMatchObject({
         authorizationReference: 'pi_1',
         amount: usd(12_550n),
@@ -569,7 +576,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           expectedVersion: before.version,
         }),
       );
-      await app.providerCalls.advance(asked.followUp!);
+      await app.providerCalls.advance(followUpOf(asked));
       return paymentId;
     }
 
@@ -614,7 +621,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           amount: { amount_minor: 500, currency: 'USD' },
         }),
       ]);
-      expect(await app.providerCalls.advance(asked.followUp!)).toMatchObject({ kind: 'APPLIED' });
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.sentInputs('refund')[0]).toMatchObject({ captureReference: 'ch_1' });
       const now = await paymentOf(paymentId);
       expect(now.state).toBe('PARTIALLY_REFUNDED');
@@ -656,13 +663,13 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           paymentMethodReference: 'pm_test_1',
         }),
       );
-      const first = await app.providerCalls.advance(asked.followUp!);
+      const first = await app.providerCalls.advance(followUpOf(asked));
       expect(first).toMatchObject({
         kind: 'RECONCILIATION',
         reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
         resolved: false,
       });
-      const second = await app.providerCalls.advance(asked.followUp!);
+      const second = await app.providerCalls.advance(followUpOf(asked));
       expect(second).toMatchObject({
         kind: 'RECONCILIATION',
         reconciliationItemId: (first as { reconciliationItemId: string }).reconciliationItemId,

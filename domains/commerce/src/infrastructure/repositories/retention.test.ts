@@ -19,7 +19,8 @@ const migrations = fileURLToPath(
 // FIX-COM-002: the provider-call intents (migration 0068) join the foundation's fourteen tables
 const files = readdirSync(migrations).filter(
   (name) =>
-    name.endsWith('_commerce-foundation.sql') || name.endsWith('_commerce-provider-call-intents.sql'),
+    name.endsWith('_commerce-foundation.sql') ||
+    name.endsWith('_commerce-provider-call-intents.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');

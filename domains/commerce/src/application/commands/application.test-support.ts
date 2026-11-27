@@ -10,6 +10,7 @@ import {
   type ApprovedScopeView,
   type CommerceApplication,
   type CommercePolicyPort,
+  type FollowUp,
   type PaymentParties,
   type TransitionSink,
   PLATFORM_FEE_POLICY_NAME,
@@ -204,5 +205,11 @@ export function seedProfile(
 export const person = (userId: string): { readonly type: 'user'; readonly userId: string } =>
   Object.freeze({ type: 'user', userId });
 
-export const STAFF = randomUUID();
-export const OTHER_STAFF = randomUUID();
+export const STAFF: string = randomUUID();
+export const OTHER_STAFF: string = randomUUID();
+
+/** The follow-up a provider-calling command names; a test fails loudly without one. */
+export function followUpOf(result: { readonly followUp?: FollowUp | undefined }): FollowUp {
+  if (result.followUp === undefined) throw new Error('the command named no follow-up');
+  return result.followUp;
+}
