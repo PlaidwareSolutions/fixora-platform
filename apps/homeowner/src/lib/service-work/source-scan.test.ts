@@ -77,8 +77,8 @@ describe('FIX-HO-011 source scans', () => {
 
   it('FIX-HO-012 D-2: the answer controls are offered only from the server statement, never from a state word', () => {
     const view = code(resolve(SRC, 'components/service-work/scope-change-view.tsx'));
-    expect(view).toMatch(/props\.canApprove \? \(/);
-    expect(view).toMatch(/props\.canReject \? \(/);
+    expect(view).toMatch(/\{canApprove \? \(/);
+    expect(view).toMatch(/\{canReject \? \(/);
     expect(view).not.toMatch(/change_waiting|outcome ===/);
     const read = code(resolve(SRC, 'lib/service-work/read.ts'));
     expect(read).toContain("'can_approve_scope_change'");

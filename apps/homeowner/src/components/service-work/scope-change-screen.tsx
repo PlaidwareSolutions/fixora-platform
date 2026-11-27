@@ -16,6 +16,7 @@ import {
   sendDecision,
   settleDecision,
 } from '../../lib/service-work/decision';
+import { type Confirming, confirmHolds } from '../../lib/service-work/confirm';
 import { changeRefreshes, loadServiceChange } from '../../lib/service-work/load';
 import { POLL } from '../../lib/status/polling';
 import { Protected } from '../protected';
@@ -28,13 +29,15 @@ import {
   DecisionNotice,
   DecisionStepUp,
   type Notice,
+  noticeFor,
 } from './scope-change-view';
 
 /**
  * `/service/[requestId]/scope-change` (FIX-HO-012): the pending scope change of the request's current
  * work order and, when the server says so, the reader's answer to it. Polled while the work can
- * still move and no answer is being sent (D-9: three reads per refresh). An answer is sent once per
- * intent (D-8); the outcome is shown only from the server's answer, and a conflict re-reads (D-4).
+ * still move and no answer is being sent (D-9: three reads per refresh). An answer is chosen, then
+ * confirmed for the change it names (review note-7), then sent once per intent (D-8); the outcome is
+ * shown only from the server's answer, and a conflict re-reads (D-4).
  */
 function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const { api } = useServices();
@@ -51,6 +54,34 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const [failure, setFailure] = useState<
     { readonly state: ViewState; readonly reference?: string } | undefined
   >(undefined);
+  // review note-7: the answer chosen, for the change it names, waiting for its confirmation
+  const [confirming, setConfirming] = useState<Confirming | undefined>(undefined);
+  const confirmHeading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef<Partial<Record<Answer, HTMLButtonElement | null>>>({});
+  const returnTo = useRef<Answer | undefined>(undefined);
+
+  const view =
+    state.phase === 'success' && state.data.kind === 'change' ? state.data.view : undefined;
+  const pendingId = view?.pending?.id ?? null;
+
+  // review note-7: a re-read that names another change (or none) closes the confirm state, said so;
+  // derived, so no answer can be sent for a change other than the one the confirm state named
+  const closed =
+    confirming !== undefined &&
+    state.phase === 'success' &&
+    !busy &&
+    !confirmHolds(confirming, view);
+  const open = closed ? undefined : confirming?.answer;
+
+  // focus moves to the confirm state when it opens, and back to the answer's button when it closes
+  useEffect(() => {
+    if (open !== undefined) {
+      confirmHeading.current?.focus();
+    } else if (returnTo.current !== undefined) {
+      buttons.current[returnTo.current]?.focus();
+      returnTo.current = undefined;
+    }
+  }, [open]);
 
   const moving = state.phase === 'success' && changeRefreshes(state.data) && !busy;
   useEffect(() => {
@@ -83,17 +114,31 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   }
   const data = state.data;
 
-  async function answer(chosen: Answer): Promise<void> {
+  function choose(chosen: Answer): void {
     if (data.kind !== 'change' || data.view.pending === null) return;
+    setNotice(undefined);
+    setFailure(undefined);
+    setConfirming({ answer: chosen, change: data.view.pending });
+  }
+
+  function back(): void {
+    returnTo.current = confirming?.answer;
+    setConfirming(undefined);
+  }
+
+  async function confirm(): Promise<void> {
     // D-8: a second tap in the same tick, or while a send is in flight, sends nothing
-    if (sending.current) return;
+    if (sending.current || confirming === undefined || data.kind !== 'change') return;
+    // never an answer for a change other than the one the confirm state names
+    if (!confirmHolds(confirming, data.view)) return;
+    const { answer: chosen, change } = confirming;
     sending.current = true;
     setBusy(true);
     setNotice(undefined);
     setStepUp(false);
     setFailure(undefined);
-    const change = data.view.pending;
     const workOrderId = data.workOrderId;
+    // the key is the intent book's for this change and confirmed answer, created at this tap
     const outcome = await commands.run(
       decisionStep(change),
       decisionPayload(chosen, change),
@@ -102,14 +147,18 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
     const result = settleDecision(outcome, chosen);
     sending.current = false;
     setBusy(false);
+    if (result.kind === 'step_up') {
+      // ADR-0014: the confirm state stays open for the same change; the person confirms again
+      setStepUp(true);
+      return;
+    }
+    setConfirming(undefined);
     if (result.kind === 'recorded') {
-      setNotice({ kind: 'recorded', answer: result.answer });
+      setNotice({ kind: 'recorded', answer: result.answer, changeId: change.id });
       retry();
     } else if (result.kind === 'conflict') {
       // the command book already re-read the page (never an overwrite)
-      setNotice({ kind: 'conflict' });
-    } else if (result.kind === 'step_up') {
-      setStepUp(true);
+      setNotice({ kind: 'conflict', changeId: change.id });
     } else {
       setFailure({
         state: result.state,
@@ -121,7 +170,13 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   return (
     <>
       {stepUp && status === 'session_expired' ? <DecisionStepUp /> : null}
-      <DecisionNotice notice={notice} />
+      <DecisionNotice
+        notice={
+          closed
+            ? { kind: 'confirm_closed', changeId: pendingId ?? 'none' }
+            : noticeFor(notice, pendingId)
+        }
+      />
       {failure === undefined ? null : (
         <StateView
           state={failure.state}
@@ -138,8 +193,15 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           onRetry={retry}
           scopeHref={ROUTES.serviceScope(requestId)}
           busy={busy || commands.pending !== undefined}
-          onAnswer={(chosen) => {
-            void answer(chosen);
+          confirming={open}
+          onChoose={choose}
+          onConfirm={() => {
+            void confirm();
+          }}
+          onBack={back}
+          confirmHeading={confirmHeading}
+          answerButton={(answer) => (element) => {
+            buttons.current[answer] = element;
           }}
         />
       ) : null}

@@ -1,14 +1,20 @@
+import { type ReactElement, type ReactNode, isValidElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { ChangeView } from '../../lib/service-work/read';
 import { ScopeDetails } from './scope-view';
+import type { Answer } from '../../lib/service-work/decision';
 import {
+  CONFIRM_WORDS,
   ChangeDetails,
   DECISION_NOT_FOR_RELEASE,
   DECISION_WORDS,
+  DecisionControls,
+  type DecisionControlsProps,
   DecisionNotice,
   DecisionStepUp,
+  noticeFor,
 } from './scope-change-view';
 import { WORK_COPY, WorkStatusCard } from './work-status';
 
@@ -40,7 +46,10 @@ const render = (v: ChangeView, busy = false) =>
       onRetry={noop}
       scopeHref="/service/x/scope"
       busy={busy}
-      onAnswer={noop}
+      confirming={undefined}
+      onChoose={noop}
+      onConfirm={noop}
+      onBack={noop}
     />,
   );
 
@@ -91,9 +100,13 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
     for (const html of [
       none,
       render(view({ canApprove: true, canReject: true })),
-      renderToStaticMarkup(<DecisionNotice notice={{ kind: 'recorded', answer: 'approve' }} />),
-      renderToStaticMarkup(<DecisionNotice notice={{ kind: 'recorded', answer: 'reject' }} />),
-      renderToStaticMarkup(<DecisionNotice notice={{ kind: 'conflict' }} />),
+      renderToStaticMarkup(
+        <DecisionNotice notice={{ kind: 'recorded', answer: 'approve', changeId: pending.id }} />,
+      ),
+      renderToStaticMarkup(
+        <DecisionNotice notice={{ kind: 'recorded', answer: 'reject', changeId: pending.id }} />,
+      ),
+      renderToStaticMarkup(<DecisionNotice notice={{ kind: 'conflict', changeId: pending.id }} />),
       renderToStaticMarkup(<DecisionStepUp />),
     ]) {
       expect(MONEY.test(html), html).toBe(false);
@@ -104,7 +117,9 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
 
   it('the outcome is announced in its own polite region; the step-up is an alert', () => {
     expect(
-      renderToStaticMarkup(<DecisionNotice notice={{ kind: 'recorded', answer: 'reject' }} />),
+      renderToStaticMarkup(
+        <DecisionNotice notice={{ kind: 'recorded', answer: 'reject', changeId: pending.id }} />,
+      ),
     ).toMatch(/aria-live="polite".*Fixora recorded that you declined the change/);
     expect(renderToStaticMarkup(<DecisionStepUp />)).toMatch(/role="alert".*Sign in again/);
   });
@@ -142,5 +157,101 @@ describe('FIX-HO-012 D-1, D-7: the entries to the change page', () => {
     );
     expect(html.match(/data-testid="scope-version-change-link"/g)).toHaveLength(1);
     expect(html.match(/href="\/service\/x\/scope-change"/g)).toHaveLength(2);
+  });
+});
+
+/**
+ * Review minor-1: the app has no DOM library (FIX-HO-009 D15), so a "click" is the element's own
+ * `onClick` found in the element tree: function components here are pure and are expanded by calling
+ * them; the handler is the one React would attach to the button.
+ */
+function expand(node: ReactNode): ReactElement[] {
+  if (Array.isArray(node)) return node.flatMap((n) => expand(n as ReactNode));
+  if (!isValidElement(node)) return [];
+  const el = node as ReactElement<Record<string, unknown>>;
+  if (typeof el.type === 'function') {
+    return expand((el.type as (p: unknown) => ReactNode)(el.props));
+  }
+  return [el, ...expand(el.props.children as ReactNode)];
+}
+function click(tree: ReactNode, testId: string): void {
+  const found = expand(tree).find(
+    (e) => (e.props as Record<string, unknown>)['data-testid'] === testId,
+  );
+  if (found === undefined) throw new Error(`no element ${testId}`);
+  (found.props as { onClick: () => void }).onClick();
+}
+function controls(over: Partial<DecisionControlsProps> = {}) {
+  const calls: string[] = [];
+  const props: DecisionControlsProps = {
+    canApprove: true,
+    canReject: true,
+    busy: false,
+    confirming: undefined,
+    onChoose: (answer: Answer) => calls.push(`choose:${answer}`),
+    onConfirm: () => calls.push('confirm'),
+    onBack: () => calls.push('back'),
+    ...over,
+  };
+  return { tree: <DecisionControls {...props} />, calls };
+}
+
+describe('review minor-1: each button is tied to its own answer', () => {
+  it('Approve chooses approve and Decline chooses reject; neither sends (note-7: a first tap opens the confirm state)', () => {
+    const a = controls();
+    click(a.tree, 'change-approve');
+    expect(a.calls).toEqual(['choose:approve']);
+    const r = controls();
+    click(r.tree, 'change-reject');
+    expect(r.calls).toEqual(['choose:reject']);
+  });
+
+  it('in the confirm state, confirm sends and go-back closes, for each answer', () => {
+    for (const answer of ['approve', 'reject'] as const) {
+      const c = controls({ confirming: answer });
+      click(c.tree, 'change-confirm-send');
+      click(c.tree, 'change-confirm-back');
+      expect(c.calls).toEqual(['confirm', 'back']);
+    }
+  });
+});
+
+describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
+  it('names the answer, keeps the not-for-release mark, offers confirm and go back, and hides the two answer buttons', () => {
+    for (const answer of ['approve', 'reject'] as const) {
+      const html = renderToStaticMarkup(controls({ confirming: answer }).tree);
+      expect(html).toContain(`data-answer="${answer}"`);
+      expect(html).toContain(CONFIRM_WORDS[answer].heading);
+      expect(html).toContain(CONFIRM_WORDS[answer].confirm);
+      expect(html).toContain(CONFIRM_WORDS.back);
+      expect(html).toContain(DECISION_NOT_FOR_RELEASE);
+      expect(html).not.toContain('data-testid="change-approve"');
+      expect(html).not.toContain('data-testid="change-reject"');
+      // focus target: the heading is focusable (the screen moves focus to it when it opens)
+      expect(html).toMatch(/<h2 id="change-confirm-heading" tabindex="-1">/);
+      expect(MONEY.test(html)).toBe(false);
+    }
+    expect(CONFIRM_WORDS.reject.heading).toBe('You are about to decline this change');
+  });
+
+  it('a confirm state for an answer the server no longer offers is not shown', () => {
+    const html = renderToStaticMarkup(controls({ confirming: 'reject', canReject: false }).tree);
+    expect(html).not.toContain('change-confirm');
+    expect(html).toContain('data-testid="change-approve"');
+  });
+
+  it('while sending, confirm and go back are disabled', () => {
+    const html = renderToStaticMarkup(controls({ confirming: 'approve', busy: true }).tree);
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+  });
+});
+
+describe('review minor-3: a notice is shown only beside the change it is about', () => {
+  it('kept while no change is pending or the same change is shown; dropped beside another change', () => {
+    const recorded = { kind: 'recorded', answer: 'approve', changeId: pending.id } as const;
+    expect(noticeFor(recorded, null)).toBe(recorded);
+    expect(noticeFor(recorded, pending.id)).toBe(recorded);
+    expect(noticeFor(recorded, '99999999-9999-4999-8999-999999999999')).toBeUndefined();
+    expect(noticeFor(undefined, null)).toBeUndefined();
   });
 });

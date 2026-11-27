@@ -69,8 +69,12 @@ export const DECISION_COPY = Object.freeze({
     approve: 'Fixora recorded your approval of the change.',
     reject: 'Fixora recorded that you declined the change.',
   }),
+  // review note-8: an earlier answer of the same person (a lost send, another device) may stand
   conflict:
-    'This change was answered or changed before your answer reached Fixora. Nothing was recorded from your answer. This page now shows what Fixora holds.',
+    'Nothing was recorded from this answer. The change had already been answered, perhaps by an earlier answer of yours, or it had changed. This page now shows what Fixora holds.',
+  /** Review note-7: the confirm state closed because the change on the page changed under it. */
+  confirmClosed:
+    'The change on this page changed before you confirmed, so nothing was sent. Read the change again before you answer.',
   stepUpHeading: 'Sign in again to continue',
   stepUp:
     'For your security, answering a change to the scope of work needs a sign-in from the last 15 minutes. Sign in again, then choose your answer once more.',

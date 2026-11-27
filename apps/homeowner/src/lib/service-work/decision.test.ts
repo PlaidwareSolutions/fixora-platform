@@ -185,7 +185,7 @@ describe('FIX-HO-012 D-4, D-5: the server answer and what the page says', () => 
     ].join(' ');
     expect(/\$|\bprice|\bamount|\bcost|\bpay|\bfee\b|\bcharge/i.test(all)).toBe(false);
     expect(/\bwill\b|\bsoon\b|\bguarantee/i.test(all)).toBe(false);
-    expect(DECISION_COPY.conflict).toContain('Nothing was recorded from your answer');
+    expect(DECISION_COPY.conflict).toContain('Nothing was recorded from this answer');
     expect(DECISION_COPY.stepUp).toContain('15 minutes');
   });
 });

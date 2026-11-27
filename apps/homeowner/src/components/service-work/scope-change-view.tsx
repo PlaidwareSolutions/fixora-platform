@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { Ref } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
@@ -25,6 +26,21 @@ export const DECISION_WORDS = Object.freeze({
   reject: 'Decline the change',
   notOffered: 'This app does not offer you an answer to this change.',
   none: 'No change to the scope of work is waiting for an answer.',
+});
+
+/** Review note-7 (lead-adopted 2026-11-27): the confirm state of each answer; placeholder wording. */
+export const CONFIRM_WORDS = Object.freeze({
+  approve: Object.freeze({
+    heading: 'You are about to approve this change',
+    text: 'Your technician may then do the work in the proposed scope. This answer cannot be undone in this app.',
+    confirm: 'Yes, approve the change',
+  }),
+  reject: Object.freeze({
+    heading: 'You are about to decline this change',
+    text: 'The work in the change stays not approved; your technician records what happens next, and a person at Fixora confirms it. This answer cannot be undone in this app.',
+    confirm: 'Yes, decline the change',
+  }),
+  back: 'Go back',
 });
 
 const requested = new Intl.DateTimeFormat('en-US', {
@@ -59,13 +75,82 @@ function TheChange({ change }: { readonly change: PendingChangeView }) {
 export interface DecisionControlsProps {
   readonly canApprove: boolean;
   readonly canReject: boolean;
-  /** A send is in flight: both controls are disabled (D-8). */
+  /** A send is in flight: every control is disabled (D-8). */
   readonly busy: boolean;
-  readonly onAnswer: (answer: Answer) => void;
+  /** Review note-7: the answer chosen and waiting for its confirmation; nothing is sent before it. */
+  readonly confirming: Answer | undefined;
+  /** First tap: opens the confirm state for this answer (sends nothing). */
+  readonly onChoose: (answer: Answer) => void;
+  /** The confirm control: sends the answer named in the confirm state. */
+  readonly onConfirm: () => void;
+  /** The go-back control: closes the confirm state, nothing sent. */
+  readonly onBack: () => void;
+  /** Focus targets (owned by the screen): the confirm heading, and each answer button to return to. */
+  readonly confirmHeading?: Ref<HTMLHeadingElement>;
+  readonly answerButton?: (answer: Answer) => Ref<HTMLButtonElement>;
 }
 
-function DecisionControls(props: DecisionControlsProps) {
-  if (!props.canApprove && !props.canReject) {
+function ConfirmAnswer({
+  answer,
+  busy,
+  onConfirm,
+  onBack,
+  confirmHeading,
+}: Pick<DecisionControlsProps, 'busy' | 'onConfirm' | 'onBack' | 'confirmHeading'> & {
+  readonly answer: Answer;
+}) {
+  const copy = CONFIRM_WORDS[answer];
+  return (
+    <section
+      data-testid="change-confirm"
+      data-answer={answer}
+      aria-labelledby="change-confirm-heading"
+    >
+      <h2 id="change-confirm-heading" ref={confirmHeading} tabIndex={-1}>
+        {copy.heading}
+      </h2>
+      <p data-testid="not-for-release" role="note">
+        {DECISION_NOT_FOR_RELEASE}
+      </p>
+      <p>{copy.text}</p>
+      <p>
+        <button
+          type="button"
+          data-testid="change-confirm-send"
+          disabled={busy}
+          onClick={() => {
+            onConfirm();
+          }}
+        >
+          {busy ? 'Sending' : copy.confirm}
+        </button>{' '}
+        <button
+          type="button"
+          data-testid="change-confirm-back"
+          disabled={busy}
+          onClick={() => {
+            onBack();
+          }}
+        >
+          {CONFIRM_WORDS.back}
+        </button>
+      </p>
+    </section>
+  );
+}
+
+export function DecisionControls({
+  canApprove,
+  canReject,
+  busy,
+  confirming,
+  onChoose,
+  onConfirm,
+  onBack,
+  confirmHeading,
+  answerButton,
+}: DecisionControlsProps) {
+  if (!canApprove && !canReject) {
     return (
       <section data-testid="change-no-answer" aria-labelledby="change-no-answer-heading">
         <h2 id="change-no-answer-heading">Answering this change</h2>
@@ -78,6 +163,24 @@ function DecisionControls(props: DecisionControlsProps) {
       </section>
     );
   }
+  // review note-7: a confirm state only for an answer the server still offers
+  const open =
+    confirming === 'approve' && canApprove
+      ? 'approve'
+      : confirming === 'reject' && canReject
+        ? 'reject'
+        : undefined;
+  if (open !== undefined) {
+    return (
+      <ConfirmAnswer
+        answer={open}
+        busy={busy}
+        onConfirm={onConfirm}
+        onBack={onBack}
+        {...(confirmHeading === undefined ? {} : { confirmHeading })}
+      />
+    );
+  }
   return (
     <section data-testid="change-decision" aria-labelledby="change-decision-heading">
       <h2 id="change-decision-heading">Your answer to this change</h2>
@@ -86,25 +189,27 @@ function DecisionControls(props: DecisionControlsProps) {
       </p>
       <p>{DECISION_WORDS.explain}</p>
       <p>
-        {props.canApprove ? (
+        {canApprove ? (
           <button
             type="button"
             data-testid="change-approve"
-            disabled={props.busy}
+            ref={answerButton?.('approve')}
+            disabled={busy}
             onClick={() => {
-              props.onAnswer('approve');
+              onChoose('approve');
             }}
           >
             {DECISION_WORDS.approve}
           </button>
         ) : null}{' '}
-        {props.canReject ? (
+        {canReject ? (
           <button
             type="button"
             data-testid="change-reject"
-            disabled={props.busy}
+            ref={answerButton?.('reject')}
+            disabled={busy}
             onClick={() => {
-              props.onAnswer('reject');
+              onChoose('reject');
             }}
           >
             {DECISION_WORDS.reject}
@@ -126,26 +231,21 @@ export interface ChangeDetailsProps extends Omit<
 }
 
 export function ChangeDetails(props: ChangeDetailsProps) {
-  const { view } = props;
+  const { view, stale, onRetry, scopeHref, ...controls } = props;
   return (
     <>
       <WorkStatusCard
         outcome={view.outcome}
-        stale={props.stale}
-        onRetry={props.onRetry}
-        scopeHref={props.scopeHref}
+        stale={stale}
+        onRetry={onRetry}
+        scopeHref={scopeHref}
       />
       {view.pending === null ? (
         <p data-testid="change-none">{DECISION_WORDS.none}</p>
       ) : (
         <>
           <TheChange change={view.pending} />
-          <DecisionControls
-            canApprove={view.canApprove}
-            canReject={view.canReject}
-            busy={props.busy}
-            onAnswer={props.onAnswer}
-          />
+          <DecisionControls {...controls} canApprove={view.canApprove} canReject={view.canReject} />
         </>
       )}
     </>
@@ -154,9 +254,21 @@ export function ChangeDetails(props: ChangeDetailsProps) {
 
 /** What the server answered to the last send, in its own polite region (never the app-wide selectors). */
 export type Notice =
-  | { readonly kind: 'recorded'; readonly answer: Answer }
-  | { readonly kind: 'conflict' }
+  /** Review minor-3: each notice names the change it is about; it is shown only beside that change. */
+  | { readonly kind: 'recorded'; readonly answer: Answer; readonly changeId: string }
+  | { readonly kind: 'conflict'; readonly changeId: string }
+  /** Review note-7: the confirm state closed because the change on the page changed. */
+  | { readonly kind: 'confirm_closed'; readonly changeId: string }
   | undefined;
+
+/**
+ * Review minor-3: a notice about one change is not shown beside another. It stays while no change
+ * is pending (the answered change is gone) or while the same change is shown.
+ */
+export function noticeFor(notice: Notice, pendingId: string | null): Notice {
+  if (notice === undefined) return undefined;
+  return pendingId === null || pendingId === notice.changeId ? notice : undefined;
+}
 
 export function DecisionNotice({ notice }: { readonly notice: Notice }) {
   return (
@@ -168,6 +280,9 @@ export function DecisionNotice({ notice }: { readonly notice: Notice }) {
       ) : null}
       {notice?.kind === 'conflict' ? (
         <p data-testid="change-conflict">{DECISION_COPY.conflict}</p>
+      ) : null}
+      {notice?.kind === 'confirm_closed' ? (
+        <p data-testid="change-confirm-closed">{DECISION_COPY.confirmClosed}</p>
       ) : null}
     </div>
   );
