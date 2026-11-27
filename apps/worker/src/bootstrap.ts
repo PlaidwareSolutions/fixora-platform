@@ -9,7 +9,10 @@ import {
   createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
-import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
+import {
+  createClaimSlaMonitorJob,
+  createTrustRiskWorker,
+} from '@fixora/domain-trust-risk/application';
 import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   composeFulfillmentApplication,
@@ -617,6 +620,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         const scheduledJobs = [
           retentionJob,
           policyJob,
+          // FIX-RISK-009 D-12: ClaimSLAMonitor reports the claims waiting in each state; no target,
+          // writes nothing (OD-W6-16)
+          createClaimSlaMonitorJob({ database, logger }),
           customerIdentity.accountDeletionJob,
           ...(customerIdentity.organizationInvitationExpiryJob === undefined
             ? []

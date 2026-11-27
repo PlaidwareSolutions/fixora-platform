@@ -296,15 +296,21 @@ export function readClaimEvidence(body: unknown): ClaimEvidenceRequest {
   });
 }
 
-/** The body of a claim step without content (review, remediation, close): empty or `{}`. */
+/**
+ * The body of a claim step without content (review, remediation, close): `expected_version` only,
+ * which the pipeline validated (FIX-API-004).
+ */
 export function readClaimStep(body: unknown): void {
-  readBody(body, []);
+  readBody(body, ['expected_version']);
 }
 
-/** The body of `POST /manage/claims/{claimId}/decision` (FIX-RISK-009 D-15): the outcome code. */
+/**
+ * The body of `POST /manage/claims/{claimId}/decision` (FIX-RISK-009 D-15): the outcome code beside
+ * the `expected_version` the pipeline validated.
+ */
 export function readDecideClaim(body: unknown): { readonly outcomeCode: string } {
   if (body === undefined) throw requestInvalid(['body']);
-  const fields = readBody(body, ['outcome_code']);
+  const fields = readBody(body, ['expected_version', 'outcome_code']);
   if (!isClaimOutcomeCode(fields.outcome_code)) throw requestInvalid(['outcome_code']);
   return Object.freeze({ outcomeCode: fields.outcome_code });
 }

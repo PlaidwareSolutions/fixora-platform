@@ -820,6 +820,16 @@ export function createTrustRiskWorker(options: TrustRiskWorkerOptions): TrustRis
   });
 }
 
+// FIX-RISK-009 D-12: `ClaimSLAMonitor`, a report-only job the worker's scheduler runs (no target,
+// writes nothing; OD-W6-16).
+export {
+  CLAIM_SLA_MONITOR_JOB_NAME,
+  CLAIM_SLA_MONITOR_SETTINGS,
+  CLAIM_SLA_REPORT_MESSAGE,
+  type ClaimSlaMonitorDeps,
+  createClaimSlaMonitorJob,
+} from '../application/commands/claim-sla-monitor.js';
+
 // FIX-DIAG-008 (ADR-0017 phase 2): the Trust & Risk deletion consumer and sweep. Composable units,
 // not added to `createTrustRiskWorker` and not switched on by any deployable: see the README
 // ("Deletion veto and clearance").

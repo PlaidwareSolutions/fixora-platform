@@ -269,7 +269,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 14 }); // FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+    ).toMatchObject({ declared_policies: 15 }); // FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -279,6 +279,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply.policy-version-activated',
         'supply.eligibility-block-created',
         'supply.eligibility-block-cleared',
+        // FIX-RISK-009 D-13 (W6-C6): Supply's CLAIM_OPENED consumer, which records nothing
+        'supply.claim-opened',
         // FIX-FUL-004: the five Fulfillment consumers
         'fulfillment.technician-suspended',
         'fulfillment.eligibility-block-created',
@@ -319,6 +321,8 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
       {
         jobs: expect.arrayContaining([
+          // FIX-RISK-009 D-12: the report-only claim monitor
+          'trust-risk-claim-sla-monitor',
           'supply-credential-expiration-scan',
           'supply-insurance-expiration-scan',
           'supply-eligibility-recalculation',
@@ -402,6 +406,10 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-erasure-intent',
         // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
         'risk-incident',
+        // FIX-RISK-009 D-14: the claim records, deferred (OD-W6-14)
+        'risk-claim',
+        'risk-claim-evidence',
+        'risk-claim-transition',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',

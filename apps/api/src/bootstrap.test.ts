@@ -197,6 +197,8 @@ describe('startApi', () => {
       'trust-risk.technician-compliance',
       // FIX-RISK-007 D-2: the incident reason list (structure only; no version)
       'trust-risk.incident-reasons',
+      // FIX-RISK-009 D-3: the claim outcome list (structure only; no version)
+      'trust-risk.claim-outcomes',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const fake = refusingDatabase();
