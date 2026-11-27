@@ -5,12 +5,19 @@ import {
   REQUEST,
   V1,
   WO,
+  approvalStatus,
   currentScope,
   history,
   version,
   workOrder,
 } from './fixtures.test-support';
-import { loadServiceScope, loadServiceWork, scopeRefreshes } from './load';
+import {
+  changeRefreshes,
+  loadServiceChange,
+  loadServiceScope,
+  loadServiceWork,
+  scopeRefreshes,
+} from './load';
 
 const C = '99999999-9999-4999-8999-999999999999';
 
@@ -139,5 +146,78 @@ describe('FIX-HO-011 review N4: when the scope screen keeps asking', () => {
     expect(scopeRefreshes(view('cancelled'))).toBe(false);
     expect(scopeRefreshes({ kind: 'inactive' })).toBe(false);
     expect(scopeRefreshes({ kind: 'unreadable' })).toBe(false);
+  });
+});
+
+describe('FIX-HO-012 D-9: the change page load and its call bound', () => {
+  it('makes THREE calls per refresh: the request, the list, the approval status of the current work order', async () => {
+    const { api, calls } = fake({
+      getServiceRequest: request('SCHEDULED'),
+      listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+      getCustomerApprovalStatus: approvalStatus('SCOPE_CHANGE_PENDING', { canApprove: true }),
+    });
+    const answer = await loadServiceChange(api, REQUEST, C);
+    expect(answer).toMatchObject({
+      ok: true,
+      data: { kind: 'change', workOrderId: WO, view: { canApprove: true, canReject: false } },
+    });
+    expect(calls).toEqual([
+      { operation: 'getServiceRequest', params: { requestId: REQUEST } },
+      { operation: 'listWorkOrdersForServiceRequest', params: { requestId: REQUEST } },
+      { operation: 'getCustomerApprovalStatus', params: { workOrderId: WO } },
+    ]);
+  });
+
+  it('no approval read while the request has no technician on it, and none without a work order', async () => {
+    const inactive = fake({ getServiceRequest: request('CANCELLED') });
+    expect(await loadServiceChange(inactive.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'inactive' },
+    });
+    expect(inactive.calls.map((c) => c.operation)).toEqual(['getServiceRequest']);
+    const none = fake({
+      getServiceRequest: request('ASSIGNED'),
+      listWorkOrdersForServiceRequest: { work_orders: [] },
+    });
+    expect(await loadServiceChange(none.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'none' },
+    });
+    expect(none.calls.map((c) => c.operation)).not.toContain('getCustomerApprovalStatus');
+  });
+
+  it('a refused approval read is the failure itself; a body for another work order is unreadable', async () => {
+    const refused = fake(
+      {
+        getServiceRequest: request('SCHEDULED'),
+        listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+      },
+      { getCustomerApprovalStatus: 403 },
+    );
+    expect(await loadServiceChange(refused.api, REQUEST, C)).toMatchObject({ ok: false });
+    const foreign = fake({
+      getServiceRequest: request('SCHEDULED'),
+      listWorkOrdersForServiceRequest: { work_orders: [workOrder(WO, 'SCOPE_CHANGE_PENDING')] },
+      getCustomerApprovalStatus: { ...approvalStatus('SCOPE_CHANGE_PENDING'), work_order_id: V1 },
+    });
+    expect(await loadServiceChange(foreign.api, REQUEST, C)).toEqual({
+      ok: true,
+      data: { kind: 'unreadable' },
+    });
+  });
+
+  it('keeps asking while a work order may appear or can still move; not after a closed or cancelled one', () => {
+    expect(changeRefreshes({ kind: 'none' })).toBe(true);
+    expect(changeRefreshes({ kind: 'inactive' })).toBe(false);
+    expect(changeRefreshes({ kind: 'unreadable' })).toBe(false);
+    const view = (outcome: 'change_waiting' | 'closed' | 'cancelled' | 'in_progress') => ({
+      kind: 'change' as const,
+      workOrderId: WO,
+      view: { outcome, pending: null, canApprove: false, canReject: false },
+    });
+    expect(changeRefreshes(view('change_waiting'))).toBe(true);
+    expect(changeRefreshes(view('in_progress'))).toBe(true);
+    expect(changeRefreshes(view('closed'))).toBe(false);
+    expect(changeRefreshes(view('cancelled'))).toBe(false);
   });
 });

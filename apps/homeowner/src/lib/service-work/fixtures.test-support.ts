@@ -59,3 +59,34 @@ export const pending = {
   decided_at: null,
   version: 1,
 };
+/** FIX-HO-012: a contract-shaped `CustomerApprovalStatusResponse` (prices as the server serves them). */
+export const approvalStatus = (
+  state: string,
+  options: {
+    readonly pending?: boolean;
+    readonly canApprove?: boolean;
+    readonly canReject?: boolean;
+    readonly priced?: boolean;
+  } = {},
+): Record<string, unknown> => ({
+  work_order_id: WO,
+  work_order_state: state,
+  pending:
+    options.pending === false
+      ? null
+      : {
+          scope_change_id: CHANGE,
+          version: 2,
+          requested_at: AT,
+          base_scope_version_id: V1,
+          base_work_description: 'Clear the condensate line',
+          proposed_scope_version_id: V2,
+          proposed_work_description: 'Clear the line and replace the trap',
+          base_price: options.priced === true ? PRICE : null,
+          proposed_price: options.priced === true ? PRICE : null,
+          price_change: options.priced === true ? { amount_minor: 0, currency: 'USD' } : null,
+        },
+  last_decision: null,
+  can_approve_scope_change: options.canApprove ?? false,
+  can_reject_scope_change: options.canReject ?? false,
+});

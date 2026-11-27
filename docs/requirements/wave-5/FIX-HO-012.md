@@ -1,6 +1,6 @@
 # FIX-HO-012 - Scope-change approval/rejection
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 10 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -82,6 +82,8 @@ Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-0
 
 - [ ] The approval shows `base_price`, `proposed_price` and `price_change` from `GetCustomerApprovalStatus`, formatted by the client (ADR-0018 M-16); approving the proposed version approves exactly its price (FIX-SVC-006 D-6).
 - [ ] Wording of an approval with a price is marked not for release until counsel answers (OD-W6-12).
+
+**Note 2026-11-26 (FIX-HO-012 plan, contradiction C-1).** The two items above are not built by this requirement: FIX-HO-012 is a Wave 5 row and OD-W5-04 option A, amended by founder round 18 for Wave 6 only, keeps every Wave 5 screen free of amounts; and founder round 21 (OD-SVC-006-03, the request's creator only) requires the server to limit the price to the creator before any screen shows one. The screen reads, shows and sends no money field, and its decision wording is marked not for release. The items stay held as gap G-HO-011-2 in `docs/execution/wave-5/founder-decisions-needed.md`.
 
 ## Tests
 

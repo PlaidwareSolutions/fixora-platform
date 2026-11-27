@@ -2482,6 +2482,8 @@ export type CustomerApprovalStatusResponse = {
     readonly status: string;
     readonly decided_at: string;
   } | null;
+  readonly can_approve_scope_change: boolean;
+  readonly can_reject_scope_change: boolean;
 };
 
 /** One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read. */
