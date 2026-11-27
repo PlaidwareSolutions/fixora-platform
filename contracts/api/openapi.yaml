@@ -23267,10 +23267,10 @@ components:
             status: { type: string }
             decided_at: { type: string, format: date-time }
         can_approve_scope_change:
-          description: "True only for a household viewer while ApproveScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by the command's own steps (the change pending on the current authorised scope, the caller the request's creator and not the work order's technician, the assignment live; FIX-HO-012 D-2). The recent sign-in is the route's check and is not stated; the command's answer stays final."
+          description: "True only for a household viewer while ApproveScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (FIX-HO-012 D-2): the pure rules (the work order in SCOPE_CHANGE_PENDING, the change PENDING, based on the current authorised version, at that version and proposal), the caller the request's creator, the caller not the work order's own technician (independence), and the work order's assignment live. Not covered, because the route checks them itself before the command runs: the permission scope-change.decide on the property and the recent sign-in (ADR-0014 decision 2). The command's answer stays final."
           type: boolean
         can_reject_scope_change:
-          description: "True only for a household viewer while RejectScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by the command's own steps (as can_approve_scope_change). The recent sign-in is the route's check and is not stated; the command's answer stays final."
+          description: "True only for a household viewer while RejectScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (the same pure rules, creator, independence and live assignment as can_approve_scope_change). Not covered, because the route checks them itself: the permission scope-change.decide and the recent sign-in. The command's answer stays final."
           type: boolean
     InboxNotification:
       description: "One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read."
