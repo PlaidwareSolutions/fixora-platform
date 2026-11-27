@@ -47,6 +47,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'home.service_history_findings',
   'home.service_history_entries',
   'home.service_request_links',
+  // 0073_identity-contact-addresses.sql (FIX-ID-008)
+  'identity.contact_addresses',
   // 0071_commerce-provider-call-intents.sql (FIX-COM-002), before the payments it references
   'commerce.provider_call_intents',
   // 0068_risk-incidents.sql (FIX-RISK-007); references risk.policy_versions
@@ -237,6 +239,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // 0073_identity-contact-addresses.sql (FIX-ID-008)
+  'identity.contact_addresses_guard()',
   // 0071_commerce-provider-call-intents.sql (FIX-COM-002)
   'commerce.provider_call_intents_guard()',
   // 0068_risk-incidents.sql (FIX-RISK-007)

@@ -68,6 +68,15 @@ export const COMPLETE_HTTP_RECORD_SQL =
 export const RELEASE_HTTP_RECORD_SQL =
   'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
 
+/**
+ * FIX-ID-008 (G-ID-008-1): the account erasure forgets the erased person's HTTP records. `actor_id`
+ * is the `provider:subject` text the claim stores (`$1` the list of them); the statement names the
+ * `http:` namespace literally, so consumer markers and webhook receipts are never touched. A record
+ * another transaction is still writing is not yet visible and is not waited on. Internal.
+ */
+export const FORGET_HTTP_RECORDS_OF_SQL =
+  "DELETE FROM platform.idempotency_records WHERE operation LIKE 'http:%' AND actor_id = ANY($1::text[])";
+
 /** The operation namespace of webhook receipt markers (FIX-API-005): `webhook:<namespace>.<provider>`. */
 export const WEBHOOK_OPERATION_PREFIX = 'webhook:';
 

@@ -217,6 +217,32 @@ export type CommunicationPreferenceResponse = {
   readonly enabled: boolean;
 };
 
+/** The address to hold for the channel: 3 to 254 characters, one @ with 1 to 64 characters before it and a dotted domain after it, no whitespace or control character (FIX-ID-008 D-2). Kept as sent. */
+export type SetContactAddressRequest = {
+  readonly address: string;
+};
+
+/** The state of one contact address, without the address itself (FIX-ID-008 D-6). */
+export type ContactAddressStateResponse = {
+  readonly channel: string;
+  readonly state: "UNVERIFIED" | "VERIFIED";
+  readonly verified_at: string | null;
+  readonly version: number;
+  readonly updated_at: string;
+};
+
+/** The acting user's own contact addresses, by channel. */
+export type ContactAddressesResponse = {
+  readonly contact_addresses: ReadonlyArray<{
+    readonly channel: string;
+    readonly address: string;
+    readonly state: "UNVERIFIED" | "VERIFIED";
+    readonly verified_at: string | null;
+    readonly version: number;
+    readonly updated_at: string;
+  }>;
+};
+
 /** Closure at the version the client read (FIX-API-004). */
 export type CloseOwnAccountRequest = {
   readonly expected_version: number;
@@ -3424,6 +3450,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
+  };
+  readonly getContactAddresses: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ContactAddressesResponse;
+  };
+  readonly setContactAddress: {
+    readonly params: { readonly channel: string; };
+    readonly query: undefined;
+    readonly body: SetContactAddressRequest;
+    readonly data: ContactAddressStateResponse;
   };
   readonly getPrivacyExportStatus: {
     readonly params: undefined;

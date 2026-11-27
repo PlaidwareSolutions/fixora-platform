@@ -433,6 +433,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home.service_history_outcomes',
         'CONFIDENTIAL',
       ],
+      // FIX-ID-008 D-10: the contact address, deferred to OD-W7-14
+      [
+        'identity-contact-address',
+        'deferred',
+        '@fixora/domain-customer-identity',
+        'identity.contact_addresses',
+        'CONFIDENTIAL',
+      ],
     ]);
   });
 
@@ -554,6 +562,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-installed-part-projection',
         'home-service-history-outcome',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
+      // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
+      ['identity-contact-address', expect.stringContaining('OD-W7-14')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
@@ -567,7 +577,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                 ? /OD-W6-14/
                 : entry.id.startsWith('home-')
                   ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
-                  : entry.id.startsWith('engagement-')
+                  : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
                     ? /OD-W7-14[\s\S]*never purged automatically/
                     : entry.id === 'risk-incident'
                       ? /OD-RISK-007-01[\s\S]*never purged automatically/

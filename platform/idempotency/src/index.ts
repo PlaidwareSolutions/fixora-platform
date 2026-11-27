@@ -45,6 +45,7 @@ export {
   IDEMPOTENCY_KEY_PATTERN,
   actorScope,
   canonicalJson,
+  forgetHttpRecordsOf,
   httpOperation,
   isIdempotencyKey,
   requestFingerprint,

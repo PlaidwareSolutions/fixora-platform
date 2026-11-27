@@ -419,6 +419,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
+        'identity-contact-address',
       ],
     });
     const finished = sink.records.find(
