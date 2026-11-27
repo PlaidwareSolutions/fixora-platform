@@ -1159,7 +1159,7 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       evidence_limits: limits,
       // FIX-TECH-012 D-3: CREATED: completeWork's state rule refuses too
       can_complete_work: false,
-      work_order_version: expect.any(Number),
+      work_order_version: expect.any(Number) as unknown,
       completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
     });
     await move('acceptWorkOrder', '/accept');
