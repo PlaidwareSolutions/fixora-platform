@@ -77,3 +77,40 @@ Showing the price to the homeowner and the creator-only limit (FIX-HO-012, FIX-H
 | H-1 | Every scope version is priced from this change on, so `GetApprovedScopeVersion` returns a price for every work order confirmed after it; Wave 5 work orders confirmed before it keep `price: null` | FIX-COM-002 |
 | H-2 | The creator-only household price read (OD-SVC-006-03 C) before any household screen shows a price | FIX-HO-012 / FIX-HO-013, the lead |
 | H-3 | The retired `confirmScope` and `requestScopeChange` can be removed by a later contract version once the API adopts a removal policy (section 31: adoption window, telemetry for old clients) | the lead |
+
+## 7. Implementation record
+
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Review tier: **HIGH** (a Service Execution rule change, a contract change with two new operations and two retired in place, two additive read fields, typed money amounts).
+
+**Server.**
+- **Rule (D-1):** `prepareScopeVersion` (`domains/service-execution/src/domain/state-machines/child-writes.ts`) refuses a version without a price, whatever the history (`PRICE_REQUIRED`).
+- **Statements (D-4):** `scopeCommandOptions` and `scopeChangeOptions` run the commands' own steps twice, with no price and with `wouldBeScopePrice()` (`domain/value-objects/price.ts`: one `LABOR` line of one minor unit in the table's first currency; never written, returned or shown); `GetCurrentScope` states `can_confirm_scope_with_price` and `can_request_scope_change_with_price` (`application/queries/queries.ts`, `domain/aggregates/dto.ts`); false for every non-technician viewer.
+- **Routes (D-2, D-3):** `confirmScopeV2` and `requestScopeChangeV2` in `apps/api/src/routes/service-execution.ts` (one handler; an absent price is handed over as `null`, refused as `price`); the v1 routes unchanged in code.
+- **Contract:** `contracts/api/openapi.yaml` (two operations, `PricedScopeDescriptionRequest`, the two read fields, `deprecated: true` and retirement descriptions on the v1 operations); generated `contracts/generated/api/*.json`, `packages/api-client/src/generated/*` regenerated. 228 operations; baseline compared, nothing breaking.
+- **No migration, event, permission, policy, port or manifest key.** Reserved migration 0077 unused.
+
+**Client (`apps/technician`).** New `lib/price-entry.ts` (the only money module: `parseDecimal`, `sum`, `fromWire`/`toWire`, locale formatting from the exact decimal text) and `components/price-fields.tsx`; `lib/scope.ts`, `lib/scope-change.ts` (the v2 operations, the priced flags, version prices through `readPrice`, the price field names); `lib/scope-intents.ts`, `lib/scope-change-intents.ts` (the body carries the price; a stored body without a valid price is never read); `components/scope.tsx`, `components/scope-change.tsx` (price entry, the in-place confirm state, version prices, "Not now" focus, no change offered after a failed background re-read); dependency `@fixora/money` (package and lockfile importer, by hand). Tests: `lib/price-entry.test.ts` (new), `scope.test.ts`, `scope-change.test.ts`, `scope-intents.test.ts`, `scope-change-intents.test.ts`, `components/scope.test.tsx`, `components/scope-change.test.tsx`, `lib/source-scan.test.ts` (the money scans narrowed to the price files; the operation scan reads ids with a digit).
+
+**Other tests moved to the priced operations (FIX-TECH-012 MAJOR-1 lesson).** Domain integration (every confirmation and change sends `TEST_PRICE`, `application.test-support.ts`); `apps/api` `service-routes`, `service-matrix` (two rows, 36 routes), `service-completion-policy`, `service-evidence-no-store` integration suites, `routes/service-execution.test.ts`, `api.contract.test.ts` (225 published); `apps/worker` `service-delivery`; browser `tech-008`, `tech-009`, `tech-010`, `tech-011`, `tech-012`, `ho-011-scope-live`, `ho-012-scope-change-live`; mocked bodies of the scope read in `tech-008-scope-states`, `tech-009-scope-change-states`, `ho-011-scope-states`, `ho-012-scope-change-states` and the homeowner unit fixture carry the two new required fields.
+
+**Docs.** Amendments of 2026-11-27 in the Service Execution, API and Contract and Technician App specifications; the Wave 6 register (OD-SVC-006-02 applied, a fact on OD-SVC-006-03, G-TECH-008-1 built, new G-TECH-021-1); the requirement's status IN PROGRESS and planning note.
+
+**Lane environment.** PostgreSQL 16: `fixora_test_tech021` (integration), `fixora_test_tech021_e2e` (browser); Redis database 11; ports 5620 to 5626. Integration runs took `/tmp/fixora-integration.lock`.
+
+### 7.1 Break-by-hand (committed tree first; each restored with `git checkout -- <file>`; the tree clean after each)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | The FIX-SVC-006 "once priced" rule restored (an unpriced first version accepted) | `invariants.test` "an unpriced history refuses a version without a price too"; `child-writes.test` both "(no price) is false in every state" tests |
+| S2 | `canConfirmWithPrice` computed without a price | `child-writes.test` "canConfirmWithPrice is exactly the states ..." and "a priced history is offered a priced confirmation ..." |
+| S3 | `canRequestChangeWithPrice` always true | `child-writes.test` "canRequestChangeWithPrice is exactly ..." and "OD-W5-06: one pending change ..." |
+| C1 | Too many decimals truncated instead of refused | `price-entry.test` "AC-3: more decimals than the currency has is refused, never rounded" |
+| C2 | The screen gated on `can_confirm_scope` | `scope.test` "only the exact boolean true ..." |
+| C3 | The send drops the price | `scope.test` "calls confirmScopeV2 with the stored words, price ..."; source scan "money is parsed ... only in lib/price-entry.ts ..." |
+| C4 | The review sends at once | source scan "the confirm states send only what they named ..." |
+| C5 | A price read without the exact-sum check | `price-entry.test` "anything but an exact, whole price is undefined"; `scope.test` "a version whose price is missing or not a whole, exact price ..." |
+| C6 | The change screen's confirm state not closed on a version change | source scan "the confirm states send only what they named, and close when a read changes it" |
+| C7 | A stored confirmation without a valid price read back | `scope-intents.test` "a stored confirmation without a valid price is never read ..." |
+| C8 | The change screen gated on `can_request_scope_change` | `scope-change.test` "only the exact boolean true ..." |
+| C9 | The change form offered after a failed background re-read | `scope-change.test.tsx` "FIX-TECH-012 MINOR-2: after a failed background re-read ..." |
+| B1 | The review sends at once (browser build) | unmocked `tech-008-scope.spec` journey and five mocked `tech-008-scope-states` cases, the D-7 confirm-state case among them |
