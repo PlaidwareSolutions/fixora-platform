@@ -41,16 +41,16 @@ None of M1 to M8 is a Constitution section 31 trigger: no new deployable, techno
 
 | AC | Statement | Test |
 | --- | --- | --- |
-| AC-1 | A null-market property whose ZIP is in the new coverage gets the region's market, and its geography names the region. | `apps/api/src/home-geography.integration.test.ts` "coverage change records a market" |
-| AC-2 | A property with a market is untouched (no write, no audit row). | Same test (a property created while covered, then its ZIP left in the list) and the existing "D2" test (removal keeps the market) |
+| AC-1 | A null-market property whose ZIP is in the new coverage gets the region's market, and its geography names the region. | `apps/api/src/home-geography.integration.test.ts` "amendment of 2026-11-26: a coverage change records the market of homes created before their ZIP was covered ..." |
+| AC-2 | A property with a market is untouched (no write, no audit row). | Same test (a home created while covered keeps its market and gets no row) and the existing "D2" test (a removal keeps the market) |
 | AC-3 | A null-market property whose ZIP is not in the list is untouched. | Same test |
 | AC-4 | A non-US address with a five-digit postal code equal to a covered ZIP, an address-less property and an archived property are untouched. | Same test |
 | AC-5 | One `home.property.market.record` audit row per recorded property, by the administrator, with identifiers only (no ZIP, no address); the region's audit row is unchanged; no outbox row is appended. | Same test |
 | AC-6 | A stale coverage command writes nothing; a replay with the same key writes nothing new; a re-application with a new key writes no property and no property audit row. | Same test |
-| AC-7 | Re-applying the same list reaches a home whose ZIP was already covered (the Staging case). | Same test ("a home created before coverage ... re-application") |
-| AC-8 | At the level where booking availability is decided, a home created before its ZIP was covered has no booking offer, and after the coverage change it has one. | `apps/api/src/fulfillment-booking-offer.integration.test.ts` "coverage change makes a pre-coverage home bookable" |
-| AC-9 | The repository's two statements: candidates are locked and re-checked; a market not `ACTIVE` records nothing. | `domains/home-intelligence/src/infrastructure/repositories/geography.integration.test.ts` |
-| AC-10 | The command calls the re-resolution after the coverage write and audits each result. | `domains/home-intelligence/src/application/commands/commands.test.ts` (fake repository) |
+| AC-7 | Re-applying the same list reaches a home whose ZIP was already covered (the Staging case). | `home-geography.integration.test.ts` "amendment of 2026-11-26 (plan M5): re-applying the current list ..." |
+| AC-8 | At the level where booking availability is decided, a home created before its ZIP was covered has no booking offer, and after the coverage change it has one. | `apps/api/src/fulfillment-booking-offer.integration.test.ts` "amendment of 2026-11-26 (FIX-VS-004 finding 1): a home created before its ZIP was covered has no offer ..." |
+| AC-9 | The repository's two statements: candidates are locked and re-checked (a concurrent address move is seen); a market not `ACTIVE` records nothing; ZIP+4 is read as its ZIP; no aggregate version step. | `domains/home-intelligence/src/infrastructure/repositories/geography.integration.test.ts`, the two "amendment of 2026-11-26" tests |
+| AC-10 | The command calls the re-resolution after the coverage write and audits each result. | `domains/home-intelligence/src/application/commands/geography-commands.test.ts` (new; recording repository) |
 
 All the repository's root checks for a backend change run at the final commit (section 6).
 
@@ -58,6 +58,7 @@ All the repository's root checks for a backend change run at the final commit (s
 
 - **HMC-F1 (follow-up):** an address edit screen in the Homeowner client, so a homeowner can correct a ZIP (FIX-VS-004 finding 1, second half). `UpdatePropertyAddress` already re-resolves the market.
 - **HMC-F2 (follow-up):** whichever requirement first adds a market-status change or a region-creation command applies the M1 rule in it.
+- **HMC-F4 (follow-up):** add `home.property.market.record` to the FIX-HOME-005 audit inventory suite (`apps/api/src/home-audit.integration.test.ts`, 18 actions today). Its row content (identifiers only, no ZIP) is proven here by `home-geography.integration.test.ts`.
 - **HMC-F3 (note):** a homeowner whose ZIP is in no region still sees "booking not available" with no reason (FIX-VS-004 finding 4 is the related placeholder text). Telling the homeowner why is client and copy work, not this lane.
 
 ## 5. Specification amendment (2026-11-26)
@@ -72,4 +73,26 @@ The domain README, the OpenAPI operation description (and its generated copy) an
 
 ## 6. Implementation record
 
-Filled in at the end of the lane.
+Commits on `fix/home-market-after-coverage-change`: the plan `a9c19f2d`; the implementation and its unit test `770c5dd9`; repository integration tests `89842081`; API integration tests `ee419c95`; the booking-offer test `891426cc`; the specification amendment and documents `6f01be66`; a lint fix `7e86f5b5`; amendment wording kept out of the manifest transcription reader `42f5a301`; this record follows.
+
+**Files.** `domains/home-intelligence/src/infrastructure/repositories/geography-repository.ts` (`recordCoveredPropertyMarkets`, `LOCK_UNRESOLVED_COVERED_SQL`, `RECORD_COVERED_MARKETS_SQL`); `domains/home-intelligence/src/application/commands/geography-commands.ts` (the `follow` step of `onRegion`, `PROPERTY_MARKET_RECORD_ACTION`, comments); `geography-commands.test.ts` (new); `geography.integration.test.ts`; `apps/api/src/home-geography.integration.test.ts`; `apps/api/src/fulfillment-booking-offer.integration.test.ts`; `contracts/api/openapi.yaml` and `contracts/generated/api/openapi.json` (description only); the documents of section 5; the domain README. No migration, no manifest change, no new event, route or permission.
+
+**Deliberate-break checks** (each run after a commit and then restored with `git checkout`): (1) replacing the lock-then-update pair with one joined `UPDATE` made the repository test "an address change committed while the re-resolution waited is seen" fail (it recorded a market for a home that had moved); (2) skipping the re-resolution in the command made the booking-offer test and both API amendment tests fail (3 failed, 15 passed).
+
+**Checks at `42f5a301`** (local, PostgreSQL 16 on port 5432, database `fixora_test_homemkt`, Redis database 11):
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | exit 0, 90 of 90 tasks |
+| `pnpm lint` | exit 0, 92 of 92 tasks (includes `workspace:validate` and the secrets scan) |
+| `pnpm format:check` | exit 0 |
+| `pnpm test:architecture` | 33 passed |
+| `pnpm test` | exit 0; `workspace:test` 1,449 of 1,449; Home Intelligence unit suite 343 passed; 81 of 81 tasks |
+| `pnpm contracts:validate` | OK, 223 operations, artefacts current, baseline compared |
+| `pnpm test:contract` | exit 0, 48 of 48 tasks |
+| `pnpm events:validate` | OK, 182 catalogued event types, 111 registered contracts |
+| `pnpm db:validate` | OK, 67 migrations (`0001..0067`) |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK, 162 files |
+| `pnpm test:integration --concurrency=1` | exit 0, 56 of 56 tasks, 3,348 tests passed (`api` 749, `domain-home-intelligence` 222, `domain-marketplace-fulfillment` 414, others unchanged) |
+
+Not run: `pnpm test:integration:recovery`, the PostgreSQL 18 run and the E2E suites (no restore path, migration or client changed); CI on the pushed head is the full gate.
