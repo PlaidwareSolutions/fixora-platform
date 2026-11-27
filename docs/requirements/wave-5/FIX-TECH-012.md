@@ -92,7 +92,7 @@ Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+As the Wave 2 to Wave 4 client requirement files, with independent review at tier HIGH (the plan's D-3 changes the server read `GetCompletionEvidence` and the Service Execution policy port; the screen alone would be STANDARD, presentation). DONE only by the reconciliation after merge.
 
 ## Note 2026-11-27 (planning, FIX-TECH-012 plan)
 
