@@ -1,6 +1,6 @@
 # FIX-TECH-021 - Technician: price entry on the confirmed scope and on a scope change
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 12 of 15 (row added 2026-11-26, founder round 21; see `docs/execution/wave-6/execution-sequence.md`). May start as soon as its dependencies are DONE, beside the Commerce lanes.
 **Priority:** P0
