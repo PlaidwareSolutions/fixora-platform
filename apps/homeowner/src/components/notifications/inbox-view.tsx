@@ -1,0 +1,249 @@
+import Link from 'next/link';
+
+import { noticeHeadingId } from '../../lib/notifications/focus';
+import { recordTarget } from '../../lib/notifications/links';
+import { MARK_READ_COPY } from '../../lib/notifications/mark-read';
+import type { InboxItem } from '../../lib/notifications/read';
+import { StateView, type ViewState } from '../state-view';
+
+/**
+ * The inbox's presentation (FIX-HO-017 D-3, D-4, D-5, D-10). Every list, state and outcome comes
+ * from the server through `lib/notifications`; a notice's subject and body are rendered as text
+ * nodes only (no markup, no markdown, no auto-linking: the FIX-ENG-002 review hand-off).
+ */
+
+export const INBOX_WORDS = Object.freeze({
+  heading: 'Notifications',
+  intro: 'Notices Fixora sent you in this app, newest first.',
+  empty: 'You have no notifications.',
+  unread: 'Unread',
+  noSubject: 'Notice',
+  delivered: 'Sent',
+  markRead: 'Mark as read',
+  open: 'Open',
+  older: 'Show older notifications',
+  checkNew: 'Check for new notifications',
+  unreadable:
+    'Fixora sent your notifications in a form this app could not read, so none are shown.',
+  stale: 'Fixora could not be reached just now, so this list may be out of date.',
+  openNowhere: 'Fixora could not find the record this notice is about.',
+  tryAgain: 'Try again',
+});
+
+const sent = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+/** The outcome shown in the polite region: about one notice, or about the whole list. */
+export type InboxNotice =
+  | { readonly kind: 'read'; readonly id: string }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'unreadable_answer' }
+  | { readonly kind: 'open_nowhere'; readonly id: string }
+  | undefined;
+
+export function noticeWords(notice: InboxNotice): string {
+  if (notice === undefined) return '';
+  switch (notice.kind) {
+    case 'read':
+      return MARK_READ_COPY.read;
+    case 'conflict':
+      return MARK_READ_COPY.conflict;
+    case 'unreadable_answer':
+      return MARK_READ_COPY.unreadable;
+    case 'open_nowhere':
+      return INBOX_WORDS.openNowhere;
+  }
+}
+
+export interface ItemFailure {
+  readonly state: ViewState;
+  readonly reference?: string;
+}
+
+export interface InboxListProps {
+  readonly items: readonly InboxItem[];
+  /** The server said an older page exists (`next_after` is not null). */
+  readonly hasOlder: boolean;
+  /** Older pages are shown: the timed refresh is off and "check for new" re-reads from page one. */
+  readonly olderShown: boolean;
+  readonly stale: boolean;
+  /** The ids whose read is being sent. */
+  readonly sending: ReadonlySet<string>;
+  /** The ids whose record is being read for "Open" (review n1). */
+  readonly opening: ReadonlySet<string>;
+  readonly loadingOlder: boolean;
+  /** A failure of a send or an open, beside the notice it is about. */
+  readonly failures: ReadonlyMap<string, ItemFailure>;
+  readonly olderFailure: ItemFailure | undefined;
+  readonly onMarkRead: (item: InboxItem) => void;
+  readonly onOpen: (item: InboxItem) => void;
+  readonly onOlder: () => void;
+  readonly onCheckNew: () => void;
+}
+
+export function InboxNoticeRegion({ notice }: { readonly notice: InboxNotice }) {
+  return (
+    <p aria-live="polite" data-testid="inbox-outcome">
+      {noticeWords(notice)}
+    </p>
+  );
+}
+
+export function InboxUnreadable({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <section data-testid="inbox-unreadable">
+      <p>{INBOX_WORDS.unreadable}</p>
+      <button type="button" onClick={onRetry}>
+        {INBOX_WORDS.tryAgain}
+      </button>
+    </section>
+  );
+}
+
+function headingOf(item: InboxItem): string {
+  return item.subject !== null && item.subject !== '' ? item.subject : INBOX_WORDS.noSubject;
+}
+
+export function InboxItemView({
+  item,
+  sending,
+  opening = false,
+  failure,
+  onMarkRead,
+  onOpen,
+}: {
+  readonly item: InboxItem;
+  readonly sending: boolean;
+  /** Its record is being read for "Open": the button is disabled (review n1). */
+  readonly opening?: boolean;
+  readonly failure: ItemFailure | undefined;
+  readonly onMarkRead: (item: InboxItem) => void;
+  readonly onOpen: (item: InboxItem) => void;
+}) {
+  const headingId = noticeHeadingId(item.id);
+  const heading = headingOf(item);
+  const target = recordTarget(item.related);
+  const unread = item.readAt === null;
+  return (
+    <article
+      aria-labelledby={headingId}
+      data-testid="inbox-item"
+      data-id={item.id}
+      data-read={unread ? 'false' : 'true'}
+    >
+      <h2 id={headingId} tabIndex={-1}>
+        {heading}
+      </h2>
+      <p className="notice-body">{item.body}</p>
+      <p>
+        {INBOX_WORDS.delivered}{' '}
+        <time dateTime={item.deliveredAt}>{sent.format(new Date(item.deliveredAt))}</time>
+      </p>
+      {unread ? <p data-testid="inbox-unread">{INBOX_WORDS.unread}</p> : null}
+      <p>
+        {target.kind === 'route' ? (
+          <Link
+            href={target.href}
+            data-testid="inbox-open"
+            aria-label={`${INBOX_WORDS.open}: ${heading}`}
+          >
+            {INBOX_WORDS.open}
+          </Link>
+        ) : null}
+        {target.kind === 'appointment' || target.kind === 'work_order' ? (
+          <button
+            type="button"
+            data-testid="inbox-open"
+            aria-label={`${INBOX_WORDS.open}: ${heading}`}
+            disabled={opening}
+            onClick={() => {
+              onOpen(item);
+            }}
+          >
+            {INBOX_WORDS.open}
+          </button>
+        ) : null}{' '}
+        {unread ? (
+          <button
+            type="button"
+            data-testid="inbox-mark-read"
+            aria-label={`${INBOX_WORDS.markRead}: ${heading}`}
+            disabled={sending}
+            onClick={() => {
+              onMarkRead(item);
+            }}
+          >
+            {INBOX_WORDS.markRead}
+          </button>
+        ) : null}
+      </p>
+      {failure === undefined ? null : (
+        <StateView
+          state={failure.state}
+          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
+        />
+      )}
+    </article>
+  );
+}
+
+export function InboxList(props: InboxListProps) {
+  if (props.items.length === 0) {
+    return (
+      <>
+        {props.stale ? <p data-testid="inbox-stale">{INBOX_WORDS.stale}</p> : null}
+        <p data-testid="inbox-empty">{INBOX_WORDS.empty}</p>
+      </>
+    );
+  }
+  return (
+    <>
+      {props.stale ? <p data-testid="inbox-stale">{INBOX_WORDS.stale}</p> : null}
+      {props.olderShown ? (
+        <p>
+          <button type="button" data-testid="inbox-check-new" onClick={props.onCheckNew}>
+            {INBOX_WORDS.checkNew}
+          </button>
+        </p>
+      ) : null}
+      <div data-testid="inbox-list">
+        {props.items.map((item) => (
+          <InboxItemView
+            key={item.id}
+            item={item}
+            sending={props.sending.has(item.id)}
+            opening={props.opening.has(item.id)}
+            failure={props.failures.get(item.id)}
+            onMarkRead={props.onMarkRead}
+            onOpen={props.onOpen}
+          />
+        ))}
+      </div>
+      {props.olderFailure === undefined ? null : (
+        <StateView
+          state={props.olderFailure.state}
+          {...(props.olderFailure.reference === undefined
+            ? {}
+            : { reference: props.olderFailure.reference })}
+        />
+      )}
+      {props.hasOlder ? (
+        <p>
+          <button
+            type="button"
+            data-testid="inbox-older"
+            disabled={props.loadingOlder}
+            onClick={props.onOlder}
+          >
+            {INBOX_WORDS.older}
+          </button>
+        </p>
+      ) : null}
+    </>
+  );
+}

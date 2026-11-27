@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { NotificationsLink } from './notifications/notifications-link';
 import { PwaNotices } from './pwa/pwa-notices';
 
 /**
@@ -46,6 +47,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             {signedIn ? (
               <li>
                 <Link href={ROUTES.accountPrivacy}>Privacy</Link>
+              </li>
+            ) : null}
+            {status === 'signed_in' ? (
+              <li>
+                <NotificationsLink />
               </li>
             ) : null}
             <li>

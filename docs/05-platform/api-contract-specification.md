@@ -607,6 +607,12 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 14, Technician API Surface.** The technician's evidence read `GET /api/v1/technician/work-orders/{workOrderId}/evidence` (`getCompletionEvidence`) also states `can_complete_work`, `work_order_version` and `completion_check` (what `completeWork`, `POST /api/v1/technician/work-orders/{workOrderId}/complete`, would answer now and what completion needs), so the client holds no completion rule of its own and never counts evidence. Completion needs live server validation and is never queued offline. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.
 
+# Amendment 2026-11-27: FIX-COM-002 Part 1 (the payment routes)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-COM-002-plan.md`, decision D-15; the lead's review ruling of 2026-11-27).
+
+- **Section 3, Resource Principle; section 13, Homeowner API Surface.** The capture is `POST /api/v1/manage/payments/{id}/capture` (`capturePayment`), not the illustrative `POST /api/v1/payments/{id}/capture` of section 3: a capture is a staff action (founder round 18, OD-W6-03 option D), and every staff route lives under `/api/v1/manage` with the staff session rules. The resource principle is unchanged: the capture is a named action, never a status update. `GET /api/v1/payments/{id}` and `POST /api/v1/payments/{id}/authorize` are section 13's paths as written; the other Part 1 payment routes are `POST /api/v1/payments/{id}/adjust-authorization`, `GET /api/v1/payments/{id}/refunds/{refundId}`, `POST /api/v1/work-orders/{id}/payments`, `GET /api/v1/work-orders/{id}/payment-status` and, under `/api/v1/manage/payments/{id}`, the staff read, `refunds` and `reconcile`.
+
 # Amendment 2026-11-27: FIX-TECH-021 (the first operations retired in place)
 
 Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 21 (OD-SVC-006-02 option B); the text above is unchanged and reads together with this note (`docs/implementation/FIX-TECH-021-plan.md`, decisions D-2 to D-4; Service Execution specification, amendment of the same date).

@@ -104,6 +104,38 @@ sync_dependencies:
   - Trust & Risk for holds/claims.
   - Payment/payout provider adapters.
   - Identity for payer/payee context.
+# FIX-COM-002 Part 1 (plan D-25; ADR-0011 S2, S3): the ports Commerce declares, each implemented by
+# the composition root over the provider domain's public entry on the decision pool. The payment
+# provider is reached through @fixora/platform-payments (a platform capability, not a domain port).
+ports:
+  # FIX-SVC-006: the approved scope version and its technician-confirmed price
+  - port: ApprovedScope
+    provider: service-execution
+    operation: GetApprovedScopeVersion
+    kind: query
+  # the payer (the request's creator) and the live assignment's technician row
+  - port: PaymentPayer
+    provider: marketplace-fulfillment
+    operation: GetServiceRequest
+    kind: query
+  # the payee: the contractor company of that technician row (FD-11)
+  - port: PaymentPayee
+    provider: marketplace-supply
+    operation: GetTechnician
+    kind: query
+  # the confirmer's organizations (ADR-0019 PC-5a option B: never a member of the payee)
+  - port: ConfirmerMemberships
+    provider: customer-identity
+    operation: GetOrganizationMemberships
+    kind: query
+  - port: CommercePolicy
+    provider: trust-risk
+    operation: EvaluatePolicy
+    kind: command
+  - port: DecidedPolicyValues
+    provider: trust-risk
+    operation: GetPolicyVersion
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:
