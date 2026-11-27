@@ -15292,7 +15292,7 @@
       "get": {
         "operationId": "getMyCredentialStatus",
         "summary": "Read my own credential status (the technician)",
-        "description": "GetMyCredentialStatus for the technician themself (FIX-TECH-014): the account status, the credentials the technician holds (not the company's) and the GetTechnicianEligibility answer, read in one transaction. Answered only when the technician record in the path is the caller's own, in any status; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Server-held states only: no window or lead time is computed. Permission technician.self.credentials.read.",
+        "description": "GetMyCredentialStatus for the technician themself (FIX-TECH-014): the account status, the credentials the technician holds (not the company's) and the GetTechnicianEligibility answer, read in one READ COMMITTED transaction (each statement sees what was committed when it ran; not one snapshot). Answered only when the technician record in the path is the caller's own, in any status; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Server-held states only: no window or lead time is computed. Permission technician.self.credentials.read.",
         "security": [
           {
             "bearerAuth": []
@@ -30491,7 +30491,7 @@
         }
       },
       "TechnicianCredentialStatusResponse": {
-        "description": "The technician's own credential status, read in one transaction: the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only.",
+        "description": "The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only.",
         "type": "object",
         "required": [
           "technician_id",

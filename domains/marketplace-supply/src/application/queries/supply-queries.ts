@@ -107,7 +107,7 @@ export interface SupplyQueries {
   getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
   /**
    * The caller's own credential status (FIX-TECH-014 D-2): the account status, the credentials the
-   * technician holds and the eligibility answer of `getTechnicianEligibility`, in one transaction.
+   * technician holds and the eligibility answer of `getTechnicianEligibility`, in one READ COMMITTED transaction.
    * `SUPPLY_TECHNICIAN_NOT_FOUND` unless the record is this user's, in any status. The route has
    * already proved it (`contractorOfOwnTechnicianRecord`); this is the domain's own guard behind it.
    */

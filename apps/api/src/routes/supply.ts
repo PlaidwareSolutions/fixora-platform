@@ -851,7 +851,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
 
     route({
       // FIX-TECH-014 D-2: the technician reads their own credential status, eligibility and account
-      // status in one snapshot (server-held states only; no window is computed for the client)
+      // status in one READ COMMITTED transaction (server-held states only; no window is computed for the client)
       method: 'GET',
       path: '/technicians/:technicianId/my-credential-status',
       operationId: 'getMyCredentialStatus',

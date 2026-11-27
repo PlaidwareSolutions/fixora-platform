@@ -57,7 +57,7 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
   const read = (who: Person, technicianId: string) =>
     world.get(who, 'getMyCredentialStatus', `/technicians/${technicianId}/my-credential-status`);
 
-  test('an ACTIVE technician reads one snapshot; a block and a suspension are stated by the server; nothing is written', async () => {
+  test('an ACTIVE technician reads one answer; a block and a suspension are stated by the server; nothing is written', async () => {
     const company = await world.company();
     const person = await world.member(company.id, 'technician');
     const technician = await world.technicianAt(company, 'ACTIVE', { person });
@@ -170,5 +170,16 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
     expect(distinct.size).toBe(1);
     expect((answers.colleague as [number, unknown])[0]).toBe(403);
     expect(await world.fingerprint({ technicians: all })).toBe(before);
+  });
+  test('review note: the own record of a person whose membership of the company ended is refused, and nothing is written', async () => {
+    const company = await world.company();
+    const person = await world.member(company.id, 'technician');
+    const technician = await world.technicianAt(company, 'PROFILE_STARTED', { person });
+    expect((await read(person, technician.id)).status).toBe(200);
+    await world.endMembership(company.id, person.userId);
+    const before = await world.fingerprint({ technicians: [technician.id] });
+    const refused = await read(person, technician.id);
+    expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+    expect(await world.fingerprint({ technicians: [technician.id] })).toBe(before);
   });
 });

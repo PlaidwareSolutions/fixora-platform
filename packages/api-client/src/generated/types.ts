@@ -1580,7 +1580,7 @@ export type TechnicianEligibilityResponse = {
   readonly policy_version: number | null;
 };
 
-/** The technician's own credential status, read in one transaction: the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only. */
+/** The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only. */
 export type TechnicianCredentialStatusResponse = {
   readonly technician_id: string;
   readonly technician_status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";

@@ -253,7 +253,7 @@ export const toEligibilityResponse = (
 
 /**
  * The technician's own credential status (FIX-TECH-014 D-2): the account status, the credentials the
- * technician holds (not the company's) and the eligibility answer, read in one transaction so the three
+ * technician holds (not the company's) and the eligibility answer, read in one READ COMMITTED transaction (each statement sees what was committed when it ran, not one snapshot) so the three
  * agree. It states server-held states only; no window or lead time is computed for the client.
  */
 export interface MyCredentialStatusResponse {

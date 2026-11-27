@@ -2,7 +2,7 @@ import type { ApiClient, ApiResult } from '@fixora/api-client';
 
 /**
  * The technician's own credential status (FIX-TECH-014). One server read per technician record
- * (`getMyCredentialStatus`) states, in one snapshot, the account status, the credentials the
+ * (`getMyCredentialStatus`) states, in one READ COMMITTED transaction, the account status, the credentials the
  * technician holds and Fixora's eligibility answer. This module copies what the screens use and maps
  * server states to words; it decides nothing. It compares no dates and computes no window: whether a
  * credential is expired, whether the profile is suspended or blocked, and whether the person can take
@@ -73,7 +73,7 @@ export type CredentialAlert =
   | { readonly kind: 'expired'; readonly credential: CredentialView };
 
 /**
- * The alerts of one snapshot (plan D-4), each a server state named as it is: the account status
+ * The alerts of one answer (plan D-4), each a server state named as it is: the account status
  * `SUSPENDED`, the eligibility reason `ELIGIBILITY_BLOCKED`, and every credential whose status is
  * `EXPIRED`. Nothing else raises an alert; no date is read.
  */

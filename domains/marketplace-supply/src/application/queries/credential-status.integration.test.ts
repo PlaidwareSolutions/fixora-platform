@@ -15,7 +15,7 @@ import { type Rig, buildRig, newOperation } from '../commands/application.test-s
 
 /**
  * FIX-TECH-014 D-2 on PostgreSQL: `GetMyCredentialStatus`, the technician's own credential status.
- * One snapshot of the account status, the credentials the technician holds (never the company's) and
+ * One READ COMMITTED transaction reads the account status, the credentials the technician holds (never the company's) and
  * the eligibility answer, which is exactly `GetTechnicianEligibility`'s. The domain's own guard
  * refuses every record that is not the caller's; the resolver answers the caller's own record in any
  * status. The read writes nothing. The route's authorisation is the API's Supply matrix.
@@ -143,7 +143,7 @@ describe('FIX-TECH-014: the technician own credential status', () => {
       ),
     );
 
-  test('one snapshot: the account status, the technician-held credentials in every server state, and the eligibility answer of GetTechnicianEligibility', async () => {
+  test('one READ COMMITTED read: the account status, the technician-held credentials in every server state, and the eligibility answer of GetTechnicianEligibility', async () => {
     const { contractorId, technician, userId } = await ownTechnician();
     const verified = await credentialRow(
       contractorId,
