@@ -1,6 +1,6 @@
 # FIX-RISK-008 - Trust & Risk: complaints
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 06 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Needs no Commerce fact; may run beside lane A once Wave 5's FIX-SVC-004 is DONE.
 **Priority:** P1
