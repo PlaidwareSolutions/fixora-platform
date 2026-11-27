@@ -1,4 +1,4 @@
--- 0074_home-service-history.sql (FIX-HOME-008; version reserved for this lane, renumbered at merge if a gap must close)
+-- 0068_home-service-history.sql (FIX-HOME-008; version reserved for this lane, renumbered at merge if a gap must close)
 -- owner: home-intelligence
 --
 -- The completed-work learning projections of Home Intelligence (FIX-HOME-008 plan decisions D-1 to
