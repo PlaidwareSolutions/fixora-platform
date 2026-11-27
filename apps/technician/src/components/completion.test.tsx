@@ -155,6 +155,14 @@ describe('the completion body (FIX-TECH-012)', () => {
     expect(announcementOf(true, undefined, undefined)).toBe('Asking Fixora to complete the work.');
   });
 
+  it('review m2: after a failed background re-read the last view is kept but no completion is offered', () => {
+    const html = render({ rereadFailed: true });
+    expect(html).toContain('data-testid="completion-reread-failed"');
+    expect(html).toContain(STATUS_WORDS.READY);
+    expect(html).not.toContain('data-testid="completion-open"');
+    expect(render({ rereadFailed: false })).toContain('data-testid="completion-open"');
+  });
+
   it('a refused read is the one neutral refusal', () => {
     const html = render({ screen: { phase: 'refused' } });
     expect(html).toContain('This job is not available to you here');

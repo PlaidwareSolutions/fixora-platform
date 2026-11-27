@@ -313,6 +313,59 @@ test.describe('Complete work (mocked states)', () => {
     expect(completes(seen)).toHaveLength(1);
   });
 
+  test('review m4: a never-sent attempt (offline at the confirm) is dropped when a re-read names another version; nothing is sent', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let version = 5;
+    const seen = await mock(page, { read: (r) => answer(r, 200, statement(READY, version)) });
+    await openConfirm(page);
+    await context.setOffline(true);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.getByTestId('completion-retry')).toBeVisible();
+    await context.setOffline(false);
+    version = 6;
+    await page.getByTestId('completion-refresh').click();
+    await expect(page.getByTestId('completion-notice')).toHaveAttribute(
+      'data-notice',
+      'confirm_closed',
+    );
+    await expect(page.getByTestId('completion-retry')).toHaveCount(0);
+    await expect(page.getByTestId('completion-result')).toHaveCount(0);
+    expect(completes(seen)).toEqual([]);
+    // a new confirm names the new version
+    await page.getByTestId('completion-open').click();
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.getByTestId('completion-result')).toContainText('Work completed.');
+    expect(completes(seen).map((p) => JSON.parse(p.body) as unknown)).toEqual([
+      { expected_version: 6 },
+    ]);
+  });
+
+  test('review m2: a failed background re-read keeps the last view and offers no completion', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let fail = false;
+    const seen = await mock(page, {
+      read: (r) =>
+        fail ? answer(r, 503, error('SERVICE_PORT_UNAVAILABLE')) : answer(r, 200, statement()),
+      complete: async (r) => {
+        fail = true;
+        await answer(r, 409, error('VERSION_CONFLICT'));
+      },
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.getByTestId('completion-reread-failed')).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toBeVisible();
+    await expect(page.getByTestId('completion-open')).toHaveCount(0);
+    expect(completes(seen)).toHaveLength(1);
+  });
+
   test('leaving the screen during the send stops the attempt: no re-read or answer follows', async ({
     page,
     signInAs,

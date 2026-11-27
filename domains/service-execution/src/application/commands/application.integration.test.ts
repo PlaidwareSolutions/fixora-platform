@@ -771,6 +771,53 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       expect((await check()).status).toBe('NOT_NOW');
     });
 
+    test('FIX-TECH-012 review m3: a policy allow whose decided minimums the evidence does not meet is CONDITIONS_NOT_MET by the domain rule, as the command answers', async () => {
+      // a stand-in whose decision allows while the decided values ask for more than is held: the
+      // domain rule (requireCompletionConditions) is the step that refuses, in the read and the command
+      const allowAnswer = {
+        policyName: 'service.completion-evidence',
+        policyVersion: 'v1',
+        outcome: 'allow' as const,
+        reasonCodes: ['CONDITIONS_MET'],
+      };
+      fresh({
+        policy: {
+          evaluate: () => Promise.resolve({ ...allowAnswer, decisionId: op() }),
+          preview: () => Promise.resolve(allowAnswer),
+          valuesOf: () => Promise.resolve({ ...CONDITIONS, minimumAfterCount: 2 }),
+        },
+      });
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const id = await inProgress(party);
+      const read = await app.queries.getCompletionEvidence(
+        { kind: 'TECHNICIAN', userId: party.technicianUserId },
+        id,
+      );
+      expect([read.can_complete_work, read.completion_check]).toEqual([
+        false,
+        {
+          status: 'CONDITIONS_NOT_MET',
+          missing_kinds: ['AFTER'],
+          required_evidence: [{ evidence_kind: 'AFTER', minimum: 2, verified_count: 0 }],
+        },
+      ]);
+      try {
+        await inTx((tx) =>
+          app.commands.completeWork(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+          }),
+        );
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toMatchObject({
+          code: 'SERVICE_COMPLETION_CONDITIONS_NOT_MET',
+          details: { missing_kinds: ['AFTER'] },
+        });
+      }
+    });
+
     test('FIX-TECH-012 D-3: without a preview, or with a policy port that fails, the read states UNAVAILABLE, never READY', async () => {
       const failing = (preview: boolean, fails: boolean) => ({
         evaluate: () => Promise.reject(new Error('not used')),

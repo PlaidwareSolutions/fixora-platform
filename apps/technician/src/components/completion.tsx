@@ -371,7 +371,7 @@ export function CompletionBody(props: CompletionBodyProps) {
       case 'ready': {
         const { view } = screen;
         const offer =
-          !busy && view.canComplete && confirming === undefined ? (
+          !busy && !rereadFailed && view.canComplete && confirming === undefined ? (
             <p>
               <button
                 type="button"
@@ -482,8 +482,11 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
   const attemptRef = useRef<CompletionAttempt | undefined>(undefined);
   /** Whether an attempt (its key) is held, for rendering; the key itself stays in the ref. */
   const [holding, setHolding] = useState(false);
+  /** Review m4: whether the held attempt was ever sent (a never-sent one is dropped on a change). */
+  const sentRef = useRef(false);
   const hold = useCallback((attempt: CompletionAttempt | undefined) => {
     attemptRef.current = attempt;
+    sentRef.current = false;
     if (mounted.current) setHolding(attempt !== undefined);
   }, []);
   const abortRef = useRef<AbortController | undefined>(undefined);
@@ -536,6 +539,7 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
       setNotice(undefined);
       let settled: CompletionSettled | undefined;
       try {
+        sentRef.current = true;
         const outcome = await sendCompletion(api, session, attempt, controller.signal);
         // a send already received may still complete at Fixora; nothing is reported after leaving
         if (!live()) return;
@@ -593,6 +597,16 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
         hold(undefined);
         setAnswer(undefined);
         setNotice({ kind: 'work_order_changed' });
+      } else if (
+        held !== undefined &&
+        !sentRef.current &&
+        (view?.version !== held.expectedVersion || !view.canComplete)
+      ) {
+        // review m4: a held attempt that was never sent (offline at the confirm) names a version or
+        // a statement the server no longer holds: it is dropped, so Try again cannot send it
+        hold(undefined);
+        setAnswer(undefined);
+        setNotice({ kind: 'confirm_closed' });
       }
       viewRef.current = view;
       setScreen(next);
@@ -674,7 +688,8 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
   const handlers: CompletionHandlers = {
     open: () => {
       const view = viewRef.current;
-      if (busyRef.current || refreshing || view?.canComplete !== true) return;
+      // review m2: nothing is offered from a view whose latest re-read failed
+      if (busyRef.current || refreshing || rereadFailed || view?.canComplete !== true) return;
       const named = Object.freeze({ workOrderId: view.workOrderId, version: view.version });
       confirmingRef.current = named;
       setConfirming(named);
