@@ -88,6 +88,30 @@ The Sync Center screen (FIX-TECH-017), the batching endpoint, offline replicatio
 - **Part 3 (on OD-TECH-016-01):** evidence metadata with the photo held on the device under the founder's rule, uploaded on reconnect through a freshly requested link (never a stored one).
 - **Part 4 (on G-TECH-016-1 or 2):** notes or checklist progress, once a server record exists, each as one allowlisted type with its own sender and settle.
 
-## 8. Implementation record
+## 8. Implementation record (Part 1)
 
-Written after the build (below).
+**Built as planned, with one addition during the build:** the replayer keeps, in this tab's memory only, the latest answer per job that no screen has shown (`Replayer.take`), because the app-level trigger (a sign-in) can finish a replay before the findings screen is open; the screen shows that answer once, and the memory is dropped at every sign-out. Found by the unmocked AC-1 journey (a race, the first run passed and the second did not).
+
+**New files:** `apps/technician/src/lib/offline-queue.ts` (allowlist, envelope, store, sign-out clear), `lib/offline-replay.ts` (outcome classes, replayer, triggers), `lib/offline-queue.test.ts`, `lib/offline-replay.test.ts`, `tests/e2e/src/specs/tech-016-offline-queue.spec.ts` (unmocked), `tests/e2e/src/specs/tech-016-offline-queue-states.spec.ts` (mocked, contract-guarded).
+**Changed (small, localized):** `lib/app-context.tsx` (the `offline` service, the sign-out clears, the triggers effect), `components/findings.tsx` (offline Save queues, offline Accept refuses, the queued, conflict and refusal states, the subscriptions), `components/findings.test.tsx`, `lib/source-scan.test.ts` (a FIX-TECH-016 block), the register, the technician app specification amendment, the requirement status. No server, contract, generated file, manifest, migration, event or permission changed. Migration 0079 not used.
+
+### 8.1 Test evidence
+
+| Check | Result |
+| --- | --- |
+| `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs.mjs` | all exit 0 (planning docs: 167 files OK) |
+| `pnpm test` | exit 1 twice, both times only `@fixora/domain-marketplace-fulfillment#test`: the property test `visit-allowance.test.ts` timed out at 5 s (7.9 s) under the shared machine's load; that package run alone passes 332 of 332. No file of that package is touched here. Technician app alone: 55 files, 1058 tests passed (1 todo) |
+| `pnpm test:integration --concurrency=1` (under the mutex, `fixora_test_tech016`, Redis 13) | exit 0, 56 of 56 tasks |
+| Browser, technician project, `tech-016` | 8 of 8 passed (4 unmocked, 4 mocked); `tech-007` regression 25 of 25 passed |
+
+### 8.2 Break-by-hand (committed tree first; each restored with `git checkout -- <file>`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 allowlist | `isQueueable` true for any string | `offline-queue.test.ts`: 3 (one type only; non-allowlisted refused and nothing written; stored other type dropped) |
+| B2 one key per operation | replay sends a fresh key | `offline-replay.test.ts`: 2 (stored key once; retry with the SAME key) |
+| B3 a conflict is never resent | `changed` classed retryable | `offline-replay.test.ts`: 2 (class table; 409 kept, not sent again) |
+| B4 owner binding | the owner filter removed | `offline-queue.test.ts` 2 and `offline-replay.test.ts` 1 (another person never sees or sends it) |
+| B5 cleared at sign-out | the sign-out clear not registered | browser `tech-016-offline-queue.spec.ts` AC-4 |
+| B6 accept not queued offline | the offline refusal of Accept disabled | browser AC-2 |
+| B7 an offline Save queues | the queue branch disabled | browser AC-1 |
