@@ -115,3 +115,35 @@ The Sync Center screen (FIX-TECH-017), the batching endpoint, offline replicatio
 | B5 cleared at sign-out | the sign-out clear not registered | browser `tech-016-offline-queue.spec.ts` AC-4 |
 | B6 accept not queued offline | the offline refusal of Accept disabled | browser AC-2 |
 | B7 an offline Save queues | the queue branch disabled | browser AC-1 |
+
+## 9. Review fix round (lead review of PR #463: two MAJORs, six MINORs)
+
+**Rulings recorded:** D-1's mapping accepted by the lead (the owner is asked to confirm in the next question round; register G-TECH-016-0). G-TECH-016-3 ruled option A: the en-route and arrival taps refuse offline, built as Part 2, not in this pull request. Where this section and sections 2 to 8 disagree, this section wins (D-3's `CONFLICT` and `REJECTED` statuses, D-4's kept conflicts and its 30-day bound, the section 3 "kept" column).
+
+| Item | Change |
+| --- | --- |
+| MAJOR-1 | Only `QUEUED` entries are stored. Every definite answer removes the entry from the device (committed, conflict, refusal, the neutral 403 of an ended assignment included); the words and the finding they correct go back into the form in the screen's memory only, and the screen says "This device no longer keeps these words ... copy them before you leave or reload this page". A reload after a conflict loses them (accepted by the lead). `settle`, `settledOf`, the `reason` field and the 30-day drop are removed: an unanswered entry waits for an answer, a forget or a sign-out; a late send is safe because the server checks its version |
+| MAJOR-2 | `FIX-TECH-016.md` gains "Parts" (Part 1 to 4, AC-2 not met for the two taps until Part 2, stays IN PROGRESS after the Part 1 merge) and per-part acceptance criteria |
+| MINOR-1 | A returned draft keeps `supersedes_finding_id` (`draftOfQueued`); the queued view says when the entry is a correction |
+| MINOR-2 | `failed` (reached only by `provider_unavailable`, `not_registered`, `account_restricted`: sign-in answers that wrote and refused nothing of the finding) is RETRYABLE_FAILURE: the entry stays queued and the screen says "Fixora could not take it on the last try. It was not saved." |
+| MINOR-3 | A replay round records the session (status and epoch) at its start; every request of the round, the command runner's own retries included, goes through a guarded caller that answers "aborted" without sending when the session changed; after each send the answer is neither applied to the queue nor kept in memory if the session changed |
+| MINOR-4 | Reading filters to the owner and deletes nothing (others' entries go at sign-out, forget or commit only); one entry per job AND owner; `enqueue` checks storage as it is now, so a second tab's Save for the same job is refused with "Nothing new was kept ... only one can wait at a time", and the new words stay on the page |
+| MINOR-5 | Behaviour tests added so the reviewer's mutations fail the unit suite (each checked by hand: M2b 1 failure, M4 1, M7 1, M12 1, M9 1, M16 2; also MAJOR-1 2, MINOR-3 2, MINOR-4 3). The Save, Accept and after-replay decisions moved to pure functions in `lib/offline-findings.ts` (`routeSave`, `routeAccept`, `draftOfQueued`, `shownAfterReplay`) with `offline-findings.test.ts`. **Component-level behaviour tests (a tap on a rendered screen) are not possible without a new dependency**: the app's component tests render static markup in Node (no DOM library), so none was added; the browser specs cover the taps |
+| MINOR-6 | Hand-off section in `FIX-TECH-017.md`: a replay that finishes on another screen says nothing until the job's findings screen is opened |
+| Note | `profile-onboarding.test.tsx` builds a real inert `offline` stub (`satisfies AppServices['offline']`) |
+
+### 9.1 What is stored, why, and when it is removed (Client Experience Standard section 14)
+
+| Data | Where | Class | Why | Removed when |
+| --- | --- | --- | --- | --- |
+| A finding saved offline and not yet answered: the words, the finding it corrects, the tap time (`observed_at`, `created_at`), the work-order version, ids (operation, correlation, work order, request, owner) | `localStorage` `fixora.technician.offline-queue.v1` | Pending operation envelope (section 14 "allowed"); sensitive: the technician's free text about a customer's home | It must survive a reload or a closed tab to be sent when the connection is back (journey 7) | Fixora answers it definitively (any answer); the person forgets it; every sign-out (all entries). No time limit; no retention window assumed (FD-14 F-4) |
+| The answer of a replay not yet shown, with its envelope (words included) | This tab's memory (`Replayer`) | Same | So the findings screen can show the answer and return the words once | Taken by the screen; sign-out; reload or tab close |
+| The returned words of a conflict or a refusal | The screen's memory (the form) | Same | So the draft is not lost (AC-3) | Leaving or reloading the screen (said on the screen) |
+
+Nothing else of the queue is stored: no photo, signed link, brief, address, name or server answer.
+
+**What is on the device after each outcome:** queued (offline Save): one envelope. Committed: nothing. Conflict: nothing (words on the screen only). Refusal (403 ended or suspended, 400, reused key): nothing (words on the screen only). No definite answer (timeout, network, 503, rate limited, signed out mid-send, a sign-in answer): the same envelope, unchanged key and version. Session changed mid-round: the envelope unchanged, nothing applied. Forget: nothing. Sign-out: nothing, anyone's.
+
+### 9.2 Evidence of the fix round
+
+Recorded in the lane report: technician unit suite, typecheck, lint, format:check, test:architecture, check-planning-docs, and the browser specs `tech-016` (both) and `tech-007`. No integration run (no server change).
