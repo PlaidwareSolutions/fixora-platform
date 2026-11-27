@@ -12,6 +12,10 @@ import { identityRoutes } from './identity.js';
 import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.js';
 import { type ServiceExecutionRoutesOptions, serviceExecutionRoutes } from './service-execution.js';
 import { type SupplyRoutesOptions, supplyRoutes } from './supply.js';
+import {
+  type ContractorJobReportRoutesOptions,
+  contractorJobReportRoutes,
+} from './contractor-job-report.js';
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
 import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
@@ -50,6 +54,8 @@ export interface ApiDomains {
   readonly payments?: PaymentWebhookComposition;
   /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
   readonly engagement: EngagementRoutesOptions;
+  /** FIX-CON-009: the contractor job report; its three owner reads are composed by the bootstrap. */
+  readonly contractorJobReport: ContractorJobReportRoutesOptions;
 }
 
 /**
@@ -76,5 +82,6 @@ export function apiRoutes(
     ...serviceExecutionRoutes(domains.serviceExecution),
     ...paymentWebhookRoutes(domains.payments),
     ...engagementRoutes(domains.engagement),
+    ...contractorJobReportRoutes(domains.contractorJobReport),
   ];
 }

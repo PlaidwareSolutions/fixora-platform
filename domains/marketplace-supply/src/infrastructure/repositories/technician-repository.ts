@@ -336,6 +336,17 @@ export function createTechnicianRepository(): TechnicianRepository {
       return Object.freeze(rows.map((row) => row.id));
     },
 
+    async listTechnicianIdsOfContractor(tx: Transaction, contractorId: string) {
+      const operation = 'listTechnicianIdsOfContractor';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(contractorId), operation, 'contractorId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ id: string }>(
+        'SELECT id FROM supply.technicians WHERE contractor_id = $1 ORDER BY id',
+        [contractorId],
+      );
+      return Object.freeze(rows.map((row) => row.id));
+    },
+
     async isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean> {
       const operation = 'isTechnicianOf';
       assertTransaction(tx, operation);
