@@ -108,4 +108,45 @@ Nothing is invented.
 
 ## 8. Completion record
 
-Written at the end of implementation.
+Built on `req/FIX-HOME-008-completed-work-learning` from `6acb6c13`, not pushed. Not split: the HTTP route is not this requirement's build (D-10, hand-off H-1). Review tier HIGH is next; the reviewer reads D-1 (events instead of a port), D-3 (no equipment fact) and D-17 (the new rule).
+
+### What changed
+
+- **Migration** `platform/database/migrations/0074_home-service-history.sql` (reserved number; `0068` is the next free one on this base, so `db:validate` and four `platform-database` unit tests report `MIGRATION_VERSION_GAP` until the lead renumbers at merge; with a local rename to `0068` both pass, below). `platform/database/src/testing.ts` drop list.
+- **Home Intelligence.** `src/infrastructure/projections/service-history-projection.ts` (insert-once writes, reads), `service-history-consumers.ts` (the five consumers), `src/application/queries/service-history-queries.ts` (`ListServiceHistory`), `src/contracts/application.ts` (query and exports), `manifest.yaml` (`consumes` + `SERVICE_REQUESTED`, query `ListServiceHistory`), README section, the schema suite's exclusion list. Tests: `service-history-consumers.test.ts` (34), `service-history.integration.test.ts` (9), `commands.test.ts` (query list pin).
+- **Platform.** System actors version 23 (five consumer entries, `contracts/schemas/system-actors.json` and `platform/events/src/actors.ts`); five deferred retention classes and their contract pins.
+- **Architecture.** `ARCH_PROJECTION_IMPORT` (rule, unit test, code list, rule index, README).
+- **Worker.** `apps/worker/src/bootstrap.ts` composes the consumers; `home-service-history.integration.test.ts` (new); `bootstrap.integration.test.ts` pins (consumer names, retention classes).
+- **Docs.** Specification amendment 2026-11-27; G-HOME-008-1 in the Wave 7 register; requirement IN PROGRESS; this record.
+
+### Deviations from the plan
+
+- D-17: the consumers live in `src/infrastructure/projections/`, not a new `src/application/consumers/` layer (the workspace validator allows no such layer), and the rule forbids exactly what ADR-0011 names (commands and domain).
+- The worker suite fabricates the `WORK_COMPLETED` fact for a real work order created by Service Execution's own consumer (it proves the projection, not `CompleteWork`); the end-to-end chain is FIX-VS-008's.
+
+### Validation (local PostgreSQL 16 `fixora_test_home008`, Redis database 8; integration under the mutex, migration renamed to `0068` locally for the run and restored)
+
+| Check | Result |
+| --- | --- |
+| build, typecheck, lint, unit test, test:contract over the changed packages (home-intelligence, worker, platform-retention, platform-events, platform-database, architecture-tests) | 30, 34, 34, 34 (platform-database fails only on the gap; 403 of 403 with the rename), 31 tasks successful |
+| `pnpm format:check`, `pnpm test:architecture` (34), `pnpm events:validate` (182 types, 111 contracts), planning docs (164 files), workspace domain tests (28) | pass |
+| `pnpm db:validate` | gap finding on `0074` only; OK (68 migrations) with the rename |
+| `pnpm contracts:validate` | fails with four `OAS_BREAKING` findings on `/work-orders/{id}/approval-status` against `origin/main`, which has moved past this branch's base (FIX-HO-012, #445); this branch changes no API contract. Clears when the lead merges `main` |
+| Home Intelligence integration (all 14 files) | 238 passed |
+| `apps/worker` integration: `home-service-history`, `bootstrap` | 8 passed |
+| Full `pnpm test:integration` | not run (the lead's CI on the PR is the full gate) |
+
+### Break-by-hand (each rule broken once, the named suite run, the file restored)
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | A duplicate is not compared with the stored row | `service-history.integration`: D-5 |
+| 2 | No `ON CONFLICT` (the record key does not absorb a marker-less delivery) | AC-1 duplicates; D-5 |
+| 3 | An archived property's history is read | D-7 |
+| 4 | Supersession not derived on read | AC-2 read |
+| 5 | A finding of any source type accepted | `service-history-consumers.test`: source type and code |
+| 6 | An anonymous system actor accepted | `service-history-consumers.test`: actor (all five consumers) |
+| 7 | A command module imports the projection | `pnpm test:architecture`: `ARCH_PROJECTION_IMPORT` |
+| 8 | The worker does not compose the consumers | worker `bootstrap.integration`: AC-15 |
+
+8 of 8 caught. DONE only by the reconciliation after merge to `main`.
