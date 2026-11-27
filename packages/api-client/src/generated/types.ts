@@ -2013,13 +2013,6 @@ export type PaymentAuthorization = {
   readonly authorized_at: string;
 };
 
-/** The capture of a payment (exactly the held approved price, OD-COM-001-01). */
-export type PaymentCapture = {
-  readonly id: string;
-  readonly amount: PositiveMoney;
-  readonly captured_at: string;
-};
-
 /** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
 export type PaymentRequestStatus = {
   readonly operation_id: string;
@@ -2048,7 +2041,11 @@ export type PaymentResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly authorizations: readonly PaymentAuthorization[];
-  readonly capture: PaymentCapture | null;
+  readonly capture: {
+    readonly id: string;
+    readonly amount: PositiveMoney;
+    readonly captured_at: string;
+  } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
 };
@@ -2067,12 +2064,12 @@ export type PaymentCommandResponse = {
 /** The newest payment of a work order the caller's request created, or null. */
 export type PaymentStatusResponse = {
   readonly work_order_id: string;
-  readonly payment: null | {
+  readonly payment: {
     readonly id: string;
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
-  };
+  } | null;
 };
 
 /** A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field. */
@@ -2085,7 +2082,11 @@ export type StaffPaymentResponse = {
   readonly state_changed_at: string;
   readonly created_at: string;
   readonly authorizations: readonly PaymentAuthorization[];
-  readonly capture: PaymentCapture | null;
+  readonly capture: {
+    readonly id: string;
+    readonly amount: PositiveMoney;
+    readonly captured_at: string;
+  } | null;
   readonly refunds: readonly RefundResponse[];
   readonly requests: readonly PaymentRequestStatus[];
   readonly payer_user_id: string;

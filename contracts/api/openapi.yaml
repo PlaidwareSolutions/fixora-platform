@@ -23431,16 +23431,6 @@ components:
         amount:
           $ref: '#/components/schemas/PositiveMoney'
         authorized_at: { type: string, format: date-time }
-    PaymentCapture:
-      description: 'The capture of a payment (exactly the held approved price, OD-COM-001-01).'
-      type: object
-      required: [id, amount, captured_at]
-      additionalProperties: false
-      properties:
-        id: { type: string, format: uuid }
-        amount:
-          $ref: '#/components/schemas/PositiveMoney'
-        captured_at: { type: string, format: date-time }
     PaymentRequestStatus:
       description: 'A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person.'
       type: object
@@ -23512,9 +23502,15 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          oneOf:
-            - $ref: '#/components/schemas/PaymentCapture'
-            - type: 'null'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
         refunds:
           type: array
           items:
@@ -23549,29 +23545,27 @@ components:
       properties:
         work_order_id: { type: string, format: uuid }
         payment:
-          oneOf:
-            - type: 'null'
-            - type: object
-              required: [id, state, version, state_changed_at]
-              additionalProperties: false
-              properties:
-                id: { type: string, format: uuid }
-                state:
-                  type: string
-                  enum:
-                    [
-                      CREATED,
-                      AUTHORIZATION_PENDING,
-                      AUTHORIZED,
-                      AUTH_FAILED,
-                      CAPTURE_PENDING,
-                      CAPTURED,
-                      PARTIALLY_REFUNDED,
-                      REFUNDED,
-                      DISPUTED,
-                    ]
-                version: { type: integer, minimum: 1 }
-                state_changed_at: { type: string, format: date-time }
+          type: [object, 'null']
+          required: [id, state, version, state_changed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            state:
+              type: string
+              enum:
+                [
+                  CREATED,
+                  AUTHORIZATION_PENDING,
+                  AUTHORIZED,
+                  AUTH_FAILED,
+                  CAPTURE_PENDING,
+                  CAPTURED,
+                  PARTIALLY_REFUNDED,
+                  REFUNDED,
+                  DISPUTED,
+                ]
+            version: { type: integer, minimum: 1 }
+            state_changed_at: { type: string, format: date-time }
     StaffPaymentResponse:
       description: 'A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field.'
       type: object
@@ -23621,9 +23615,15 @@ components:
           items:
             $ref: '#/components/schemas/PaymentAuthorization'
         capture:
-          oneOf:
-            - $ref: '#/components/schemas/PaymentCapture'
-            - type: 'null'
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
         refunds:
           type: array
           items:
