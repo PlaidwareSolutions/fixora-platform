@@ -27,6 +27,7 @@ import { paymentsVendorNeutralRule } from './payments-vendor.js';
 import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
+import { projectionImportRule } from './projection-import.js';
 import { relativeImportEscapesPackageRule } from './relative-import-escapes-package.js';
 import { roleLiteralComparisonRule } from './role-literal-comparison.js';
 
@@ -169,6 +170,12 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'the payments port package imports no third-party module; a payment vendor SDK belongs only in its adapter (FIX-COM-006)',
     run: paymentsVendorNeutralRule,
+  },
+  {
+    code: 'ARCH_PROJECTION_IMPORT',
+    title:
+      "a domain's read-model projections are imported only by its consumers and queries, never by a command or the domain layer (ADR-0011 R2)",
+    run: projectionImportRule,
   },
   {
     code: 'ARCH_BULLMQ_IMPORT',

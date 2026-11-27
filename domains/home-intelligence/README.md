@@ -451,3 +451,20 @@ Home asks no hold question itself: the hold check is Trust & Risk's own consumer
 is outside the protocol. Not built, open: clearing the household reference and provenance person
 links on account deletion (`OD-HOME-007-01`). Nothing is deleted in a real environment while no
 `trust-risk.deletion-veto-window` version is ACTIVE.
+
+## Service history (FIX-HOME-008)
+
+The completed-work learning projections (ADR-0011 R2; record `docs/implementation/FIX-HOME-008-plan.md`). Five consumers, composed by `fixora-worker` (`createServiceHistoryConsumers` on `./application`), each under its registered consumer actor:
+
+| Consumer                                        | Event                             | Writes                                                                              |
+| ----------------------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
+| `home-intelligence.service-requested`           | `SERVICE_REQUESTED` (Fulfillment) | `home.service_request_links`: the property of the request                           |
+| `home-intelligence.work-completed`              | `WORK_COMPLETED`                  | `home.service_history_entries`                                                      |
+| `home-intelligence.technician-finding-recorded` | `TECHNICIAN_FINDING_RECORDED`     | `home.service_history_findings` (a reference, never the text)                       |
+| `home-intelligence.part-installed`              | `PART_INSTALLED`                  | `home.installed_part_projections` (quantity and instants; no make, model or serial) |
+| `home-intelligence.service-outcome-recorded`    | `SERVICE_OUTCOME_RECORDED`        | `home.service_history_outcomes` (the code, never the summary)                       |
+
+- **Shape.** Code under `src/infrastructure/projections/` (`ARCH_PROJECTION_IMPORT`: no command or domain module imports it); migration `0074`. Every table is insert-only and keyed by the projected record's id; links (work order -> request -> property) and statuses (`CURRENT`, `SUPERSEDED` with the successor) are resolved on read, so duplicate and out-of-order delivery give one result. A different copy of a stored record throws (the runner retries, then records it in `platform.job_failures`).
+- **Read.** `queries.listServiceHistory(propertyId, after?)` (`ListServiceHistory`): newest first, pages of 50, no actor id and no text; unknown or archived property: `HOME_PROPERTY_NOT_FOUND`. Not authorised here: the route (hand-off H-1, not built) authorises property access and applies OD-W7-09.
+- **Not built.** No equipment fact is written and no event is published (G-HOME-008-1). No HTTP route.
+- **Retention and privacy.** Five deferred retention classes (`home-service-*`, `home-installed-part-projection`); outside the personal privacy export (FIX-ID-006 C10); no requester stored.

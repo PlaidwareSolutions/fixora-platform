@@ -118,6 +118,10 @@ import {
   listMyWaitlistEntries,
   observeWaitlistSize,
 } from '../application/queries/geography-queries.js';
+import {
+  type ServiceHistoryResponse,
+  listServiceHistory,
+} from '../application/queries/service-history-queries.js';
 import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 import { propertyRepository } from '../infrastructure/repositories/property-repository.js';
 
@@ -286,6 +290,15 @@ export interface HomeIntelligenceQueries {
   readonly listMyWaitlistEntries: (userId: string) => Promise<WaitlistEntryListResponse>;
   readonly listMarkets: () => Promise<MarketListResponse>;
   readonly getWaitlistDemand: () => Promise<WaitlistDemandResponse>;
+  /**
+   * FIX-HOME-008 D-10: `ListServiceHistory`, one page of a property's completed work (newest first;
+   * `after` is the previous page's `next_after`). Not authorised here: the route of hand-off H-1
+   * authorises property access and applies OD-W7-09's placeholder.
+   */
+  readonly listServiceHistory: (
+    propertyId: string,
+    after?: string,
+  ) => Promise<ServiceHistoryResponse>;
 }
 
 /** Metrics read from committed data on their own transaction (FIX-HOME-006 D12, R2). */
@@ -369,6 +382,7 @@ export function createHomeIntelligenceApplication(
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
     getWaitlistDemand: () => getWaitlistDemand(geographyReads),
+    listServiceHistory: (propertyId, after) => listServiceHistory({ database }, propertyId, after),
   };
   const observations: HomeIntelligenceObservations = {
     waitlistSize: () => observeWaitlistSize(geographyReads),
@@ -414,3 +428,25 @@ export {
   type PrivacyExportSectionDeps,
   createPrivacyExportConsumer,
 } from '../application/commands/privacy-export-section.js';
+
+// FIX-HOME-008: the completed-work learning consumers (composed by fixora-worker, D-15) and the
+// service-history read model's response types.
+export {
+  PART_INSTALLED_CONSUMER,
+  SERVICE_HISTORY_CONSUMERS,
+  SERVICE_OUTCOME_RECORDED_CONSUMER,
+  SERVICE_REQUESTED_CONSUMER,
+  type ServiceHistoryConsumerOptions,
+  TECHNICIAN_FINDING_RECORDED_CONSUMER,
+  WORK_COMPLETED_CONSUMER,
+  createServiceHistoryConsumers,
+} from '../infrastructure/projections/service-history-consumers.js';
+export {
+  SERVICE_HISTORY_PAGE_LIMIT,
+  type ProjectedStatus,
+  type ServiceHistoryEntryResponse,
+  type ServiceHistoryFindingResponse,
+  type ServiceHistoryOutcomeResponse,
+  type ServiceHistoryPartResponse,
+  type ServiceHistoryResponse,
+} from '../application/queries/service-history-queries.js';

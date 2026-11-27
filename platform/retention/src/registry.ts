@@ -562,6 +562,49 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       blockedBy: 'OD-W6-14 periods (counsel with a CPA; FD-14 follow-up F-3)',
     }),
   ),
+  // FIX-HOME-008 (plan D-12): the service-history projections of the home schema, deferred
+  ...(
+    [
+      [
+        'home-service-request-link',
+        'home.service_request_links',
+        'The property of a Fulfillment service request, projected from SERVICE_REQUESTED: ids and the request instant only (append only).',
+      ],
+      [
+        'home-service-history-entry',
+        'home.service_history_entries',
+        'One completed work order of a house, projected from WORK_COMPLETED: ids and the completion instant only (append only).',
+      ],
+      [
+        'home-service-history-finding',
+        'home.service_history_findings',
+        'A reference to a technician finding of a work order, projected from TECHNICIAN_FINDING_RECORDED: never its text (append only).',
+      ],
+      [
+        'home-installed-part-projection',
+        'home.installed_part_projections',
+        'A part installed in a house, projected from PART_INSTALLED: quantity and instants, no description, make, model or serial (append only).',
+      ],
+      [
+        'home-service-history-outcome',
+        'home.service_history_outcomes',
+        'The outcome of a work order, projected from SERVICE_OUTCOME_RECORDED: the closed code and its instant, never the summary (append only).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-home-intelligence',
+      table,
+      classification: 'CONFIDENTIAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'The service history stays with the house (FD-14 statement 2) and no period is named for it (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window, by one reviewed registry change.',
+      blockedBy:
+        'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; named by the FIX-HOME-008 requirement)',
+    }),
+  ),
 ] satisfies readonly RetentionClass[]);
 
 /** The active classes of a registry, in run order. */

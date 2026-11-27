@@ -301,6 +301,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // FIX-HOME-008 D-15: the five completed-work learning consumers
+        'home-intelligence.service-requested',
+        'home-intelligence.work-completed',
+        'home-intelligence.technician-finding-recorded',
+        'home-intelligence.part-installed',
+        'home-intelligence.service-outcome-recorded',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the

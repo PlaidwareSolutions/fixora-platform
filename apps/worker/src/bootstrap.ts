@@ -37,7 +37,10 @@ import {
   createDiagnosisCaseOwnerReader,
   createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer,
 } from '@fixora/domain-diagnosis-ai/application';
-import { createPrivacyExportConsumer as createHomePrivacyExportConsumer } from '@fixora/domain-home-intelligence/application';
+import {
+  createPrivacyExportConsumer as createHomePrivacyExportConsumer,
+  createServiceHistoryConsumers,
+} from '@fixora/domain-home-intelligence/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
@@ -582,6 +585,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...serviceExecution.consumers,
           ...engagement.consumers,
           ...engagement.erasureConsumers,
+          // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
+          ...createServiceHistoryConsumers(),
         ];
         const router = createConsumerRouter({
           database,
