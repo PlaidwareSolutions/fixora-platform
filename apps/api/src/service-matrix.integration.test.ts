@@ -1475,7 +1475,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
     const strandedRows = async (who: Principal = person('staff').principal) => {
       const rows: StrandedRow[] = [];
       let after: string | null = null;
-      let codes: unknown = undefined;
+      let codes: unknown;
       do {
         const got = await get(
           'listEndedAssignmentWorkOrders',
