@@ -64,6 +64,7 @@ describe('FIX-RISK-009 the claim routes', () => {
   let approver: Principal;
   let homeowner: Principal;
   let readOnly: Principal;
+  let technician: Principal;
   let workOrderId = '';
   let serviceRequestId = '';
   let claim: Record<string, unknown> = {};
@@ -111,6 +112,19 @@ describe('FIX-RISK-009 the claim routes', () => {
     approver = (await adminUser(a())).principal;
     homeowner = (await adminUser(a())).principal;
     readOnly = (await adminUser(a())).principal;
+    // review MINOR-4: a user holding the technician role (organization scope), decided by the real
+    // authoriser; an organization-scoped assignment needs an active membership first (ADR-0012 R8)
+    const tech = await adminUser(a());
+    technician = tech.principal;
+    const organizationId = randomUUID();
+    await a().admin.rows(
+      'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2) RETURNING id',
+      [organizationId, tech.userId],
+    );
+    await a().admin.rows(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, scope_id) SELECT $1, id, 'organization', $2 FROM identity.roles WHERE key = 'technician' RETURNING id",
+      [tech.userId, organizationId],
+    );
     await assignPlatform(a(), openerId);
     await assignPlatform(a(), deciderId);
     serviceRequestId = randomUUID();
@@ -153,12 +167,34 @@ describe('FIX-RISK-009 the claim routes', () => {
     ]);
   });
 
-  test('anonymous is 401, a homeowner 403 and a read-only holder 403: nothing read, nothing written', async () => {
+  test('a technician is 403 under the real authoriser on the open and the list: nothing read, nothing written (review MINOR-4)', async () => {
+    a().authorizer.useReal();
+    for (const call of [
+      () => open(technician),
+      () =>
+        a().call({
+          operationId: 'listClaims',
+          method: 'GET',
+          path: `${PATH}?work_order_id=${workOrderId}`,
+          principal: technician,
+        }),
+    ]) {
+      const before = await counts(a());
+      const reads = a().incidentWorkOrder.reads;
+      const result = await call();
+      expect([result.status, result.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      expect(await counts(a())).toEqual(before);
+      expect(a().incidentWorkOrder.reads).toBe(reads);
+    }
+  });
+
+  test('anonymous is 401, a homeowner, a technician and a read-only holder 403: nothing read, nothing written', async () => {
     a().authorizer.use(platformAuthorizer([{ principal: readOnly, keys: ['risk.claim.read'] }]));
     try {
       for (const [principal, status, code] of [
         [undefined, 401, 'AUTH_REQUIRED'],
         [homeowner, 403, 'AUTH_FORBIDDEN'],
+        [technician, 403, 'AUTH_FORBIDDEN'],
         [readOnly, 403, 'AUTH_FORBIDDEN'],
       ] as const) {
         const before = await counts(a());

@@ -435,7 +435,8 @@ export function createRecordClaimEvidence(
             throw new AppError(CLAIM_EVIDENCE_REFERENCE_UNKNOWN, { details: { kind: 'INCIDENT' } });
           }
           // review NOTE-1: as OpenClaim, an incident on the claim's own work order only
-          if (incident.workOrderId !== claim.workOrderId) throw new AppError(CLAIM_INCIDENT_MISMATCH);
+          if (incident.workOrderId !== claim.workOrderId)
+            throw new AppError(CLAIM_INCIDENT_MISMATCH);
         }
         const existing = await claims.listEvidence(tx, claim.id);
         if (

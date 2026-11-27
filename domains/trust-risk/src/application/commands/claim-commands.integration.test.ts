@@ -623,7 +623,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       expect(await count('risk.claims', 'id = $1 AND version = 4', [opened.claim_id])).toBe(1);
     });
 
-    test('an incident must exist and concern the same work order; evidence may name any existing incident', async () => {
+    test('an incident must exist and concern the same work order; so must an incident named as evidence (review NOTE-1)', async () => {
       const incidentApp = app();
       const workOrderId = randomUUID();
       const incidentList = await (async () => {
@@ -685,10 +685,11 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         expect((await appRejection(open(input))).code).toBe(code);
         expect(await auditOf(input.actor.id)).toEqual([]);
       }
-      // as evidence: any existing incident; an unknown one is refused; the same reference twice too
-      const other = await open(openInput());
+      // as evidence (review NOTE-1): an incident of the claim's own work order; one of another work
+      // order is CLAIM_INCIDENT_MISMATCH; an unknown one is refused; the same reference twice too
+      const sameWorkOrder = await open(openInput({ workOrderId }));
       const actor = person();
-      const recorded = await evidence(other, {
+      const recorded = await evidence(sameWorkOrder, {
         kind: 'INCIDENT',
         referenceId: incident.incident_id,
         actor,
@@ -697,6 +698,11 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         kind: 'INCIDENT',
         reference_id: incident.incident_id,
       });
+      const other = await open(openInput());
+      const mismatch = await appRejection(
+        evidence(other, { kind: 'INCIDENT', referenceId: incident.incident_id, actor }),
+      );
+      expect(mismatch.code).toBe(CLAIM_INCIDENT_MISMATCH.code);
       const unknown = await appRejection(
         evidence(recorded.claim, { kind: 'INCIDENT', referenceId: randomUUID(), actor }),
       );

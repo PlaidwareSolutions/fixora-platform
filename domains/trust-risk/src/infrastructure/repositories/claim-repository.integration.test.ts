@@ -293,9 +293,9 @@ describe('FIX-RISK-009 the claim tables and repository against a real PostgreSQL
           ),
         );
         expect(constraintOf(error), status).toBe('claim_evidence_before_review');
-        expect(
-          await db().transaction((tx) => claimRepository.listEvidence(tx, claim.id)),
-        ).toEqual([]);
+        expect(await db().transaction((tx) => claimRepository.listEvidence(tx, claim.id))).toEqual(
+          [],
+        );
       }
       // the repository's own path is refused by the same guard
       const review = await claimAt('REVIEW');
