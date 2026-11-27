@@ -1,0 +1,346 @@
+import type { Page, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  WEB_ORIGIN,
+  checkMockedAnswer,
+  expect,
+  servesMalformedOnPurpose,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+
+/**
+ * FIX-HO-017 Part 1 against a STUBBED API origin, for the states the real composition cannot reach
+ * cheaply (a conflict, a refusal, a lost send, an unreadable body, markup in a template, paging, a
+ * failed count). Every 2xx body is held to the published contract by the control server (FIX-FUL-007
+ * review m4), except the one test that serves a malformed body on purpose. The unmocked journey is
+ * `ho-017-inbox-live.spec.ts`.
+ */
+test.describe.configure({ timeout: 60_000 });
+test.use({ timezoneId: 'UTC' });
+
+const N1 = '11111111-1111-4111-8111-111111111111';
+const N2 = '22222222-2222-4222-8222-222222222222';
+const N3 = '33333333-3333-4333-8333-333333333333';
+const WO = '44444444-4444-4444-8444-444444444444';
+const REQ = '55555555-5555-4555-8555-555555555555';
+const AT = '2030-03-01T15:30:00.000Z';
+const CORS = {
+  'access-control-allow-origin': WEB_ORIGIN,
+  'access-control-expose-headers': 'x-correlation-id,idempotency-replayed',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'GET,POST,OPTIONS',
+};
+
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+async function answer(route: Route, status: number, body: unknown): Promise<void> {
+  if (route.request().method() === 'OPTIONS') {
+    await route.fulfill({ status: 204, headers: CORS });
+    return;
+  }
+  await checkMockedAnswer(route.request(), status, body);
+  await route.fulfill({
+    status,
+    contentType: 'application/json',
+    headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c' },
+    body: JSON.stringify(body),
+  });
+}
+
+const failure = (status: number, code: string) => ({
+  error: { code, message: 'x', retryable: status >= 500, details: {} },
+});
+
+interface Notice {
+  id: string;
+  subject: string | null;
+  body: string;
+  read_at: string | null;
+  version: number;
+  related_record: { type: string; id: string } | null;
+}
+const notice = (id: string, over: Partial<Notice> = {}): Notice => ({
+  id,
+  subject: `Subject ${id.slice(0, 4)}`,
+  body: 'You have an update in Fixora.',
+  read_at: null,
+  version: 2,
+  related_record: { type: 'WORK_ORDER', id: WO },
+  ...over,
+});
+const wire = (n: Notice) => ({
+  id: n.id,
+  notification_type: 'WORK_COMPLETED',
+  topic: 'service_updates',
+  related_record: n.related_record,
+  subject: n.subject,
+  body: n.body,
+  created_at: AT,
+  delivered_at: AT,
+  read_at: n.read_at,
+  version: n.version,
+});
+
+interface Stub {
+  /** Page one, then the page after each id. */
+  pages: Record<string, { items: Notice[]; next: string | null }>;
+  count: number | 'fail';
+  list: { status: number; code: string } | undefined;
+  /** What the next mark-read answers: 200, a status and code, or `abort` (no answer). */
+  read: { status: number; code?: string } | 'abort';
+  readonly sent: { path: string; key: string | undefined; body: unknown }[];
+  readonly lists: (string | null)[];
+}
+
+async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
+  const stub: Stub = {
+    pages: { first: { items: [notice(N1), notice(N2)], next: null } },
+    count: 2,
+    list: undefined,
+    read: { status: 200 },
+    sent: [],
+    lists: [],
+    ...over,
+  };
+  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications(\\?.*)?$`), (route) => {
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (route.request().method() !== 'OPTIONS') stub.lists.push(after);
+    if (stub.list !== undefined) {
+      return answer(route, stub.list.status, failure(stub.list.status, stub.list.code));
+    }
+    const p = stub.pages[after ?? 'first'] ?? { items: [], next: null };
+    return answer(route, 200, {
+      data: { notifications: p.items.map(wire), next_after: p.next },
+    });
+  });
+  await page.route(`${API_ORIGIN}/api/v1/notifications/unread-count`, (route) =>
+    stub.count === 'fail'
+      ? answer(route, 503, failure(503, 'DATABASE_UNAVAILABLE'))
+      : answer(route, 200, { data: { unread_count: stub.count } }),
+  );
+  await page.route(new RegExp(`^${API_ORIGIN}/api/v1/notifications/[^/]+/read$`), async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: CORS });
+      return;
+    }
+    const path = new URL(route.request().url()).pathname;
+    stub.sent.push({
+      path,
+      key: route.request().headers()['idempotency-key'],
+      body: route.request().postDataJSON() as unknown,
+    });
+    const read = stub.read;
+    if (read === 'abort') {
+      await route.abort('internetdisconnected');
+      return;
+    }
+    if (read.status !== 200) {
+      await answer(route, read.status, failure(read.status, read.code ?? 'X'));
+      return;
+    }
+    const id = path.split('/').at(-2) ?? '';
+    for (const p of Object.values(stub.pages)) {
+      for (const n of p.items) {
+        if (n.id === id) {
+          n.read_at = AT;
+          n.version += 1;
+        }
+      }
+    }
+    if (typeof stub.count === 'number') stub.count = Math.max(0, stub.count - 1);
+    const version =
+      Object.values(stub.pages)
+        .flatMap((p) => p.items)
+        .find((n) => n.id === id)?.version ?? 3;
+    await answer(route, 200, { data: { notification: { id, read_at: AT, version } } });
+  });
+  return stub;
+}
+
+const openInbox = (page: Page) => page.goto('/notifications');
+
+test('D-4: markup in a subject or body is shown as text, never interpreted', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page, {
+    pages: {
+      first: {
+        items: [
+          notice(N1, {
+            subject: '<b>Hello</b>',
+            body: '<img src=x onerror="window.__x=1"> [link](https://example.test)',
+          }),
+        ],
+        next: null,
+      },
+    },
+  });
+  await openInbox(page);
+  const item = page.getByTestId('inbox-item');
+  await expect(item.locator('h2')).toHaveText('<b>Hello</b>');
+  await expect(item.locator('.notice-body')).toHaveText(
+    '<img src=x onerror="window.__x=1"> [link](https://example.test)',
+  );
+  await expect(item.locator('img, b, a[href^="https://example"]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+  await checkAccessibility();
+});
+
+test('D-6: a 409 on mark-read re-reads the inbox, says nothing was recorded, and shows what the server holds', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    read: { status: 409, code: 'ENGAGEMENT_VERSION_CONFLICT' },
+  });
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  const reads = stub.lists.length;
+  // the server holds a newer version, already read elsewhere
+  const second = stub.pages.first?.items[1];
+  if (second === undefined) throw new Error('fixture');
+  second.read_at = AT;
+  second.version = 3;
+  await page.getByTestId('inbox-item').nth(1).getByTestId('inbox-mark-read').click();
+  await expect(page.getByTestId('inbox-outcome')).toContainText('nothing was recorded');
+  await expect(page.getByTestId('inbox-item').nth(1)).toHaveAttribute('data-read', 'true');
+  expect(stub.lists.length).toBeGreaterThan(reads);
+  expect(stub.sent).toHaveLength(1);
+  expect(stub.sent[0]?.body).toEqual({ expected_version: 2 });
+  expect(stub.sent[0]?.path).toBe(`/api/v1/notifications/${N2}/read`);
+});
+
+test('D-9: a mark-read sent offline fails in place, nothing is queued, and the retry reuses the same key', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { read: 'abort' });
+  await openInbox(page);
+  const first = page.getByTestId('inbox-item').first();
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first.locator('.state')).toBeVisible();
+  await expect(first).toHaveAttribute('data-read', 'false');
+  await expect(page.getByTestId('inbox-outcome')).toHaveText('');
+  const tries = stub.sent.length;
+  expect(tries).toBeGreaterThanOrEqual(1);
+  stub.read = { status: 200 };
+  await first.getByTestId('inbox-mark-read').click();
+  await expect(first).toHaveAttribute('data-read', 'true');
+  const keys = new Set(stub.sent.map((s) => s.key));
+  expect(keys.size).toBe(1);
+  expect([...keys][0]).toBeTruthy();
+});
+
+test('a 403 on the list is the shared refusal; nothing of a notice is shown', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { list: { status: 403, code: 'AUTH_FORBIDDEN' } });
+  await openInbox(page);
+  await expect(page.locator('main')).toContainText('You do not have access');
+  await expect(page.getByTestId('inbox-item')).toHaveCount(0);
+  await checkAccessibility();
+});
+
+test('D-3: an inbox body that cannot be read whole shows no notice at all and offers a retry', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  servesMalformedOnPurpose();
+  const stub = await install(page);
+  const second = stub.pages.first?.items[1];
+  if (second === undefined) throw new Error('fixture');
+  second.version = 0;
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-unreadable')).toBeVisible();
+  await expect(page.getByTestId('inbox-item')).toHaveCount(0);
+});
+
+test('D-8: older notices are asked for with next_after and appended; check-new re-reads page one', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    pages: {
+      first: { items: [notice(N1), notice(N2)], next: N2 },
+      [N2]: { items: [notice(N3)], next: null },
+    },
+  });
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  expect(stub.lists).toEqual([null]);
+  await page.getByTestId('inbox-older').click();
+  await expect(page.getByTestId('inbox-item')).toHaveCount(3);
+  expect(stub.lists).toEqual([null, N2]);
+  await expect(page.getByTestId('inbox-older')).toHaveCount(0);
+  await page.getByTestId('inbox-check-new').click();
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  expect(stub.lists.at(-1)).toBeNull();
+});
+
+test('D-7: a failed count shows no number; the badge follows the server after a read', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { count: 'fail' });
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-item')).toHaveCount(2);
+  await expect(page.getByTestId('notifications-link')).toHaveAttribute('data-unread', 'unknown');
+  await expect(page.getByTestId('notifications-link')).toHaveAccessibleName('Notifications');
+  stub.count = 2;
+  await page.getByTestId('inbox-item').first().getByTestId('inbox-mark-read').click();
+  await expect(page.getByTestId('notifications-link')).toHaveAttribute('data-unread', '1');
+  await expect(page.getByTestId('notifications-link')).toHaveAccessibleName(
+    'Notifications, 1 unread',
+  );
+});
+
+test('D-5: Open on a work-order notice reads the work order once, then lands on its request page', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, {
+    pages: { first: { items: [notice(N1)], next: null } },
+  });
+  const reads: string[] = [];
+  await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}`, (route) => {
+    if (route.request().method() !== 'OPTIONS') reads.push(route.request().url());
+    return answer(route, 200, {
+      data: {
+        id: WO,
+        service_request_id: REQ,
+        state: 'COMPLETED',
+        state_changed_at: AT,
+        version: 4,
+      },
+    });
+  });
+  await openInbox(page);
+  await page.getByTestId('inbox-open').click();
+  await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${REQ}$`));
+  expect(reads).toHaveLength(1);
+});
+
+test('an empty inbox says so', async ({ page, signInAs, checkAccessibility }) => {
+  await signInAs('homeowner');
+  await install(page, { pages: { first: { items: [], next: null } }, count: 0 });
+  await openInbox(page);
+  await expect(page.getByTestId('inbox-empty')).toHaveText('You have no notifications.');
+  await expect(page.getByTestId('notifications-link')).toHaveAttribute('data-unread', '0');
+  await checkAccessibility();
+});
