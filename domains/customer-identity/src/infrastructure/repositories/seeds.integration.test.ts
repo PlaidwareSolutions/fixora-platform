@@ -106,7 +106,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 19 },
       { role: 'homeowner', links: 25 },
-      { role: 'platform_admin', links: 89 },
+      // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (89 -> 90)
+      { role: 'platform_admin', links: 90 },
       { role: 'technician', links: 19 },
     ]);
   });
