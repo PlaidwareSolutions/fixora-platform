@@ -154,4 +154,24 @@ Built on `req/FIX-ENG-005-engagement-failure-tests` from `origin/main` at `6acb6
 
 ### Validation
 
-Filled below.
+Review fix round (2026-11-27, commit `242f09d3` on head `27d8f502`): a test and docs change only, so the change-scoped battery ran. Integration runs were under the integration lock with `DATABASE_URL=postgres://nawaz@localhost:5432/fixora_test_eng005` and Redis database 1. No run fell in the 08:55 to 08:59 window. In that window another agent's mutation script changed and restored production files in this worktree; `git diff 27d8f502 HEAD` over those five files is empty.
+
+| Command | Result |
+| --- | --- |
+| `pnpm typecheck` | 90 of 90 tasks successful |
+| `pnpm lint` | 92 of 92 tasks successful |
+| `pnpm format:check` | all matched files use Prettier code style |
+| `node scripts/engineering-control/check-planning-docs.mjs` | Planning docs OK (165 files) |
+| `pnpm exec vitest run` in `domains/engagement` (unit) | 23 files, 225 of 225 passed |
+| `pnpm exec vitest run --config vitest.integration.config.ts src/application/commands/failures.integration.test.ts` | 55 of 55 passed |
+| `pnpm test:integration` in `domains/engagement` | 13 files, 195 of 195 passed |
+
+The build round's battery (the 23 mutations of section 10 and the suites they name) ran before this round and was not rerun in full. No production file changed in this round.
+
+**Break by hand, review round.** The tree was committed before the mutation and restored with `git checkout` afterwards:
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| R1 | F-1 undone on the `failed-final` branch of `decideFailed` only (`retry_settings` and `retry_settings_version` removed from the summary; `retry-scheduled` and `sent` keep them) | `failures` 4 of 55: the three `RETRY_POLICY_UNCONFIGURED` cases (`retry_settings: null` and `retry_settings_version: null` expected) and "a changed version" (`failed-final` with v2's name and version expected). The same mutation survived the build-round suite (55 of 55) |
+
+The build round's break-by-hand table is section 10 (B1 to B23).
