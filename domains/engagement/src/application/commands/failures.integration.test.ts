@@ -336,7 +336,7 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
       ['a malformed value', { policyName: 'Not A Name', policyVersion: 0, maxAttempts: -1 }],
       ['an unknown shape', 'three attempts'],
     ])(
-      'retry settings, %s: no retry; the final failure RETRY_POLICY_UNCONFIGURED, escalated',
+      'retry settings, %s: no retry; the final failure RETRY_POLICY_UNCONFIGURED, escalated, naming no settings',
       async (_name, retryPolicy) => {
         const { id } = await at('FAILED');
         const done = await inContext(() =>
@@ -352,13 +352,18 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
         expect(rows.map((r) => [r.action, r.after_summary])).toEqual([
           [
             'engagement.notification.failed-final',
-            expect.objectContaining({ reason: 'RETRY_POLICY_UNCONFIGURED', escalate: true }),
+            expect.objectContaining({
+              reason: 'RETRY_POLICY_UNCONFIGURED',
+              escalate: true,
+              retry_settings: null,
+              retry_settings_version: null,
+            }),
           ],
         ]);
       },
     );
 
-    test('retry settings, a changed version: each recorded decision names the settings version it used, the earlier one keeps its own', async () => {
+    test('retry settings, a changed version: each recorded decision, the final one included, names the settings version it used, the earlier one keeps its own', async () => {
       const v1 = SETTINGS.retry.retryPolicy;
       const v2 = { ...v1, policyVersion: v1.policyVersion + 1 };
       const { id } = await at('FAILED');
@@ -371,26 +376,33 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
             retryPolicy,
           }),
         );
+      // the resend under a version, with a channel that fails instead of answering
+      const resendFailing = async (retryPolicy: unknown) => {
+        const resent = await uow((tx) =>
+          retryNotificationCommand(app().runtime, tx, {
+            actor: RETRIER,
+            operationId: newId(),
+            notificationId: id,
+            retryPolicy,
+          }),
+        );
+        await uow((tx) =>
+          app().commands.recordDeliveryStatus(tx, {
+            actor: SENDER,
+            operationId: newId(),
+            notificationId: id,
+            deliveryAttemptId: resent.data.delivery_attempt_id,
+            outcome: 'FAILED_TRANSIENT',
+          }),
+        );
+      };
       await decide(v1);
-      // the resend under the next version, with a channel that fails instead of answering
-      const resent = await uow((tx) =>
-        retryNotificationCommand(app().runtime, tx, {
-          actor: RETRIER,
-          operationId: newId(),
-          notificationId: id,
-          retryPolicy: v2,
-        }),
-      );
-      await uow((tx) =>
-        app().commands.recordDeliveryStatus(tx, {
-          actor: SENDER,
-          operationId: newId(),
-          notificationId: id,
-          deliveryAttemptId: resent.data.delivery_attempt_id,
-          outcome: 'FAILED_TRANSIENT',
-        }),
-      );
+      await resendFailing(v2);
       await decide(v2);
+      // a final decision under v2 (a one-attempt budget, spent): the failed-final row names v2
+      await resendFailing(v2);
+      const final = await decide({ ...v2, maxAttempts: 1 });
+      expect(final.data.notification.state).toBe('FAILED_FINAL');
       const rows = (await auditOf(id, RETRIER.id)).map((r) => [
         r.action,
         (r.after_summary as Record<string, unknown>).retry_settings,
@@ -400,6 +412,8 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
         ['engagement.notification.retry-scheduled', v1.policyName, v1.policyVersion],
         ['engagement.notification.sent', v2.policyName, v2.policyVersion],
         ['engagement.notification.retry-scheduled', v2.policyName, v2.policyVersion],
+        ['engagement.notification.sent', v2.policyName, v2.policyVersion],
+        ['engagement.notification.failed-final', v2.policyName, v2.policyVersion],
       ]);
     });
   });
@@ -1176,6 +1190,38 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
         'ENGAGEMENT_ERASURE_OUT_OF_ORDER',
       );
       expect(await fp()).toBe(before);
+      // linked, then vetoed; a clearance arriving after the veto is skipped and undoes nothing
+      const erasing = newId();
+      expect(
+        await deliver(
+          db,
+          named(ERASURE_CONSUMERS.erasureRequested),
+          envelope(CONSUMED_EVENT_TYPES.ACCOUNT_ERASURE_REQUESTED, {
+            intent_id: intent,
+            generation: 1,
+            user_id: erasing,
+            trigger: 'ACCOUNT_DELETION',
+            requested_at: '2026-11-25T12:00:00.000Z',
+          }),
+        ),
+      ).toMatchObject({ result: 'applied' });
+      expect(await deliver(db, named(ERASURE_CONSUMERS.vetoed), vetoed)).toMatchObject({
+        result: 'applied',
+      });
+      const phase = () =>
+        uow((tx) =>
+          tx.query<{ phase: string }>(
+            'SELECT phase FROM engagement.erasure_intents WHERE account_intent_id = $1',
+            [intent],
+          ),
+        );
+      expect((await phase()).rows).toEqual([{ phase: 'VETOED' }]);
+      const vetoedOnce = await fp([erasing]);
+      expect(await deliver(db, named(ERASURE_CONSUMERS.cleared), cleared)).toMatchObject({
+        result: 'skipped',
+      });
+      expect((await phase()).rows).toEqual([{ phase: 'VETOED' }]);
+      expect(await fp([erasing])).toBe(vetoedOnce);
     });
 
     test.each(CONSUMERS)(

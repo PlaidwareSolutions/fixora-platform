@@ -80,7 +80,7 @@ consent and preference failure sends nothing; a `FAILED_FINAL` notice is moved o
 concurrent pair and a marker-less redelivery (the export section is keyed since F-2), refuses a
 poison payload before writing, and an exhausted delivery is recorded in `platform.job_failures`
 (`failures.integration.test.ts`, the worker's `engagement-delivery.integration.test.ts`). Gaps
-G-ENG-005-1 and -2 are in the Wave 7 register.
+G-ENG-005-1 to -3 are in the Wave 7 register.
 
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:

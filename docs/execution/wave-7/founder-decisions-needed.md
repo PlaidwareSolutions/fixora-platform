@@ -412,6 +412,15 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** B at the next Engagement row that touches the commands; not a defect.
 - **Placeholder until decided (fails closed).** A, as built.
 
+### G-ENG-005-3 No workflow health metric counts failed notifications (lead; raised by the FIX-ENG-005 review, 2026-11-27; OD-W7-19 option A)
+
+- **Question.** OD-W7-19 option A's second leg is "the existing workflow health metrics (FIX-OBS-003) for a growing failed-notification count". FIX-OBS-003 built the gauges of the outbox backlog, the open `platform.job_failures` rows and the queue depth, and the convention a domain follows for its own backlog (`<domain>.<aggregate>.<state>` count and oldest age, FIX-OBS-003 D6), but no Engagement gauge exists: a `FAILED_FINAL` notice raises none of those gauges (it parks no outbox row and opens no job failure). Should Engagement sample a `FAILED_FINAL` (and `NEEDS_PERSON`) count by that convention?
+- **Why.** Without it the growing count is read only from the runbook's queries; FIX-ENG-005 tests the first leg (nothing moves or resends a `FAILED_FINAL` notice) and not this one.
+- **Blocks.** FIX-VS-010's forced-failure run, where the leg is carried.
+- **Options.** (A) Read the count with the runbook's read-only queries until Wave 8. (B) An Engagement gauge sampled by `fixora-worker` by the FIX-OBS-003 D6 convention, no threshold (thresholds are governed policy values), built before FIX-VS-010.
+- **Engineering recommendation.** B before FIX-VS-010.
+- **Placeholder until decided (fails closed).** A: no gauge; the count is read from the tables.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
