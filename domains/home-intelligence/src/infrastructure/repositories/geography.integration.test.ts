@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createHomeIntelligenceFacade } from '../../contracts/public.js';
 import { geographyRepository } from './geography-repository.js';
+import { propertyRepository } from './property-repository.js';
 import {
   appRejection,
   connectTestDatabase,
@@ -741,6 +742,69 @@ describe('FIX-HOME-006 geography schema, seed and facade against a real PostgreS
     expect(await adm().rows('SELECT market_id FROM home.properties WHERE id = $1', [id])).toEqual([
       { market_id: null },
     ]);
+  });
+
+  /** Waits until `count` sessions of this database wait on a lock (a deterministic interleaving). */
+  const lockWaiters = async (count: number): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const [row] = await adm().rows<{ n: number }>(
+        "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      );
+      if ((row?.n ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`fewer than ${String(count)} sessions waited on a lock`);
+  };
+
+  test('review finding 1: a coverage re-resolution and a homeowner list read lock homes in one order, so they never deadlock', async () => {
+    const actor = { type: 'user' as const, id: newId() };
+    const covering = newId();
+    await runAll([region({ id: covering })]);
+    await db().transaction((tx) =>
+      geographyRepository.replaceCoverage(tx, covering, ['55531'], actor),
+    );
+    // the earlier-created home has the larger id: id order and created_at order disagree
+    const earlier = home({
+      id: `ffffffff${newId().slice(8)}`,
+      createdAt: '2026-01-01T00:00:00Z',
+      address: { postal: '55531', country: 'US' },
+    });
+    const later = home({
+      id: `00000000${newId().slice(8)}`,
+      createdAt: '2026-01-02T00:00:00Z',
+      address: { postal: '55531', country: 'US' },
+    });
+    await runAll([...earlier.steps, ...later.steps]);
+    // a third session holds the earlier home, so both lockers queue on it in a known order
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = db().transaction(async (tx) => {
+      await tx.query('SELECT id FROM home.properties WHERE id = $1 FOR UPDATE', [earlier.id]);
+      locked();
+      await released;
+    });
+    await holding;
+    const listing = db().transaction((tx) =>
+      propertyRepository.listProperties(tx, [later.id, earlier.id]),
+    );
+    await lockWaiters(1);
+    const resolving = db().transaction((tx) =>
+      geographyRepository.recordCoveredPropertyMarkets(tx, covering),
+    );
+    await lockWaiters(2);
+    release();
+    await holder;
+    // with the id order the coverage side held the later home and waited on the earlier one while
+    // the list read held the earlier one and waited on the later one: 40P01 (reproduced in review)
+    const [listed, recorded] = await Promise.all([listing, resolving]);
+    expect(listed.map((item) => item.property.id)).toEqual([earlier.id, later.id]);
+    expect(recorded.map((item) => item.propertyId).sort()).toEqual([earlier.id, later.id].sort());
   });
 
   test('AC-14: the facade answers existence and the full path, and not found otherwise', async () => {
