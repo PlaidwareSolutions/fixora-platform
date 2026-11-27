@@ -109,7 +109,13 @@ The preference screen (Part 2); email, SMS and push (FIX-ENG-006; OD-W7-03); con
 
 ### 8.1 Test evidence (2026-11-27, this worktree)
 
-See the final report of the lane for the exact results of each command.
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm typecheck`, `pnpm lint` (the pre-existing `diagnose-views.tsx` warning), `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs` (168 files) | all exit 0 |
+| `pnpm test` | exit 1, twice, on one test outside this lane: `domains/marketplace-fulfillment` `visit-allowance.test.ts` "for every generated state, allowed(action) is exactly ..." timed out at 5 s (machine load average 56 to 79 from parallel lanes). That package alone: 26 files, 332 passed. With `--continue`: workspace node tests 1449 passed, 0 failed; turbo 80 of 81 tasks passed (the one failure the same timeout); homeowner app 91 files, 770 passed |
+| `pnpm test:integration --concurrency=1` (mutex held; `fixora_test_ho017`, Redis database 4) | exit 1: 55 of 56 tasks passed; `apps/api` 80 of 81 files, 769 passed, 3 skipped, 1 todo; the one failure `home-concurrency.integration.test.ts` "Hook timed out in 10000ms" in its `beforeAll` (`startIdentityApi`) under the same load. Re-run under the mutex with `engagement-routes.integration.test.ts`: 2 files, 9 passed |
+| Browser, `ho-017-inbox-live.spec.ts` (**unmocked**: no `page.route`) / `ho-017-inbox-states.spec.ts` (mocked, contract-guarded) | 3 passed / 9 passed |
+| Browser, whole `chromium` project (fresh `fixora_test_ho017_e2e`, ports 5720 to 5726) | 291: 264 passed, 27 failed, all 27 in `ho-003-dashboard`, `ho-003-mocked`, `ho-009-tracking`, `ho-010-technician-status`, whose stubs hard-code the CORS origin `http://127.0.0.1:3101` (FIX-HO-012 H-6). With that literal replaced by the run's web port in the working tree only (not committed, restored at once): those specs 36 passed, 0 failed, so the new header badge breaks none of them |
 
 ### 8.2 Break-by-hand (all work committed before each break; each restored with `git checkout`; the homeowner app rebuilt for the browser breaks)
 
