@@ -119,4 +119,39 @@ Nothing is invented.
 
 ## 8. Completion record
 
-(Filled in when the build is done.)
+Built on `req/FIX-HOME-009-warranty-maintenance` from `eb8aa516`, not pushed. **Not split:** homeowner entries, corrections, both reads, both events and the six routes are this branch; completed-job maintenance is not a later part but a registered gap (G-HOME-009-1), because the data does not exist.
+
+### What changed
+
+- **Migration** `platform/database/migrations/0080_home-warranty-maintenance.sql` (provisional number; the lead renumbers it at merge): `home.warranties`, `home.maintenance_records`, append-only. `platform/database/src/testing.ts` drop list.
+- **Home Intelligence.** `src/domain/value-objects/records.ts` (value rules), `src/infrastructure/repositories/record-repository.ts`, `src/application/commands/record-commands.ts` (`RecordWarranty`, `RecordMaintenanceCompletion`), `src/application/queries/record-queries.ts` (`ListWarranties`, `ListMaintenanceRecords`), two errors (`HOME_RECORD_NOT_FOUND`, `HOME_RECORD_SUPERSEDED`), `src/contracts/application.ts`, `src/contracts/events.ts`, `manifest.yaml` (two queries), README section. Tests: `records.test.ts`, `record-wording.test.ts`, `warranty-maintenance.integration.test.ts` (14), pins in `commands.test.ts`, `home-errors.test.ts`, `home-events.contract.test.ts`, `schema.integration.test.ts`.
+- **Events.** `WARRANTY_RECORDED` v1 and `MAINTENANCE_COMPLETED` v1 registered (schemas, examples, `registry.json`); payload types in `@fixora/event-types`.
+- **Platform.** Two deferred retention classes and their contract pins.
+- **API.** Six routes in `apps/api/src/routes/home.ts`; `contracts/api/openapi.yaml` and the generated files; route-table, contract, composition, matrix, access and bootstrap pins; `home-warranty-maintenance.integration.test.ts` (3). Worker: retention-class pin and a no-scan pin.
+- **Docs.** Specification amendment 2026-11-27 (FIX-HOME-009); G-HOME-009-1 to 3 in the Wave 7 register; requirement IN PROGRESS; `apps/api/README.md`; this record.
+
+### Deviations from the plan
+
+- `RecordSubject` in the contract is a flat object (`type` enum, nullable `id`), not a `oneOf`: the API's response-schema checker refuses `oneOf`. The pairing rule (property with `null`, system or equipment with an id) stays the server's and is tested.
+- D-18's scan reads error messages and the schemas' field names and closed values, not descriptions (amended in D-18).
+- The amendment's section 7 and 9 bullets are worded so the manifest-transcription test does not read the existing `RecordWarranty` and `WARRANTY_RECORDED` rows as additions; section 8 has one bullet per new query.
+
+### Break-by-hand (each committed first, broken, the named suite run, restored with `git checkout`)
+
+| Break | Suite | Result |
+| --- | --- | --- |
+| B1 record route under `property.read` | `routes/home.test.ts` | failed (route table) |
+| B2 an error message with warranty wording | `record-wording.test.ts`, `home-errors.test.ts` | 2 failed |
+| B3 a `coverage_state` field in `WarrantyResponse` (regenerated) | `record-wording.test.ts` | failed |
+| B4 the body may name `status` | domain integration | failed (closed-body test) |
+| B5 status never `SUPERSEDED` | domain integration | failed (correction test) |
+| B6 the provider name in the audit summary | domain integration | failed (audit and events test) |
+| B7 the subject check skipped | domain integration | failed (subject test: the composite foreign key answers `HOME_WRITE_REJECTED`, not `HOME_SUBJECT_NOT_FOUND`) |
+| B8 archived not refused | domain integration | failed (archived test) |
+| B9a the superseded-predecessor check removed | domain integration | **passed**: the unique successor key still refuses the second correction (layered defence, D-5); not a gap |
+| B9b the lost-race refusal removed | domain integration | failed (concurrency test) |
+| B10 records added to the export section | domain integration | failed (D-17 test) |
+
+### Validation (local PostgreSQL 16 `fixora_test_home009`, Redis database 2; integration under the mutex with `0080` renamed to `0075` locally, never committed)
+
+See the lane report for commands and counts. Known and not this branch's: `db:validate` reports `MIGRATION_VERSION_GAP` for `0080` until renumbered; `contracts:validate`, the API contract test and the policy-definition history test compare against `origin/main`, which other sessions advanced (FIX-RISK-008 complaints) after this branch was cut, so they report removals this branch never made (`--baseline eb8aa516` passes).
