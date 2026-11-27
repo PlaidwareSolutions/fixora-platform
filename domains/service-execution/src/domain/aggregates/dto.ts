@@ -295,6 +295,37 @@ export interface CompletionEvidenceListDto {
    * environment sets none or composes no object store (no upload link can then be issued).
    */
   readonly evidence_limits: EvidenceLimitsDto | null;
+  /**
+   * FIX-TECH-012 D-3: true exactly when `completion_check.status` is `READY`: `CompleteWork`'s own
+   * steps, in its order, accept a completion now (the policy previewed, nothing recorded). The
+   * command's answer stays final.
+   */
+  readonly can_complete_work: boolean;
+  /** FIX-TECH-012 D-3: what `CompleteWork` would answer now, and what completion needs. */
+  readonly completion_check: CompletionCheckDto;
+}
+
+/**
+ * FIX-TECH-012 D-3: the completion statement. Each status is the answer of one step of
+ * `CompleteWork`: `NOT_NOW` the state rule (`SERVICE_INVALID_STATE_TRANSITION`),
+ * `CONDITIONS_UNCONFIGURED` and `CONDITIONS_NOT_MET` the completion conditions (OD-W5-08),
+ * `UNAVAILABLE` a port that could not answer (`SERVICE_PORT_UNAVAILABLE`), `READY` none refuses.
+ */
+export interface CompletionCheckDto {
+  readonly status: CompletionCheckStatus;
+  /** The kinds short of their minimum, in the vocabulary's order (empty unless `CONDITIONS_NOT_MET`). */
+  readonly missing_kinds: readonly string[];
+  /** The governed minimums of the active version, with the verified evidence Fixora holds per kind. */
+  readonly required_evidence: readonly CompletionRequirementDto[];
+}
+
+export type CompletionCheckStatus =
+  'READY' | 'NOT_NOW' | 'CONDITIONS_UNCONFIGURED' | 'CONDITIONS_NOT_MET' | 'UNAVAILABLE';
+
+export interface CompletionRequirementDto {
+  readonly evidence_kind: string;
+  readonly minimum: number;
+  readonly verified_count: number;
 }
 
 /** `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. */

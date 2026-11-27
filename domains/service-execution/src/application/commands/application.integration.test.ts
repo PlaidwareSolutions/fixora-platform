@@ -630,6 +630,8 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         evidence: [],
         can_add_evidence: false,
         evidence_limits: limits,
+        can_complete_work: false,
+        completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
       });
       const refused = () =>
         inTx((tx) =>
@@ -663,6 +665,147 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       });
     });
 
+    test('FIX-TECH-012 D-3: GetCompletionEvidence states what CompleteWork answers now, step by step, and records no decision', async () => {
+      fresh();
+      const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+      const tech = { kind: 'TECHNICIAN' as const, userId: party.technicianUserId };
+      const staff = { kind: 'STAFF' as const, userId: STAFF };
+      const id = (await create(party)).aggregateId;
+      const check = async () => {
+        const read = await app.queries.getCompletionEvidence(tech, id);
+        return { can: read.can_complete_work, ...read.completion_check };
+      };
+      const complete = () =>
+        inTx((tx) =>
+          app.commands.completeWork(tx, {
+            actor: user(party.technicianUserId),
+            operationId: op(),
+            workOrderId: id,
+          }),
+        );
+      // before work: the state rule refuses, the read says not now and asks no policy
+      world.policyValues = CONDITIONS;
+      expect(await check()).toEqual({
+        can: false,
+        status: 'NOT_NOW',
+        missing_kinds: [],
+        required_evidence: [],
+      });
+      expect(world.previews).toBe(0);
+      expect(await codeOf(complete())).toBe('SERVICE_INVALID_STATE_TRANSITION');
+      await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
+      await inTx((tx) =>
+        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+      );
+      await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
+      // in progress, no active version: not configured, as the command answers
+      world.policyValues = null;
+      expect(await check()).toEqual({
+        can: false,
+        status: 'CONDITIONS_UNCONFIGURED',
+        missing_kinds: [],
+        required_evidence: [],
+      });
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
+      // a version that requires nothing is not a list of conditions
+      world.policyValues = { ...CONDITIONS, minimumAfterCount: 0 };
+      expect((await check()).status).toBe('CONDITIONS_UNCONFIGURED');
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED');
+      // a version that needs one AFTER photo: short, with the minimum and the server's count
+      world.policyValues = CONDITIONS;
+      const decisionsBefore = world.decisions.length;
+      expect(await check()).toEqual({
+        can: false,
+        status: 'CONDITIONS_NOT_MET',
+        missing_kinds: ['AFTER'],
+        required_evidence: [{ evidence_kind: 'AFTER', minimum: 1, verified_count: 0 }],
+      });
+      // a read previews; it records no decision
+      expect(world.decisions).toHaveLength(decisionsBefore);
+      expect(world.previews).toBeGreaterThan(0);
+      expect(await codeOf(complete())).toBe('SERVICE_COMPLETION_CONDITIONS_NOT_MET');
+      // an open slot is not evidence: still short
+      const slot = await inTx((tx) =>
+        app.commands.requestCompletionEvidenceUpload(tx, {
+          actor: user(party.technicianUserId),
+          operationId: op(),
+          workOrderId: id,
+          evidenceKind: 'AFTER',
+          contentType: 'image/jpeg',
+          sizeBytes: 1000,
+        }),
+      );
+      expect((await check()).status).toBe('CONDITIONS_NOT_MET');
+      const evidenceId = (slot.data.evidence as { id: string }).id;
+      world.store.put(world.store.issued().at(-1)?.key ?? '', {
+        contentType: 'image/jpeg',
+        sizeBytes: 1000,
+      });
+      await inTx((tx) =>
+        app.commands.attachCompletionEvidence(tx, {
+          actor: user(party.technicianUserId),
+          operationId: op(),
+          workOrderId: id,
+          evidenceId,
+        }),
+      );
+      // met: ready, and the command completes
+      expect(await check()).toEqual({
+        can: true,
+        status: 'READY',
+        missing_kinds: [],
+        required_evidence: [{ evidence_kind: 'AFTER', minimum: 1, verified_count: 1 }],
+      });
+      // staff never complete: not now, and no policy is asked for them
+      const previews = world.previews;
+      expect(await app.queries.getCompletionEvidence(staff, id)).toMatchObject({
+        can_complete_work: false,
+        completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
+      });
+      expect(world.previews).toBe(previews);
+      const done = await complete();
+      expect(done.data.work_order).toMatchObject({ state: 'COMPLETED' });
+      // completed: the state rule refuses again
+      expect((await check()).status).toBe('NOT_NOW');
+    });
+
+    test('FIX-TECH-012 D-3: without a preview, or with a policy port that fails, the read states UNAVAILABLE, never READY', async () => {
+      const failing = (preview: boolean, fails: boolean) => ({
+        evaluate: () => Promise.reject(new Error('not used')),
+        valuesOf: () => Promise.resolve({ ...CONDITIONS }),
+        ...(preview
+          ? {
+              preview: () =>
+                fails
+                  ? Promise.reject(new Error('trust and risk down'))
+                  : Promise.resolve({
+                      policyName: 'service.another-policy',
+                      policyVersion: 'v1',
+                      outcome: 'allow' as const,
+                      reasonCodes: ['CONDITIONS_MET'],
+                    }),
+            }
+          : {}),
+      });
+      for (const [preview, fails] of [
+        [false, false],
+        [true, true],
+        [true, false],
+      ] as const) {
+        fresh({ policy: failing(preview, fails) });
+        const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+        const id = await inProgress(party);
+        const read = await app.queries.getCompletionEvidence(
+          { kind: 'TECHNICIAN', userId: party.technicianUserId },
+          id,
+        );
+        expect([read.can_complete_work, read.completion_check.status]).toEqual([
+          false,
+          'UNAVAILABLE',
+        ]);
+      }
+    });
+
     test('FIX-TECH-010 review m1: limits set but no object store: the read states no limits, as the command can issue no link', async () => {
       fresh({ store: false });
       const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
@@ -673,6 +816,12 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         evidence: [],
         can_add_evidence: true,
         evidence_limits: null,
+        can_complete_work: false,
+        completion_check: {
+          status: 'CONDITIONS_UNCONFIGURED',
+          missing_kinds: [],
+          required_evidence: [],
+        },
       });
       expect(
         await codeOf(
@@ -700,6 +849,12 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         evidence: [],
         can_add_evidence: true,
         evidence_limits: null,
+        can_complete_work: false,
+        completion_check: {
+          status: 'CONDITIONS_UNCONFIGURED',
+          missing_kinds: [],
+          required_evidence: [],
+        },
       });
       expect(
         await codeOf(

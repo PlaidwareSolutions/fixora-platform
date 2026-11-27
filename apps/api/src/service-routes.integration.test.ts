@@ -1157,6 +1157,9 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
       evidence: [],
       can_add_evidence: false, // CREATED: the state rule refuses a photo
       evidence_limits: limits,
+      // FIX-TECH-012 D-3: CREATED: completeWork's state rule refuses too
+      can_complete_work: false,
+      completion_check: { status: 'NOT_NOW', missing_kinds: [], required_evidence: [] },
     });
     await move('acceptWorkOrder', '/accept');
     await move('confirmScope', '/scope/confirm', { work_description: 'Replace the trap.' });
