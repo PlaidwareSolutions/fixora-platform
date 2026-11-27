@@ -6,7 +6,7 @@ import type {
   QueryRow,
   Transaction,
 } from '@fixora/platform-database';
-import { type MemorySink, createLogger, createMemorySink } from '@fixora/platform-observability';
+import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { JsonValue } from '@fixora/shared-types';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -15,7 +15,7 @@ import {
   TEST_ROUTE_AUTHORIZER,
   createStubActorResolver,
 } from '../test-support/access.js';
-import { type ApiRequest, type ApiResponse, createRouter, defineRoute } from './router.js';
+import { type ApiRequest, createRouter, defineRoute } from './router.js';
 import { type ApiServer, createApiServer } from './server.js';
 
 /**
