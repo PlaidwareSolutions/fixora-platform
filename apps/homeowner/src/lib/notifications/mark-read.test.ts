@@ -62,10 +62,9 @@ describe('FIX-HO-017 D-6: marking a notice read', () => {
     const ok = (data: unknown) =>
       ({
         ok: true,
-        status: 200,
         data,
         replayed: false,
-        correlationId: C,
+        intent: { idempotencyKey: 'k', correlationId: C },
       }) as CommandOutcome<unknown>;
     expect(settleMarkRead(ok(readAnswer(N1, 3)), itemOf(2))).toEqual({
       kind: 'read',
