@@ -16925,6 +16925,161 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/manage/ended-assignment-work-orders:
+    get:
+      operationId: listEndedAssignmentWorkOrders
+      summary: 'List the work orders stranded after their assignment ended (staff)'
+      description: "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest work order first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page. An id that names no work order yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EndedAssignmentWorkOrderListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
+  /api/v1/manage/work-orders/{workOrderId}/close-after-assignment-ended:
+    post:
+      operationId: closeWorkOrderAfterAssignmentEnded
+      summary: 'Close a work order stranded after its assignment ended'
+      description: "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndedAssignmentCloseRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_ASSIGNMENT_NOT_FOUND
+        - SERVICE_CLOSE_REASONS_UNCONFIGURED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -22984,6 +23139,72 @@ components:
                 enum: [AWAITING_PERSON, FROZEN_ASSIGNMENT_ENDED, UNKNOWN]
         next_after:
           description: 'The scope change id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
+    EndedAssignmentCloseRequest:
+      description: 'The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet).'
+      type: object
+      required: [expected_version, reason_code]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason_code:
+          description: 'An upper-case code of the governed list of close reasons; a code not on it, or any code while no list is configured, is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED.'
+          type: string
+    EndedAssignmentWorkOrderListResponse:
+      description: 'The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest work order first (OD-SVC-003-02). Ids, closed codes, instants and a version per row; no personal data, work text or price.'
+      type: object
+      required: [work_orders, reason_codes, next_after]
+      additionalProperties: false
+      properties:
+        work_orders:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                work_order_id,
+                service_request_id,
+                work_order_version,
+                rejected_at,
+                recorded_path,
+                assignment_ended_at,
+                assignment_end_reason,
+                status,
+              ]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              service_request_id: { type: string, format: uuid }
+              work_order_version:
+                description: "The work order's version; send it as expected_version to closeWorkOrderAfterAssignmentEnded."
+                type: integer
+                minimum: 1
+              rejected_at:
+                description: 'When the work order entered CUSTOMER_REJECTED.'
+                type: string
+                format: date-time
+              recorded_path:
+                description: 'RESUME when the technician recorded a resume nobody can confirm any more (the assignment ended); null when no path was recorded.'
+                type: [string, 'null']
+                enum: [RESUME, null]
+              assignment_ended_at:
+                description: 'When Fulfillment ended the assignment; null when it could not be read now.'
+                type: [string, 'null']
+                format: date-time
+              assignment_end_reason:
+                description: "Fulfillment's closed code for why it ended the assignment; null when it could not be read now."
+                type: [string, 'null']
+              status:
+                description: 'CLOSABLE: the facts the close checks about the work order hold now. UNKNOWN: a fact could not be read now, or Marketplace Supply does not know the technician row or Fulfillment the request (nobody can be proved independent of the job).'
+                type: string
+                enum: [CLOSABLE, UNKNOWN]
+        reason_codes:
+          description: 'The reason codes the close accepts now; null while none is configured (OD-SVC-003-03).'
+          type: [array, 'null']
+          items: { type: string }
+        next_after:
+          description: 'The work order id to pass as after for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
     RejectionPathViewResponse:

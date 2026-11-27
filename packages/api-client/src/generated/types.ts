@@ -2096,6 +2096,28 @@ export type UnconfirmedRejectionPathListResponse = {
   readonly next_after: string | null;
 };
 
+/** The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet). */
+export type EndedAssignmentCloseRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest work order first (OD-SVC-003-02). Ids, closed codes, instants and a version per row; no personal data, work text or price. */
+export type EndedAssignmentWorkOrderListResponse = {
+  readonly work_orders: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly work_order_version: number;
+    readonly rejected_at: string;
+    readonly recorded_path: "RESUME" | null;
+    readonly assignment_ended_at: string | null;
+    readonly assignment_end_reason: string | null;
+    readonly status: "CLOSABLE" | "UNKNOWN";
+  }>;
+  readonly reason_codes: readonly string[] | null;
+  readonly next_after: string | null;
+};
+
 /** A work order and the path recorded after its latest rejection, if any (staff). */
 export type RejectionPathViewResponse = {
   readonly work_order_id: string;
@@ -2817,6 +2839,12 @@ export interface OperationTypes {
     readonly body: OverrideEligibilityBlockRequest;
     readonly data: OverrideEligibilityBlockResponse;
   };
+  readonly listEndedAssignmentWorkOrders: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: EndedAssignmentWorkOrderListResponse;
+  };
   readonly listIncidents: {
     readonly params: undefined;
     readonly query: { readonly work_order_id: string; };
@@ -3146,6 +3174,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderResponse;
+  };
+  readonly closeWorkOrderAfterAssignmentEnded: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: EndedAssignmentCloseRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly recordCustomerSignoff: {
     readonly params: { readonly workOrderId: string; };

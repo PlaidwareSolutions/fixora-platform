@@ -42,7 +42,10 @@ export function createServiceTechnicianAdapter(
     // FIX-SVC-005 review M1: the row's user whatever its status (the independence rule)
     ownerOfTechnician: async (technicianId: string) => {
       const found = await supply.technicianAffiliation(technicianId);
-      return found === null ? null : Object.freeze({ userId: found.userId });
+      // OD-SVC-003-02 D-5: and the row's contractor (the staff close's independence check)
+      return found === null
+        ? null
+        : Object.freeze({ userId: found.userId, contractorId: found.contractorId });
     },
   });
 }

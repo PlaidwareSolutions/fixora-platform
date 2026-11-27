@@ -120,6 +120,18 @@ export const SERVICE_OUTCOME_CODES_UNCONFIGURED = defineError({
     'details.ops_review is true: a person resolves it (OD-SVC-002-02). An outcome code that is not on a configured list answers the same code.',
 });
 
+export const SERVICE_CLOSE_REASONS_UNCONFIGURED = defineError({
+  code: 'SERVICE_CLOSE_REASONS_UNCONFIGURED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message:
+    'The reasons for closing a work order whose assignment ended are not configured; nothing is closed.',
+  owner: OWNER,
+  description:
+    'details.ops_review is true: a person resolves it (OD-SVC-003-03). A reason code that is not on a configured list answers the same code.',
+});
+
 export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_REQUEST_INVALID,
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -133,4 +145,5 @@ export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_EVIDENCE_NOT_UPLOADED,
   SERVICE_EVIDENCE_MISMATCH,
   SERVICE_OUTCOME_CODES_UNCONFIGURED,
+  SERVICE_CLOSE_REASONS_UNCONFIGURED,
 ]);

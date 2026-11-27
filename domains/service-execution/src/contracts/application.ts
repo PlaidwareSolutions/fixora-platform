@@ -24,6 +24,10 @@ import {
   type EvidenceUploadInput,
 } from '../application/commands/evidence-commands.js';
 import type { WorkOrderCommandInput } from '../application/commands/context.js';
+import {
+  type CloseAfterAssignmentEndedCommandInput,
+  closeWorkOrderAfterAssignmentEndedCommand,
+} from '../application/commands/ended-assignment-close.js';
 import { createServiceConsumers } from '../application/commands/consumers.js';
 import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import {
@@ -68,6 +72,8 @@ import type { EvidenceLimits, EvidenceStore } from '../application/ports/evidenc
 import type { ServiceFulfillmentPort } from '../application/ports/fulfillment.js';
 import {
   UNCONFIGURED,
+  UNCONFIGURED_CLOSE_REASONS,
+  type ServiceCloseReasonsPort,
   type ServiceOutcomeCodesPort,
 } from '../application/ports/governed-configuration.js';
 import type { ServicePolicyPort } from '../application/ports/policy.js';
@@ -95,6 +101,10 @@ import {
   withLiveness,
   withRejectionPathLiveness,
 } from '../application/queries/queries.js';
+import {
+  listRejectedWorkOrders,
+  withEndedAssignmentStatus,
+} from '../application/queries/ended-assignment.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { scopeChangeRepository } from '../infrastructure/repositories/scope-change-repository.js';
@@ -102,6 +112,7 @@ import { workOrderRepository } from '../infrastructure/repositories/work-order-r
 import { isUuid } from '../domain/value-objects/checks.js';
 import type {
   CustomerApprovalStatusDto,
+  EndedAssignmentWorkOrderListDto,
   PendingScopeChangeListDto,
   UnconfirmedRejectionPathListDto,
 } from '../domain/aggregates/dto.js';
@@ -114,6 +125,7 @@ export {
   TECHNICIAN_WORK_ORDER_RECORD,
   TECHNICIAN_WORK_ORDER_SCOPE,
   WORK_ORDER_CREATE,
+  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
@@ -147,7 +159,8 @@ export {
   STALE_SCOPE_CHANGE_AFTER,
 } from '../application/commands/deferred.js';
 export { LIST_LIMIT, type WorkOrderViewer } from '../application/queries/queries.js';
-export { PENDING_TRANSITION_SINK, UNCONFIGURED };
+export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };
+export { CLOSE_AFTER_ASSIGNMENT_ENDED } from '../application/commands/ended-assignment-close.js';
 export {
   COMPLETION_EVIDENCE_POLICY_NAME,
   completionEvidencePolicy,
@@ -159,6 +172,7 @@ export type {
   ServicePolicyValues,
 } from '../application/ports/policy.js';
 export type {
+  CloseAfterAssignmentEndedCommandInput,
   CommandResult,
   CustomerSignoffInput,
   RejectionPathInput,
@@ -173,6 +187,7 @@ export type {
   ScopeDecisionInput,
   ScopeInput,
   ServiceFulfillmentPort,
+  ServiceCloseReasonsPort,
   ServiceOutcomeCodesPort,
   ServiceOutcomeInput,
   ServiceTechnicianPort,
@@ -188,7 +203,10 @@ export type {
   RequestParties,
 } from '../application/ports/fulfillment.js';
 export type { TechnicianRow } from '../application/ports/technician-identity.js';
-export type { ServiceOutcomeCodes } from '../application/ports/governed-configuration.js';
+export type {
+  ServiceCloseReasons,
+  ServiceOutcomeCodes,
+} from '../application/ports/governed-configuration.js';
 export type { SystemActor, CommandActor } from '../application/commands/runtime.js';
 export type { TransitionContext } from '../application/ports/transition-sink.js';
 
@@ -208,6 +226,8 @@ export interface ServiceApplicationDeps {
   readonly policy?: ServicePolicyPort;
   /** Absent: no outcome is recorded (OD-SVC-002-02). */
   readonly outcomeCodes?: ServiceOutcomeCodesPort;
+  /** Absent (production today): no stranded work order is closed (OD-SVC-003-02 D-4, OD-SVC-003-03). */
+  readonly closeReasons?: ServiceCloseReasonsPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */
   readonly objectStore?: EvidenceStore;
   /** OD-SVC-001-01; absent or `null` refuses every upload request. */
@@ -250,6 +270,8 @@ export interface ServiceApplication {
     readonly confirmRejectionPath: Command<StaffWorkOrderInput>;
     readonly recordServiceOutcome: Command<ServiceOutcomeInput>;
     readonly closeWorkOrder: Command<StaffWorkOrderInput>;
+    /** OD-SVC-003-02: a person independent of the job closes a stranded work order. */
+    readonly closeWorkOrderAfterAssignmentEnded: Command<CloseAfterAssignmentEndedCommandInput>;
   };
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
@@ -300,6 +322,11 @@ export interface ServiceApplication {
     readonly listUnconfirmedRejectionPaths: (
       after?: string,
     ) => Promise<UnconfirmedRejectionPathListDto>;
+    /** OD-SVC-003-02 D-8, D-9: the stranded work orders the close accepts (staff; audited). */
+    readonly listWorkOrdersWithEndedAssignment: (
+      viewerUserId: string,
+      after?: string,
+    ) => Promise<EndedAssignmentWorkOrderListDto>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -324,6 +351,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     technicians: deps.technicians,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
+    closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
     store: deps.objectStore,
     evidenceLimits: deps.evidenceLimits ?? null,
     transitions: sink,
@@ -381,6 +409,8 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
     recordRejectionPathChoice: (tx, input) => recordRejectionPathChoiceCommand(runtime, tx, input),
     confirmRejectionPath: (tx, input) => confirmRejectionPathCommand(runtime, tx, input),
+    closeWorkOrderAfterAssignmentEnded: (tx, input) =>
+      closeWorkOrderAfterAssignmentEndedCommand(runtime, tx, input),
   });
   const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
     if (deps.database === undefined) {
@@ -417,6 +447,12 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       withRejectionPathLiveness(
         runtime,
         await read((tx) => listUnconfirmedRejectionPaths(runtime, tx, after)),
+      ),
+    // OD-SVC-003-02 D-8: the page and its audit row in the transaction, the facts after it closed
+    listWorkOrdersWithEndedAssignment: async (viewerUserId, after) =>
+      withEndedAssignmentStatus(
+        runtime,
+        await read((tx) => listRejectedWorkOrders(runtime, tx, viewerUserId, after)),
       ),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({

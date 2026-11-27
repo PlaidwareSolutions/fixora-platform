@@ -17,7 +17,12 @@ export interface ServiceTechnicianPort {
   /**
    * FIX-SVC-005 review M1: the user a technician row belongs to, whatever the row's status (the
    * Supply facade's `technicianAffiliation`); `null` when Supply knows no such row. `userId` is
-   * `null` for a row no user has claimed. The independence rule reads it.
+   * `null` for a row no user has claimed. The independence rule reads it. OD-SVC-003-02 D-5: also
+   * the contractor the row belongs to (Supply's affiliation), for the staff close's check that the
+   * person holds no technician row at that contractor.
    */
-  ownerOfTechnician(technicianId: string): Promise<{ readonly userId: string | null } | null>;
+  ownerOfTechnician(technicianId: string): Promise<{
+    readonly userId: string | null;
+    readonly contractorId: string;
+  } | null>;
 }

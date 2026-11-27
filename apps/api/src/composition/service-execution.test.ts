@@ -90,7 +90,8 @@ describe('the Service Execution composition', () => {
     ]);
     await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
     // FIX-SVC-005 review M1: the owner of a row (any status), null when unknown, a failure propagates
-    expect(await port.ownerOfTechnician(ID(2))).toEqual({ userId: ID(1) });
+    // OD-SVC-003-02 D-5: with the row's contractor
+    expect(await port.ownerOfTechnician(ID(2))).toEqual({ userId: ID(1), contractorId: ID(3) });
     expect(await port.ownerOfTechnician(ID(4))).toBeNull();
     await expect(port.ownerOfTechnician(ID(9))).rejects.toThrow('supply down');
   });

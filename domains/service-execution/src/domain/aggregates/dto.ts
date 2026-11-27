@@ -434,6 +434,39 @@ export interface UnconfirmedRejectionPathListDto {
 
 export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
 
+/**
+ * OD-SVC-003-02 D-8: the work orders stranded in `CUSTOMER_REJECTED` after Fulfillment ended their
+ * assignment, which the staff close accepts, oldest work order first. Ids, closed codes, instants and
+ * a version per row; no personal data, work text or price.
+ */
+export interface EndedAssignmentWorkOrderListDto {
+  readonly work_orders: readonly {
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    /** Send it as `expected_version` to the close. */
+    readonly work_order_version: number;
+    /** When the work order entered `CUSTOMER_REJECTED`. */
+    readonly rejected_at: string;
+    /** A `RESUME` recorded and never confirmed (frozen), or `null` when no path was recorded. */
+    readonly recorded_path: 'RESUME' | null;
+    /** When and why Fulfillment ended the assignment; `null` when it could not be read now. */
+    readonly assignment_ended_at: string | null;
+    readonly assignment_end_reason: string | null;
+    /**
+     * `CLOSABLE`: the close's facts about the work order hold now. `UNKNOWN`: a fact could not be
+     * read now, or Supply does not know the technician row or Fulfillment the request (nobody can be
+     * proved independent of the job).
+     */
+    readonly status: EndedAssignmentStatus;
+  }[];
+  /** The reason codes the close accepts now; `null` while none is configured (OD-SVC-003-03). */
+  readonly reason_codes: readonly string[] | null;
+  /** The work order id to pass as `after` for the next page; `null` on the last page. */
+  readonly next_after: string | null;
+}
+
+export type EndedAssignmentStatus = 'CLOSABLE' | 'UNKNOWN';
+
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {
   readonly id: string;
