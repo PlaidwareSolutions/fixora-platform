@@ -401,11 +401,13 @@ under the real Customer & Identity `Authorizer`. A user holding only a `market` 
 403 on every route, `GET /properties` included (R9); one who also holds the automatic `homeowner`
 assignment answers 200 with an empty list there.
 
-Audit: exactly one row per material action - `home.property.{create, address.update, activate,
-archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,
+Audit: exactly one row per material action, 19 actions - `home.property.{create, address.update,
+activate, archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,
 supersede}`, `home.market.update`, `home.service_region.{rename, coverage.replace, open, close}`,
-`home.community.rename`, `home.waitlist_entry.{join, leave, remove}` - with the internal actor id, the
-request and correlation ids and the resource, and no address part, ZIP code, serial, model, fact or
+`home.community.rename`, `home.waitlist_entry.{join, leave, remove}` and `home.property.market.record`
+(amendment of 2026-11-26: the coverage command also writes one such row per property whose market it
+records, beside its own `coverage.replace` row) - with the internal actor id, the request and
+correlation ids and the resource, and no address part, ZIP code, serial, model, fact or
 category value. Queries, a repeat join, refusals and failures write none; a denial is a request log
 line, never an audit row. No Wave 1 Home command is policy-governed, so the domain declares no
 `EvaluatePolicy` port.
