@@ -33,7 +33,13 @@ function harness(result: MarkReadResult, alive = true) {
     begin: (item: InboxItem) => log.push(`begin:${item.id}`),
     settled: (item: InboxItem, r: MarkReadResult) => log.push(`settled:${item.id}:${r.kind}`),
   };
-  return { log, steps, release: () => release() };
+  return {
+    log,
+    steps,
+    release: () => {
+      release();
+    },
+  };
 }
 
 const read: MarkReadResult = { kind: 'read', answer: { id: N1, readAt: AT, version: 3 } };
