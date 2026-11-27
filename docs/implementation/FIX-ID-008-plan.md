@@ -1,0 +1,85 @@
+# FIX-ID-008 - Implementation Record
+
+**Requirement:** `docs/requirements/wave-7/FIX-ID-008.md` (Customer & Identity: contact addresses for delivery; Wave 7, sequence 06, P1; owner `customer-identity`; added by correction W7-C8, founder round 19). Review tier **HIGH**: a new store of personal data, a new cross-domain read, authorization rows, the privacy export and the account erasure change.
+**Branch:** `req/FIX-ID-008-contact-addresses`, worktree `/Users/nawaz/projects/fixora-wt-id008`, from `origin/main` at `6acb6c13`. Migration `0072` (reserved `0072` and `0073`; `0073` unused).
+**Decisions that bind (not reopened):** OD-W7-03 option B (in-app plus email; no phone, SMS or push; email switched off until OD-W7-12 and OD-W7-15); OD-W7-12 placeholder ("in-app only for real people; external channels exist only in test environments with test addresses"); OD-W7-14 placeholder (deferred retention class, never purged automatically); OD-HO-001-04 rule 8 ("an account becomes `ACTIVE` once its email address is verified. The email code or link proves it"); ADR-0014 decision 1 (the authentication facts are `authenticatedAt`, `factors`, `emailVerified`, `sessionStartedAt`, a closed set); ADR-0017 (erasure); FD-14 statements 2 and 3; founder round 15 (the export).
+
+## 1. Check before building
+
+Walked against `main` at `6acb6c13`.
+
+### 1.1 Facts verified in code
+
+| Fact | Where | Consequence |
+| --- | --- | --- |
+| Identity holds no contact field; "contact fields arrive additively with the first flow that uses them" | `platform/database/migrations/0006_identity-foundation.sql` (`identity.user_profiles`, comment) | This requirement is that first flow |
+| The provider verdict carries `emailVerified` (a boolean) and no address | `platform/auth/src/provider.ts` (`AuthenticationFacts`, `readAuthenticationFacts` requires the exact key set); `platform/auth-stytch/src/provider.ts` (`factsOf` reads `user.emails[].verified` and keeps only the boolean) | The sign-in email cannot seed the record without changing the closed facts shape of ADR-0014 decision 1 (D-3) |
+| The HTTP idempotency record stores the handler's whole response (`response_snapshot_or_hash`) and a SHA-256 fingerprint of the request | `platform/database/migrations/0004_idempotency-records.sql`; `platform/idempotency/src/http.ts` | The set command's response carries no address (D-6); FIX-ID-007 M-8 and FIX-ID-006 `IssueExportDownloadLink` are the precedents |
+| The erasure is one statement list run by `EraseUserPersonalData` under the ADR-0017 hard-delete pass | `domains/customer-identity/src/infrastructure/repositories/user-account-repository.ts` (`ERASE_SQL`); `application/commands/erasure-operations.ts` (`eraseOne`) | One `DELETE` joins the list (D-8) |
+| Identity's export section reads the requester's own rows through `readSubjectRecords` | `infrastructure/repositories/export-request-repository.ts`; `application/commands/privacy-export-preparation.ts` (`buildIdentitySection`) | One read and one section key join them (D-9) |
+| The Engagement actors that will deliver are registered: `engagement.send-notification` and `engagement.retry-delivery` | `contracts/schemas/system-actors.json` | The port's allowlist names exactly these two (D-5); no registry change |
+| Engagement declares no address port yet; FIX-ENG-006 flow 2 reads "the recipient address read from Customer & Identity's port (FIX-ID-008) at delivery time"; Engagement's suppression is keyed by user and channel ("FIX-ID-008 owns addresses") | `docs/requirements/wave-7/FIX-ENG-006.md`; `domains/engagement/src/infrastructure/repositories/suppression-repository.ts` | Customer & Identity offers the provider side only (a facade query); FIX-ENG-006 declares the port and its adapter. Engagement is not changed |
+| Personal-data writes lock the user `FOR SHARE` so a racing erase wins | `infrastructure/repositories/sql.ts` (`lockUserForPersonalData`) | The new writer takes the same lock (through `lockUsersForChange`, as preferences do) |
+| Customer contact data is `CONFIDENTIAL` | `docs/05-platform/data-architecture.md` section 9 | The table and the retention class are `CONFIDENTIAL` |
+| The authoriser treats `PENDING_VERIFICATION` like `ACTIVE`; the commands' actor rule keeps the pending limits | `application/queries/authorizer.ts`; `domain/state-machines/account.ts` (`RESTRICTED_ACCOUNT_ALLOWS`) | `SetContactAddress` joins `ACTOR_OPERATIONS` and no restricted list: only an `ACTIVE` account sets an address |
+
+### 1.2 Mismatches between the requirement and the sources
+
+| ID | Requirement | Sources | Handling |
+| --- | --- | --- | --- |
+| M-1 | Flow 1: "whether the verified sign-in email may seed it, and how, is set by the plan against ADR-0011 and the OD-HO-001-04 record" | The verdict carries no address (1.1). Carrying one on every principal, or adding a user lookup to the Stytch adapter, changes ADR-0014 decision 1's closed shape or the adapter's single operation: a material change | Not built here (D-3); registered **OD-ID-008-01** |
+| M-2 | "Verification sending is itself an email: until FIX-ENG-006 is switched on, verification runs only in test environments with test addresses" | Nothing is sent in this requirement; a code's lifetime and attempt limit are values nobody has named | The verification **operation** exists, system-only, with an empty production allowlist (the FIX-ID-002 D10 pattern of `VerifyUser`). Tests drive it with the test registry. No code, no challenge, no send (D-4) |
+| M-3 | Flow 4: "Publish the change through Customer & Identity's events as the plan decides" | No consumer exists; Engagement reads at delivery and stores no copy (its invariant 1); the catalog has no contact-address event | No event (D-7). Nothing is invented in the catalog |
+| M-4 | Client: "Homeowner (through FIX-HO-017, if the plan adds the entry screen there)" | No browser work in this lane | Routes only; the entry screen is FIX-HO-017's (hand-off H-2) |
+
+## 2. Decisions
+
+Each stays inside the delegated boundary; the lead may overturn any of them. None sets a founder, legal or commercial value.
+
+| ID | Decision | Adopted | Alternatives rejected |
+| --- | --- | --- | --- |
+| D-1 | Storage | Migration `0072_identity-contact-addresses.sql`: `identity.contact_addresses` (id, user, `channel` closed to `email` by a CHECK (OD-W7-03), `address` 3 to 254 characters with no whitespace or control character, `state` `UNVERIFIED` or `VERIFIED`, `verified_at` set exactly when `VERIFIED`, version, created and updated instants); one row per user and channel; `CONFIDENTIAL`; a guard trigger fixes id, user, channel and created_at and refuses `VERIFIED` without a new `verified_at` | A column on `user_profiles` (no room for state per channel; every profile read would carry the address) |
+| D-2 | The address value | Accepted as sent when it is a string of 3 to 254 characters, exactly one `@` with 1 to 64 characters before it and a domain of at least one dot after it, no whitespace or control character; otherwise `IDENTITY_REQUEST_INVALID` with `fields: ['address']` (never the value). No normalisation (case is kept; two spellings are two addresses), so equality is exact | Lower-casing (changes what the person typed); a full RFC 5322 parser (the verifier proves deliverability) |
+| D-3 | Seeding from the sign-in email (M-1) | Not built. The plan's answer to flow 1: the provider's verified sign-in email **may** seed the record only as a provider-verified fact delivered through the authentication adapter, never by Engagement or by a domain calling the provider; doing so needs an amendment of ADR-0014 decision 1 (the facts carrying the verified address) or a second adapter operation, which is an owner ADR decision. Registered OD-ID-008-01 | Changing `AuthenticationFacts` here (an ADR change); a Stytch user lookup (a new vendor operation, untestable without network) |
+| D-4 | Verification (M-2) | `SetContactAddress` stores or replaces the address as `UNVERIFIED` (a changed address loses its verification). `VerifyContactAddress` (system actor only, no route) moves `UNVERIFIED -> VERIFIED` and stamps `verified_at` from the runtime clock, **only when the stored address equals the address the verifier proved** (bound to what was proven: an address changed in between stays unverified, result `not-current`). Its production allowlist `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS` is **empty**: the requirement that delivers a verifier (OD-ID-008-01: the sign-in provider fact, or an email code through FIX-ENG-006) adds its key. Until then no address is verified in any deployed environment, so the port answers "no address" everywhere: email stays off by construction | A code challenge now (invents lifetime and attempts; needs a send) |
+| D-5 | The port (flow 2; Authorization) | Facade query `getDeliveryAddress(actor, userId, { channel })` on `createCustomerIdentityFacade` (its own transaction, decision pool when composed). The actor must be `{ type: 'system', id }` of `engagement.send-notification` or `engagement.retry-delivery` in the registry (`DELIVERY_ADDRESS_SYSTEM_ACTOR_KEYS`); anything else throws a `TypeError` naming the rule before any statement. Answer `{ userId, channel, address }`, where `address` is a string **only** when the account is `ACTIVE`, not erased, and the channel's row is `VERIFIED`; every other case (missing, unverified, unknown user, erased, `PENDING_VERIFICATION`, `SUSPENDED`, `CLOSED`, an unknown channel) is `address: null`, one indistinguishable answer. Read from current rows, nothing cached. Manifest query `GetDeliveryAddress` | Answering a reason code (tells Engagement more than it needs); an actor-free facade (the requirement asks for Engagement system actors only) |
+| D-6 | Routes and the idempotency record | `GET /api/v1/me/contact-addresses` (`getContactAddresses`, permission `contact-address.read`): the caller's own rows, `{ contact_addresses: [{ channel, address, state, verified_at, version, updated_at }] }`. `PUT /api/v1/me/contact-addresses/{channel}` (`setContactAddress`, `contact-address.set`, idempotency required, body `{ address }`): the response is `{ channel, state, verified_at, version, updated_at }` **with no address**, because the pipeline stores the response for 30 days and that copy would escape export and erasure. Both keys are granted to the `homeowner` role only (OD-W7-18 option A: homeowner notices; technician notices deferred) | Returning the address from the PUT (stored copy); a `once` field (nothing secret to hand back once) |
+| D-7 | Events (M-3) | None. Audit rows only. An event carrying the address would put personal data in the outbox and every consumer; one without it serves no reader, and Engagement must not keep a copy | A new `CONTACT_ADDRESS_CHANGED` (catalog change, no consumer) |
+| D-8 | Erasure (flow 3) | `ERASE_SQL` gains `DELETE FROM identity.contact_addresses WHERE user_id = $1`, inside `EraseUserPersonalData`, so the ADR-0017 hard-delete pass removes it with the other personal rows, and the erasure runbook lists it. No other deletion path; the table allows `DELETE` (unlike the append-only tables) because erasure is its only removal | A separate intent (one intent per deleting domain; this is Identity's own) |
+| D-9 | Export (flow 3) | `readSubjectRecords` reads the requester's rows; the Identity section gains `contact_addresses: [{ channel, address, state, verified_at, updated_at }]`. The export is the person's own private object, so the address is included (it is their data) | Omitting the address (the export would be incomplete) |
+| D-10 | Retention (OD-W7-14) | Deferred class `identity-contact-address` (`CONFIDENTIAL`, `identity.contact_addresses`), blocked by OD-W7-14, reason: kept while the account exists, removed only by the account erasure (ADR-0017); never purged by a job | An active window (none is decided) |
+| D-11 | Audit, logs, errors (the special care) | Audit rows `identity.contact_address.set` and `identity.contact_address.verify`: resource `contact_address` and its id, before and after `{ channel, state, version }`; never the address. The command log line is `observe`'s (ids, codes). A refusal names fields, never values. Tested by scanning every audit row, outbox row and log line of the runs for the address | Hashing the address into the audit (a hash of an email is guessable) |
+| D-12 | Concurrency and idempotency | The PUT is idempotent by key (the HTTP record) and by state (the same address again is `unchanged`, no audit row, no version bump). The row is written under the user lock (`lockUsersForChange`), and the erased check refuses an erased user (`IDENTITY_USER_ERASED`); `VerifyContactAddress` is idempotent (already verified: `unchanged`). Optimistic versions are not exposed on the PUT: the last writer wins, which only ever lowers the state to `UNVERIFIED` | `expected_version` on the PUT (no lost-update risk worth the client cost) |
+| D-13 | Account rules | `SetContactAddress` needs an `ACTIVE` actor on its own account (`ACTOR_OPERATIONS`); `VerifyContactAddress` refuses a `CLOSED` subject (it joins `SUBJECT_OPERATIONS` and the granting list) | Allowing a pending account (the port needs `ACTIVE` anyway; fail closed) |
+
+## 3. Acceptance criteria to tests
+
+| Criterion | Test |
+| --- | --- |
+| The port returns an address only when verified and the account is `ACTIVE`, tested for each other state | `domains/customer-identity/src/application/commands/contact-addresses.integration.test.ts`: "GetDeliveryAddress answers an address only for a verified address of an ACTIVE account" (missing, unverified, replaced after verification, `PENDING_VERIFICATION`, `SUSPENDED`, `CLOSED`, erased, unknown user, unknown channel) and "GetDeliveryAddress refuses every actor but the two Engagement delivery actors" |
+| The address appears in the privacy export and is removed by account deletion | `contact-addresses.integration.test.ts`: "the Identity export section carries the person's own address" and "the ADR-0017 erasure removes the address" |
+| No log, audit row or event payload contains the address | `contact-addresses.integration.test.ts`: "no audit row, outbox row or log line carries the address"; API: `apps/api/src/identity-contact-address.integration.test.ts` (no `platform.idempotency_records` row and no request log line carries it) |
+| Routes, authorization, own data only | `apps/api/src/identity-contact-address.integration.test.ts`; `apps/api/src/routes/identity.test.ts` (route list) |
+| Commands' validation and refusals | `domains/customer-identity/src/application/commands/contact-addresses.test.ts` (unit, fake store) |
+| Schema rules | `contact-addresses.integration.test.ts` "the schema refuses a second row per channel, another channel, a verified row without an instant" |
+| Retention class | `platform/retention/src/registry.test.ts` (pinned list) |
+
+## 4. Open decisions and gaps
+
+| ID | What | Placeholder (fail closed) |
+| --- | --- | --- |
+| **OD-ID-008-01 (new; owner, ADR)** | Who verifies a contact address: (A) the sign-in provider's verified email, carried by an amendment of ADR-0014 decision 1 (the address on the facts, or a second adapter operation); (B) an email code sent through FIX-ENG-006 (needs a code lifetime and attempt limit, and a send before consent is answered for test addresses only); (C) both | No verifier: `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS` is empty, so no address is verified and the port answers "no address" in every deployed environment |
+| **G-ID-008-1 (new; engineering)** | The HTTP idempotency fingerprint of the PUT is an unsalted SHA-256 over the body, which holds the address; a guessable digest of an email sits in `platform.idempotency_records` for 30 days (FD-14 statement 8) and is not reached by the account erasure | Accepted for now (platform-wide fingerprint, no address in clear); the lead decides whether the fingerprint should be keyed or the record erased with the account |
+| OD-W7-12 | Consent for email | Unchanged: `GetContactFacts` stays `UNDECIDED` for `email`, so nothing is sent even with an address |
+| OD-W7-14 | Retention | Deferred class (D-10) |
+| Removal by the person | The requirement names set, verify and read; a person cannot delete their address short of erasure | Not built (out of scope; switching the email preferences off stops email) |
+
+Hand-offs: **H-1** FIX-ENG-006 declares the `DeliveryAddress` port in Engagement's manifest and adapts it over `getDeliveryAddress` with its own actor; **H-2** FIX-HO-017 builds the entry screen over the two routes if the founder wants one; **H-3** the requirement that answers OD-ID-008-01 adds its system actor key to `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS` and to the registry.
+
+## 5. Out of scope
+
+Sending email (FIX-ENG-006); phone numbers, SMS and push tokens (OD-W7-03); verification codes; any change to Engagement, to `platform/auth` or to the Stytch adapter; browser work.
+
+## 6. Implementation record
+
+Filled at the end of the build (section 7).
