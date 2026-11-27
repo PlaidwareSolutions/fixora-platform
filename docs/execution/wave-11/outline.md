@@ -60,6 +60,8 @@ Count check: the catalog has 242 rows (`grep -c '^- id:'` on the YAML), 9 with `
 
 ### 2.5 Proposed row (section 10; none exists until the founder approves)
 
+Its early draft is `docs/execution/wave-11/proposed-rows/FIX-PROD-008.md`, kept outside `docs/requirements/` because a requirement file without a catalog row fails the progress tooling.
+
 | Proposed ID | Title | Real dependencies | Why |
 |---|---|---|---|
 | FIX-PROD-008 (W11-C5) | Production activation: release gates, live providers and approved content, one switch at a time | FIX-DEP-003, FIX-DEP-008, FIX-PROD-002; per switch: its decision record (OD-W11-06, counsel returns) | Section 5 lists fourteen production refusals in code and tooling. Each lifts only by a reviewed change citing a decision record (precedent: FIX-DIAG-007, "activation is a reviewed change at the owner's cue", `docs/requirements/wave-2/FIX-DIAG-007.md` status line). No row owns those changes; FIX-DEP-003 holds variable names only and FIX-PROD-007 is a checklist (G-4) |
