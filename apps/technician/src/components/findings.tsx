@@ -33,7 +33,8 @@ import {
   settleFinding,
 } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
-import { type ReplayResult, settledOf } from '../lib/offline-replay';
+import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/offline-findings';
+import type { ReplayResult } from '../lib/offline-replay';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -101,6 +102,8 @@ export type Outcome =
       readonly initial?: boolean;
       /** The last send got no definite answer (it goes again with the same key). */
       readonly lastTry?: 'unconfirmed' | 'not_delivered';
+      /** Review MINOR-4: a new Save was refused because this entry already waits (this tab or another). */
+      readonly blocked?: boolean;
     }
   /** `queued`: the answer was to a finding kept offline and sent later (its envelope, text included). */
   | { readonly kind: 'settled'; readonly settled: Settled; readonly queued?: OfflineOperation };
@@ -345,10 +348,12 @@ function OutcomeView({
             again from the form; a person at your company or Fixora can help if this keeps
             happening.
           </p>
-          <p>
-            <button type="button" onClick={handlers.forget} data-testid="finding-forget">
-              Forget it on this device
-            </button>
+          {/* review MAJOR-1: nothing refused or conflicted stays on the device */}
+          <p data-testid="finding-words-memory-only">
+            <strong>
+              This device no longer keeps these words. They are on this screen only: copy them
+              before you leave or reload this page if you still need them.
+            </strong>
           </p>
         </>
       )}
@@ -366,7 +371,7 @@ function QueuedView({
   readonly handlers: FindingsHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
-  const { operation, lastTry } = outcome;
+  const { operation, lastTry, blocked } = outcome;
   return (
     <Result
       kind="queued"
@@ -393,8 +398,22 @@ function QueuedView({
         Kept since <time dateTime={operation.created_at}>{whenUtc(operation.created_at)}</time>{' '}
         (this device’s clock)
       </p>
+      {blocked === true ? (
+        <p data-testid="finding-queue-blocked">
+          <strong>
+            Nothing new was kept. A finding of this job is already waiting on this device (saved
+            here or in another tab of this app), and only one can wait at a time. Send it or forget
+            it first; your new words stay below on this page only.
+          </strong>
+        </p>
+      ) : null}
       <p>You wrote:</p>
       <blockquote data-testid="finding-queued-text">{operation.payload.description}</blockquote>
+      {operation.payload.supersedes_finding_id === null ? null : (
+        <p data-testid="finding-queued-corrects">
+          This corrects one of your earlier findings; the earlier one stays in the history.
+        </p>
+      )}
       <p>
         <button type="button" onClick={handlers.check} data-testid="finding-send-now">
           Send now
@@ -574,7 +593,12 @@ export function FindingsRegion({
           ))}
         </ul>
       )}
-      {busy ? null : view.canRecord ? (
+      {busy ? (
+        // review MINOR-4: words written while a queued finding waits are shown, never lost silently
+        outcome?.kind === 'queued' ? (
+          <UnsavedText draft={draft} />
+        ) : null
+      ) : view.canRecord ? (
         <FindingForm
           draft={draft}
           view={view}
@@ -890,6 +914,29 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /** FIX-TECH-016: a replay's answer for this job, applied through `shownAfterReplay` (lib). */
+  const showReplay = useCallback(
+    (result: ReplayResult) => {
+      if (!mounted.current) return;
+      // the words go back through the setter, so the person's newer words are never overwritten
+      setDraft((current) => {
+        const back = shownAfterReplay(result, current);
+        return back.kind === 'settled' && back.words !== null ? back.words : current;
+      });
+      const now = shownAfterReplay(result, EMPTY_DRAFT);
+      if (now.kind === 'queued') {
+        announce({ kind: 'queued', operation: result.operation, lastTry: now.lastTry });
+        return;
+      }
+      if (now.settled.kind === 'saved') {
+        reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+      }
+      announce({ kind: 'settled', settled: now.settled, queued: result.operation });
+      reread();
+    },
+    [announce, reread, reporter],
+  );
+
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
     const intent = held();
@@ -990,33 +1037,17 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
         );
       }
-      // FIX-TECH-016 D-8: a finding kept in the offline queue is shown (and sent when online);
-      // one answered with a conflict or a refusal is shown with its text back in the form
+      // FIX-TECH-016 D-8: a finding kept in the offline queue is shown (and sent when online)
       const kept = offline.queue.get(requestId, owner);
-      // a replay of this job that finished before this screen was open is shown once
+      // a replay of this job that finished before this screen was open (this tab, this session) is
+      // shown once; a conflict or a refusal puts its words back in the form (memory only, MAJOR-1)
       const answered = offline.replayer.take(requestId, owner);
-      if (answered !== undefined && kept === undefined && answered.replay === 'COMMITTED') {
-        setOutcome({ kind: 'settled', settled: answered.settled, queued: answered.operation });
-      }
-      if (kept?.status === 'QUEUED') {
+      if (answered !== undefined && kept === undefined) showReplay(answered);
+      if (kept !== undefined) {
         setOutcome((current) =>
           current?.kind === 'queued' ? current : { kind: 'queued', operation: kept, initial: true },
         );
         if (isOnline()) void offline.replayer.replay();
-      } else if (kept !== undefined) {
-        const settled = settledOf(kept);
-        if (settled !== undefined) {
-          setOutcome((current) =>
-            current?.kind === 'settled' && current.queued !== undefined
-              ? current
-              : { kind: 'settled', settled, queued: kept },
-          );
-          setDraft((current) =>
-            current.text.trim() === ''
-              ? { text: kept.payload.description, correcting: null }
-              : current,
-          );
-        }
       }
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent' });
@@ -1060,25 +1091,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         if (heard.subjectId.toLowerCase() !== requestId.toLowerCase()) return;
         // taken, so it is shown once (not again when the screen is next opened)
         const result = offline.replayer.take(requestId, owner);
-        if (result === undefined) return;
-        if (result.replay === 'RETRYABLE_FAILURE') {
-          const kind = result.settled.kind === 'not_delivered' ? 'not_delivered' : 'unconfirmed';
-          announce({ kind: 'queued', operation: result.operation, lastTry: kind });
-          return;
-        }
-        if (result.replay === 'COMMITTED') {
-          reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
-        } else {
-          // a conflict or a refusal loses no draft: the text queued is put back into the form
-          const sent = result.operation.payload;
-          setDraft((current) =>
-            current.text.trim() === '' ? { text: sent.description, correcting: null } : current,
-          );
-        }
-        announce({ kind: 'settled', settled: result.settled, queued: result.operation });
-        reread();
+        if (result !== undefined) showReplay(result);
       }),
-    [offline, requestId, announce, reread, reporter],
+    [offline, requestId, showReplay],
   );
 
   // FIX-TECH-016: the queued entry went away elsewhere (forgotten in another tab, cleared at sign-out)
@@ -1130,19 +1145,18 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
             ? draft.correcting
             : null,
       };
-      // FIX-TECH-016 D-5: one unresolved send per job, whether queued or sent without an answer
-      const other = held();
-      if (other !== undefined) {
-        announce({ kind: 'pending', intent: other });
+      // FIX-TECH-016 D-5, D-6: one unresolved send per job, whether queued or sent without an answer
+      const routed = routeSave({ online: isOnline(), held: held(), queued: queuedOp() });
+      if (routed.kind === 'pending') {
+        announce({ kind: 'pending', intent: routed.intent });
         return;
       }
-      const kept = queuedOp();
-      if (kept?.status === 'QUEUED') {
-        announce({ kind: 'queued', operation: kept });
+      if (routed.kind === 'blocked') {
+        announce({ kind: 'queued', operation: routed.operation, blocked: true });
         return;
       }
-      if (!isOnline()) {
-        // FIX-TECH-016 D-1, D-6: a finding is an allowlisted operation; offline, it is queued, not sent
+      if (routed.kind === 'queue') {
+        // FIX-TECH-016 D-1: a finding is an allowlisted operation; offline, it is queued, not sent
         const queued = offline.queue.enqueue({
           type: 'service.record_finding',
           subjectId: requestId,
@@ -1154,12 +1168,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         if (queued.kind === 'queued') {
           reporter.report({ kind: 'funnel', name: 'offline_operation_queued', route });
           setDraft(EMPTY_DRAFT);
+          announce({ kind: 'queued', operation: queued.operation });
+        } else {
+          // review MINOR-4: another tab queued one for this job meanwhile; the new words stay on the page
+          announce({ kind: 'queued', operation: queued.operation, blocked: true });
         }
-        announce({ kind: 'queued', operation: queued.operation });
         return;
       }
-      // the person's new tap replaces an earlier queued finding that Fixora did not save
-      if (kept !== undefined) offline.queue.remove(kept.operation_id);
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
       if (begun.kind === 'blocked') {
         // another send of this job is unresolved on this device: show it, send nothing new
@@ -1175,7 +1190,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (view === undefined || owner === undefined || refreshing) return;
       if (!view.canAccept || sendingRef.current) return;
       // FIX-TECH-016 D-9: accepting is not an allowlisted operation: offline, nothing is sent or kept
-      if (!isOnline()) {
+      if (routeAccept(isOnline()) === 'refuse_offline') {
         announce({ kind: 'settled', settled: { kind: 'accept_offline' } });
         return;
       }
@@ -1191,7 +1206,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
       // FIX-TECH-016: "Send now" on a queued finding asks the replayer (the same key and body)
-      if (queuedOp()?.status === 'QUEUED') void offline.replayer.replay();
+      if (queuedOp() !== undefined) void offline.replayer.replay();
       else if (held() !== undefined) void run();
       else reread();
     },
@@ -1200,9 +1215,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const kept = queuedOp();
       if (kept !== undefined) {
         offline.queue.remove(kept.operation_id);
-        if (draft.text.trim() === '') {
-          setDraft({ text: kept.payload.description, correcting: null });
-        }
+        if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
         announce(undefined);
         reread();
         return;

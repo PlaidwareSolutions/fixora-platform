@@ -11,7 +11,6 @@ import {
   type ReplayResult,
   classifyReplay,
   createReplayer,
-  settledOf,
   startReplayTriggers,
 } from './offline-replay';
 
@@ -69,8 +68,24 @@ const offline: ApiResult<never> = {
 };
 const memberships = (userId = A) => ok({ user_id: userId, memberships: [] });
 
+/** A session whose state the test changes (sign-out, another person: review MINOR-3). */
+function controllable(status = 'signed_in') {
+  const state: { status: string; epoch?: number } = { status };
+  return {
+    state,
+    session: {
+      withRenewal: <T>(run: () => Promise<T>) => run(),
+      getState: () => ({ ...state }),
+    },
+  };
+}
+
 /** An API that answers the memberships read and then each finding send from a script. */
-function scripted(sends: ApiResult<unknown>[], userId = A) {
+function scripted(
+  sends: ApiResult<unknown>[],
+  userId = A,
+  options: { membershipsFail?: boolean; onFind?: () => void } = {},
+) {
   const seen: { operation: string; input: Record<string, unknown> }[] = [];
   const queue = [...sends];
   return {
@@ -79,28 +94,48 @@ function scripted(sends: ApiResult<unknown>[], userId = A) {
     api: {
       call: (operation: string, input: Record<string, unknown>) => {
         seen.push({ operation, input });
-        if (operation === 'getOrganizationMemberships') return Promise.resolve(memberships(userId));
+        if (operation === 'getOrganizationMemberships') {
+          return Promise.resolve(
+            options.membershipsFail === true
+              ? failure(503, 'SERVICE_UNAVAILABLE')
+              : memberships(userId),
+          );
+        }
+        options.onFind?.();
         return Promise.resolve(queue.shift() ?? offline);
       },
     } as never,
   };
 }
-const signedIn = (status = 'signed_in') => ({
-  withRenewal: <T>(run: () => Promise<T>) => run(),
-  getState: () => ({ status }),
-});
 const fast = { sleep: () => Promise.resolve(), attempts: 1 };
 
-function setup(sends: ApiResult<unknown>[], options: { userId?: string; status?: string } = {}) {
-  const queue = createOfflineQueue(memoryStorage(), { now: () => T0, generateId: ids() });
-  const api = scripted(sends, options.userId);
+function setup(
+  sends: ApiResult<unknown>[],
+  options: {
+    userId?: string;
+    status?: string;
+    membershipsFail?: boolean;
+    attempts?: number;
+    onFind?: (state: { status: string; epoch?: number }) => void;
+    now?: () => number;
+  } = {},
+) {
+  const queue = createOfflineQueue(memoryStorage(), {
+    now: options.now ?? (() => T0),
+    generateId: ids(),
+  });
+  const control = controllable(options.status);
+  const api = scripted(sends, options.userId, {
+    ...(options.membershipsFail === undefined ? {} : { membershipsFail: options.membershipsFail }),
+    onFind: () => options.onFind?.(control.state),
+  });
   const replayer = createReplayer({
     api: api.api,
-    session: signedIn(options.status) as never,
+    session: control.session as never,
     queue,
-    command: fast,
+    command: { ...fast, attempts: options.attempts ?? 1 },
   });
-  return { queue, replayer, ...api };
+  return { queue, replayer, state: control.state, ...api };
 }
 const enqueue = (
   queue: ReturnType<typeof createOfflineQueue>,
@@ -128,7 +163,7 @@ describe('the outcome classes (API section 15; plan section 3)', () => {
       [{ kind: 'forbidden' }, 'REJECTED'],
       [{ kind: 'invalid', fields: [] }, 'REJECTED'],
       [{ kind: 'key_reused' }, 'REJECTED'],
-      [{ kind: 'failed', state: 'unexpected', reference: 'r' }, 'REJECTED'],
+      [{ kind: 'failed', state: 'provider_unavailable', reference: 'r' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'unconfirmed' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'not_delivered' }, 'RETRYABLE_FAILURE'],
     ];
@@ -216,9 +251,32 @@ describe('an answer no screen has shown yet (the replay can finish before the sc
     await replayer.replay();
     expect(replayer.take(REQUEST.toUpperCase(), A)?.replay).toBe('COMMITTED');
     expect(replayer.take(REQUEST, A)).toBeUndefined();
-    enqueue(queue, OTHER_REQUEST);
+  });
+
+  it('M7: clear drops an answer no screen has taken yet', async () => {
+    const { queue, replayer } = setup([ok({ work_order: { id: WORK_ORDER } })]);
+    enqueue(queue);
+    await replayer.replay();
     replayer.clear();
-    expect(replayer.take(OTHER_REQUEST, A)).toBeUndefined();
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+  });
+});
+
+describe('M9: oldest first', () => {
+  it('sends the older entry first whatever the stored order', async () => {
+    let clock = T0 + 2000;
+    const { queue, replayer, finds } = setup(
+      [ok({ work_order: { id: WORK_ORDER } }), ok({ work_order: { id: WORK_ORDER } })],
+      { now: () => clock },
+    );
+    const newer = enqueue(queue, OTHER_REQUEST);
+    clock = T0 + 1000;
+    const older = enqueue(queue, REQUEST);
+    await replayer.replay();
+    expect(finds().map((f) => f.input.idempotencyKey)).toEqual([
+      older.operation_id,
+      newer.operation_id,
+    ]);
   });
 });
 
@@ -229,25 +287,38 @@ describe('AC-3: a stale version is a conflict, kept with the draft, never resent
     ]);
     const op = enqueue(queue);
     expect((await replayer.replay()).map((r) => r.replay)).toEqual(['CONFLICT']);
-    const kept = queue.get(REQUEST, A);
-    expect(kept).toMatchObject({
-      status: 'CONFLICT',
-      reason: 'changed',
-      payload: PAYLOAD,
-      operation_id: op.operation_id,
-    });
-    expect(kept === undefined ? undefined : settledOf(kept)).toEqual({ kind: 'changed' });
+    // MAJOR-1: removed from the device; the words reach the screen in memory only
+    expect(queue.hasAny()).toBe(false);
+    const held = replayer.take(REQUEST, A);
+    expect(held?.operation.payload).toEqual(PAYLOAD);
+    expect(held?.operation.operation_id).toBe(op.operation_id);
     await replayer.replay();
     expect(finds()).toHaveLength(1);
   });
 
-  it('403 (ended or suspended assignment): REJECTED, kept, not sent again', async () => {
+  it('403 (ended or suspended assignment): REJECTED, removed from the device, not sent again', async () => {
     const { queue, replayer, finds } = setup([failure(403, 'FORBIDDEN')]);
     enqueue(queue);
     expect((await replayer.replay()).map((r) => r.replay)).toEqual(['REJECTED']);
-    expect(queue.get(REQUEST, A)).toMatchObject({ status: 'REJECTED', reason: 'forbidden' });
+    expect(queue.hasAny()).toBe(false);
     await replayer.replay();
     expect(finds()).toHaveLength(1);
+  });
+
+  it('MINOR-2: sign-in answers (provider unavailable, not registered, restricted) claim no refusal: still queued', async () => {
+    for (const code of [
+      'AUTH_PROVIDER_UNAVAILABLE',
+      'API_ACTOR_NOT_REGISTERED',
+      'IDENTITY_ACCOUNT_RESTRICTED',
+    ]) {
+      const { queue, replayer } = setup([failure(503, code)]);
+      enqueue(queue);
+      expect(
+        (await replayer.replay()).map((r) => r.replay),
+        code,
+      ).toEqual(['RETRYABLE_FAILURE']);
+      expect(queue.get(REQUEST, A), code).toBeDefined();
+    }
   });
 });
 
@@ -265,12 +336,51 @@ describe('the owner and the session decide what may be sent', () => {
     expect(seen).toEqual([]);
   });
 
-  it('another person signed in: the first person’s entry is deleted, never sent', async () => {
+  it('another person signed in: the first person’s entry is never sent (and is left for the sign-out clear)', async () => {
     const { queue, replayer, finds } = setup([], { userId: B });
     enqueue(queue);
     expect(await replayer.replay()).toEqual([]);
     expect(finds()).toEqual([]);
-    expect(queue.hasAny()).toBe(false);
+    expect(queue.list(B)).toEqual([]);
+  });
+
+  it('M2b: the owner read fails: nothing is sent', async () => {
+    const { queue, replayer, finds } = setup([ok({ work_order: { id: WORK_ORDER } })], {
+      membershipsFail: true,
+    });
+    enqueue(queue);
+    expect(await replayer.replay()).toEqual([]);
+    expect(finds()).toEqual([]);
+    expect(queue.hasAny()).toBe(true);
+  });
+
+  it('MINOR-3: signed out during a send: no further attempt (the runner retry included), nothing kept', async () => {
+    const { queue, replayer, finds } = setup([offline, ok({ work_order: { id: WORK_ORDER } })], {
+      attempts: 3,
+      onFind: (state) => {
+        state.status = 'signed_out';
+      },
+    });
+    enqueue(queue);
+    enqueue(queue, OTHER_REQUEST);
+    expect(await replayer.replay()).toEqual([]);
+    expect(finds()).toHaveLength(1);
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+  });
+
+  it('MINOR-3: another person signed in during a send (a new epoch): nothing more is sent under their credential', async () => {
+    const { queue, replayer, finds } = setup([ok({ work_order: { id: WORK_ORDER } })], {
+      onFind: (state) => {
+        state.epoch = 1;
+      },
+    });
+    enqueue(queue);
+    enqueue(queue, OTHER_REQUEST);
+    expect(await replayer.replay()).toEqual([]);
+    expect(finds()).toHaveLength(1);
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+    // the answer is not applied: the entry is still queued for its owner's next round
+    expect(queue.list(A)).toHaveLength(2);
   });
 });
 

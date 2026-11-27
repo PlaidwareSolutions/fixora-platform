@@ -1145,7 +1145,7 @@ describe('FIX-TECH-012 completion source scans', () => {
 });
 
 describe('FIX-TECH-016 offline queue source scans', () => {
-  const queueFiles = ['lib/offline-queue.ts', 'lib/offline-replay.ts'];
+  const queueFiles = ['lib/offline-queue.ts', 'lib/offline-replay.ts', 'lib/offline-findings.ts'];
 
   it('the queue files exist and are scanned', () => {
     for (const name of queueFiles)
@@ -1170,7 +1170,7 @@ describe('FIX-TECH-016 offline queue source scans', () => {
 
   it('D-7: the replayer reads only the owner and sends only through the finding sender', () => {
     const replay = code(join(SRC, 'lib/offline-replay.ts'));
-    expect([...replay.matchAll(/api\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+    expect([...replay.matchAll(/\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
       'getOrganizationMemberships',
     ]);
     expect([...replay.matchAll(/\bsend[A-Z][A-Za-z]*\(/g)].map((m) => m[0])).toEqual([
@@ -1188,10 +1188,15 @@ describe('FIX-TECH-016 offline queue source scans', () => {
     expect([...screen.matchAll(/\.enqueue\(\{\s*type: '([^']+)'/g)].map((m) => m[1])).toEqual([
       'service.record_finding',
     ]);
-    expect(screen).toMatch(/if \(!isOnline\(\)\) \{\s*const queued = offline\.queue\.enqueue\(/);
+    // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
+    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\),/);
+    expect(screen).toMatch(
+      /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
+    );
     // accepting refuses offline before anything is stored or sent
     const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
-    expect(accept.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
-    expect(accept.indexOf('if (!isOnline())')).toBeLessThan(accept.indexOf('store.begin('));
+    const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";
+    expect(accept.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(accept.indexOf(refusal)).toBeLessThan(accept.indexOf('store.begin('));
   });
 });

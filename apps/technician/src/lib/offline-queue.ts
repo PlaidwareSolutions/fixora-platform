@@ -1,13 +1,7 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import {
-  type StorageLike,
-  JOB_INTENT_MAX_AGE_MS,
-  clearJobIntents,
-  deviceStorage,
-  isPlainRecord,
-} from './job-intents';
+import { type StorageLike, clearJobIntents, deviceStorage, isPlainRecord } from './job-intents';
 
 /**
  * The offline mutation queue (FIX-TECH-016; Client Experience Standard sections 12 to 14; OD-W5-12
@@ -17,18 +11,21 @@ import {
  * (`expected_entity_version`), both never changed. The server re-validates everything and is the
  * only authority on the outcome; this store is local and non-authoritative.
  *
- * What it holds and for how long (plan D-4): the technician's own words and ids, nothing else (no
- * photo, link, brief, address, name or answer). The rules of the job intent stores apply:
- * - every entry names its OWNER, the signed-in person as the server names them; an entry of another
- *   person, or with none, is deleted when read and never returned or sent;
- * - it is emptied at every sign-out through the session's own cleanups (OD-W5-12 option A);
- * - an entry is removed once the server committed it, or when the person forgets it;
- * - an entry the server answered with a conflict or a refusal is KEPT, with its text, until the
- *   person forgets it or signs out, so the draft is never lost; it is never sent again;
- * - 30 days is an ENGINEERING upper bound (the server forgets an idempotency key after 30 days,
- *   FD-14 statement 8), not a device retention window, which stays the founder's (FD-14 F-4).
- * One entry per job (subject: the request id of the screen). Storage may be unavailable; every
- * access is guarded and the queue then lives in this tab's memory only.
+ * What it holds and for how long (plan D-4 as amended by the review fix round, section 9): ONLY
+ * operations not yet answered (`QUEUED`), each holding the technician's own words and ids, nothing
+ * else (no photo, link, brief, address, name or answer). An entry is removed from the device:
+ * - when the server answers it definitively, whatever the answer (committed, a conflict, a
+ *   refusal): nothing refused or conflicted stays at rest; the words go back to the screen, in
+ *   this tab's memory only (`offline-replay.ts`);
+ * - when the person forgets it;
+ * - at every sign-out, through the session's own cleanups (OD-W5-12 option A): every entry, anyone's.
+ * There is no time limit: an entry not yet answered waits for one of the above. A late replay is
+ * safe, because the server checks the version it carries (an earlier commit moved the version on,
+ * so the late copy is a conflict, never a second record). No device retention window is assumed
+ * (FD-14 F-4 stays the founder's). Every entry names its OWNER, the signed-in person as the server
+ * names them; reading filters to the owner and never deletes another person's entry (those go at
+ * sign-out). One entry per job and owner (subject: the request id of the screen). Storage may be
+ * unavailable; every access is guarded and the queue then lives in this tab's memory only.
  */
 export const OFFLINE_QUEUE_STORAGE_KEY = 'fixora.technician.offline-queue.v1';
 
@@ -57,12 +54,8 @@ export interface RecordFindingPayload {
   readonly supersedes_finding_id: string | null;
 }
 
-/**
- * `QUEUED`: not sent yet, or sent without a definite answer (sent again with the same key).
- * `CONFLICT`: the server said the entity changed; nothing was saved; kept for the person.
- * `REJECTED`: the server refused it; nothing was saved; kept for the person.
- */
-export type OperationStatus = 'QUEUED' | 'CONFLICT' | 'REJECTED';
+/** `QUEUED`: not sent yet, or sent without a definite answer (sent again with the same key). The only status stored. */
+export type OperationStatus = 'QUEUED';
 
 /** The envelope of Client Experience Standard section 13, plus what this device needs to bind it. */
 export interface OfflineOperation {
@@ -84,13 +77,11 @@ export interface OfflineOperation {
   readonly owner_id: string;
   readonly correlation_id: string;
   readonly status: OperationStatus;
-  /** For `CONFLICT` and `REJECTED`: the settled reason (a closed word of `settleFinding`). */
-  readonly reason: string | null;
 }
 
 export type Enqueued =
   | { readonly kind: 'queued'; readonly operation: OfflineOperation }
-  /** This job already holds an unresolved operation: nothing new is kept. */
+  /** This job already holds an unresolved operation of this person (this tab or another): nothing new is kept. */
   | { readonly kind: 'blocked'; readonly operation: OfflineOperation }
   /** Not an allowlisted type, or not a well-formed payload: nothing is kept. */
   | { readonly kind: 'refused' };
@@ -104,14 +95,12 @@ export interface EnqueueInput {
 }
 
 export interface OfflineQueue {
-  /** Every entry of the owner, oldest first; anyone else's are deleted. For the Sync Center too. */
+  /** Every entry of the owner, oldest first (others are filtered out, not deleted). For the Sync Center too. */
   list(ownerId: string): readonly OfflineOperation[];
   /** The owner's entry for a job, if any. */
   get(subjectId: string, ownerId: string): OfflineOperation | undefined;
   enqueue(input: EnqueueInput): Enqueued;
-  /** Marks an entry answered with a conflict or a refusal (kept, never sent again). */
-  settle(operationId: string, status: 'CONFLICT' | 'REJECTED', reason: string): void;
-  /** Removes an entry: the server committed it, or the person forgets it. */
+  /** Removes an entry: the server answered it definitively, or the person forgets it. */
   remove(operationId: string): void;
   /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
   hasAny(): boolean;
@@ -122,7 +111,6 @@ export interface OfflineQueue {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isInstant = (value: unknown): value is string =>
   typeof value === 'string' && !Number.isNaN(Date.parse(value));
-const STATUSES: readonly string[] = ['QUEUED', 'CONFLICT', 'REJECTED'];
 
 /** A stored finding payload, or undefined (the same fields `recordTechnicianFinding` takes, only). */
 export function parseFindingPayload(value: unknown): RecordFindingPayload | undefined {
@@ -135,7 +123,7 @@ export function parseFindingPayload(value: unknown): RecordFindingPayload | unde
   return Object.freeze({ expected_version, description, observed_at, supersedes_finding_id });
 }
 
-function operationOf(item: unknown, nowMs: number): OfflineOperation | undefined {
+function operationOf(item: unknown): OfflineOperation | undefined {
   if (!isPlainRecord(item)) return undefined;
   const type = item.operation_type;
   if (!isQueueable(type)) return undefined; // never an operation outside the allowlist
@@ -143,14 +131,10 @@ function operationOf(item: unknown, nowMs: number): OfflineOperation | undefined
   const payload = parseFindingPayload(item.payload);
   const created = item.created_at;
   if (payload === undefined || !isInstant(created)) return undefined;
-  if (nowMs - Date.parse(created) > JOB_INTENT_MAX_AGE_MS) return undefined;
   if (item.operation_version !== rule.operationVersion || item.entity_type !== rule.entityType)
     return undefined;
   if (item.expected_entity_version !== payload.expected_version) return undefined;
-  const status = item.status;
-  if (typeof status !== 'string' || !STATUSES.includes(status)) return undefined;
-  const reason = item.reason;
-  if (status === 'QUEUED' ? reason !== null : typeof reason !== 'string') return undefined;
+  if (item.status !== 'QUEUED') return undefined;
   if (
     !isUuid(item.operation_id) ||
     !isUuid(item.correlation_id) ||
@@ -174,12 +158,11 @@ function operationOf(item: unknown, nowMs: number): OfflineOperation | undefined
     subject_id: item.subject_id,
     owner_id: item.owner_id,
     correlation_id: item.correlation_id,
-    status: status as OperationStatus,
-    reason: reason as string | null,
+    status: 'QUEUED',
   });
 }
 
-function parseAll(raw: string | null, nowMs: number): OfflineOperation[] {
+function parseAll(raw: string | null): OfflineOperation[] {
   if (raw === null || raw === '') return [];
   let parsed: unknown;
   try {
@@ -191,11 +174,15 @@ function parseAll(raw: string | null, nowMs: number): OfflineOperation[] {
     return [];
   const kept: OfflineOperation[] = [];
   for (const item of parsed.operations as unknown[]) {
-    const op = operationOf(item, nowMs);
-    // one entry per job and per key: a duplicate is dropped
+    const op = operationOf(item);
+    // one entry per job and owner, and per key: a duplicate is dropped
     if (
       op !== undefined &&
-      !kept.some((k) => k.subject_id === op.subject_id || k.operation_id === op.operation_id)
+      !kept.some(
+        (k) =>
+          (k.subject_id === op.subject_id && k.owner_id === op.owner_id) ||
+          k.operation_id === op.operation_id,
+      )
     ) {
       kept.push(op);
     }
@@ -227,9 +214,7 @@ export function createOfflineQueue(
     }
   };
   const load = (): OfflineOperation[] =>
-    memoryOnly
-      ? memory.filter((op) => operationOf(op, now()) !== undefined)
-      : parseAll(readRaw(), now());
+    memoryOnly ? memory.filter((op) => operationOf(op) !== undefined) : parseAll(readRaw());
   const save = (operations: readonly OfflineOperation[]): void => {
     memory = [...operations];
     if (!memoryOnly && storage !== undefined) {
@@ -244,16 +229,9 @@ export function createOfflineQueue(
   const notify = (): void => {
     for (const listener of [...listeners]) listener();
   };
-  /** The owner's entries; anything else stored (another person, malformed, expired) is deleted. */
-  const own = (ownerId: string): OfflineOperation[] => {
-    const all = load();
-    const mine = all.filter((op) => op.owner_id === ownerId);
-    const raw = readRaw();
-    if (memoryOnly ? mine.length !== memory.length : raw !== null && raw !== serialise(mine)) {
-      save(mine);
-    }
-    return mine;
-  };
+  /** The owner's entries (review MINOR-4: a filter on read; nothing of anyone else is deleted here). */
+  const own = (ownerId: string): OfflineOperation[] =>
+    load().filter((op) => op.owner_id === ownerId);
 
   return Object.freeze({
     list(ownerId: string) {
@@ -275,10 +253,12 @@ export function createOfflineQueue(
       ) {
         return { kind: 'refused' };
       }
-      const mine = own(input.ownerId);
-      const existing = mine.find((op) => op.subject_id === input.subjectId);
-      // a queued one blocks; one already answered (conflict, refusal) is replaced by the person's new tap
-      if (existing?.status === 'QUEUED') return { kind: 'blocked', operation: existing };
+      // checked against what is stored NOW (review MINOR-4): another tab's entry for this job blocks
+      const all = load();
+      const existing = all.find(
+        (op) => op.subject_id === input.subjectId && op.owner_id === input.ownerId,
+      );
+      if (existing !== undefined) return { kind: 'blocked', operation: existing };
       const rule = OFFLINE_OPERATION_TYPES[input.type];
       const made = createIntent(generateId);
       const operation: OfflineOperation = Object.freeze({
@@ -294,22 +274,11 @@ export function createOfflineQueue(
         owner_id: input.ownerId,
         correlation_id: made.correlationId,
         status: 'QUEUED',
-        reason: null,
       });
-      // read-merge-write against what is stored NOW, so another tab's entry for another job survives
-      save([...mine.filter((op) => op.subject_id !== input.subjectId), operation]);
+      // read-merge-write against what is stored NOW, so every other entry survives
+      save([...all, operation]);
       notify();
       return { kind: 'queued', operation };
-    },
-    settle(operationId: string, status: 'CONFLICT' | 'REJECTED', reason: string) {
-      const all = load();
-      if (!all.some((op) => op.operation_id === operationId)) return;
-      save(
-        all.map((op) =>
-          op.operation_id === operationId ? Object.freeze({ ...op, status, reason }) : op,
-        ),
-      );
-      notify();
     },
     remove(operationId: string) {
       const all = load();

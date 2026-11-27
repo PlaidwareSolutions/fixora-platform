@@ -436,7 +436,6 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     owner_id: 'u1',
     correlation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     status: 'QUEUED',
-    reason: null,
   };
 
   it('queued: kept on this device, not a finding until Fixora confirms it; Send now and Forget; no form', () => {
@@ -477,17 +476,47 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
       {
         kind: 'settled',
         settled: { kind: 'changed' },
-        queued: { ...operation, status: 'CONFLICT', reason: 'changed' },
+        queued: operation,
       },
     );
     expect(html).toContain('The job changed, so this request saved nothing');
     expect(html).toContain('kept on this device while it was offline');
     expect(html).toContain('the app will not send it again');
     expect(html).toContain('data-testid="finding-queued-text"');
-    expect(html).toContain('data-testid="finding-forget"');
+    // review MAJOR-1: nothing of it is on the device any more; the screen says so and offers no Forget
+    expect(html).toContain('This device no longer keeps these words');
+    expect(html).toContain('copy them before you leave or reload this page');
+    expect(html).not.toContain('data-testid="finding-forget"');
     // the form is offered again with the text back in it (a new save is a new tap)
     expect(html).toContain('data-testid="finding-form"');
     expect(html).toContain('>Queued words</textarea>');
+  });
+
+  it('MINOR-1: a queued correction says it corrects an earlier finding', () => {
+    const correction: OfflineOperation = {
+      ...operation,
+      payload: { ...operation.payload, supersedes_finding_id: F2 },
+    };
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'queued',
+      operation: correction,
+    });
+    expect(html).toContain('This corrects one of your earlier findings');
+    expect(
+      render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation }),
+    ).not.toContain('finding-queued-corrects');
+  });
+
+  it('MINOR-4: a Save refused because a finding already waits says so and keeps the new words on the page', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'Newer words', correcting: null },
+      { kind: 'queued', operation, blocked: true },
+    );
+    expect(html).toContain('Nothing new was kept.');
+    expect(html).toContain('only one can wait at a time');
+    expect(html).toContain('data-testid="finding-unsaved-text">Newer words');
+    expect(html).not.toContain('data-testid="finding-form"');
   });
 
   it('a queued finding the server committed is the server’s confirmation, no "not saved" words', () => {

@@ -7,6 +7,7 @@ import {
   clearOfflineQueue,
   clearOfflineQueueOnSignOut,
   createOfflineQueue,
+  deviceOfflineQueue,
   isQueueable,
 } from './offline-queue';
 
@@ -127,7 +128,6 @@ describe('the envelope (CES section 13; D-3)', () => {
       owner_id: A,
       correlation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
       status: 'QUEUED',
-      reason: null,
     });
     // written at once, before anything could be sent
     expect(JSON.parse(storage.raw() ?? '{}')).toEqual({ version: 1, operations: [made.operation] });
@@ -161,13 +161,37 @@ describe('AC-4: survives a reload, bound to its owner, cleared at sign-out', () 
     expect(second.list(A)).toHaveLength(1);
   });
 
-  it('another person never sees it, and reading as them deletes it', () => {
+  it('MINOR-4: another person never sees it, and reading as them deletes nothing', () => {
     const storage = memoryStorage();
     const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids() });
-    queue.enqueue(input());
+    const made = queue.enqueue(input());
+    if (made.kind !== 'queued') throw new Error('expected queued');
     expect(queue.list(B)).toEqual([]);
-    expect(queue.get(REQUEST, A)).toBeUndefined();
-    expect(storage.raw()).not.toContain('Corroded');
+    expect(queue.get(REQUEST, B)).toBeUndefined();
+    expect(queue.get(REQUEST, A)).toEqual(made.operation);
+    // B queueing for the same job keeps A's entry; each sees only their own
+    const b = queue.enqueue(input({ ownerId: B }));
+    expect(b.kind).toBe('queued');
+    expect(queue.list(A)).toEqual([made.operation]);
+    expect(queue.list(B)).toHaveLength(1);
+  });
+
+  it('M4: an envelope of another operation version or entity type is unreadable', () => {
+    const storage = memoryStorage();
+    const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids() });
+    const made = queue.enqueue(input());
+    if (made.kind !== 'queued') throw new Error('expected queued');
+    for (const bent of [
+      { ...made.operation, operation_version: 2 },
+      { ...made.operation, entity_type: 'Appointment' },
+      { ...made.operation, status: 'CONFLICT' },
+    ]) {
+      storage.setItem(
+        OFFLINE_QUEUE_STORAGE_KEY,
+        JSON.stringify({ version: 1, operations: [bent] }),
+      );
+      expect(queue.get(REQUEST, A), JSON.stringify(bent)).toBeUndefined();
+    }
   });
 
   it('every sign-out empties it, through the session’s own cleanups', () => {
@@ -191,15 +215,22 @@ describe('AC-4: survives a reload, bound to its owner, cleared at sign-out', () 
     expect(queue.hasAny()).toBe(false);
   });
 
-  it('the 30-day engineering bound: an older entry is dropped (the key is useless after it)', () => {
+  it('review fix round: no silent time drop; a queued entry waits for an answer, a forget or a sign-out', () => {
     const storage = memoryStorage();
     let now = T0;
     const queue = createOfflineQueue(storage, { now: () => now, generateId: ids() });
     queue.enqueue(input());
-    now = T0 + 30 * DAY;
+    now = T0 + 365 * DAY;
     expect(queue.get(REQUEST, A)).toBeDefined();
-    now = T0 + 30 * DAY + 1;
-    expect(queue.get(REQUEST, A)).toBeUndefined();
+  });
+
+  it('M7, M12: with no storage, the sign-out clear empties the memory copy too', () => {
+    const queue = deviceOfflineQueue();
+    queue.enqueue(input({ subjectId: OTHER_REQUEST }));
+    expect(queue.hasAny()).toBe(true);
+    clearOfflineQueue(undefined);
+    expect(queue.hasAny()).toBe(false);
+    expect(queue.list(A)).toEqual([]);
   });
 });
 
@@ -216,23 +247,19 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     expect(queue.list(A)).toHaveLength(2);
   });
 
-  it('a conflict or refusal is kept with its text; a new tap replaces it with a new key', () => {
+  it('MINOR-4: a second tab queueing for the same job is refused against storage; nothing is overwritten', () => {
     const storage = memoryStorage();
-    const queue = createOfflineQueue(storage, { now: () => T0, generateId: ids() });
-    const first = queue.enqueue(input());
-    if (first.kind !== 'queued') throw new Error('expected queued');
-    queue.settle(first.operation.operation_id, 'CONFLICT', 'changed');
-    const reloaded = createOfflineQueue(storage, { now: () => T0 });
-    expect(reloaded.get(REQUEST, A)).toMatchObject({
-      status: 'CONFLICT',
-      reason: 'changed',
-      payload: PAYLOAD,
-      operation_id: first.operation.operation_id,
+    const tab1 = createOfflineQueue(storage, { now: () => T0, generateId: ids() });
+    const tab2 = createOfflineQueue(storage, {
+      now: () => T0,
+      generateId: () => 'bbbbbbbb-aaaa-4aaa-8aaa-000000000001',
     });
-    const again = queue.enqueue(input({ payload: { ...PAYLOAD, expected_version: 5 } }));
-    if (again.kind !== 'queued') throw new Error('expected queued');
-    expect(again.operation.operation_id).not.toBe(first.operation.operation_id);
-    expect(queue.list(A)).toEqual([again.operation]);
+    const first = tab1.enqueue(input());
+    if (first.kind !== 'queued') throw new Error('expected queued');
+    const second = tab2.enqueue(input({ payload: { ...PAYLOAD, description: 'Tab two words' } }));
+    expect(second).toEqual({ kind: 'blocked', operation: first.operation });
+    expect(storage.raw()).not.toContain('Tab two words');
+    expect(createOfflineQueue(storage).list(A)).toEqual([first.operation]);
   });
 
   it('remove drops only that key; subscribers hear every change', () => {
@@ -255,6 +282,6 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     expect(queue.enqueue(input()).kind).toBe('queued');
     expect(queue.enqueue(input()).kind).toBe('blocked');
     expect(queue.list(B)).toEqual([]);
-    expect(queue.hasAny()).toBe(false);
+    expect(queue.list(A)).toHaveLength(1);
   });
 });

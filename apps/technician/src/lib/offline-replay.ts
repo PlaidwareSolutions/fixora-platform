@@ -13,9 +13,14 @@ import { isExpiredAnswer } from './use-load';
  * of the signed-in person's QUEUED operations, oldest first and one at a time, with its stored key,
  * correlation id and body, unchanged: never a new key, never a new version. The server
  * authenticates, re-authorizes, re-evaluates its rules, checks the version, enforces idempotency and
- * audits (plan F2); its answer is the only outcome. A conflict or a refusal is kept for the person
- * and never sent again; a send with no definite answer stays queued and goes again, with the SAME
- * key, at the next trigger (no timer: there is no endless retry loop).
+ * audits (plan F2); its answer is the only outcome. Every definite answer (committed, a conflict, a
+ * refusal) removes the entry from the device; the words of a conflict or a refusal are handed to the
+ * screen in this tab's memory only (`take`), never stored again, and never sent again. A send with
+ * no definite answer stays queued and goes again, with the SAME key, at the next trigger (no timer:
+ * there is no endless retry loop). A round is bound to the session it started in (review MINOR-3):
+ * if the person signs out or another person signs in, no further request of the round is sent (the
+ * check runs before every attempt, the command runner's own retries included) and its answers are
+ * neither applied nor kept.
  */
 
 /** The four per-operation answers of API section 15. */
@@ -32,34 +37,15 @@ export function classifyReplay(settled: FindingSettled): ReplayClass {
       return 'CONFLICT';
     case 'unconfirmed':
     case 'not_delivered':
+    // review MINOR-2: `failed` is reached only by `provider_unavailable`, `not_registered` and
+    // `account_restricted`, answers about the sign-in, not about this finding: the server wrote
+    // nothing and refused nothing of it, so it stays queued and claims no refusal
+    case 'failed':
       return 'RETRYABLE_FAILURE';
     case 'forbidden':
     case 'invalid':
     case 'key_reused':
-    case 'failed':
       return 'REJECTED';
-  }
-}
-
-/**
- * The answer an entry kept as CONFLICT or REJECTED stands for, from its stored reason (a closed word
- * of `settleFinding`); the fields of a 400 and the support reference are not kept, so a stored
- * `invalid` names no field and a stored `failed` gives the operation's own correlation id.
- */
-export function settledOf(operation: OfflineOperation): FindingSettled | undefined {
-  switch (operation.reason) {
-    case 'changed':
-    case 'correction_stale':
-    case 'not_now':
-    case 'forbidden':
-    case 'key_reused':
-      return { kind: operation.reason };
-    case 'invalid':
-      return { kind: 'invalid', fields: [] };
-    case 'failed':
-      return { kind: 'failed', state: 'unexpected', reference: operation.correlation_id };
-    default:
-      return undefined;
   }
 }
 
@@ -119,10 +105,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
   let running: Promise<readonly ReplayResult[]> | undefined;
 
   /** The signed-in person as the server names them, or undefined (nothing is sent then). */
-  async function owner(): Promise<string | undefined> {
+  async function owner(caller: Caller): Promise<string | undefined> {
     const { correlationId } = createCorrelation();
     const answer = await session.withRenewal(
-      () => api.call('getOrganizationMemberships', { correlationId }),
+      () => caller.call('getOrganizationMemberships', { correlationId }),
       isExpiredAnswer,
     );
     if (!answer.ok) return undefined;
@@ -131,29 +117,50 @@ export function createReplayer(options: ReplayerOptions): Replayer {
   }
 
   async function run(): Promise<readonly ReplayResult[]> {
-    if (session.getState().status !== 'signed_in' || !queue.hasAny()) return [];
-    const ownerId = await owner();
-    if (ownerId === undefined) return [];
+    const start = session.getState();
+    if (start.status !== 'signed_in' || !queue.hasAny()) return [];
+    /** The session the round started in, still signed in (review MINOR-3). */
+    const same = (): boolean => {
+      const now = session.getState();
+      return now.status === 'signed_in' && now.epoch === start.epoch;
+    };
+    // every request of the round goes through this check first, the runner's retries included
+    const guarded: Caller = {
+      call: ((operation: string, input: { readonly correlationId?: string }) =>
+        same()
+          ? (api.call as (o: string, i: unknown) => Promise<unknown>)(operation, input)
+          : Promise.resolve({
+              ok: false,
+              failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
+            })) as Caller['call'],
+    };
+    const ownerId = await owner(guarded);
+    if (ownerId === undefined || !same()) return [];
     const results: ReplayResult[] = [];
     for (const listed of queue.list(ownerId)) {
-      // read again: another tab may have sent, settled or forgotten it meanwhile
+      // read again: another tab may have sent or forgotten it meanwhile
       const operation = queue.get(listed.subject_id, ownerId);
-      if (operation?.operation_id !== listed.operation_id || operation.status !== 'QUEUED') {
-        continue;
-      }
+      if (operation?.operation_id !== listed.operation_id) continue;
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
-      if (session.getState().status !== 'signed_in') break;
-      const settled = settleFinding(
-        await sendFinding(api, session, findingIntentOf(operation), options.command),
+      if (!same()) break;
+      const outcome = await sendFinding(
+        guarded,
+        session,
+        findingIntentOf(operation),
+        options.command,
       );
+      // the session changed during the send: nothing of the answer is applied or kept
+      if (!same()) break;
+      const settled = settleFinding(outcome);
       const replay = classifyReplay(settled);
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
         queue.remove(operation.operation_id);
         reporter?.report({ kind: 'funnel', name: 'offline_operation_committed', route });
       } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
-        queue.settle(operation.operation_id, replay, settled.kind);
+        // review MAJOR-1: nothing refused or conflicted stays on the device
+        queue.remove(operation.operation_id);
         reporter?.report({
           kind: 'funnel',
           name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',
