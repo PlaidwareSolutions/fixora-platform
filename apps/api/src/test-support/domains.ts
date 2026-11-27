@@ -156,6 +156,11 @@ export function stubApiDomains(): ApiDomains {
     fulfillment: stubFulfillmentRoutes(),
     serviceExecution: stubServiceExecutionRoutes(),
     engagement: stubEngagementRoutes(),
+    // FIX-CON-009: the route-table stub reads no report
+    contractorJobReport: Object.freeze({
+      contractorExists: () => Promise.reject(new Error('the route-table stub reads no contractor')),
+      readJobReport: () => Promise.reject(new Error('the route-table stub reads no report')),
+    }),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({
