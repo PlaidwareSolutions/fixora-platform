@@ -204,8 +204,7 @@ function categoryListReads(
     telemetry: deps.telemetry,
   }).forTransaction(tx);
   return {
-    activeVersion: (at) =>
-      source.activeVersion(COMPLAINT_CATEGORIES_POLICY_NAME, GLOBAL_SCOPE, at),
+    activeVersion: (at) => source.activeVersion(COMPLAINT_CATEGORIES_POLICY_NAME, GLOBAL_SCOPE, at),
     versionIdOf: async (label) =>
       (await policyVersionReadRepository.findByLabel(tx, COMPLAINT_CATEGORIES_POLICY_NAME, label))
         ?.id,

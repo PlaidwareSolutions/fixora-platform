@@ -69,7 +69,8 @@ export const SELECT_TRANSITION_BY_OPERATION_SQL = `SELECT ${TRANSITION_COLUMNS} 
 /** The constraint a refused operation id reuse on open is reported under. */
 export const COMPLAINT_OPERATION_ID_CONSTRAINT = 'complaints_operation_id_key';
 /** The constraint a refused operation id reuse on a step is reported under. */
-export const COMPLAINT_TRANSITION_OPERATION_ID_CONSTRAINT = 'complaint_transitions_operation_id_key';
+export const COMPLAINT_TRANSITION_OPERATION_ID_CONSTRAINT =
+  'complaint_transitions_operation_id_key';
 /** The guard a step that no longer matches the row is reported under. */
 export const COMPLAINT_TRANSITION_CONSTRAINT = 'complaints_transition';
 
