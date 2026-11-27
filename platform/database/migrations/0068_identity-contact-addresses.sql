@@ -1,4 +1,4 @@
--- 0072_identity-contact-addresses.sql (FIX-ID-008; version provisional, renumbered at merge)
+-- 0068_identity-contact-addresses.sql (FIX-ID-008; version provisional, renumbered at merge)
 -- owner: customer-identity
 --
 -- A person's own contact address for delivery (FIX-ID-008 plan decisions D-1, D-4, D-6, D-8; founder
