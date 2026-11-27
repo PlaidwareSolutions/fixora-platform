@@ -20836,34 +20836,24 @@ components:
           type: string
           format: uuid
     RecordSubject:
-      description: 'What a warranty entry or maintenance record is about: the property itself (id null), or one of its systems or equipment items.'
-      oneOf:
-        - type: object
-          required:
-            - type
-            - id
-          additionalProperties: false
-          properties:
-            type:
-              type: string
-              enum:
-                - property
-            id:
-              type: 'null'
-        - type: object
-          required:
-            - type
-            - id
-          additionalProperties: false
-          properties:
-            type:
-              type: string
-              enum:
-                - system
-                - equipment
-            id:
-              type: string
-              format: uuid
+      description: 'What a warranty entry or maintenance record is about: the property itself (type property, id null), or one of its systems or equipment items (type system or equipment, id the item). Any other pairing is refused with HOME_REQUEST_INVALID.'
+      type: object
+      required:
+        - type
+        - id
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - property
+            - system
+            - equipment
+        id:
+          type:
+            - string
+            - 'null'
+          format: uuid
     RecordWarrantyRequest:
       description: "A warranty entry as the homeowner types it (FD-13 option A): the provider and the dates as they enter them, nothing else. The text is the homeowner's own words, stored and shown as entered and never interpreted. An end_date before the start_date is refused."
       type: object

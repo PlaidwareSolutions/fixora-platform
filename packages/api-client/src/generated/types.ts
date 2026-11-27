@@ -673,13 +673,10 @@ export type ActorReference = {
   readonly id: string;
 };
 
-/** What a warranty entry or maintenance record is about: the property itself (id null), or one of its systems or equipment items. */
+/** What a warranty entry or maintenance record is about: the property itself (type property, id null), or one of its systems or equipment items (type system or equipment, id the item). Any other pairing is refused with HOME_REQUEST_INVALID. */
 export type RecordSubject = {
-  readonly type: "property";
-  readonly id: null;
-} | {
-  readonly type: "system" | "equipment";
-  readonly id: string;
+  readonly type: "property" | "system" | "equipment";
+  readonly id: string | null;
 };
 
 /** A warranty entry as the homeowner types it (FD-13 option A): the provider and the dates as they enter them, nothing else. The text is the homeowner's own words, stored and shown as entered and never interpreted. An end_date before the start_date is refused. */
