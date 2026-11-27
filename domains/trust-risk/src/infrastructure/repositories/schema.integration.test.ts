@@ -24,6 +24,7 @@ import { write } from './sql.js';
 const RISK_TABLES = [
   'deletion_decisions',
   'eligibility_blocks',
+  'incidents',
   'manual_overrides',
   'policy_conditions',
   'policy_decisions',
@@ -39,6 +40,7 @@ const RISK_FUNCTIONS = [
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
+  'guard_incident_insert',
   'guard_policy_condition_write',
   'guard_policy_definition_update',
   'guard_policy_version_transition',
@@ -86,6 +88,23 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     'subject_type',
     'updated_at',
     'version',
+  ],
+  // FIX-RISK-007 D-1, D-12: references, a governed code, instants and the opener only; no free
+  // text, severity or party column, so account erasure has nothing to remove here
+  incidents: [
+    'created_at',
+    'id',
+    'occurred_at',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'reason_code',
+    'reason_policy_version_id',
+    'service_request_id',
+    'status',
+    'updated_at',
+    'version',
+    'work_order_id',
   ],
   manual_overrides: [
     'actor_id',
@@ -244,6 +263,9 @@ const INDEXES: Readonly<Record<string, string>> = {
   manual_overrides_subject_idx:
     'ON risk.manual_overrides USING btree (subject_type, subject_id, created_at DESC, id)',
   manual_overrides_operation_id_key: 'ON risk.manual_overrides USING btree (operation_id)',
+  incidents_work_order_idx: 'ON risk.incidents USING btree (work_order_id, created_at DESC, id)',
+  incidents_reason_policy_version_idx: 'ON risk.incidents USING btree (reason_policy_version_id)',
+  incidents_operation_id_key: 'ON risk.incidents USING btree (operation_id)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -256,6 +278,7 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   risk_findings: 'RESTRICTED.',
   eligibility_blocks: 'RESTRICTED.',
   manual_overrides: 'RESTRICTED.',
+  incidents: 'CONFIDENTIAL.',
 };
 
 interface Statement {
@@ -377,6 +400,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
+      'guard_incident_insert',
       'guard_policy_condition_write',
       'guard_policy_definition_update',
       'guard_policy_version_transition',
@@ -394,7 +418,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
-    expect(triggers.length).toBe(31);
+    // and the four of incidents (0070, FIX-RISK-007: insert guard, no update, no delete, no truncate)
+    expect(triggers.length).toBe(35);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -407,6 +432,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
       'deletion_decisions_policy_version_id_fkey',
+      'incidents_reason_policy_version_fkey',
       'manual_overrides_block_id_fkey',
       'policy_conditions_policy_version_id_fkey',
       'policy_decisions_policy_version_fkey',
@@ -450,6 +476,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     ).toEqual([
       'deletion_decisions',
       'eligibility_blocks',
+      'incidents',
       'policy_versions',
       'retention_holds',
       'risk_findings',

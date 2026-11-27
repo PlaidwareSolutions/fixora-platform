@@ -135,6 +135,7 @@ function routes(
     geography: () => Promise.resolve({ found: false }),
     isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
     overrideScope: REFUSING_OVERRIDE_SCOPE,
+    incidentWorkOrder: () => Promise.resolve(undefined),
     environment: 'development',
     ...options,
   });
@@ -212,9 +213,13 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       'risk.manual-override.create',
     ],
     ['GET', '/api/v1/manage/risk-findings', 'listRiskQueue', 'risk.finding.read'],
+    // FIX-RISK-007 D-8
+    ['POST', '/api/v1/manage/incidents', 'openIncident', 'risk.incident.open'],
+    ['GET', '/api/v1/manage/incidents/:incidentId', 'getIncident', 'risk.incident.read'],
+    ['GET', '/api/v1/manage/incidents', 'listIncidents', 'risk.incident.read'],
   ];
 
-  test('the thirteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the sixteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -435,6 +440,7 @@ describe('the approve and retire handlers (D4, D9)', () => {
           geography: () => Promise.resolve({ found: false }),
           isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
           overrideScope: REFUSING_OVERRIDE_SCOPE,
+          incidentWorkOrder: () => Promise.resolve(undefined),
           environment: 'development',
         }),
         'retirePolicyVersion',
@@ -647,6 +653,7 @@ describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
         geography: () => Promise.resolve({ found: false }),
         isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
         overrideScope: () => Promise.resolve(SCOPE as never),
+        incidentWorkOrder: () => Promise.resolve(undefined),
         environment: 'development',
         telemetry,
       }),

@@ -73,7 +73,7 @@ function recordingOutbox(types: string[], inner: Outbox = repositoryOutbox()): O
       types.push(input.event_type);
       return inner.append(tx, input);
     },
-  } as Outbox;
+  };
 }
 
 describe('FIX-RISK-007 the incident commands against a real PostgreSQL', () => {
