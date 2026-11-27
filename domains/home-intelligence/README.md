@@ -43,7 +43,11 @@ the founder's (FD-01 F-1, F-4) and arrive as data through the privileged command
   offered, naming the market when a closed region covers it. Read from PostgreSQL every time.
 - **A property's market** is resolved from its address ZIP by `CreateProperty` and
   `UpdatePropertyAddress` (never a refusal, OD-HOME-006-01) and kept until the address changes; a
-  coverage change does not re-resolve it. Region and community are derived on read. Every property
+  coverage change never changes a recorded market. A property with **no** market whose US address
+  ZIP a coverage replacement now covers gets the region's `ACTIVE` market in the same transaction,
+  with one `home.property.market.record` audit row each and no event (amendment of 2026-11-26,
+  FIX-VS-004 finding 1); re-applying a region's current list reaches a home created before its ZIP
+  was covered. Region and community are derived on read. Every property
   response carries `geography` (market id and name, time zone, region and community), each part
   `null` when unknown.
 - **Waitlist:** `JoinWaitlist` reads the homeowner's `waitlist` consent at decision time through the
@@ -397,11 +401,13 @@ under the real Customer & Identity `Authorizer`. A user holding only a `market` 
 403 on every route, `GET /properties` included (R9); one who also holds the automatic `homeowner`
 assignment answers 200 with an empty list there.
 
-Audit: exactly one row per material action - `home.property.{create, address.update, activate,
-archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,
+Audit: exactly one row per material action, 19 actions - `home.property.{create, address.update,
+activate, archive}`, `home.property_system.add`, `home.equipment.{add, identify}`, `home.fact.{dispute,
 supersede}`, `home.market.update`, `home.service_region.{rename, coverage.replace, open, close}`,
-`home.community.rename`, `home.waitlist_entry.{join, leave, remove}` - with the internal actor id, the
-request and correlation ids and the resource, and no address part, ZIP code, serial, model, fact or
+`home.community.rename`, `home.waitlist_entry.{join, leave, remove}` and `home.property.market.record`
+(amendment of 2026-11-26: the coverage command also writes one such row per property whose market it
+records, beside its own `coverage.replace` row) - with the internal actor id, the request and
+correlation ids and the resource, and no address part, ZIP code, serial, model, fact or
 category value. Queries, a repeat join, refusals and failures write none; a denial is a request log
 line, never an audit row. No Wave 1 Home command is policy-governed, so the domain declares no
 `EvaluatePolicy` port.
