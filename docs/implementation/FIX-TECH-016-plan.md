@@ -146,4 +146,9 @@ Nothing else of the queue is stored: no photo, signed link, brief, address, name
 
 ### 9.2 Evidence of the fix round
 
-Recorded in the lane report: technician unit suite, typecheck, lint, format:check, test:architecture, check-planning-docs, and the browser specs `tech-016` (both) and `tech-007`. No integration run (no server change).
+| Check | Result |
+| --- | --- |
+| Technician unit suite | 56 files, 1078 passed, 1 todo |
+| `pnpm typecheck`, `pnpm lint` (0 errors; one pre-existing homeowner warning), `pnpm format:check`, `pnpm test:architecture` (34 passed), `check-planning-docs.mjs` (173 files) | all exit 0 |
+| Browser, technician project, `tech-016` (both specs) and `tech-007`, after rebuilding the app and the E2E API at the merged head | 33 of 33 passed |
+| Integration | not run (no server change, as asked) |
