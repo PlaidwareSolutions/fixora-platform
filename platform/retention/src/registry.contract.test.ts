@@ -374,6 +374,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ],
       // FIX-RISK-007 D-12: the incident record, deferred to OD-RISK-007-01
       ['risk-incident', 'deferred', '@fixora/domain-trust-risk', 'risk.incidents', 'CONFIDENTIAL'],
+      // FIX-RISK-008 D-15: the complaint records, deferred to OD-W6-14
+      [
+        'risk-complaint',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.complaints',
+        'CONFIDENTIAL',
+      ],
+      [
+        'risk-complaint-transition',
+        'deferred',
+        '@fixora/domain-trust-risk',
+        'risk.complaint_transitions',
+        'CONFIDENTIAL',
+      ],
       // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred to OD-W6-14
       [
         'payment-provider-call',
@@ -498,6 +513,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
+      // FIX-RISK-008 D-15: the complaint records wait for OD-W6-14
+      ['risk-complaint', expect.stringContaining('OD-W6-14')],
+      ['risk-complaint-transition', expect.stringContaining('OD-W6-14')],
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
@@ -516,7 +534,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                   ? /OD-W7-14[\s\S]*never purged automatically/
                   : entry.id === 'risk-incident'
                     ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                    : /redelivery horizon/,
+                    : entry.id.startsWith('risk-complaint')
+                      ? /OD-W6-14[\s\S]*never purged automatically/
+                      : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
@@ -526,8 +546,23 @@ describe('the real retention registry (FD-14 statement 8)', () => {
   test('audit and policy records are not registered: they never expire here (FD-14 F-3, OD-0010-2)', () => {
     const tables = RETENTION_CLASSES.map((entry) => entry.table);
     expect(tables).not.toContain('platform.audit_events');
-    // FIX-RISK-007 D-12: the one risk table registered is the incident record, and it is deferred
-    expect(tables.filter((table) => table.startsWith('risk.'))).toEqual(['risk.incidents']);
+    // FIX-RISK-007 D-12 and FIX-RISK-008 D-15: the risk tables registered are the incident and
+    // complaint records, and each is deferred
+    expect(tables.filter((table) => table.startsWith('risk.'))).toEqual([
+      'risk.incidents',
+      'risk.complaints',
+      'risk.complaint_transitions',
+    ]);
+    for (const table of ['risk.complaints', 'risk.complaint_transitions']) {
+      expect(
+        RETENTION_CLASSES.find((entry) => entry.table === table),
+        table,
+      ).toMatchObject({
+        status: 'deferred',
+        classification: 'CONFIDENTIAL',
+        blockedBy: 'OD-W6-14 period (counsel with a CPA)',
+      });
+    }
     expect(RETENTION_CLASSES.find((entry) => entry.table === 'risk.incidents')).toMatchObject({
       id: 'risk-incident',
       status: 'deferred',

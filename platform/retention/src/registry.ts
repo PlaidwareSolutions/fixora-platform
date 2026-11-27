@@ -547,6 +547,32 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       "How long an incident record is kept is OD-RISK-007-01 (founder with counsel; Trust & Risk invariant 5: risk evidence is preserved according to retention and legal policy). Until then every incident is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: an incident holds no personal content beyond the opener's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.",
     blockedBy: 'OD-RISK-007-01 period (founder with counsel)',
   }),
+  // FIX-RISK-008 (plan D-15): complaints and their step history are kept, deferred, until counsel and
+  // a CPA name the periods of claims and related records (OD-W6-14)
+  Object.freeze({
+    id: 'risk-complaint',
+    owner: '@fixora/domain-trust-risk',
+    table: 'risk.complaints',
+    classification: 'CONFIDENTIAL',
+    description:
+      'Complaints opened by staff (OD-W6-15 placeholder): references to a work order and its service request, a closed subject kind, the approved category code and its list version, the status and the opener; no free text and no party id.',
+    status: 'deferred',
+    reason:
+      "How long a complaint record is kept is OD-W6-14 (counsel with a CPA; Trust & Risk invariant 5: risk evidence is preserved according to retention and legal policy). Until then every complaint is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: a complaint holds no personal content beyond the opener's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.",
+    blockedBy: 'OD-W6-14 period (counsel with a CPA)',
+  }),
+  Object.freeze({
+    id: 'risk-complaint-transition',
+    owner: '@fixora/domain-trust-risk',
+    table: 'risk.complaint_transitions',
+    classification: 'CONFIDENTIAL',
+    description:
+      'The steps of each complaint (FIX-RISK-008 D-2): the step, the acting person and the operation id; no free text.',
+    status: 'deferred',
+    reason:
+      "Kept with the complaint it records until OD-W6-14 (counsel with a CPA) names a period; never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: a step holds no personal content beyond the actor's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3).",
+    blockedBy: 'OD-W6-14 period (counsel with a CPA)',
+  }),
   // FIX-COM-006 (plan D-12; ADR-0019 PC-10): the provider-call record is a financial record, deferred
   // like the Commerce records it backs until OD-W6-14 names a period
   ...(
