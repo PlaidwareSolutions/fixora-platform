@@ -169,4 +169,24 @@ Break-by-hand of the round: see section 10.1.
 
 ### 10.1 Break-by-hand (review round)
 
-BH_ROUND_PLACEHOLDER
+Each mutation was applied, the named test run, and the file restored with `git checkout` (R12 and R13 against PostgreSQL 16 under the lock, migrations renamed for the run only). Thirteen of thirteen failed as they must.
+
+| # | Mutation (the reviewer's, where named) | Named test that failed |
+| --- | --- | --- |
+| R1 | the whole step replay comparison off (claim, target, actor and outcome) | `claim-commands.test.ts`: an operation id stored for another step or outcome is RISK_WRITE_REJECTED |
+| R2 | the step replay actor comparison off | the same test (case `actor: OPENER`) |
+| R3 | the evidence replay comparison off | `claim-commands.test.ts`: a stored evidence of another request is RISK_WRITE_REJECTED |
+| R4 | `CLAIM_CLOSED` moved to `StartClaimRemediation` | `claim-commands.test.ts`: %s audits once and publishes exactly %s |
+| R5 | `CLAIM_CLOSED` removed | the same test |
+| R6 | `CLAIM_OPENED` removed | `claim-commands.test.ts`: OpenClaim publishes CLAIM_OPENED |
+| R7 | the duplicate-evidence check off | `claim-commands.test.ts`: the same reference twice ... |
+| R8 | the open's incident mismatch off | `claim-commands.test.ts`: an incident on another work order is CLAIM_INCIDENT_MISMATCH |
+| R9 | the evidence's incident mismatch off (NOTE-1) | the same test |
+| R10 | `import * as everything from '../../contracts/application.js'` in `claim-commands.ts` | `claim-consequence.architecture.test.ts`: claim-commands.ts imports only the allow-listed modules |
+| R11 | `powerAction` removed from `decideClaim` | `routes/trust-risk.test.ts`: deciding and closing need a sign-in within 15 minutes |
+| R12 | `guard_claim_transition_insert` condition disabled | `claim-repository.integration.test.ts`: ... a step the claim has not made is refused |
+| R13 | `guard_claim_evidence_insert` condition disabled | `claim-repository.integration.test.ts`: evidence is refused once the claim is in REVIEW or later |
+
+### 10.2 Results of the round
+
+`pnpm typecheck` 90 of 90; `pnpm lint` 92 of 92 (one homeowner-web warning already there); `pnpm format:check` clean; `pnpm test:architecture` 36 of 36; `check-planning-docs` OK (166 files); `node dist/cli.js validate --baseline bd597d20` OK (234 operations). Unit: Trust & Risk 58 files, 943 tests; its contract suite 7 files, 104 tests; Marketplace Supply 22 files, 165 tests; apps/api 53 files, 1088 tests. Under the lock (PostgreSQL 16, `fixora_test_risk009`, migrations renamed for the run only): Trust & Risk integration 37 files, 639 tests; `risk-claim-routes.integration.test.ts` 10 tests. Not merged with `main` (the lead's instruction).
