@@ -178,6 +178,8 @@ export interface ClaimCommandDeps extends CommandDeps {
   readonly incidents?: Pick<IncidentRepository, 'load'>;
   /** Test-only: the two reads of the outcome list (`readOutcomeList`). */
   readonly outcomeReads?: (tx: Transaction) => OutcomeListReads;
+  /** Test-only: the label read of a decided claim's list version (`outcomeLabelOf`). */
+  readonly labelOf?: typeof outcomeLabelOf;
 }
 
 /** The person acting, or `RISK_ACTOR_NOT_PERMITTED` (D-5); a refused actor reads and writes nothing. */
@@ -294,6 +296,7 @@ export function createOpenClaim(
   const runtime = commandRuntime(deps, OPEN);
   const outbox = outboxOf(deps, OPEN);
   const claims = deps.claims ?? createClaimRepository();
+  const labelOf = deps.labelOf ?? outcomeLabelOf;
   const incidents = deps.incidents ?? createIncidentRepository();
 
   return Object.freeze({
@@ -321,7 +324,7 @@ export function createOpenClaim(
           context.claim_id = stored.id;
           context.replayed = true;
           return Object.freeze({
-            claim: claimDto(stored, await outcomeLabelOf(tx, stored)),
+            claim: claimDto(stored, await labelOf(tx, stored)),
             replayed: true,
           });
         }
@@ -381,6 +384,7 @@ export function createRecordClaimEvidence(
 ): TrustRiskOperation<RecordClaimEvidenceInput, ClaimEvidenceResult> {
   const runtime = commandRuntime(deps, EVIDENCE);
   const claims = deps.claims ?? createClaimRepository();
+  const labelOf = deps.labelOf ?? outcomeLabelOf;
   const incidents = deps.incidents ?? createIncidentRepository();
 
   return Object.freeze({
@@ -412,7 +416,7 @@ export function createRecordClaimEvidence(
           if (claim === undefined) throw new Error(`${EVIDENCE}: the evidence's claim is gone`);
           context.replayed = true;
           return Object.freeze({
-            claim: claimDto(claim, await outcomeLabelOf(tx, claim)),
+            claim: claimDto(claim, await labelOf(tx, claim)),
             evidence: claimEvidenceDto(stored),
             replayed: true,
           });
@@ -513,6 +517,7 @@ function createStep<I extends ClaimStepInput>(
   const runtime = commandRuntime(deps, spec.name);
   const outbox = outboxOf(deps, spec.name);
   const claims = deps.claims ?? createClaimRepository();
+  const labelOf = deps.labelOf ?? outcomeLabelOf;
   const to = nextClaimStatus(spec.from);
   if (to === undefined) throw new Error(`${spec.name}: a step needs a next state`);
 
@@ -547,7 +552,7 @@ function createStep<I extends ClaimStepInput>(
           }
           context.replayed = true;
           return Object.freeze({
-            claim: claimDto(claim, await outcomeLabelOf(tx, claim)),
+            claim: claimDto(claim, await labelOf(tx, claim)),
             replayed: true,
           });
         }
@@ -574,7 +579,7 @@ function createStep<I extends ClaimStepInput>(
         });
         if (moved === undefined) throw new Error(`${spec.name}: the locked claim did not move`);
         context.replayed = false;
-        const label = await outcomeLabelOf(tx, moved.claim);
+        const label = await labelOf(tx, moved.claim);
         await runtime.audit(tx, {
           actor,
           action: spec.action,

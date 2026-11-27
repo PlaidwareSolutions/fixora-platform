@@ -124,6 +124,8 @@ describe('the PE-25 policy-context schema contract', () => {
       'supply.onboarding.identity.staff-attestation.schema.json',
       'supply.onboarding.sandbox.staff-attestation.schema.json',
       'supply.onboarding.training.staff-attestation.schema.json',
+      // FIX-RISK-009 D-3: the claim outcome list
+      'trust-risk.claim-outcomes.schema.json',
       'trust-risk.deletion-veto-window.schema.json',
       'trust-risk.incident-reasons.schema.json',
       'trust-risk.technician-compliance.schema.json',
