@@ -176,6 +176,12 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
     const person = await world.member(company.id, 'technician');
     const technician = await world.technicianAt(company, 'PROFILE_STARTED', { person });
     expect((await read(person, technician.id)).status).toBe(200);
+    // removed from the company as RemoveOrganizationMember does: the roles revoked, then the membership
+    // ended (the guards require this order; the matrix's former member is built the same way)
+    await world.sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND scope_id = $2',
+      [person.userId, company.id],
+    );
     await world.endMembership(company.id, person.userId);
     const before = await world.fingerprint({ technicians: [technician.id] });
     const refused = await read(person, technician.id);
