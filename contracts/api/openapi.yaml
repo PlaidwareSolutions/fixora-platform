@@ -1650,6 +1650,156 @@ paths:
         - IDENTITY_USER_NOT_FOUND
         - IDENTITY_WRITE_REJECTED
         - INTERNAL_UNEXPECTED
+  /api/v1/me/contact-addresses:
+    get:
+      operationId: getContactAddresses
+      summary: Own contact addresses
+      description: "GetContactAddresses (FIX-ID-008): the acting user's own contact addresses by channel, each with its verification state (UNVERIFIED or VERIFIED) and the instant it was verified. Email is the only channel (founder round 19, OD-W7-03). The only answer that carries an address. Permission contact-address.read."
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The addresses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressesResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/contact-addresses/{channel}:
+    put:
+      operationId: setContactAddress
+      summary: Set own contact address
+      description: "SetContactAddress (FIX-ID-008): stores or replaces the acting user's own address on the channel. A new or changed address is UNVERIFIED (a changed address loses its verification); the same address again changes nothing (200). Only an ACTIVE account may set one. Nothing is sent to the address, and no address is verified by this route (OD-ID-008-01). The answer carries the state, never the address: it is stored as the idempotency record. Permission contact-address.set."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channel
+          in: path
+          required: true
+          description: 'The delivery channel: email (the only one).'
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetContactAddressRequest'
+      responses:
+        '200':
+          description: The address was replaced or was already this one.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressStateResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '201':
+          description: The address was stored for the first time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressStateResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
   /api/v1/me/close:
     post:
       operationId: closeOwnAccount
@@ -19036,6 +19186,86 @@ components:
           type: string
         enabled:
           type: boolean
+    SetContactAddressRequest:
+      description: 'The address to hold for the channel: 3 to 254 characters, one @ with 1 to 64 characters before it and a dotted domain after it, no whitespace or control character (FIX-ID-008 D-2). Kept as sent.'
+      type: object
+      required:
+        - address
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          minLength: 3
+          maxLength: 254
+    ContactAddressStateResponse:
+      description: The state of one contact address, without the address itself (FIX-ID-008 D-6).
+      type: object
+      required:
+        - channel
+        - state
+        - verified_at
+        - version
+        - updated_at
+      additionalProperties: false
+      properties:
+        channel:
+          type: string
+        state:
+          type: string
+          enum:
+            - UNVERIFIED
+            - VERIFIED
+        verified_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+    ContactAddressesResponse:
+      description: The acting user's own contact addresses, by channel.
+      type: object
+      required:
+        - contact_addresses
+      additionalProperties: false
+      properties:
+        contact_addresses:
+          type: array
+          items:
+            type: object
+            required:
+              - channel
+              - address
+              - state
+              - verified_at
+              - version
+              - updated_at
+            additionalProperties: false
+            properties:
+              channel:
+                type: string
+              address:
+                type: string
+              state:
+                type: string
+                enum:
+                  - UNVERIFIED
+                  - VERIFIED
+              verified_at:
+                type:
+                  - string
+                  - 'null'
+                format: date-time
+              version:
+                type: integer
+                minimum: 1
+              updated_at:
+                type: string
+                format: date-time
     CloseOwnAccountRequest:
       description: Closure at the version the client read (FIX-API-004).
       type: object

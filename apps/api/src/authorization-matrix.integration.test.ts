@@ -57,6 +57,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ENG-002 (the identity-engagement-permissions migration): one's own in-app notifications
     'notification.read',
     'notification.mark-read',
+    // FIX-ID-008 (identity-contact-addresses): one's own contact address
+    'contact-address.read',
+    'contact-address.set',
     // FIX-COM-002 (0072): the payer keys, on one's own user resource; each command narrows them to
     // the request's creator, so no household role carries payment authority (ADR-0012 R15)
     'payment.read',
