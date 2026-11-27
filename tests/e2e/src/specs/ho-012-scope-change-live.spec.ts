@@ -237,8 +237,22 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
     await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD/i);
     await checkAccessibility();
 
-    // D-8: a double tap sends one answer; the outcome only after the server's answer
-    await page.getByTestId('change-approve').dblclick();
+    // review note-7: Decline first opens its confirm state; go back sends nothing
+    await page.getByTestId('change-reject').click();
+    await expect(
+      page.getByRole('heading', { name: 'You are about to decline this change' }),
+    ).toBeFocused();
+    await page.getByTestId('change-confirm-back').click();
+    await expect(page.getByTestId('change-reject')).toBeFocused();
+    expect(sent).toEqual([]);
+    // Approve opens its confirm state and sends nothing until confirmed
+    await page.getByTestId('change-approve').click();
+    await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'approve');
+    expect(sent).toEqual([]);
+    await checkAccessibility();
+
+    // D-8: a double tap on confirm sends one answer; the outcome only after the server's answer
+    await page.getByTestId('change-confirm-send').dblclick();
     await expect(page.getByTestId('change-outcome')).toHaveText(
       'Fixora recorded your approval of the change.',
     );
@@ -290,10 +304,11 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
       200,
       'approveScopeChange',
     );
-    // this page still shows the change it read; its decline meets the server's 409
+    // this page still shows the change it read; its confirmed decline meets the server's 409
     await page.getByTestId('change-reject').click();
+    await page.getByTestId('change-confirm-send').click();
     await expect(page.getByTestId('change-conflict')).toContainText(
-      'Nothing was recorded from your answer',
+      'Nothing was recorded from this answer',
     );
     await expect(page.getByTestId('change-none')).toBeVisible();
     await expect(page.getByTestId('change-outcome')).toHaveCount(0);
@@ -314,6 +329,8 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
     await page.reload();
     await expect(page.getByTestId('change-proposed-text')).toHaveText(second);
     await page.getByTestId('change-reject').click();
+    await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'reject');
+    await page.getByTestId('change-confirm-send').click();
     await expect(page.getByTestId('change-outcome')).toHaveText(
       'Fixora recorded that you declined the change.',
     );
@@ -341,6 +358,7 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
 
     await agePrincipal(v.owner, 20);
     await page.getByTestId('change-approve').click();
+    await page.getByTestId('change-confirm-send').click();
     await expect(page.getByRole('heading', { name: 'Sign in again to continue' })).toBeVisible();
     await expect(page.getByTestId('change-step-up')).toContainText('15 minutes');
     await expect(page.getByTestId('change-outcome')).toHaveCount(0);
@@ -353,7 +371,15 @@ test.describe.serial('FIX-HO-012 Scope-change approval and rejection on the real
     await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
     await panel.getByRole('button', { name: 'Sign in' }).click();
     await expect(panel).toHaveCount(0);
-    await page.getByTestId('change-approve').click();
+    // review minor-2: no answer is resent by itself after the sign-in; the person is back at the
+    // confirm state for the same change and must confirm again
+    const before = sent.length;
+    expect(before).toBeGreaterThanOrEqual(1);
+    await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'approve');
+    await page.waitForTimeout(3_000);
+    expect(sent).toHaveLength(before);
+    expect((await status(v)).work_order_state).toBe('SCOPE_CHANGE_PENDING');
+    await page.getByTestId('change-confirm-send').click();
     await expect(page.getByTestId('change-outcome')).toHaveText(
       'Fixora recorded your approval of the change.',
     );

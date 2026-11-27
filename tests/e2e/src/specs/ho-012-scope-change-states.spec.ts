@@ -43,7 +43,7 @@ const PRICE = {
 interface Stub {
   requestState: string;
   state: string;
-  pending: { version: number; proposedId: string; proposedText: string } | null;
+  pending: { version: number; proposedId: string; proposedText: string; id?: string } | null;
   canApprove: boolean;
   canReject: boolean;
   priced: boolean;
@@ -126,7 +126,7 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
           stub.pending === null
             ? null
             : {
-                scope_change_id: CHANGE,
+                scope_change_id: stub.pending.id ?? CHANGE,
                 version: stub.pending.version,
                 requested_at: AT,
                 base_scope_version_id: V1,
@@ -184,6 +184,19 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
 
 const openChange = (page: Page) => page.goto(`/service/${REQUEST}/scope-change`);
 
+/** Review note-7: an answer is the button, then the confirm state's confirm control. */
+async function answerWith(page: Page, answer: 'approve' | 'reject'): Promise<void> {
+  await page.getByTestId(answer === 'approve' ? 'change-approve' : 'change-reject').click();
+  await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', answer);
+  await page.getByTestId('change-confirm-send').click();
+}
+
+/** The page re-reads on `online` (the revalidating load), as after a reconnect. */
+const reread = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+
 test('invariant 4: a stale proposal (SERVICE_SCOPE_VERSION_STALE) re-reads, shows the conflict and the current change, and records nothing', async ({
   page,
   signInAs,
@@ -199,9 +212,9 @@ test('invariant 4: a stale proposal (SERVICE_SCOPE_VERSION_STALE) re-reads, show
   );
   // the server holds a newer proposal than the one this page shows
   stub.pending = { version: 3, proposedId: V3, proposedText: 'Replace the whole drain line' };
-  await page.getByTestId('change-approve').click();
+  await answerWith(page, 'approve');
   await expect(page.getByTestId('change-conflict')).toContainText(
-    'Nothing was recorded from your answer',
+    'Nothing was recorded from this answer',
   );
   await expect(page.getByTestId('change-proposed-text')).toHaveText('Replace the whole drain line');
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
@@ -268,33 +281,109 @@ test('the quiet states: no change waiting, an inactive request, a body for anoth
   await expect(page.locator('main')).not.toContainText('Clear the condensate line');
 });
 
-test('a refused send is the shared refusal and records nothing; a lost send keeps the same key and goes through on the next tap', async ({
+test('review minor-1: each confirmed answer sends its own path; a refused send is the shared refusal and records nothing; a lost send keeps the same key and goes through on the next confirm', async ({
   page,
   signInAs,
 }) => {
   await signInAs('homeowner');
   const stub = await install(page, { decision: { status: 403, code: 'AUTH_FORBIDDEN' } });
   await openChange(page);
-  await page.getByTestId('change-reject').click();
+  await answerWith(page, 'reject');
   await expect(page.getByRole('heading', { name: 'You do not have access' })).toBeVisible();
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
+  // the Decline answer sent the reject path, once
+  expect(stub.sent.map((p) => p.path)).toEqual([
+    `/api/v1/work-orders/${WO}/scope-changes/${CHANGE}/reject`,
+  ]);
 
   stub.decision = 'abort';
-  await page.getByTestId('change-approve').click();
+  await answerWith(page, 'approve');
   await expect(page.locator('main')).toContainText(/offline|connection/i);
   await expect(page.getByTestId('change-outcome')).toHaveCount(0);
+  // the Approve answer sent only the approve path (a lost send is retried by the client)
+  const afterLost = stub.sent.slice(1).map((p) => p.path);
+  expect(afterLost.length).toBeGreaterThanOrEqual(1);
+  expect(new Set(afterLost)).toEqual(
+    new Set([`/api/v1/work-orders/${WO}/scope-changes/${CHANGE}/approve`]),
+  );
   stub.decision = { status: 200 };
-  await page.getByTestId('change-approve').click();
+  await answerWith(page, 'approve');
   await expect(page.getByTestId('change-outcome')).toHaveText(
     'Fixora recorded your approval of the change.',
   );
+  expect(stub.sent.at(-1)?.path).toBe(`/api/v1/work-orders/${WO}/scope-changes/${CHANGE}/approve`);
   const approvals = stub.sent.filter((p) => p.path.endsWith('/approve'));
   expect(approvals.length).toBeGreaterThanOrEqual(2);
   expect(new Set(approvals.map((p) => p.key)).size).toBe(1);
   // the decline and the approval are different answers: different keys
   const declines = stub.sent.filter((p) => p.path.endsWith('/reject'));
+  expect(declines).toHaveLength(1);
   expect(declines.map((p) => p.key)).not.toContain(approvals[0]?.key);
   await expect(page.getByTestId('change-none')).toBeVisible();
+});
+
+test('review note-7: a first tap sends nothing; go back sends nothing and returns focus; a re-read naming another change closes the confirm state and says so', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await openChange(page);
+  await page.getByTestId('change-reject').click();
+  await expect(page.getByTestId('change-confirm')).toHaveAttribute('data-answer', 'reject');
+  await expect(
+    page.getByRole('heading', { name: 'You are about to decline this change' }),
+  ).toBeFocused();
+  await expect(page.getByTestId('change-confirm').getByTestId('not-for-release')).toBeVisible();
+  await checkAccessibility();
+  await page.getByTestId('change-confirm-back').click();
+  await expect(page.getByTestId('change-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('change-reject')).toBeFocused();
+  expect(stub.sent).toEqual([]);
+
+  // the confirm state names this change; the server now holds another one
+  await page.getByTestId('change-approve').click();
+  await expect(page.getByTestId('change-confirm')).toBeVisible();
+  stub.pending = {
+    id: '99999999-9999-4999-8999-999999999999',
+    version: 1,
+    proposedId: V3,
+    proposedText: 'Replace the whole drain line',
+  };
+  await reread(page);
+  await expect(page.getByTestId('change-proposed-text')).toHaveText('Replace the whole drain line');
+  await expect(page.getByTestId('change-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('change-confirm-closed')).toContainText('nothing was sent');
+  await expect(page.getByTestId('change-approve')).toBeVisible();
+  expect(stub.sent).toEqual([]);
+});
+
+test('review minor-3: after an approval, a newer change is shown without the earlier success message', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page);
+  await openChange(page);
+  await answerWith(page, 'approve');
+  await expect(page.getByTestId('change-outcome')).toHaveText(
+    'Fixora recorded your approval of the change.',
+  );
+  await expect(page.getByTestId('change-none')).toBeVisible();
+  // the technician proposes a second change; the page re-reads
+  stub.state = 'SCOPE_CHANGE_PENDING';
+  stub.pending = {
+    id: '99999999-9999-4999-8999-999999999999',
+    version: 1,
+    proposedId: V3,
+    proposedText: 'Also flush the drain pan',
+  };
+  await reread(page);
+  await expect(page.getByTestId('change-proposed-text')).toHaveText('Also flush the drain pan');
+  await expect(page.getByTestId('change-approve')).toBeVisible();
+  await expect(page.getByTestId('change-outcome')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Fixora recorded your approval');
 });
 
 test('the entries: the request page and the scope screen link the change page while a change waits', async ({
