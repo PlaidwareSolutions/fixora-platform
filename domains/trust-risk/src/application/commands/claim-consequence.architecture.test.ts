@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
@@ -45,19 +45,52 @@ function specifiersOf(source: string): string[] {
   return found;
 }
 
-/** A local module whose use would let a claim act on someone, or another domain's package. */
-function isConsequence(specifier: string): boolean {
-  return (
-    specifier.startsWith('@fixora/domain-') ||
-    /(^|\/)domains\//.test(specifier) ||
-    /(eligibility-block|manual-override|retention-hold|risk-finding|deletion|consumer|effective-date|evaluate-policy|compliance|open-incident)/.test(
-      specifier,
-    )
-  );
+/**
+ * Review MINOR-3: an allow-list, not a block-list, so a barrel (`contracts/application`, an
+ * `index`) or a module added later cannot slip through. A package must be one of `PACKAGES`; a
+ * relative import, resolved against the importing module, must be one of `LOCAL` (paths under
+ * `src`). Everything else is a possible consequence or another domain.
+ */
+const PACKAGES = new Set([
+  '@fixora/platform-auth',
+  '@fixora/platform-database',
+  '@fixora/platform-errors',
+  '@fixora/platform-observability',
+  '@fixora/platform-outbox',
+  '@fixora/platform-policy',
+  '@fixora/platform-scheduler',
+  '@fixora/shared-types',
+]);
+const LOCAL = new Set([
+  'contracts/events.js',
+  'domain/aggregates/claim.js',
+  'domain/aggregates/claim-repository.js',
+  'domain/aggregates/incident-repository.js',
+  'domain/errors/risk-errors.js',
+  'domain/value-objects/identifiers.js',
+  'infrastructure/repositories/claim-repository.js',
+  'infrastructure/repositories/incident-repository.js',
+  'infrastructure/repositories/policy-version-read-repository.js',
+  'infrastructure/repositories/sql.js',
+  'policies/claim-outcomes.js',
+  'application/commands/claim-commands.js',
+  'application/commands/claim-events.js',
+  'application/commands/command-support.js',
+  'application/commands/permissions.js',
+  'application/queries/policy-source.js',
+]);
+
+/** The imports of `modulePath` (under `src`) outside the allow-list. */
+function disallowed(modulePath: string, specifiers: readonly string[]): string[] {
+  return specifiers.filter((specifier) => {
+    if (!specifier.startsWith('.')) return !PACKAGES.has(specifier);
+    const resolved = posix.normalize(posix.join(posix.dirname(modulePath), specifier));
+    return !LOCAL.has(resolved);
+  });
 }
 
 describe('FIX-RISK-009: no consequence can follow from a claim', () => {
-  test('the scanner flags a consequence import in every spelling (it can fail)', () => {
+  test('the scanner refuses a consequence import in every spelling, barrels included (it can fail)', () => {
     const injected = [
       "import { createCreateEligibilityBlock } from './create-eligibility-block.js';",
       "import { createPlaceRetentionHold } from './place-retention-hold.js';",
@@ -66,16 +99,24 @@ describe('FIX-RISK-009: no consequence can follow from a claim', () => {
       "import { z } from './credential-expired-consumer.js';",
       "import { c } from '@fixora/domain-commerce/application';",
       "const s = await import('@fixora/domain-marketplace-fulfillment');",
+      // review MINOR-3: the barrels that re-export every command
+      "import * as everything from '../../contracts/application.js';",
+      "import { createTrustRiskFacade } from '../../contracts/public.js';",
+      "import * as all from '../../index.js';",
+      "export * from './open-incident.js';",
     ];
     for (const line of injected) {
-      expect(specifiersOf(line).some(isConsequence), line).toBe(true);
+      expect(
+        disallowed('application/commands/claim-commands.ts', specifiersOf(line)),
+        line,
+      ).not.toEqual([]);
     }
   });
 
-  test.each(CLAIM_MODULES)('%s imports no other command, consumer, job or domain', (path) => {
+  test.each(CLAIM_MODULES)('%s imports only the allow-listed modules', (path) => {
     const source = readFileSync(join(SRC, path), 'utf8');
     const specifiers = specifiersOf(source);
     expect(specifiers.length, path).toBeGreaterThan(0);
-    expect(specifiers.filter(isConsequence), path).toEqual([]);
+    expect(disallowed(path, specifiers), path).toEqual([]);
   });
 });

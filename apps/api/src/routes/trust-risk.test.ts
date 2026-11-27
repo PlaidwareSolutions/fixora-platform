@@ -943,6 +943,15 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
     }
   });
 
+  test('review MINOR-6: deciding and closing need a sign-in within 15 minutes (a placeholder under OD-RISK-009-03); the other claim routes do not', () => {
+    const list = routes({ log: [], inputs: [] });
+    const recent = list
+      .filter((route) => route.path.includes('/claims'))
+      .filter((route) => route.access?.recentAuthentication === true)
+      .map((route) => route.operationId);
+    expect(recent).toEqual(['decideClaim', 'closeClaim']);
+  });
+
   test('the steps pass the claim, the expected version and, for the decision, the outcome code', async () => {
     const calls: Calls = { log: [], inputs: [] };
     const list = routes(calls);

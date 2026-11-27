@@ -170,6 +170,48 @@ CREATE TRIGGER claims_reject_truncate
   BEFORE TRUNCATE ON risk.claims
   FOR EACH STATEMENT EXECUTE FUNCTION risk.reject_delete();
 
+-- A step row records the step its claim has just made: its target is the claim's current status
+-- (the claim's UPDATE comes first in the same transaction). Review MINOR-1, as FIX-RISK-008.
+CREATE FUNCTION risk.guard_claim_transition_insert() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  current_status text;
+BEGIN
+  SELECT c.status INTO current_status FROM risk.claims AS c WHERE c.id = NEW.claim_id;
+  IF current_status IS DISTINCT FROM NEW.to_status THEN
+    RAISE EXCEPTION 'risk.claim_transitions: a step row records the step its claim has just made'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'claim_transitions_matches_claim';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER claim_transitions_guard_insert
+  BEFORE INSERT ON risk.claim_transitions
+  FOR EACH ROW EXECUTE FUNCTION risk.guard_claim_transition_insert();
+
+-- Evidence is recorded only while the claim is OPEN or EVIDENCE_GATHERING (no arrow back from
+-- REVIEW). Review MINOR-1.
+CREATE FUNCTION risk.guard_claim_evidence_insert() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  current_status text;
+BEGIN
+  SELECT c.status INTO current_status FROM risk.claims AS c WHERE c.id = NEW.claim_id;
+  IF current_status IS NULL OR current_status NOT IN ('OPEN', 'EVIDENCE_GATHERING') THEN
+    RAISE EXCEPTION 'risk.claim_evidence: evidence is recorded only before the review'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'claim_evidence_before_review';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER claim_evidence_guard_insert
+  BEFORE INSERT ON risk.claim_evidence
+  FOR EACH ROW EXECUTE FUNCTION risk.guard_claim_evidence_insert();
+
 -- Evidence references and transitions are append only.
 CREATE TRIGGER claim_evidence_reject_update
   BEFORE UPDATE ON risk.claim_evidence

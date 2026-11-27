@@ -236,6 +236,8 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   // 0075_risk-claims.sql (FIX-RISK-009)
   'risk.guard_claim_insert()',
   'risk.guard_claim_update()',
+  'risk.guard_claim_transition_insert()',
+  'risk.guard_claim_evidence_insert()',
   // 0068_risk-incidents.sql (FIX-RISK-007)
   'risk.guard_incident_insert()',
   // engagement-events-and-erasure.sql (FIX-ENG-004; 0066)

@@ -27,7 +27,8 @@ import {
  * even when a statement bypasses the repository: a claim is born `OPEN` at version 1 with no outcome;
  * an update may only advance one step with the version plus one; the identity columns, and the
  * outcome after the decision, never change; evidence and steps are append only; nothing is ever
- * deleted or truncated; a step outside section 5 or a second step to the same state is refused.
+ * deleted or truncated; a step outside section 5, a second step to the same state, a step row the
+ * claim has not made, and evidence once the claim is in review are refused (review MINOR-1).
  */
 
 const STAFF = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d19' };
@@ -259,20 +260,60 @@ describe('FIX-RISK-009 the claim tables and repository against a real PostgreSQL
       ).toBe('claims_outcome_fixed');
     });
 
-    test('a step outside section 5, or a second step to the same state, is refused', async () => {
-      const { claim } = await open(claimInput());
+    test('a step outside section 5, a second step to the same state, or a step the claim has not made is refused', async () => {
+      const claim = await claimAt('EVIDENCE_GATHERING');
       const step = (from: string, to: string) =>
         run(
           "INSERT INTO risk.claim_transitions (claim_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, $3, 'user', $4, $5)",
           [claim.id, from, to, OTHER.id, newId()],
         );
-      expect(constraintOf(await rejection(step('OPEN', 'REVIEW')))).toBe(
+      // the target matches the claim's status, so the CHECK decides
+      expect(constraintOf(await rejection(step('REVIEW', 'EVIDENCE_GATHERING')))).toBe(
         'claim_transitions_step_check',
       );
-      await step('OPEN', 'EVIDENCE_GATHERING');
       expect(constraintOf(await rejection(step('OPEN', 'EVIDENCE_GATHERING')))).toBe(
         'claim_transitions_claim_step_key',
       );
+      // review MINOR-1: a step row for a step the claim has not made (it is still EVIDENCE_GATHERING)
+      expect(constraintOf(await rejection(step('EVIDENCE_GATHERING', 'REVIEW')))).toBe(
+        'claim_transitions_matches_claim',
+      );
+      expect(
+        await db().transaction((tx) => claimRepository.listTransitions(tx, claim.id)),
+      ).toHaveLength(1);
+    });
+
+    test('evidence is refused once the claim is in REVIEW or later (review MINOR-1)', async () => {
+      for (const status of ['REVIEW', 'DECISION', 'CLOSED'] as const) {
+        const claim = await claimAt(status);
+        const error = await rejection(
+          run(
+            "INSERT INTO risk.claim_evidence (claim_id, kind, reference_id, recorded_by_actor_type, recorded_by_actor_id, operation_id) VALUES ($1, 'WORK_ORDER', $2, 'user', $3, $4)",
+            [claim.id, claim.workOrderId, STAFF.id, newId()],
+          ),
+        );
+        expect(constraintOf(error), status).toBe('claim_evidence_before_review');
+        expect(
+          await db().transaction((tx) => claimRepository.listEvidence(tx, claim.id)),
+        ).toEqual([]);
+      }
+      // the repository's own path is refused by the same guard
+      const review = await claimAt('REVIEW');
+      expect(
+        constraintOf(
+          await appRejection(
+            db().transaction((tx) =>
+              claimRepository.appendEvidence(tx, {
+                claimId: review.id,
+                kind: 'WORK_ORDER',
+                referenceId: review.workOrderId,
+                recordedBy: STAFF,
+                operationId: newId(),
+              }),
+            ),
+          ),
+        ),
+      ).toBe('claim_evidence_before_review');
     });
 
     test('evidence and steps never change; nothing in the three tables is deleted or truncated', async () => {

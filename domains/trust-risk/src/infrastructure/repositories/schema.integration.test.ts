@@ -40,7 +40,9 @@ const RISK_TABLES = [
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'deletion_decisions_guard',
+  'guard_claim_evidence_insert',
   'guard_claim_insert',
+  'guard_claim_transition_insert',
   'guard_claim_update',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
@@ -452,7 +454,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
       'deletion_decisions_guard',
+      'guard_claim_evidence_insert',
       'guard_claim_insert',
+      'guard_claim_transition_insert',
       'guard_claim_update',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
@@ -476,9 +480,10 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
     // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
-    // and the ten of the claim tables (0075, FIX-RISK-009: the claim's insert and update guards, no
-    // delete, no truncate; no update, no delete, no truncate on evidence and on transitions)
-    expect(triggers.length).toBe(45);
+    // and the twelve of the claim tables (0075, FIX-RISK-009: the claim's insert and update guards, no
+    // delete, no truncate; an insert guard, no update, no delete, no truncate on evidence and on
+    // transitions, the two insert guards from the review round, MINOR-1)
+    expect(triggers.length).toBe(47);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }

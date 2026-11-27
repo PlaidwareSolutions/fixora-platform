@@ -8548,7 +8548,7 @@
       "post": {
         "operationId": "recordClaimEvidence",
         "summary": "Record claim evidence",
-        "description": "RecordClaimEvidence (FIX-RISK-009): a staff member adds one evidence reference (a work order, read from Service Execution, or an incident) to a claim in OPEN or EVIDENCE_GATHERING; the reference is kept, never a copy. The first reference moves the claim to EVIDENCE_GATHERING. The same reference twice is refused. Audited. Staff only. Permission risk.claim.progress.",
+        "description": "RecordClaimEvidence (FIX-RISK-009): a staff member adds one evidence reference (a work order, read from Service Execution, or an incident of the claim's own work order) to a claim in OPEN or EVIDENCE_GATHERING; the reference is kept, never a copy. The first reference moves the claim to EVIDENCE_GATHERING. The same reference twice is refused. Audited. Staff only. Permission risk.claim.progress.",
         "security": [
           {
             "bearerAuth": []
@@ -8650,6 +8650,7 @@
           "AUTH_SESSION_TOO_OLD",
           "CLAIM_EVIDENCE_ALREADY_RECORDED",
           "CLAIM_EVIDENCE_REFERENCE_UNKNOWN",
+          "CLAIM_INCIDENT_MISMATCH",
           "CLAIM_NOT_FOUND",
           "CLAIM_TRANSITION_INVALID",
           "DATABASE_COMMIT_UNKNOWN",
@@ -8793,7 +8794,7 @@
       "post": {
         "operationId": "decideClaim",
         "summary": "Decide a claim",
-        "description": "DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. The person who opened the claim may not decide it. Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.",
+        "description": "DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. The person who opened the claim may not decide it (a placeholder under OD-RISK-009-03). Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.",
         "security": [
           {
             "bearerAuth": []
@@ -8891,6 +8892,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "CLAIM_DECISION_SEPARATION_REQUIRED",
@@ -9042,7 +9044,7 @@
       "post": {
         "operationId": "closeClaim",
         "summary": "Close a claim",
-        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Staff only. Permission risk.claim.progress.",
+        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
         "security": [
           {
             "bearerAuth": []
@@ -9137,6 +9139,7 @@
           "AUTH_FORBIDDEN",
           "AUTH_MULTI_FACTOR_REQUIRED",
           "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
           "AUTH_REQUIRED",
           "AUTH_SESSION_TOO_OLD",
           "CLAIM_NOT_FOUND",

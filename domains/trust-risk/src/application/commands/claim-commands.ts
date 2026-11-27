@@ -374,7 +374,8 @@ const EVIDENCE = 'RecordClaimEvidence';
 /**
  * `RecordClaimEvidence` (D-2, D-6, D-7): a person adds one evidence reference to a claim in `OPEN`
  * or `EVIDENCE_GATHERING`, under the claim's row lock. An incident reference must exist
- * (`CLAIM_EVIDENCE_REFERENCE_UNKNOWN`); a work order reference is the route's fact. The same
+ * (`CLAIM_EVIDENCE_REFERENCE_UNKNOWN`) and concern the claim's work order (`CLAIM_INCIDENT_MISMATCH`,
+ * review NOTE-1); a work order reference is the route's fact. The same
  * reference twice on one claim is `CLAIM_EVIDENCE_ALREADY_RECORDED`. The first reference moves the
  * claim `OPEN -> EVIDENCE_GATHERING` (its step row carries the same operation id). Audit row
  * `risk.claim.evidence`; no event (none is catalogued).
@@ -433,6 +434,8 @@ export function createRecordClaimEvidence(
           if (incident === undefined) {
             throw new AppError(CLAIM_EVIDENCE_REFERENCE_UNKNOWN, { details: { kind: 'INCIDENT' } });
           }
+          // review NOTE-1: as OpenClaim, an incident on the claim's own work order only
+          if (incident.workOrderId !== claim.workOrderId) throw new AppError(CLAIM_INCIDENT_MISMATCH);
         }
         const existing = await claims.listEvidence(tx, claim.id);
         if (

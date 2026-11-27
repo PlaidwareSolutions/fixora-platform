@@ -9,6 +9,8 @@ import type { ClaimAggregate, ClaimTransition } from '../../domain/aggregates/cl
 import type { ClaimRepository } from '../../domain/aggregates/claim-repository.js';
 import {
   CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_EVIDENCE_ALREADY_RECORDED,
+  CLAIM_INCIDENT_MISMATCH,
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   CLAIM_TRANSITION_INVALID,
@@ -19,9 +21,11 @@ import {
 import { CLAIM_OUTCOMES_POLICY_NAME } from '../../policies/claim-outcomes.js';
 import {
   type OutcomeListReads,
+  createCloseClaim,
   createDecideClaim,
   createOpenClaim,
   createRecordClaimEvidence,
+  createStartClaimRemediation,
   createSubmitClaimForReview,
   readOutcomeList,
 } from './claim-commands.js';
@@ -253,10 +257,17 @@ describe('FIX-RISK-009 the claim commands over stubs', () => {
 
   test('an operation id stored for another step or outcome is RISK_WRITE_REJECTED before any lock or list read', async () => {
     const outcome = reads(() => Promise.reject(new Error('the list was read')));
+    // review MINOR-2: `load` answers a real decided claim in every case, so only the comparison of
+    // the stored step with the request refuses the replay (the test is not vacuous)
+    const decidedA = claim({
+      status: 'DECISION',
+      version: 4,
+      outcome: { code: 'TEST_OUTCOME_A', policyVersionId: VERSION_ID },
+    });
     const cases: { readonly step: Partial<ClaimTransition>; readonly stored?: ClaimAggregate }[] = [
-      { step: { to: 'REVIEW', from: 'EVIDENCE_GATHERING' } },
-      { step: { claimId: '8a1b2c3d-4e5f-4a6b-8c9d-000000090299' } },
-      { step: { actor: OPENER } },
+      { step: { to: 'REVIEW', from: 'EVIDENCE_GATHERING' }, stored: decidedA },
+      { step: { claimId: '8a1b2c3d-4e5f-4a6b-8c9d-000000090299' }, stored: decidedA },
+      { step: { actor: OPENER }, stored: decidedA },
       {
         step: {},
         stored: claim({
@@ -433,5 +444,247 @@ describe('FIX-RISK-009 the claim commands over stubs', () => {
       CLAIM_TRANSITION_INVALID.code,
       { from: 'OPEN', operation: 'submit-review' },
     ]);
+  });
+});
+
+/** Stubs under which a command can succeed: a capturing outbox and audit, a stub repository. */
+function working(
+  claims: ClaimRepository,
+  incidents: { load: (tx: Transaction, id: string) => Promise<unknown> } = {
+    load: () => Promise.reject(new Error('no incident read expected')),
+  },
+) {
+  const events: string[] = [];
+  const audits: string[] = [];
+  const base = deps(claims);
+  return {
+    events,
+    audits,
+    deps: {
+      ...base,
+      outbox: {
+        append: (_tx: Transaction, input: { event_type: string }) => {
+          events.push(input.event_type);
+          return Promise.resolve({});
+        },
+      } as unknown as Outbox,
+      audit: (_tx: Transaction, input: { action: string }) => {
+        audits.push(input.action);
+        return Promise.resolve({});
+      },
+      incidents: incidents as never,
+    },
+  };
+}
+
+const stepRow = (
+  from: ClaimAggregate['status'],
+  to: ClaimAggregate['status'],
+): ClaimTransition => ({
+  id: OPERATION,
+  claimId: CLAIM_ID,
+  from,
+  to,
+  actor: DECIDER,
+  operationId: OPERATION,
+  occurredAt: AT,
+});
+
+describe('FIX-RISK-009 review MINOR-2: which command publishes which event, over stubs', () => {
+  const OUTCOME = { code: 'TEST_OUTCOME_A', policyVersionId: VERSION_ID };
+  const stepped = (
+    from: ClaimAggregate['status'],
+    to: ClaimAggregate['status'],
+    outcome: typeof OUTCOME | null,
+  ) =>
+    repository([], {
+      findTransitionByOperation: () => Promise.resolve(undefined),
+      lock: () => Promise.resolve(claim({ status: from, version: 3, outcome })),
+      advance: () =>
+        Promise.resolve({
+          claim: claim({ status: to, version: 4, outcome: to === 'DECISION' ? OUTCOME : outcome }),
+          transition: stepRow(from, to),
+        }),
+    });
+  const stepInput = {
+    claimId: CLAIM_ID,
+    expectedVersion: 3,
+    operationId: OPERATION,
+    actor: DECIDER,
+  };
+
+  test('OpenClaim publishes CLAIM_OPENED, once, after its audit row', async () => {
+    const claims = repository([], {
+      findByOperation: () => Promise.resolve(undefined),
+      open: () =>
+        Promise.resolve({ claim: claim({ status: 'OPEN', version: 1 }), replayed: false }),
+    });
+    const run = working(claims);
+    await createOpenClaim(run.deps).handle(TX, {
+      workOrderId: claim().workOrderId,
+      serviceRequestId: claim().serviceRequestId,
+      operationId: OPERATION,
+      actor: OPENER,
+    });
+    expect(run.audits).toEqual(['risk.claim.open']);
+    expect(run.events).toEqual(['fixora.trust_risk.claim_opened']);
+  });
+
+  test.each([
+    [
+      'SubmitClaimForReview',
+      createSubmitClaimForReview,
+      'EVIDENCE_GATHERING',
+      'REVIEW',
+      null,
+      'risk.claim.review',
+      [],
+    ],
+    [
+      'StartClaimRemediation',
+      createStartClaimRemediation,
+      'DECISION',
+      'REMEDIATION',
+      OUTCOME,
+      'risk.claim.remediation',
+      [],
+    ],
+    [
+      'CloseClaim',
+      createCloseClaim,
+      'REMEDIATION',
+      'CLOSED',
+      OUTCOME,
+      'risk.claim.close',
+      ['fixora.trust_risk.claim_closed'],
+    ],
+  ] as const)(
+    '%s audits once and publishes exactly %s',
+    async (_name, factory, from, to, outcome, action, events) => {
+      const run = working(stepped(from, to, outcome));
+      await factory(run.deps).handle(TX, stepInput);
+      expect(run.audits).toEqual([action]);
+      expect(run.events).toEqual(events);
+    },
+  );
+
+  test('DecideClaim publishes CLAIM_DECIDED, once', async () => {
+    const run = working(stepped('REVIEW', 'DECISION', null));
+    await createDecideClaim({
+      ...run.deps,
+      outcomeReads: () =>
+        reads(() => Promise.resolve(version({ outcomeCodes: ['TEST_OUTCOME_A'] }))),
+    }).handle(TX, decideInput());
+    expect(run.audits).toEqual(['risk.claim.decide']);
+    expect(run.events).toEqual(['fixora.trust_risk.claim_decided']);
+  });
+
+  test('RecordClaimEvidence publishes nothing', async () => {
+    const claims = repository([], {
+      findEvidenceByOperation: () => Promise.resolve(undefined),
+      lock: () => Promise.resolve(claim({ status: 'EVIDENCE_GATHERING', version: 2 })),
+      listEvidence: () => Promise.resolve([]),
+      appendEvidence: () => Promise.resolve(evidenceRow({})),
+    });
+    const run = working(claims);
+    await createRecordClaimEvidence(run.deps).handle(TX, evidenceInput({}));
+    expect(run.audits).toEqual(['risk.claim.evidence']);
+    expect(run.events).toEqual([]);
+  });
+});
+
+function evidenceRow(change: Record<string, unknown>) {
+  return {
+    id: OPERATION,
+    claimId: CLAIM_ID,
+    kind: 'WORK_ORDER' as const,
+    referenceId: claim().workOrderId,
+    recordedBy: OPENER,
+    operationId: OPERATION,
+    recordedAt: AT,
+    ...change,
+  };
+}
+function evidenceInput(change: Record<string, unknown>) {
+  return {
+    claimId: CLAIM_ID,
+    kind: 'WORK_ORDER' as const,
+    referenceId: claim().workOrderId,
+    operationId: OPERATION,
+    actor: OPENER,
+    ...change,
+  };
+}
+
+describe('FIX-RISK-009 review MINOR-2: the evidence and incident rules over stubs', () => {
+  test('a stored evidence of another request is RISK_WRITE_REJECTED (another kind, reference, claim or recorder), never a replay', async () => {
+    for (const change of [
+      { kind: 'INCIDENT' },
+      { referenceId: '5e7d1c2b-3a4f-4b6c-9d8e-000000090199' },
+      { claimId: '8a1b2c3d-4e5f-4a6b-8c9d-000000090299' },
+      { recordedBy: DECIDER },
+    ]) {
+      const calls: string[] = [];
+      const claims = repository(calls, {
+        findEvidenceByOperation: () => Promise.resolve(evidenceRow(change)),
+        load: () => Promise.resolve(claim({ status: 'EVIDENCE_GATHERING', version: 2 })),
+      });
+      expect(
+        await codeOf(createRecordClaimEvidence(working(claims).deps).handle(TX, evidenceInput({}))),
+        JSON.stringify(change),
+      ).toBe(RISK_WRITE_REJECTED.code);
+      expect(calls).toEqual(['findEvidenceByOperation']);
+    }
+  });
+
+  test('the same reference twice on one claim is CLAIM_EVIDENCE_ALREADY_RECORDED and nothing is appended', async () => {
+    const calls: string[] = [];
+    const claims = repository(calls, {
+      findEvidenceByOperation: () => Promise.resolve(undefined),
+      lock: () => Promise.resolve(claim({ status: 'EVIDENCE_GATHERING', version: 2 })),
+      listEvidence: () =>
+        Promise.resolve([evidenceRow({ operationId: '6c5b4a39-2817-4f6e-9d5c-000000090598' })]),
+    });
+    const run = working(claims);
+    expect(await codeOf(createRecordClaimEvidence(run.deps).handle(TX, evidenceInput({})))).toBe(
+      CLAIM_EVIDENCE_ALREADY_RECORDED.code,
+    );
+    expect(calls).not.toContain('appendEvidence');
+    expect(run.audits).toEqual([]);
+  });
+
+  test('an incident on another work order is CLAIM_INCIDENT_MISMATCH, on open and as evidence (review NOTE-1)', async () => {
+    const elsewhere = {
+      load: () =>
+        Promise.resolve({ id: OPERATION, workOrderId: '5e7d1c2b-3a4f-4b6c-9d8e-000000090199' }),
+    };
+    const openCalls: string[] = [];
+    const openClaims = repository(openCalls, { findByOperation: () => Promise.resolve(undefined) });
+    expect(
+      await codeOf(
+        createOpenClaim(working(openClaims, elsewhere).deps).handle(TX, {
+          workOrderId: claim().workOrderId,
+          serviceRequestId: claim().serviceRequestId,
+          incidentId: OPERATION,
+          operationId: OPERATION,
+          actor: OPENER,
+        }),
+      ),
+    ).toBe(CLAIM_INCIDENT_MISMATCH.code);
+    expect(openCalls).not.toContain('open');
+    const calls: string[] = [];
+    const claims = repository(calls, {
+      findEvidenceByOperation: () => Promise.resolve(undefined),
+      lock: () => Promise.resolve(claim({ status: 'EVIDENCE_GATHERING', version: 2 })),
+    });
+    expect(
+      await codeOf(
+        createRecordClaimEvidence(working(claims, elsewhere).deps).handle(
+          TX,
+          evidenceInput({ kind: 'INCIDENT', referenceId: OPERATION }),
+        ),
+      ),
+    ).toBe(CLAIM_INCIDENT_MISMATCH.code);
+    expect(calls).not.toContain('appendEvidence');
   });
 });

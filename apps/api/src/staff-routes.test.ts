@@ -45,6 +45,12 @@ const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
   'assignRole',
+  // FIX-RISK-009 review MINOR-6: deciding and closing a claim (closing releases its payout hold,
+  // FIX-COM-004). Whether either is a money action under OD-W6-08 option A is the owner's question
+  // OD-RISK-009-03; the founder's list does not name them, and the lead applied the stricter rule
+  // (fail closed) pending the owner's word, as FIX-COM-002 D-14 did for capture and refund. A
+  // placeholder, not a founder extension of the list
+  'closeClaim',
   'closeUserAccount',
   // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
   // cannot be lifted (OD-ENG-001-03); the founder's list names neither, and the lead applied the
@@ -56,6 +62,8 @@ const POWER_ACTIONS = [
   'createSkill',
   'createSuppression',
   'createTrade',
+  // FIX-RISK-009 review MINOR-6 (placeholder under OD-RISK-009-03, as closeClaim)
+  'decideClaim',
   'overrideEligibilityBlock',
   'placeRetentionHold',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).

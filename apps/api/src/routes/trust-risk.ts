@@ -448,6 +448,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         operationId,
         permission: CLAIM_PROGRESS,
         versioned: true,
+        // review MINOR-6: closing a claim releases its payout hold (FIX-COM-004); whether that is a
+        // money action under OD-W6-08 A is OD-RISK-009-03, so the stricter rule applies meanwhile
+        ...(command === 'closeClaim' ? { powerAction: true } : {}),
         errors: CLAIM_STEP_ERRORS,
         handle: async (request) => {
           const id = claimId(request);
@@ -508,6 +511,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
           CLAIM_NOT_FOUND,
           CLAIM_TRANSITION_INVALID,
           CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
+          CLAIM_INCIDENT_MISMATCH,
           CLAIM_EVIDENCE_ALREADY_RECORDED,
           RISK_INPUT_SOURCE_UNAVAILABLE,
           RISK_ACTOR_NOT_PERMITTED,
@@ -543,6 +547,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         operationId: 'decideClaim',
         permission: CLAIM_DECIDE,
         versioned: true,
+        // review MINOR-6: a placeholder under OD-RISK-009-03 (is deciding a money action under
+        // OD-W6-08 A?), not a founder extension of the power-action list: a sign-in within 15 minutes
+        powerAction: true,
         errors: [
           ...CLAIM_STEP_ERRORS,
           CLAIM_DECISION_SEPARATION_REQUIRED,
