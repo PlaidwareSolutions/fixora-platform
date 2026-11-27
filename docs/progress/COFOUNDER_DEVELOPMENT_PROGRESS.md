@@ -25,7 +25,7 @@ in_progress: FIX-COM-006
 awaiting_merge: none
 blocked: none
 next: FIX-TECH-014
-next_step: In merge checks: FIX-CON-009 Part 1, FIX-COM-002 Part 1, FIX-ID-008; in build: FIX-RISK-008, FIX-RISK-009, FIX-TECH-021, FIX-TECH-014, FIX-TECH-016, the staff close of stuck work orders, FIX-HOME-008 Part 1, FIX-HO-017; Wave 8 awaits the owner's question round
+next_step: Merging: FIX-CON-009, FIX-COM-002, FIX-ID-008; building: FIX-RISK-008, 009, FIX-TECH-014, 016, 021, FIX-HOME-008, FIX-HO-017, staff close; Wave 8 awaits the owner's answers
 last_completed: FIX-ENG-005
 rollbacks: 427a869ec3833c5981a8010d9432c8e111137dc1=de8292010eeb003f5c446c702cd220c02ba2a430
 not_implementation: 183592ba000c37bb0a0a563e48b871869acfd92d
