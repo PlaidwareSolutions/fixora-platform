@@ -63,3 +63,37 @@ None of D-1 to D-11 is a Constitution section 31 trigger: no new technology, dep
 ## 5. Out of scope
 
 No screen (the Operations surface is OD-W5-02 option B). No event, consumer, job or retention class. No change to `domains/commerce`, `domains/trust-risk` or `apps/technician`. No change to the scope commands the sibling price-entry lane edits.
+
+## 6. Implementation record
+
+Built on `feat/staff-close-stuck-work-orders` from `d3b5f84a`, not pushed. Every decision of section 2 was built as written, with one change of order recorded here.
+
+### What changed
+
+- **Domain** (`domains/service-execution`): the pure operation `closeAfterAssignmentEnded` (`work-order-operations.ts`; the table row `cancelAfterRejection`, no new row); the precondition name `REJECTION_PATH_AWAITING_CONFIRMATION` (`common.ts`); the command `closeWorkOrderAfterAssignmentEndedCommand` and `requireIndependentOfJob` (`application/commands/ended-assignment-close.ts`, new); the governed port `ServiceCloseReasonsPort` with `UNCONFIGURED_CLOSE_REASONS` (`ports/governed-configuration.ts`); `ownerOfTechnician` now also returns the row's `contractorId` (`ports/technician-identity.ts`; `requireIndependentOf` returns the owner it read); the error `SERVICE_CLOSE_REASONS_UNCONFIGURED`; the permission `work-order.ended-assignment.close`; the repository method `ScopeChangeRepository.listRejectedWorkOrders` (three set reads, keyset on `(created_at, id)`); the queries `listRejectedWorkOrders` and `withEndedAssignmentStatus` (`application/queries/ended-assignment.ts`, new); the DTO `EndedAssignmentWorkOrderListDto`; the application entries `commands.closeWorkOrderAfterAssignmentEnded` and `queries.listWorkOrdersWithEndedAssignment(viewerUserId, after?)`; the manifest command and query.
+- **API**: the two routes in `apps/api/src/routes/service-execution.ts`; the Supply adapter passes `contractorId` (`composition/service-execution.ts`). The production composition passes no close reasons, so the port answers `null`.
+- **Migration**: `0090_identity-ended-assignment-close-permission.sql` (owner `customer-identity`).
+- **Contract**: two operations, two schemas, generated artefacts and `@fixora/api-client` types regenerated (`contracts:validate`: 228 operations).
+- **Docs**: the specification amendment of 2026-11-27; the Wave 5 register (the OD-SVC-003-02 "Built" note, OD-SVC-003-03, 04, 05); the staff-script runbook section "Work orders stranded after their assignment ended".
+- No event, consumer, job, state, table, retention class or client change.
+
+### Change against D-6 (order)
+
+The Fulfillment assignment is read before the reason list, so that the pure rule, which needs the fact, decides the state, the ended assignment and the awaiting `CANCEL` in one call; the reason list is checked last before the writes. The order as built: actor; operation id lookup (replay first); load; reason code form; independence; `expected_version`; scope history and awaiting choice; assignment fact; `closeAfterAssignmentEnded`; reason list; claim, save, transition record, audit. Every port read still precedes the first write (the unit test asserts it).
+
+### Pinned inventories moved
+
+| Pin | Where | Old | New |
+| --- | --- | ---: | ---: |
+| API routes | `apps/api/src/bootstrap.integration.test.ts` | 226 | 228 |
+| Published operations | `apps/api/src/api.contract.test.ts` | 223 | 225 |
+| Contract operations | `contracts:validate` | 226 | 228 |
+| Staff routes under `/manage` | `apps/api/src/staff-routes.test.ts` | 74 | 76 |
+| Service Execution routes / under `/manage` | `routes/service-execution.test.ts` | 34 / 8 | 36 / 10 |
+| HTTP matrix rows | `service-matrix.integration.test.ts` | 34 | 36 |
+| Application commands / queries | `application.contract.test.ts` | 18 / 13 | 19 / 14 |
+| Application errors | `application.contract.test.ts` | 12 | 13 |
+| Service permission keys | `application.contract.test.ts` | 10 | 11 |
+| Repository methods | `transaction-required.test.ts` | 40 | 41 |
+
+The founder power-action list of `staff-routes.test.ts` (`POWER_ACTIONS`) and the recent-sign-in list of `routes/service-execution.test.ts` are unchanged: neither new route is a power action.
