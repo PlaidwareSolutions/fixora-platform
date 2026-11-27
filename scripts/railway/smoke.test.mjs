@@ -24,6 +24,7 @@ import {
   FOREIGN_ORIGIN,
   GATE_LINE,
   START_LINES,
+  AI_WORKER_PROCESSING_START_LINE,
   activeDeployment,
   classifyStatus,
   deploymentOfUrl,
@@ -91,7 +92,7 @@ const allSkipped = () =>
 /** One deployment log, as `railway logs --deployment --json` prints it (three record shapes). */
 function deployLog(
   service,
-  { version = SHA, gate = true, start = true, environment = 'staging' } = {},
+  { version = SHA, gate = true, start = true, startLine, environment = 'staging' } = {},
 ) {
   const fields = { service_name: service, service_version: version, environment };
   const lines = [];
@@ -117,7 +118,7 @@ function deployLog(
   };
   line('database migrations up to date', { ledger_version: 5 });
   if (gate) line(GATE_LINE, { ledger_version: '0005', bundled_version: '0005' });
-  if (start) line(START_LINES[service]);
+  if (start) line(startLine ?? START_LINES[service]);
   lines.push('not json');
   return `${lines.join('\n')}\n`;
 }
@@ -986,6 +987,17 @@ describe('smoke.mjs deliberate failures and ambiguities', () => {
     // nothing is read from the superseded service
     assert.ok(!w.calls.railway.some((a) => a.includes(deploymentId('fixora-api'))));
     assert.equal(linesOf(w, 'PASS', 1).length, 7);
+  });
+
+  test('the AI worker start line with case processing on passes (7)', async () => {
+    const id = deploymentId('fixora-ai-worker');
+    const w = world({
+      deployLogs: {
+        [id]: deployLog('fixora-ai-worker', { startLine: AI_WORKER_PROCESSING_START_LINE }),
+      },
+    });
+    assert.equal(await w.run(), 0);
+    assert.match(w.text(), /PASS \(7\) fixora-ai-worker: start line carries version/);
   });
 
   test('a backend start line whose version is not the commit fails (7)', async () => {

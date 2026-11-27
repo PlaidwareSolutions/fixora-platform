@@ -124,6 +124,19 @@ export const START_LINES = Object.freeze({
   'fixora-ai-worker': 'fixora-ai-worker started (placeholder: no AI or media processing)',
 });
 
+/**
+ * The AI worker's start line with case processing switched on (`DIAGNOSIS_PROCESSING=on`,
+ * FIX-DIAG-009 D-4). Either line is a successful start: which one the environment should run is
+ * the manifest's business, checked by (9).
+ */
+export const AI_WORKER_PROCESSING_START_LINE = 'fixora-ai-worker started (media processing)';
+
+/** Every message that counts as a backend's start line. */
+export const startLinesOf = (service) =>
+  service === 'fixora-ai-worker'
+    ? [START_LINES[service], AI_WORKER_PROCESSING_START_LINE]
+    : [START_LINES[service]];
+
 /** The gate line of `Database.awaitMigrations` (FIX-DEP-007 D4). */
 export const GATE_LINE = 'database migrations current';
 
@@ -1551,7 +1564,7 @@ async function checkBackends(report, io, targets, facts, sha) {
       own(records).find((record) => record.message === GATE_LINE),
     );
     const start = await withLogRetries(io, read, (records) =>
-      own(records).find((record) => record.message === START_LINES[service]),
+      own(records).find((record) => startLinesOf(service).includes(record.message)),
     );
     if (gate === undefined) {
       // the gate logs before the start line: a start line without it is a build from before the
