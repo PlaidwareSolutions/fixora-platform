@@ -326,8 +326,9 @@ test.describe('Scope change (mocked states)', () => {
     await openAndWrite(page, 'My own words for this job.');
     await requestTap(page);
     const result = page.getByTestId('change-result');
-    await expect(result).toContainText('Fixora did not accept this change as written');
+    await expect(result).toContainText('Fixora did not accept this price');
     await expect(page.getByTestId('change-invalid-fields')).toContainText('the price');
+    await expect(page.getByTestId('change-refused-not-for-release')).toBeVisible();
     await expect(page.getByTestId('change-input')).toHaveValue('My own words for this job.');
     await expect(page.getByTestId('change-labor')).toHaveValue('145.50');
   });

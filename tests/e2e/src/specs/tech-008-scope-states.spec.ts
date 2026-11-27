@@ -340,8 +340,9 @@ test.describe('Scope (mocked states)', () => {
       await openAndWrite(page, 'My own words for this job.');
       await confirmTap(page);
       const result = page.getByTestId('scope-result');
-      await expect(result).toContainText('Fixora did not accept this scope as written');
+      await expect(result).toContainText('Fixora did not accept this price');
       await expect(page.getByTestId('scope-invalid-fields')).toContainText('the price');
+      await expect(page.getByTestId('scope-refused-not-for-release')).toBeVisible();
       await expect(page.getByTestId('scope-invalid-fields')).toContainText(
         'Your amounts are kept below.',
       );
