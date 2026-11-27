@@ -131,7 +131,7 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
       [propertyId],
     ),
     await count(
-      "SELECT count(*)::text AS n FROM platform.outbox_events WHERE payload_json->>'property_id' = $1",
+      "SELECT count(*)::text AS n FROM platform.outbox_events WHERE payload_json->>'property_id' = $1 AND event_type IN ('fixora.home_intelligence.warranty_recorded', 'fixora.home_intelligence.maintenance_completed')",
       [propertyId],
     ),
   ];
@@ -689,7 +689,7 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
     const consumer = createPrivacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
     const exportId = newId();
-    await db().transaction((tx) =>
+    await unitOfWork((tx) =>
       consumer.handle(tx, {
         payload: { export_id: exportId, user_id: h.actor.userId },
       } as unknown as EventEnvelope),
