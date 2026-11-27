@@ -75,6 +75,7 @@ export function VersionPrice({
     <>
       <p>Price recorded with this version:</p>
       <PriceLines price={price} testId={testId} />
+      <NotForRelease testId={`${testId}-not-for-release`} />
     </>
   );
 }

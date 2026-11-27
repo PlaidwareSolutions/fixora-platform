@@ -5,8 +5,10 @@ import type { ScopeView } from '../lib/scope';
 import type { ChangeView, ScopeChangeView } from '../lib/scope-change';
 import type { PathChoice, ScopeChangeIntent } from '../lib/scope-change-intents';
 import type { TextProblem } from '../lib/text-bound';
+import { readPrice } from '../lib/price-entry';
 import {
   ChangeBody,
+  type Confirming,
   type Draft,
   type Outcome,
   SETTLED_TITLES,
@@ -25,6 +27,8 @@ const handlers = {
   edit: () => undefined,
   copyCurrent: () => undefined,
   choose: () => undefined,
+  review: () => undefined,
+  cancel: () => undefined,
   request: () => undefined,
   record: () => undefined,
   check: () => undefined,
@@ -36,12 +40,14 @@ const v1 = {
   number: 1,
   text: 'Clear the condensate line.',
   recordedAt: '2030-01-05T15:00:00Z',
+  price: null,
 };
 const v2 = {
   id: V2,
   number: 2,
   text: 'Also replace the trap.',
   recordedAt: '2030-01-05T16:00:00Z',
+  price: null,
 };
 const scope = (over: Partial<ScopeView> = {}): ScopeView => ({
   workOrderId: WORK_ORDER,
@@ -73,7 +79,8 @@ const view = (
   recordedPath: null,
   ...over,
 });
-const EMPTY: Draft = { text: '' };
+const NO_PRICE = { labor: '', materials: '' };
+const EMPTY: Draft = { text: '', price: NO_PRICE };
 /** React escapes the apostrophe in markup. */
 const escaped = (text: string): string => text.replace(/'/g, '&#x27;');
 const ready = (v: ScopeChangeView): Screen => ({ phase: 'ready', view: v });
@@ -86,6 +93,10 @@ const render = (
     readonly choice?: PathChoice;
     readonly pathMissing?: boolean;
     readonly refreshing?: boolean;
+    readonly confirming?: Confirming;
+    readonly confirmClosed?: boolean;
+    readonly priceShown?: boolean;
+    readonly pollFailed?: boolean;
   } = {},
 ) =>
   renderToStaticMarkup(
@@ -99,6 +110,10 @@ const render = (
       problem={options.problem}
       pathMissing={options.pathMissing ?? false}
       refreshing={options.refreshing ?? false}
+      confirming={options.confirming}
+      confirmClosed={options.confirmClosed ?? false}
+      priceShown={options.priceShown ?? false}
+      pollFailed={options.pollFailed ?? false}
     />,
   );
 const intent = (action: 'request' | 'path'): ScopeChangeIntent => ({
@@ -110,7 +125,14 @@ const intent = (action: 'request' | 'path'): ScopeChangeIntent => ({
   correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
   body:
     action === 'request'
-      ? { expected_version: 6, work_description: 'Clear the line and replace the trap.' }
+      ? {
+          expected_version: 6,
+          work_description: 'Clear the line and replace the trap.',
+          price: {
+            lines: [{ kind: 'LABOR', amount: { amount_minor: 14550, currency: 'USD' } }],
+            total: { amount_minor: 14550, currency: 'USD' },
+          },
+        }
       : { expected_version: 6, choice: 'RESUME' },
   createdAt: 1,
 });
@@ -120,7 +142,7 @@ const waiting = view(
 );
 
 describe('the scope-change screen (FIX-TECH-009)', () => {
-  it('work in progress: the request form, labelled and described, with the current scope; no amount', () => {
+  it('work in progress: the request form, labelled and described, with the current scope and the price entry (FIX-TECH-021)', () => {
     const html = render(ready(view()));
     expect(html).toContain('data-testid="change-form"');
     expect(html).toContain('for="change-input"');
@@ -130,7 +152,13 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
     expect(html).toContain('based on the current scope (version 1)');
     expect(html).toContain('Work on the change may not start until the homeowner approves it');
     expect(html).not.toMatch(/maxlength/i);
-    expect(html).not.toMatch(/\$|price|amount|USD/i);
+    // FIX-TECH-021 D-6: the new price, marked not for release
+    expect(html).toContain('data-testid="change-labor"');
+    expect(html).toContain('data-testid="change-materials"');
+    expect(html).toContain('Enter the whole price of the job after the change');
+    expect(html).toContain('Placeholder price wording, not for release (OD-W6-12).');
+    expect(html).toContain('Review the change and price');
+    expect(html).toContain('data-testid="change-current-price-none"');
     expect(html).not.toMatch(/data-state=|role="status"/);
   });
 
@@ -234,11 +262,10 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
     expect(notStarted).toContain('data-reason="not-now"');
     expect(notStarted).toContain('only while work on the job is in progress');
     expect(notStarted).toContain(`href="/jobs/${REQUEST}/scope"`);
-    // D-10: in progress but the server offers no change (a priced scope): only "not from this screen"
-    const priced = render(ready(view({ canRequest: false })));
-    expect(priced).toContain('data-reason="not-here"');
-    expect(priced).toContain('A change to this scope cannot be requested from this screen.');
-    expect(priced).not.toMatch(/price|amount|\$/i);
+    // in progress but the server offers no priced change: only "not from this screen"
+    const refused = render(ready(view({ canRequest: false })));
+    expect(refused).toContain('data-reason="not-here"');
+    expect(refused).toContain('A change to this scope cannot be requested from this screen.');
     const cancelled = render(
       ready(
         view(
@@ -288,7 +315,7 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
 
   it('D-9: a stale version shows what Fixora holds now (a waiting change) beside the unsent words', () => {
     const html = render(ready(waiting), {
-      draft: { text: 'Replace the valve too.' },
+      draft: { text: 'Replace the valve too.', price: NO_PRICE },
       outcome: { kind: 'settled', settled: { kind: 'request_conflict' }, reference: 'ref-7' },
     });
     expect(html).toContain('data-testid="change-conflict"');
@@ -301,12 +328,7 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
   });
 
   it('refusals say nothing was saved; unknown outcomes say "may or may not" and keep the key', () => {
-    for (const kind of [
-      'request_forbidden',
-      'request_pending',
-      'request_not_here',
-      'request_refused',
-    ] as const) {
+    for (const kind of ['request_forbidden', 'request_pending', 'request_refused'] as const) {
       const html = render(ready(view()), { outcome: { kind: 'settled', settled: { kind } } });
       expect(html, kind).toContain('Nothing was saved');
     }
@@ -351,7 +373,7 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
 describe('FIX-TECH-009 review round', () => {
   it('m3: the copy of the current scope is offered only while the form is empty', () => {
     expect(render(ready(view()))).toContain('data-testid="change-copy-current"');
-    expect(render(ready(view()), { draft: { text: 'My words' } })).not.toContain(
+    expect(render(ready(view()), { draft: { text: 'My words', price: NO_PRICE } })).not.toContain(
       'data-testid="change-copy-current"',
     );
   });
@@ -390,5 +412,90 @@ describe('FIX-TECH-009 review round', () => {
     expect(html).toMatch(
       /data-testid="change-live"[^>]*>The homeowner approved the change to version 2\.</,
     );
+  });
+});
+
+describe('FIX-TECH-021: the price of a change', () => {
+  const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+  const priced = (minor: number) => {
+    const price = readPrice({ total: usd(minor), lines: [{ kind: 'LABOR', amount: usd(minor) }] });
+    if (price === undefined) throw new Error('fixture');
+    return price;
+  };
+
+  it('D-9: the current version and each proposed version show their price', () => {
+    const base = { ...v1, price: priced(12550) };
+    const proposed = { ...v2, price: priced(14550) };
+    const html = render(
+      ready(
+        view(
+          { canRequest: false, changes: [{ ...change('waiting'), proposed }] },
+          { current: base, history: [base, proposed], proposedId: V2 },
+        ),
+      ),
+    );
+    expect(html).toContain('data-testid="change-current-price-total"');
+    expect(html).toContain('$125.50');
+    expect(html).toContain('data-testid="change-proposed-price-total"');
+    expect(html).toContain('$145.50');
+    expect(html).toContain('data-testid="change-proposed-price-not-for-release"');
+  });
+
+  it('D-7: the confirm state shows what will be sent; nothing else is offered; it closes with a notice', () => {
+    const confirming: Confirming = {
+      workOrderId: WORK_ORDER,
+      version: 6,
+      words: 'Clear the line and replace the trap.',
+      price: { lines: [{ kind: 'LABOR', amount: usd(14550) }], total: usd(14550) },
+      view: priced(14550),
+    };
+    const html = render(ready(view()), { confirming });
+    expect(html).toContain('data-testid="change-confirm"');
+    expect(html).toContain('Request this change and price');
+    expect(html).toContain('based on version 1');
+    expect(html).toContain('$145.50');
+    expect(html).toContain('Nothing has been sent yet.');
+    expect(html).toContain('data-testid="change-confirm-yes"');
+    expect(html).toContain('data-testid="change-confirm-cancel"');
+    expect(html).not.toContain('data-testid="change-form"');
+    expect(render(ready(view({ canRequest: false })), { confirming })).not.toContain(
+      'data-testid="change-confirm-yes"',
+    );
+    expect(render(ready(view()), { confirming, refreshing: true })).not.toContain(
+      'data-testid="change-confirm-yes"',
+    );
+    expect(render(ready(view()), { confirmClosed: true })).toContain(
+      'data-testid="change-confirm-closed"',
+    );
+  });
+
+  it('FIX-TECH-012 MINOR-2: after a failed background re-read neither the form nor the confirm state is offered', () => {
+    const confirming: Confirming = {
+      workOrderId: WORK_ORDER,
+      version: 6,
+      words: 'x',
+      price: { lines: [{ kind: 'LABOR', amount: usd(1) }], total: usd(1) },
+      view: priced(1),
+    };
+    for (const options of [{ pollFailed: true }, { pollFailed: true, confirming }]) {
+      const html = render(ready(view()), options);
+      expect(html).not.toContain('data-testid="change-form"');
+      expect(html).not.toContain('data-testid="change-confirm-yes"');
+      expect(html).toContain('data-reason="poll-failed"');
+    }
+  });
+
+  it('D-6, D-10: a refused amount is described on its field; a refused price names its part and keeps the amounts', () => {
+    const draft = { text: 'Words', price: { labor: '1.234', materials: '' } };
+    expect(render(ready(view()), { draft, priceShown: true })).toContain(
+      'data-testid="change-labor-problem"',
+    );
+    const refused = render(ready(view()), {
+      draft: { text: 'Words', price: { labor: '145.50', materials: '' } },
+      outcome: { kind: 'settled', settled: { kind: 'request_invalid', fields: ['price_line'] } },
+    });
+    expect(refused).toContain('an amount of the price');
+    expect(refused).toContain('Your amounts are kept below.');
+    expect(refused).toContain('value="145.50"');
   });
 });
