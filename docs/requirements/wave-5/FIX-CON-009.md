@@ -62,7 +62,20 @@ Set by the plan, following the specification and the FIX-SUP-001 and FIX-SUP-003
 
 ## Acceptance Criteria
 
-- [ ] Written when OD-W3-12 is answered.
+Written from `docs/implementation/FIX-CON-009-plan.md` section 4 (OD-W5-15 option A, decided 2026-11-16; OD-W3-12 is superseded by the move to Wave 5).
+
+Part 1, the server read:
+
+- [ ] A contractor administrator reads `GET /api/v1/contractors/{contractorId}/job-report` for their own company: the live assignments, the ended assignments by each closed reason and the work orders in each closed state, over every technician row of the company in any status, with `as_of`. Counts and closed statuses only: no identifier other than the company's own, no name, homeowner, area, amount, rate, ranking, comparison or per-technician figure.
+- [ ] Another company's rows never change the counts.
+- [ ] Each owning domain counts its own rows behind its own entry (Supply names the rows, Fulfillment counts assignments, Service Execution counts work orders); no cross-domain table read or repository import.
+- [ ] Authorization is server-side under `contractor.job-report.read`, held by `contractor_admin` only: a technician of the company, another company's administrator or technician, a removed member, a homeowner, a signed-in person with no role, staff and an unknown company each get the one 403 `AUTH_FORBIDDEN`; anonymous 401; a malformed id 400; nothing is written.
+- [ ] A failed owner read fails the request and no partial report is returned; an id list over the engineering bound of 1,000 technician rows is refused, never truncated.
+- [ ] The OpenAPI contract and the generated client carry the operation.
+
+Part 2, the screen (after the lead's go-ahead):
+
+- [ ] `/contractor/jobs` in the contractor app shows exactly the server's counts and statuses, the time they were read, and the loading, empty, error and forbidden states; a technician-role person sees no entry and the forbidden state without a request; browser specs (an unmocked journey and a mocked states spec) prove it.
 
 ## Tests
 
@@ -70,13 +83,16 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Everything until OD-W3-12 is answered.
+- Any rate, score, ranking, comparison or amount, and any per-technician figure (OD-W5-15 option A).
+- A job list, a job detail, a date range or period, and exports.
+- Payout reports (Commerce).
+- A staff reading of the report: a staff grant, if wanted, comes with the Wave 8 Operations work.
+- A read projection (gap G-CON-009-1).
+- Part 2 (the screen) is out of scope of the Part 1 pull request.
 
 ## Open Decisions
 
-OD-W3-12
-
-Register: `docs/execution/wave-3/founder-decisions-needed.md`, and `docs/execution/wave-2/founder-decisions-needed.md` section 4. No value here is invented.
+None open. OD-W5-15 (decided 2026-11-16, option A) answers the measures; OD-W3-12 is superseded by the move to Wave 5 (correction W3-C3). Gap G-CON-009-1 is in `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 

@@ -79,6 +79,20 @@ describe('FIX-CON-009: countAssignmentsOfTechnicians', () => {
     });
   });
 
+  test('review m3: at most 1,000 technician rows; a longer list is refused, never truncated', async () => {
+    const many = Array.from({ length: 1001 }, () => newId());
+    await expect(
+      inTx((tx) => assignmentRepository.countAssignmentsOfTechnicians(tx, many)),
+    ).rejects.toThrow(TypeError);
+    expect(
+      (
+        await inTx((tx) =>
+          assignmentRepository.countAssignmentsOfTechnicians(tx, many.slice(0, 1000)),
+        )
+      ).live,
+    ).toBe(0);
+  });
+
   test('an id that is not a lowercase uuid is refused', async () => {
     await expect(
       inTx((tx) => assignmentRepository.countAssignmentsOfTechnicians(tx, ['nope'])),

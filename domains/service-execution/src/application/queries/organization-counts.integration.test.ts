@@ -58,6 +58,13 @@ describe('FIX-CON-009: countWorkOrdersOfTechnicians', () => {
     await expect(counts().countWorkOrdersOfTechnicians(['not-a-uuid'])).rejects.toThrow(TypeError);
   });
 
+  test('review m3: at most 1,000 technician rows; a longer list is refused, never truncated', async () => {
+    const many = Array.from({ length: 1001 }, () => newId());
+    await expect(counts().countWorkOrdersOfTechnicians(many)).rejects.toThrow(TypeError);
+    const bound = await counts().countWorkOrdersOfTechnicians(many.slice(0, 1000));
+    expect(Object.keys(bound)).toHaveLength(WORK_ORDER_STATES.length);
+  });
+
   test('a failed read rejects and is never read as zero (ADR-0011 S6)', async () => {
     const failing = createServiceExecutionWorkOrderCounts({
       database: {

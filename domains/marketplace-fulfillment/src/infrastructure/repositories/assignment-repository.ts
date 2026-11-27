@@ -68,6 +68,12 @@ const toAssignment = (row: AssignmentRow): Assignment =>
     updatedAt: row.updated_at,
   });
 
+/**
+ * FIX-CON-009 review m3: the most technician rows one count names, an engineering bound on the input
+ * like `assertLimit`'s 1,000 (not a product value). A longer list is refused, never truncated.
+ */
+export const MAX_COUNTED_TECHNICIANS = 1000;
+
 const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.assignments WHERE id = $1`;
 const UPDATE_SQL = `UPDATE fulfillment.assignments SET ended_at = $2, end_reason = $4, updated_at = now(),
   version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
@@ -157,10 +163,12 @@ export function createAssignmentRepository(): AssignmentRepository {
       const operation = 'countAssignmentsOfTechnicians';
       assertTransaction(tx, operation);
       assertThat(
-        Array.isArray(technicianIds) && technicianIds.every(isUuid),
+        Array.isArray(technicianIds) &&
+          technicianIds.length <= MAX_COUNTED_TECHNICIANS &&
+          technicianIds.every(isUuid),
         operation,
         'technicianIds',
-        'an array of lowercase uuids',
+        `an array of at most ${String(MAX_COUNTED_TECHNICIANS)} lowercase uuids`,
       );
       const ended = Object.fromEntries(ASSIGNMENT_END_REASONS.map((r) => [r, 0])) as Record<
         AssignmentEndReason,

@@ -80,6 +80,17 @@ describe('FIX-CON-009: composeContractorJobReport', () => {
     }
   });
 
+  test('review m3: an owner refusing an over-long row list fails the report, never zeros', async () => {
+    const { sources: s } = sources({
+      technicianIdsOfContractor: () => Promise.resolve(Array.from({ length: 1001 }, () => ROW)),
+      countWorkOrdersOfTechnicians: (ids) =>
+        ids.length > 1000
+          ? Promise.reject(new TypeError('technicianIds must be at most 1000'))
+          : Promise.resolve(states() as never),
+    });
+    await expect(composeContractorJobReport(s)(COMPANY)).rejects.toThrow(TypeError);
+  });
+
   test('an owner answering out of contract is refused, never passed on', async () => {
     const cases: Partial<ContractorJobReportSources>[] = [
       { countWorkOrdersOfTechnicians: () => Promise.resolve({ ...states(), BOGUS: 1 } as never) },

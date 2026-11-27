@@ -15,11 +15,18 @@ import { WORK_ORDER_STATES, type WorkOrderState } from '../../domain/value-objec
  * the caller's: this answers counts to a composition root, never to a client.
  */
 
+/**
+ * FIX-CON-009 review m3: the most technician rows one count names, an engineering bound on the input
+ * (the 1,000 of the repositories' page limits), not a product value. A longer list is refused with a
+ * `TypeError`, never truncated, so the caller fails rather than shows a partial count.
+ */
+const MAX_COUNTED_TECHNICIANS = 1000;
+
 /** Every state of the closed list, zero when no work order is in it. */
 export type WorkOrderStateCounts = Readonly<Record<WorkOrderState, number>>;
 
 export interface ServiceExecutionWorkOrderCounts {
-  /** A technician id that is not a lowercase uuid is refused with a `TypeError` (a caller bug). */
+  /** More than 1,000 ids, or one that is not a lowercase uuid, is refused with a `TypeError`. */
   readonly countWorkOrdersOfTechnicians: (
     technicianIds: readonly string[],
   ) => Promise<WorkOrderStateCounts>;
@@ -41,9 +48,13 @@ export function createServiceExecutionWorkOrderCounts(options: {
   const { database } = options;
   return Object.freeze({
     countWorkOrdersOfTechnicians: async (technicianIds: readonly string[]) => {
-      if (!Array.isArray(technicianIds) || !technicianIds.every(isUuid)) {
+      if (
+        !Array.isArray(technicianIds) ||
+        technicianIds.length > MAX_COUNTED_TECHNICIANS ||
+        !technicianIds.every(isUuid)
+      ) {
         throw new TypeError(
-          'countWorkOrdersOfTechnicians: technicianIds must be an array of lowercase uuids',
+          `countWorkOrdersOfTechnicians: technicianIds must be an array of at most ${String(MAX_COUNTED_TECHNICIANS)} lowercase uuids`,
         );
       }
       const counts = zeroCounts();
