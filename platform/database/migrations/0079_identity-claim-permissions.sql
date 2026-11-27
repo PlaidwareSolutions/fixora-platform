@@ -1,4 +1,4 @@
--- 0076_identity-claim-permissions.sql (FIX-RISK-009)
+-- 0079_identity-claim-permissions.sql (FIX-RISK-009)
 -- owner: customer-identity
 --
 -- The permissions Trust & Risk declares for claims (FIX-RISK-009 decision D-10; OD-W6-16 placeholder:

@@ -1,4 +1,4 @@
--- 0075_risk-claims.sql (FIX-RISK-009)
+-- 0078_risk-claims.sql (FIX-RISK-009)
 -- owner: trust-risk
 --
 -- The Claim tables of the risk schema (Trust & Risk Domain Specification sections 3, 5, 6 and 12;

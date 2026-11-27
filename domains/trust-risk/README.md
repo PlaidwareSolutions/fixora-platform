@@ -439,7 +439,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
 ### Claims (FIX-RISK-009)
 
 - **What a claim is.** `risk.claims`, `risk.claim_evidence` and `risk.claim_transitions` (migration
-  `0075_risk-claims.sql`): a claim of damage, injury or defective work opened by a staff member on a work
+  `0078_risk-claims.sql`): a claim of damage, injury or defective work opened by a staff member on a work
   order (plain references, no foreign key), optionally naming an incident of this schema; its evidence
   references (a work order or an incident by id, never a copy) and its steps. No free text, category,
   amount or party id (OD-W6-16). The machine of section 5, one step at a time, guarded by the schema;
@@ -461,7 +461,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   waiting state and the oldest age in one log line; no target, writes nothing.
 - **Routes** under `/api/v1/manage/claims` (eight, staff only). Permissions `risk.claim.open`,
   `risk.claim.progress`, `risk.claim.decide`, `risk.claim.read`, `platform_admin` only
-  (`0076_identity-claim-permissions.sql`).
+  (`0079_identity-claim-permissions.sql`).
 
 ### Manual overrides (FIX-RISK-012)
 

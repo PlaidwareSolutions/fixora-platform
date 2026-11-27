@@ -480,7 +480,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
     // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
-    // and the twelve of the claim tables (0075, FIX-RISK-009: the claim's insert and update guards, no
+    // and the twelve of the claim tables (0078, FIX-RISK-009: the claim's insert and update guards, no
     // delete, no truncate; an insert guard, no update, no delete, no truncate on evidence and on
     // transitions, the two insert guards from the review round, MINOR-1)
     expect(triggers.length).toBe(47);
