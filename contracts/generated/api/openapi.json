@@ -21626,7 +21626,7 @@
       "get": {
         "operationId": "getCustomerApprovalStatus",
         "summary": "Get the approval status",
-        "description": "GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision. Permission work-order.read.",
+        "description": "GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision, and whether the caller may approve or reject it now (FIX-HO-012). Permission work-order.read; a failed read of the request or the technician while a decision is possible is SERVICE_PORT_UNAVAILABLE.",
         "security": [
           {
             "bearerAuth": []
@@ -33174,7 +33174,9 @@
           "work_order_id",
           "work_order_state",
           "pending",
-          "last_decision"
+          "last_decision",
+          "can_approve_scope_change",
+          "can_reject_scope_change"
         ],
         "additionalProperties": false,
         "properties": {
@@ -33329,6 +33331,14 @@
                 "format": "date-time"
               }
             }
+          },
+          "can_approve_scope_change": {
+            "description": "True only for a household viewer while ApproveScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by the command's own steps (the change pending on the current authorised scope, the caller the request's creator and not the work order's technician, the assignment live; FIX-HO-012 D-2). The recent sign-in is the route's check and is not stated; the command's answer stays final.",
+            "type": "boolean"
+          },
+          "can_reject_scope_change": {
+            "description": "True only for a household viewer while RejectScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by the command's own steps (as can_approve_scope_change). The recent sign-in is the route's check and is not stated; the command's answer stays final.",
+            "type": "boolean"
           }
         }
       },

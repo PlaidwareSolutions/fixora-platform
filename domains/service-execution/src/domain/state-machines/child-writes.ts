@@ -43,8 +43,15 @@ import {
   assertScopeHistory,
   authorisedScopeVersion,
   latestScopeVersion,
+  pendingScopeChange,
 } from './scope.js';
-import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
+import {
+  approveScopeChange,
+  confirmScope,
+  rejectScopeChange,
+  requestScopeChange,
+  startWork,
+} from './work-order-operations.js';
 
 /**
  * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
@@ -380,6 +387,56 @@ export function scopeChangeOptions(
     });
   });
   return Object.freeze({ canRequestChange, canRecordRejectionPath });
+}
+
+/** What `ApproveScopeChange` and `RejectScopeChange` would accept now, by their pure steps (FIX-HO-012 D-2). */
+export interface ScopeDecisionOptions {
+  /** `ApproveScopeChange` at the pending change's own version and proposal would be accepted now. */
+  readonly canApprove: boolean;
+  /** `RejectScopeChange` at the pending change's own version and proposal would be accepted now. */
+  readonly canReject: boolean;
+}
+
+/**
+ * The person the would-be decision names in `scopeDecisionOptions`: the pure steps only check that
+ * a person decides (who may is the caller's actor steps); never written, never returned.
+ */
+const WOULD_BE_DECIDER_ID = '00000000-0000-4000-8000-000000000001';
+
+/**
+ * FIX-HO-012 D-2: the household read states what the two decision commands accept, by running
+ * THEIR OWN pure steps (review lesson 7) on the pending change with exactly the values the screen
+ * sends back (the change's own `version` and `proposedScopeVersionId`), at `decidedAt` (the read's
+ * clock, as the command uses its own): the work order must be in `SCOPE_CHANGE_PENDING`, the change
+ * `PENDING`, and the change based on the current authorised version. No pending change answers
+ * false for both. Only the state, transition, stale and precondition refusals mean "not now"; any
+ * other failure is a defect and propagates. The actor steps (the request's creator, independent of
+ * the technician, a live assignment) stay the caller's, as for `scopeCommandOptions`.
+ */
+export function scopeDecisionOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+  decidedAt: Date,
+): ScopeDecisionOptions {
+  const operation = 'scopeDecisionOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const pending = pendingScopeChange(scope);
+  if (pending === undefined) return Object.freeze({ canApprove: false, canReject: false });
+  const input = {
+    actor: { kind: 'PERSON' as const, userId: WOULD_BE_DECIDER_ID },
+    expectedChangeVersion: pending.version,
+    proposedScopeVersionId: pending.proposedScopeVersionId,
+    scope,
+    decidedAt,
+  };
+  const canApprove = answers(() => {
+    approveScopeChange(workOrder, pending, input);
+  });
+  const canReject = answers(() => {
+    rejectScopeChange(workOrder, pending, input);
+  });
+  return Object.freeze({ canApprove, canReject });
 }
 
 /**
