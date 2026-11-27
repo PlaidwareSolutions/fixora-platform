@@ -1,6 +1,6 @@
 # FIX-TECH-010 - Evidence capture/upload
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 11 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -95,3 +95,11 @@ Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+
+## Note 2026-11-26 (planning, FIX-TECH-010 plan)
+
+Recorded by the plan (`docs/implementation/FIX-TECH-010-plan.md`); the text above is unchanged.
+
+- **Built:** the evidence screen (`/jobs/:id/evidence`, reached from the scope screen) adds one photo at a time: the technician says what it shows (before work, after work, scope change, completion), takes it with the device's camera or chooses it, and sends it; the screen asks Fixora for a slot, uploads the photo straight to private storage and asks Fixora to attach it. A photo is listed as attached only from the server's read, after the server checked the stored object. A failed step keeps the photo, what it shows and the slot on the page and offers "Try again", which attaches again, sends again on the same short link, or asks for a new slot, as the server's answer allows.
+- **Server, one additive change:** the evidence read `GetCompletionEvidence` also states whether the evidence commands accept a photo now (`can_add_evidence`, by their own state rule) and the configured limits (`evidence_limits`, or null), so the screen holds no media rule.
+- **Not built here:** viewing an attached photo (no read link exists, gap G-TECH-010-1); compression or resizing (the photo is sent as the device made it); an offline queue (FIX-TECH-016); anything about what completion needs (FIX-TECH-012, OD-W5-08).
