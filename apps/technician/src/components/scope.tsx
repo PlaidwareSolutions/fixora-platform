@@ -1077,8 +1077,14 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
   // FIX-TECH-021 D-11: the confirm state's heading takes focus when it opens
+  // and "Not now" returns focus to the form once the form is drawn again
+  const refocusRef = useRef(false);
   useEffect(() => {
     if (confirming !== undefined) confirmRef.current?.focus();
+    else if (refocusRef.current) {
+      refocusRef.current = false;
+      inputRef.current?.focus();
+    }
   }, [confirming]);
 
   /** Begins a stored send of `action` with `body`, or shows the other unresolved send of this job. */
@@ -1134,8 +1140,8 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       setFocusTick((n) => n + 1);
     },
     cancel: () => {
+      refocusRef.current = true;
       closeConfirm();
-      inputRef.current?.focus();
     },
     confirm: () => {
       const view = viewRef.current;

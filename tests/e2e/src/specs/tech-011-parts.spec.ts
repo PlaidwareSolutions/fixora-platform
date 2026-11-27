@@ -184,7 +184,10 @@ test.describe.serial('FIX-TECH-011 Parts recording on the real server', () => {
     // FIX-TECH-008's journey on the scope SCREEN: confirm the scope, start work
     await page.goto(`/jobs/${job.requestId}/scope`);
     await page.getByTestId('scope-input').fill(`Replace the trap ${String(Date.now())}`);
+    // FIX-TECH-021 D-6, D-7: the price, the review, then "Yes" (TEST DATA)
+    await page.getByTestId('scope-labor').fill('125.50');
     await page.getByTestId('confirm-scope').click();
+    await page.getByTestId('scope-confirm-yes').click();
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
     await page.getByTestId('start-work').click();
     await expect(page.getByTestId('scope-result')).toContainText('Work started.');
