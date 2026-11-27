@@ -113,4 +113,23 @@ Showing the price to the homeowner and the creator-only limit (FIX-HO-012, FIX-H
 | C7 | A stored confirmation without a valid price read back | `scope-intents.test` "a stored confirmation without a valid price is never read ..." |
 | C8 | The change screen gated on `can_request_scope_change` | `scope-change.test` "only the exact boolean true ..." |
 | C9 | The change form offered after a failed background re-read | `scope-change.test.tsx` "FIX-TECH-012 MINOR-2: after a failed background re-read ..." |
+| S4 | The v2 route hands an absent price over as absent (not `null`) | `service-routes.integration` "the technician path through the routes ..." (absent price answered `PRICE_REQUIRED`, not 400 `price`) |
 | B1 | The review sends at once (browser build) | unmocked `tech-008-scope.spec` journey and five mocked `tech-008-scope-states` cases, the D-7 confirm-state case among them |
+
+### 7.2 Checks (lane head)
+
+| Check | Result |
+| --- | --- |
+| `pnpm build` (55), `pnpm typecheck` (90), `pnpm lint` (92; the one pre-existing homeowner warning), `pnpm format:check` | all exit 0 |
+| `pnpm test:architecture` | 33 passed |
+| `pnpm contracts:validate` | OK, 228 operations, artefacts current, baseline compared |
+| `pnpm test:contract` | 48/48 tasks |
+| `pnpm events:validate` | OK, 182 catalogued, 112 registered (unchanged) |
+| `pnpm db:validate` | OK, 69 migrations (unchanged; 0077 unused) |
+| planning docs | OK (167 files) |
+| `pnpm test` | workspace 1449 passed; turbo 80 of 81 tasks; the 81st, `domain-marketplace-fulfillment` `visit-allowance.test.ts`, timed out at 5 s twice under a load average near 97 (a file this lane does not touch) and passed alone (5/5). Technician 1040 passed (1 todo), Service Execution 325, homeowner 725 |
+| `pnpm test:integration --concurrency=1 --continue` (`fixora_test_tech021`, Redis 11) | 55 of 56 tasks; `@fixora/api` 759 passed, 2 failed: two pins this change moves (`bootstrap` route count 226 -> 228; the matrix leak scan did not yet admit the two priced statement keys). Both fixed and the three files rerun under the mutex: `bootstrap`, `service-matrix`, `service-routes` 67/67. Service Execution 238, worker 75, database 57 |
+| Browser, technician project (`--no-deps`, `fixora_test_tech021_e2e`, ports 5620 to 5626) | 243 passed |
+| Browser, chromium `ho-011-scope-states`, `ho-012-scope-change-states` | 20 passed |
+
+Not run: the rest of the chromium and the pwa projects, PostgreSQL 18, anything deployed. No network was used on purpose; one `pnpm exec` after the lockfile importer edit made pnpm re-verify the supply-chain policy, which read registry metadata (no package was downloaded or changed).
