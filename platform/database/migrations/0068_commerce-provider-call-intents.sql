@@ -47,12 +47,12 @@ CREATE TABLE commerce.provider_call_intents (
   payment_method_reference text CONSTRAINT provider_call_intents_payment_method_reference_check
     CHECK (payment_method_reference ~ '^[\x21-\x7e]{1,255}$'),
   -- the fee policy version a capture took (Commerce section 14; OD-W6-05: no rate exists in code)
-  fee_policy_name text CONSTRAINT provider_call_intents_fee_policy_name_check
-    CHECK (length(fee_policy_name) <= 128 AND fee_policy_name ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$'),
-  fee_policy_version integer CONSTRAINT provider_call_intents_fee_policy_version_check
-    CHECK (fee_policy_version >= 1),
-  fee_rate_bps integer CONSTRAINT provider_call_intents_fee_rate_bps_check
-    CHECK (fee_rate_bps BETWEEN 0 AND 10000),
+  split_policy_name text CONSTRAINT provider_call_intents_split_policy_name_check
+    CHECK (length(split_policy_name) <= 128 AND split_policy_name ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$'),
+  split_policy_version integer CONSTRAINT provider_call_intents_split_policy_version_check
+    CHECK (split_policy_version >= 1),
+  split_rate_bps integer CONSTRAINT provider_call_intents_split_rate_bps_check
+    CHECK (split_rate_bps BETWEEN 0 AND 10000),
   -- the person whose command asked: Customer & Identity, by reference
   asked_by_user_id uuid NOT NULL,
   asked_at timestamptz NOT NULL CONSTRAINT provider_call_intents_asked_at_check
@@ -70,21 +70,21 @@ CREATE TABLE commerce.provider_call_intents (
   CONSTRAINT provider_call_intents_shape_check CHECK (
     (command = 'AuthorizePayment' AND provider_operation = 'authorize'
       AND scope_version_id IS NOT NULL AND payment_method_reference IS NOT NULL
-      AND payment_authorization_id IS NULL AND refund_id IS NULL AND fee_policy_name IS NULL)
+      AND payment_authorization_id IS NULL AND refund_id IS NULL AND split_policy_name IS NULL)
     OR (command = 'AdjustAuthorization' AND provider_operation = 'adjustAuthorization'
       AND scope_version_id IS NOT NULL AND payment_authorization_id IS NOT NULL
-      AND payment_method_reference IS NULL AND refund_id IS NULL AND fee_policy_name IS NULL)
+      AND payment_method_reference IS NULL AND refund_id IS NULL AND split_policy_name IS NULL)
     OR (command = 'CapturePayment' AND provider_operation = 'capture'
-      AND payment_authorization_id IS NOT NULL AND fee_policy_name IS NOT NULL
+      AND payment_authorization_id IS NOT NULL AND split_policy_name IS NOT NULL
       AND scope_version_id IS NULL AND payment_method_reference IS NULL AND refund_id IS NULL)
     OR (command = 'RefundPayment' AND provider_operation = 'refund'
       AND refund_id IS NOT NULL
       AND scope_version_id IS NULL AND payment_authorization_id IS NULL
-      AND payment_method_reference IS NULL AND fee_policy_name IS NULL)
+      AND payment_method_reference IS NULL AND split_policy_name IS NULL)
   ),
-  CONSTRAINT provider_call_intents_fee_check CHECK (
-    (fee_policy_name IS NULL) = (fee_policy_version IS NULL)
-    AND (fee_policy_name IS NULL) = (fee_rate_bps IS NULL)
+  CONSTRAINT provider_call_intents_split_check CHECK (
+    (split_policy_name IS NULL) = (split_policy_version IS NULL)
+    AND (split_policy_name IS NULL) = (split_rate_bps IS NULL)
   ),
   CONSTRAINT provider_call_intents_resolution_shape_check CHECK (
     (resolution IS NULL) = (resolved_at IS NULL)
@@ -113,9 +113,9 @@ BEGIN
     OR NEW.payment_authorization_id IS DISTINCT FROM OLD.payment_authorization_id
     OR NEW.refund_id IS DISTINCT FROM OLD.refund_id
     OR NEW.payment_method_reference IS DISTINCT FROM OLD.payment_method_reference
-    OR NEW.fee_policy_name IS DISTINCT FROM OLD.fee_policy_name
-    OR NEW.fee_policy_version IS DISTINCT FROM OLD.fee_policy_version
-    OR NEW.fee_rate_bps IS DISTINCT FROM OLD.fee_rate_bps
+    OR NEW.split_policy_name IS DISTINCT FROM OLD.split_policy_name
+    OR NEW.split_policy_version IS DISTINCT FROM OLD.split_policy_version
+    OR NEW.split_rate_bps IS DISTINCT FROM OLD.split_rate_bps
     OR NEW.asked_by_user_id IS DISTINCT FROM OLD.asked_by_user_id
     OR NEW.asked_at IS DISTINCT FROM OLD.asked_at
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN

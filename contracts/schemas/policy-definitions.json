@@ -233,6 +233,34 @@
         "offeredWeekdays": "string-list"
       },
       "reasons": ["BLOCKS_MATCH", "WINDOW_NOT_OFFERED", "NO_WINDOWS", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/commerce/src/policies/platform-fee.ts",
+          "sha256": "734ac01c8004ec83869338187d31aa4d132b6e650515335ed0e5c7941f4d7af0"
+        }
+      ],
+      "name": "commerce.platform-fee",
+      "owner": "commerce",
+      "parameters": {
+        "feeRateBasisPoints": "integer"
+      },
+      "reasons": ["RATE_SET", "VALUES_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/commerce/src/policies/refund.ts",
+          "sha256": "d00fe300698dbf936da6af33a6a6f15814f983e00b438238f8a72c2b62817fb8"
+        }
+      ],
+      "name": "commerce.refund",
+      "owner": "commerce",
+      "parameters": {
+        "staffRefundsAllowed": "boolean"
+      },
+      "reasons": ["STAFF_REFUNDS_ALLOWED", "STAFF_REFUNDS_NOT_ALLOWED"]
     }
   ]
 }

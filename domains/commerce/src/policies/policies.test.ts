@@ -4,13 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 import { stripComments } from '../domain/state-machines/strip-comments.test-support.js';
-import {
-  COMMERCE_DECIDED_VALUE_POLICIES,
-  PLATFORM_FEE_POLICY_NAME,
-  REFUND_POLICY_NAME,
-  platformFeePolicy,
-  refundPolicy,
-} from './commerce-policies.js';
+import { COMMERCE_DECIDED_VALUE_POLICIES } from '../contracts/application.js';
+import { PLATFORM_FEE_POLICY_NAME, platformFeePolicy } from './platform-fee.js';
+import { REFUND_POLICY_NAME, refundPolicy } from './refund.js';
 
 /**
  * FIX-COM-002 D-11, D-12 (OD-W6-05, OD-W6-06; Commerce section 14): the policies are structure only.
@@ -46,12 +42,15 @@ describe('the Commerce policies hold no founder value', () => {
     expect(refundPolicy.evaluate(context, { staffRefundsAllowed: false }).outcome).toBe('deny');
   });
 
-  test('the module names no number but the basis-point bounds of ADR-0018 M-10', () => {
-    const text = stripComments(
-      readFileSync(fileURLToPath(new URL('./commerce-policies.ts', import.meta.url)), 'utf8'),
-    );
-    // a decision label such as OD-W6-05 is text, not a value
-    const numbers = [...text.matchAll(/(?<![-\w])\d[\d_]*\b/g)].map((m) => m[0]);
-    expect(new Set(numbers)).toEqual(new Set(['0', '10_000']));
-  });
+  test.each(['platform-fee', 'refund'])(
+    '%s names no number but the basis-point bounds of ADR-0018 M-10',
+    (file) => {
+      const text = stripComments(
+        readFileSync(fileURLToPath(new URL(`./${file}.ts`, import.meta.url)), 'utf8'),
+      );
+      // a decision label such as OD-W6-05 is text, not a value
+      const numbers = [...text.matchAll(/(?<![-\w])\d[\d_]*\b/g)].map((m) => m[0]);
+      expect(new Set(numbers)).toEqual(new Set(file === 'refund' ? [] : ['0', '10_000']));
+    },
+  );
 });

@@ -22,7 +22,7 @@ Wave 6 differs from Waves 2 to 5: its central design facts (merchant of record, 
 7. **OD-W6-17**, the provider: its selection process starts now, the pick is needed only before W6-C3 Part 2 and FIX-VS-007 Part 2 (Staging in test mode). Lane A to the clients runs on the scripted fake.
 8. **OD-W6-15** and **OD-W6-16** (complaints, claims) before FIX-RISK-008 and 009 are planned for build; each has a staff-only placeholder.
 
-**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics), and OD-COM-003-01 to 03 (raised by FIX-COM-003: a full refund in one step, a scope change that does not raise the hold, the states without an exit), and OD-SVC-006-02 and 03 (raised by FIX-SVC-006; both **decided 2026-11-25**, section 2: the price is optional until the price screen exists, and only the request's creator sees it; OD-SVC-006-01 was withdrawn as decided by W6-C4). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
+**Blocks no build (placeholders stand):** OD-W6-05, 06, 07 (fee, refund and payout values), 10 to 14 (counsel and CPA), 18 to 22 and 25 (product mechanics), and OD-COM-003-01 to 03 (raised by FIX-COM-003: a full refund in one step, a scope change that does not raise the hold, the states without an exit), OD-COM-002-01 and 02 (raised by FIX-COM-002: who creates the payment, a refund's reason) and the lead item G-COM-002-1 (no command creates the payment entry), and OD-SVC-006-02 and 03 (raised by FIX-SVC-006; both **decided 2026-11-25**, section 2: the price is optional until the price screen exists, and only the request's creator sees it; OD-SVC-006-01 was withdrawn as decided by W6-C4). Each value is needed before real money, never before code, and nothing is switched on until it is answered.
 
 **Suggested interview order (round 1, the questions that unblock the most):** (1) OD-W6-01 with OD-W6-09; (2) OD-W6-02; (3) OD-W6-03; (4) OD-W6-04; (5) OD-W6-08; (6) OD-W6-17 (start the evidence table); (7) send OD-W6-10 to 14 to counsel and a CPA as one package; (8) OD-W6-05 (fee shape only). Round 2 before FIX-COM-002 is planned: OD-W6-06, 07, 18 to 22, 25 (product mechanics auto-adoptable under the owner's standing rule where the recommendation is clear, except where money moves). Round 3 before any real money (Wave 11): every value, the counsel and CPA returns, the signed provider terms.
 
@@ -343,6 +343,28 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 - **Options.** Per case, a dated amendment adding the arrow its decided rule needs (for example `CAPTURE_PENDING -> AUTHORIZED` after a declined capture, `FAILED -> RELEASE_PENDING` for a retry), or leaving the case to a person.
 - **Recommendation.** None: each depends on a provider behaviour to confirm (OD-W6-17) or on a money, dispute or recovery rule that is the founder's and counsel's.
 - **Placeholder until decided (fails closed).** Each case stays in its state with a stable refusal and reaches a person through a reconciliation item (OD-W6-08, OD-W6-25); nothing is force-set.
+
+### OD-COM-002-01 Who creates the payment of a work order (product mechanic, the lead may adopt; raised by the FIX-COM-002 plan; links OD-W6-03, OD-W6-18)
+
+- **Question.** `CreatePayment` must run before the homeowner can authorize. Who runs it: the request's creator from the app when they open the payment, the `SCOPE_CONFIRMED` consumer as soon as the technician confirms a priced scope, or a staff member?
+- **Why.** OD-W6-03 holds the card at on-site scope confirmation; the specification names `CreatePayment` as its own command and no client screen exists yet (FIX-HO-013).
+- **Blocks.** Nothing in Part 1; FIX-COM-004 (the consumer) and FIX-HO-013 (the screen) build on the answer.
+- **Options.** (A) The request's creator from the app (`POST /api/v1/work-orders/{id}/payments`). (B) The `SCOPE_CONFIRMED` consumer (FIX-COM-004), with A kept for a retry. (C) Staff only through the fallback.
+- **Recommendation (engineering, labelled).** A now; B with FIX-COM-004, so the payment exists when the homeowner arrives at the screen.
+- **Placeholder until decided (fails closed).** A, as built by FIX-COM-002 Part 1: only the request's creator, only for a work order whose current scope version carries an approved price, at most one live payment per work order.
+
+### OD-COM-002-02 The reason a staff refund records (founder, with OD-W6-06; raised by the FIX-COM-002 plan)
+
+- **Question.** OD-W6-06 option A asks refunds by a person "with a closed reason code". What are the codes?
+- **Why.** No list exists, and a list of refund reasons is a commercial and wording choice, not engineering's.
+- **Blocks.** Refund reporting by reason; live money.
+- **Options.** (A) A founder-named closed list held as governed configuration. (B) Free text in the audit only.
+- **Recommendation.** A before real money; the list is the founder's.
+- **Placeholder until decided (fails closed).** B, as built by FIX-COM-002 Part 1: a required reason text of at most 500 characters, recorded in the audit row only; no code list is invented. Refunds stay refused anyway while `commerce.refund` has no active version.
+
+### G-COM-002-1 No section 7 command creates the provider customer reference or the payment entry (lead item, catalog or amendment; raised by the FIX-COM-002 plan, D-9)
+
+Not a founder decision; a gap for the lead to assign. `AuthorizePayment` sends the provider the payer's customer reference (`commerce.customer_payment_profile_references`) and the payment-method reference the provider's own page gave the client (FIX-COM-006 plan D-3). The payments port has `createCustomerReference` and `createPaymentEntry`, but specification section 7 names no command that calls them, and FIX-HO-013 needs a route that returns the provider's page or fields. **Now:** an authorization with no recorded customer reference is refused (`COMMERCE_PAYMENT_METHOD_NOT_READY`); tests record the reference directly. **Remedy (recommended):** a dated amendment adding one command (for example `PreparePaymentEntry`, which creates the customer reference once and a fresh payment entry under the ADR-0019 record) in FIX-COM-002 Part 2, before FIX-HO-013.
 
 ### OD-SVC-006-01 A version 2 of `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` carrying the approved price (raised by the FIX-SVC-006 plan; WITHDRAWN 2026-11-25)
 

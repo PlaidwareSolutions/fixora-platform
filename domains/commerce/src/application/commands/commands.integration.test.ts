@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { NEVER_CANCELLED, PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { callPaymentProvider } from '@fixora/platform-payments';
 import {
@@ -114,9 +115,8 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
         payee_organization_id: job.payeeOrganizationId,
         currency: 'USD',
       });
-      const audit = await rows<{ action: string }>(
-        "SELECT action FROM platform.audit_events WHERE resource_id = $1 AND resource_type = 'payment'",
-        [payment.id],
+      const audit = (await readAuditEvents(db(), { actorId: job.payerUserId })).filter(
+        (row) => row.resource_id === payment.id && row.resource_type === 'payment',
       );
       expect(audit.map((r) => r.action)).toEqual(['payment.create']);
     });
@@ -626,11 +626,10 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const now = await paymentOf(paymentId);
       expect(now.state).toBe('PARTIALLY_REFUNDED');
       expect(now.refunds[0]?.status).toBe('COMPLETED');
-      const audit = await rows<{ reason: string | null }>(
-        "SELECT reason FROM platform.audit_events WHERE resource_id = $1 AND action = 'payment.refund'",
-        [paymentId],
-      );
-      expect(audit).toEqual([{ reason: 'test refund at the homeowner request' }]);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF }))
+        .filter((row) => row.resource_id === paymentId && row.action === 'payment.refund')
+        .map((row) => row.reason);
+      expect(audit).toEqual(['test refund at the homeowner request']);
     });
 
     test('a malformed amount or reason is the request-invalid answer', async () => {

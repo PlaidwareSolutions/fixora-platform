@@ -25,7 +25,8 @@ import {
   requestCapture,
 } from '../../domain/state-machines/payment-operations.js';
 import { isProviderReference } from '../../domain/value-objects/checks.js';
-import { PLATFORM_FEE_POLICY_NAME, REFUND_POLICY_NAME } from '../../policies/commerce-policies.js';
+import { PLATFORM_FEE_POLICY_NAME } from '../../policies/platform-fee.js';
+import { REFUND_POLICY_NAME } from '../../policies/refund.js';
 import type { PaymentParties } from '../ports/ports.js';
 import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';

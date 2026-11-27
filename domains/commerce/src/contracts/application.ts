@@ -89,14 +89,20 @@ export { COMMERCE_APPLICATION_ERRORS } from '../domain/errors/commerce-applicati
 export { COMMERCE_ERRORS } from '../domain/errors/commerce-errors.js';
 export { COMMERCE_RULE_ERRORS } from '../domain/errors/commerce-rule-errors.js';
 export {
-  COMMERCE_DECIDED_VALUE_POLICIES,
   PLATFORM_FEE_POLICY_NAME,
-  REFUND_POLICY_NAME,
-  platformFeeContextSchema,
+  contextSchema as platformFeeContextSchema,
   platformFeePolicy,
-  refundContextSchema,
+} from '../policies/platform-fee.js';
+export {
+  REFUND_POLICY_NAME,
+  contextSchema as refundContextSchema,
   refundPolicy,
-} from '../policies/commerce-policies.js';
+} from '../policies/refund.js';
+
+/** The policies whose decided values Commerce may read through Trust & Risk (the composition's allowlist). */
+export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
+  'commerce.platform-fee',
+]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 export type {
   ApprovedScopePort,

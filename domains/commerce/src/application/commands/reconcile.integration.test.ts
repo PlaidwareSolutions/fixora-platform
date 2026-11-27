@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type ScriptedPaymentProvider,
@@ -46,8 +47,6 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
       handle.inTx(work),
     );
-  const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
-    inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
   let world: World;
   let fake: ScriptedPaymentProvider;
   let app: CommerceApplication;
@@ -165,9 +164,8 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       }),
     ]);
     expect(now.intents).toEqual([expect.objectContaining({ resolution: 'APPLIED' })]);
-    const audit = await rows<{ action: string; after_summary: Record<string, unknown> }>(
-      "SELECT action, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action LIKE 'payment.reconcile.%' ORDER BY occurred_at",
-      [paymentId],
+    const audit = (await readAuditEvents(handle.db(), { actorId: STAFF })).filter(
+      (row) => row.resource_id === paymentId && row.action.startsWith('payment.reconcile.'),
     );
     expect(audit.map((r) => r.action)).toEqual([
       'payment.reconcile.read',

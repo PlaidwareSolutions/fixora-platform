@@ -42,7 +42,7 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
 
 const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
   amount_minor::text AS amount_minor, scope_version_id, payment_authorization_id, refund_id,
-  payment_method_reference, fee_policy_name, fee_policy_version, fee_rate_bps, asked_by_user_id,
+  payment_method_reference, split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id,
   asked_at, resolution, resolved_at, reconciliation_item_id, created_at, updated_at`;
 
 interface IntentRow extends QueryRow {
@@ -56,9 +56,9 @@ interface IntentRow extends QueryRow {
   readonly payment_authorization_id: string | null;
   readonly refund_id: string | null;
   readonly payment_method_reference: string | null;
-  readonly fee_policy_name: string | null;
-  readonly fee_policy_version: number | null;
-  readonly fee_rate_bps: number | null;
+  readonly split_policy_name: string | null;
+  readonly split_policy_version: number | null;
+  readonly split_rate_bps: number | null;
   readonly asked_by_user_id: string;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
@@ -80,12 +80,14 @@ const toIntent = (row: IntentRow): ProviderCallIntent =>
     refundId: row.refund_id,
     paymentMethodReference: row.payment_method_reference,
     feePolicy:
-      row.fee_policy_name === null || row.fee_policy_version === null || row.fee_rate_bps === null
+      row.split_policy_name === null ||
+      row.split_policy_version === null ||
+      row.split_rate_bps === null
         ? null
         : Object.freeze({
-            policyName: row.fee_policy_name,
-            policyVersion: row.fee_policy_version,
-            rate: basisPoints(row.fee_rate_bps),
+            policyName: row.split_policy_name,
+            policyVersion: row.split_policy_version,
+            rate: basisPoints(row.split_rate_bps),
           }),
     askedByUserId: row.asked_by_user_id,
     askedAt: row.asked_at,
@@ -163,7 +165,7 @@ export function createIntentRepository(): IntentRepository {
         `INSERT INTO commerce.provider_call_intents
            (operation_id, payment_id, currency, command, provider_operation, amount_minor,
             scope_version_id, payment_authorization_id, refund_id, payment_method_reference,
-            fee_policy_name, fee_policy_version, fee_rate_bps, asked_by_user_id, asked_at)
+            split_policy_name, split_policy_version, split_rate_bps, asked_by_user_id, asked_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING ${COLUMNS}`,
         [
