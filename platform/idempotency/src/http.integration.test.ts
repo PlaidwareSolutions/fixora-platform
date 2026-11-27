@@ -14,7 +14,7 @@ import { isAppError } from '@fixora/platform-errors';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { actorScope, requestFingerprint, runIdempotent } from './http.js';
+import { actorScope, forgetHttpRecordsOf, requestFingerprint, runIdempotent } from './http.js';
 import { CLAIM_HTTP_RECORD_SQL, READ_HTTP_RECORD_SQL } from './sql.js';
 
 /**
@@ -291,5 +291,34 @@ describe('FIX-API-003 HTTP idempotency against a real PostgreSQL', () => {
         [operation],
       ),
     ).toEqual([{ stamped: false }]);
+  });
+
+  test('FIX-ID-008 G-ID-008-1: forgetHttpRecordsOf deletes the actor’s HTTP records only; another caller’s and other namespaces stay', async () => {
+    const gone = { provider: 'fake', subject: 'forget-me' };
+    const kept = { provider: 'fake', subject: 'keep-me' };
+    await execute('key-00000701', 'a', undefined, gone);
+    await execute('key-00000702', 'b', undefined, gone);
+    await execute('key-00000703', 'c', undefined, kept);
+    // a consumer marker carrying the same actor text is outside the http namespace
+    await admin?.rows(
+      "INSERT INTO platform.idempotency_records (operation, idempotency_key, actor_id, status) VALUES ('event-consumer:fixture', 'event-0701', 'fake:forget-me', 'completed')",
+    );
+    const count = (actorId: string) =>
+      admin?.rows<{ n: number }>(
+        'SELECT count(*)::int AS n FROM platform.idempotency_records WHERE actor_id = $1',
+        [actorId],
+      );
+    expect(await count('fake:forget-me')).toEqual([{ n: 3 }]);
+    expect(await db().transaction((tx) => forgetHttpRecordsOf(tx, [gone]))).toBe(2);
+    expect(
+      await admin?.rows(
+        "SELECT operation FROM platform.idempotency_records WHERE actor_id = 'fake:forget-me'",
+      ),
+    ).toEqual([{ operation: 'event-consumer:fixture' }]);
+    expect(await count('fake:keep-me')).toEqual([{ n: 1 }]);
+    // the key is free again for that identity: a new request runs as a first request
+    expect(await execute('key-00000701', 'z', undefined, gone)).toMatchObject({
+      outcome: 'applied',
+    });
   });
 });

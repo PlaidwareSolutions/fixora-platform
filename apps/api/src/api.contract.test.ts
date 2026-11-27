@@ -202,7 +202,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-COM-002 Part 1: +10 (createPayment, getPaymentStatus, getPayment, getRefund,
     // authorizePayment, adjustAuthorization, capturePayment, refundPayment, reconcilePayment,
     // getPaymentAsStaff)
-    expect(published).toBe(234);
+    // FIX-ID-008: +2 (getContactAddresses, setContactAddress)
+    expect(published).toBe(236);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
