@@ -1,0 +1,105 @@
+# FIX-GROW-004 - Growth & Demand Orchestration: canonical events and consumers
+
+**Status:** DRAFT
+**Wave:** 9 - Growth + Intelligence
+**Sequence:** 07 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Two parts: A (publication and the producers that exist), B (send outcomes from Engagement after the proposed FIX-ENG-007).
+**Priority:** P0
+**Owner:** growth
+**Participating domains:** Growth & Demand Orchestration; Diagnosis & AI, Marketplace Supply, Service Execution and Customer & Identity as producers; Engagement as consumer of the send request and producer of the outcome
+**Client applications:** -
+**Dependencies:** FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004; Part B: FIX-ENG-007 (proposed, correction W9-C6)
+**Required reading:** Growth & Demand Orchestration Domain Specification sections 9, 10, 16 and 17 (`docs/04-domains/10-growth.md`); Canonical Event Catalog and Registry; `contracts/events/registry.json`; Engagement Domain Specification Wave 7 notes (published events); ADR-0017; the FIX-ENG-004 record; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
+
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Publish Growth's business facts through the transactional outbox, consume the events that start or stop a campaign for a person, and run the Growth jobs the decisions allow, so that a campaign's send requests reach Engagement exactly once and a person's withdrawal or erasure reaches Growth.
+
+## User / Actor
+
+The system (consumers and jobs); staff indirectly through FIX-GROW-002's commands.
+
+## Preconditions
+
+- FIX-GROW-002 is DONE. Part B: the proposed FIX-ENG-007 is DONE.
+
+## Primary Flow
+
+1. Part A. Register and publish the section 9 events in scope (all `pending` today in `contracts/events/registry.json`): `CAMPAIGN_CREATED`, `CAMPAIGN_SCHEDULED`, `CAMPAIGN_RUN_STARTED`, `CAMPAIGN_RECIPIENT_ELIGIBLE`, `CAMPAIGN_RECIPIENT_SUPPRESSED`, `CAMPAIGN_SEND_REQUESTED`, `CAMPAIGN_CONVERTED`, `LIFECYCLE_STATE_CHANGED`; `OFFER_CREATED` only with OD-W9-08; `TECHNICIAN_CAPACITY_OPPORTUNITY_CREATED` not while capacity campaigns are not recommended (OD-W9-04). Payloads carry identifiers and closed codes, never message content or contact data.
+2. Part A. Consume the section 10 events whose producers exist (`registered` today): `DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `WORK_COMPLETED`, each only as the decided campaign type needs (OD-W9-04); and, by amendment A-2, `CONSENT_WITHDRAWN`, `COMMUNICATION_PREFERENCE_CHANGED` (a pending recipient is suppressed) and `USER_DELETION_DUE` (erasure of person-linked rows, ADR-0017).
+3. Part A. Implement the section 16 jobs in scope: `EvaluateCampaignAudience`, `ProcessCampaignRecipients`, `LifecycleRecalculation` (OD-W9-26), `AttributionProjection` only to record facts (OD-W9-10 placeholder); `CapacityDemandScan` is not built. Each job defines idempotency, retry, timeout, backoff, terminal failure and the Ops fallback (OD-W9-24).
+4. Part B. Move recipients to `SENT` or `FAILED` from Engagement's `NOTIFICATION_SENT` and `NOTIFICATION_FAILED` carrying the recipient reference FIX-ENG-007 adds (amendment A-1); a provider ambiguity stays `SEND_REQUESTED`, never `SENT`.
+5. Record the consumers not built, each with its reason pinned by a test: `MAINTENANCE_DUE`, `WARRANTY_EXPIRING` (Home Intelligence, no producer: OD-W7-05, FD-13) and `REVIEW_SUBMITTED` (Engagement, refused until OD-ENG-001-01) (W9-C12).
+
+## Business Rules / Invariants
+
+- Consumers are idempotent (FIX-EVT-004); a duplicate event changes nothing and requests no second send.
+- A send request is written in the same transaction as the recipient's move to `SEND_REQUESTED`.
+- A campaign failure never writes another domain's state and never blocks service operations (section 17).
+- Event consumption creates no hidden cross-domain write (section 10).
+
+## Policy Decisions
+
+The frequency policy is re-evaluated by `ProcessCampaignRecipients` for each recipient immediately before the send request (OD-W9-05).
+
+## Authorization
+
+Consumers and jobs act as a `system` actor; no route is added.
+
+## API Contracts
+
+None.
+
+## Events Published
+
+As step 1, version 1 each, registered with payload schema, examples, PII classification and retention class.
+
+## Events Consumed
+
+As steps 2 and 4.
+
+## Background Jobs
+
+As step 3.
+
+## Data Changes
+
+Set by the plan (consumer dedupe records; job run state through `@fixora/platform-scheduler` as FIX-DATA-007 provides).
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Set by the plan, following the FIX-ENG-004 record; a job's terminal failure pauses the run and reaches a person (OD-W9-24).
+
+## Acceptance Criteria
+
+- [ ] Each published event is registered and written through the outbox in its state change's transaction (outbox atomicity test).
+- [ ] Each consumer is tested for duplicate delivery and out-of-order arrival.
+- [ ] A consent withdrawal or erasure suppresses or removes pending recipients (tested).
+- [ ] Part B: a provider timeout never moves a recipient to `SENT` (tested).
+- [ ] The unbuilt consumers are listed with their reasons and pinned by a test.
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Delivery and the unsubscribe link (proposed FIX-ENG-007).
+- Maintenance and warranty triggers (no producer).
+- Capacity campaigns and forecasts (OD-W9-04, OD-W9-16).
+
+## Hand-offs Carried In
+
+- H-2 (`CAMPAIGN_SEND_REQUESTED`, `docs/implementation/FIX-ENG-004-plan.md` hand-off H-2): published here; consumed by FIX-ENG-007.
+- H-4 (warranty and maintenance messages): recorded as having no producer.
+
+## Open Decisions
+
+OD-W9-04, OD-W9-05, OD-W9-08, OD-W9-10, OD-W9-24, OD-W9-26.
+
+Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the Wave 3 to Wave 7 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`, with Part B.

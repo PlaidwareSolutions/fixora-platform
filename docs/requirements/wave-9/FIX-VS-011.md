@@ -1,0 +1,104 @@
+# FIX-VS-011 - Lifecycle growth campaign
+
+**Status:** DRAFT
+**Wave:** 9 - Growth + Intelligence
+**Sequence:** 15 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
+**Priority:** P0
+**Owner:** growth
+**Participating domains:** Growth & Demand Orchestration, Engagement, Customer & Identity, Home Intelligence; Intelligence for conversion facts; the producers of the chosen trigger
+**Client applications:** Homeowner/Management (catalog); Homeowner (inbox and preferences, FIX-HO-017) and Management only if FIX-MGMT-010 moves here (W8-C9); otherwise staff steps run through the audited staff script
+**Dependencies:** FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007 (proposed, correction W9-C6), FIX-ID-008, FIX-HO-017, FIX-INT-004; FIX-MGMT-010 if moved
+**Required reading:** Growth & Demand Orchestration Domain Specification (`docs/04-domains/10-growth.md`); Engagement Domain Specification and its Wave 7 notes; Architecture Constitution section 24; Day-4 target architecture sections 26 and 27; revised roadmap section 16 (Phase J exit gate); FD-14 statement 1; the counsel messaging annex (`docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`); the FIX-VS-010 requirement (the slice pattern with email in test mode); `docs/runbooks/staff-script.md`; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
+
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C3, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+
+## Business Objective
+
+Prove that a lifecycle campaign built by staff reaches only the homeowners it may reach, once each, through Engagement, with consent, preference, suppression and frequency rechecked immediately before the send and again at delivery; that conversions are recorded as facts; and that a campaign failure never touches service operations and reaches a person.
+
+## User / Actor
+
+The staff member who builds the campaign, the second staff member who approves it (OD-W9-06), synthetic homeowners, the system, and the person running the fallback.
+
+## Preconditions
+
+- Every dependency is DONE and the Wave 9 plan is approved.
+- OD-W9-04 has enabled one campaign type; OD-W9-05 has an active frequency policy or Part 2 runs with test fixtures only.
+- Real people are reached only after OD-W9-03 and counsel's answers (OD-W9-22); otherwise every run uses synthetic homeowners, test addresses and the provider's test mode.
+
+## Primary Flow
+
+1. Part 1, server-side in CI against real PostgreSQL and Redis: build, validate, approve, schedule and start a campaign of the enabled type; evaluate an audience that includes a homeowner without marketing consent, one who withdraws consent between evaluation and send, one with the `marketing` preference off, one suppressed and one over the frequency cap; only the eligible ones get a send request; Engagement (FIX-ENG-007) rechecks at delivery and delivers once even on a duplicated event; an unsubscribe creates a suppression and stops the next send; a forced job failure pauses the run, changes no service record and reaches the fallback; a later service request or completed job by a recipient is recorded as a conversion fact (OD-W9-10 placeholder: no attribution claim).
+2. Part 2, browser and Staging: the staff steps through FIX-MGMT-010 if it has moved here, otherwise through the audited staff script; a synthetic homeowner sees the promotional notice in the inbox (FIX-HO-017) and, with email in test mode, the test address receives it with its unsubscribe link; the unsubscribe stops the next send; a forced failure ends in a recorded resolution by a person.
+3. Record the evidence with actor, time and outcome per step; no real customer data unless OD-W9-03 and OD-W9-22 allow it.
+
+## Business Rules / Invariants
+
+- Growth decides who, why and when; Engagement decides how (Constitution section 24).
+- If consent or eligibility is uncertain, suppress (Growth section 17); a provider timeout is never recorded as delivered.
+- Nothing carries money (OD-W9-08 placeholder) and no AI writes content or picks recipients (OD-W9-20; Constitution section 24).
+- Campaign failure must not affect service operations (Growth section 17).
+
+## Policy Decisions
+
+Uses the frequency and suppression policy versions the earlier rows built; creates none for real values.
+
+## Authorization
+
+Each actor acts through its own session; a homeowner cannot read another's campaign notice; staff steps are authorized and audited.
+
+## API Contracts
+
+No new routes.
+
+## Events Published
+
+None new.
+
+## Events Consumed
+
+Proves FIX-GROW-004's and FIX-ENG-007's consumers.
+
+## Background Jobs
+
+Proves `EvaluateCampaignAudience` and `ProcessCampaignRecipients` and their failure path.
+
+## Data Changes
+
+None.
+
+## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
+
+Duplicate events send once; every staff step and every suppression has an audit row; the fallback is OD-W9-24.
+
+## Acceptance Criteria
+
+- [ ] Part 1 passes in CI with each recheck broken by hand once and the named test failing.
+- [ ] Part 2 passes on Staging with a forced-failure run ending with a person.
+- [ ] No real person receives a promotional message unless OD-W9-03 and OD-W9-22 allow it (the run record says which).
+- [ ] The completion record lists the measures recorded as facts and those not evidenced (W9-C11).
+
+## Tests
+
+Set by the plan. Each key rule is broken by hand once and the named test must fail.
+
+## Out of Scope
+
+- Monetary offers, referrals, experiments, capacity campaigns.
+- SMS and push (round 19).
+- Maintenance-due and warranty-expiring triggers (no producer, W9-C12).
+
+## Hand-offs Carried In
+
+- H-5 ("Marketing and lifecycle campaigns (FIX-VS-011, Wave 9)", `docs/requirements/wave-7/FIX-VS-010.md`).
+- H-3 (marketing email, `docs/requirements/wave-7/FIX-ENG-006.md`).
+
+## Open Decisions
+
+OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-06, OD-W9-10, OD-W9-22, OD-W9-23, OD-W9-24.
+
+Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
+
+## Definition of Done
+
+As the FIX-VS-001 to FIX-VS-010 slices: plan approved, independent review at the tier the plan assigns (HIGH proposed: contact eligibility), CI on the exact head for Part 1, the Staging run recorded for Part 2, completion record. DONE only by the reconciliation after merge to `main`.
