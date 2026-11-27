@@ -11,7 +11,7 @@ import {
 
 /**
  * FIX-TECH-009: the states of the scope-change screen that the real server cannot be driven to on
- * demand (a lost response, each refusal, an outage, the PRICE_REQUIRED race, the device offline, a
+ * demand (a lost response, each refusal, an outage, a refused price (FIX-TECH-021), the device offline, a
  * confirmed stop). Every one runs against a MOCKED API origin, and every 2xx body served is held to
  * the published contract by the E2E control server (`checkMockedAnswer`; the spec fails on any
  * violation). The journey itself (a request on the screen, the homeowner's approval and rejection
@@ -80,9 +80,12 @@ const scopeBody = (extra: Record<string, unknown> = {}) => ({
     work_order_version: 5,
     can_confirm_scope: false,
     can_start_work: false,
-    can_request_scope_change: true,
+    // FIX-TECH-021 D-1, D-4: never without a price; the screen reads the priced statement
+    can_request_scope_change: false,
     can_record_rejection_path: false,
     rejection_path: null,
+    can_confirm_scope_with_price: false,
+    can_request_scope_change_with_price: true,
     ...extra,
   },
 });
@@ -107,7 +110,7 @@ const waitingScope = scopeBody({
   work_order_state: 'SCOPE_CHANGE_PENDING',
   pending_change: change('PENDING'),
   work_order_version: 6,
-  can_request_scope_change: false,
+  can_request_scope_change_with_price: false,
 });
 const waitingHistory = historyBody([V1_ROW, V2_ROW], [change('PENDING')]);
 
@@ -168,7 +171,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === `${base}/scope-history`) {
       return (mocks.history ?? ((r) => answer(r, 200, historyBody())))(route);
     }
-    if (path === `${base}/scope-changes` && method === 'POST') {
+    if (path === `${base}/scope-changes/v2` && method === 'POST') {
       return (mocks.request ?? ((r) => answer(r, 201, requested)))(route);
     }
     if (path === `${base}/rejection-path` && method === 'POST') {
@@ -204,7 +207,19 @@ async function openAndWrite(page: Page, words = WORDS): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/scope-change`);
   await expect(page.getByTestId('change-form')).toBeVisible();
   await page.getByTestId('change-input').fill(words);
+  await page.getByTestId('change-labor').fill('145.50');
 }
+/** FIX-TECH-021 D-7: the review, then "Yes": the one confirmed send. */
+async function requestTap(page: Page): Promise<void> {
+  await page.getByTestId('request-change').click();
+  await expect(page.getByTestId('change-confirm')).toBeVisible();
+  await page.getByTestId('change-confirm-yes').click();
+}
+/** The price the screen sends for 145.50 (TEST DATA). */
+const SENT_PRICE = {
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 14550, currency: 'USD' } }],
+  total: { amount_minor: 14550, currency: 'USD' },
+};
 const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
 
 test('signed-out access to the scope-change screen redirects to sign-in and calls no API', async ({
@@ -240,7 +255,7 @@ test.describe('Scope change (mocked states)', () => {
       history: (route) => answer(route, 200, lost ? historyBody() : waitingHistory),
     });
     await openAndWrite(page);
-    await page.getByTestId('request-change').click();
+    await requestTap(page);
     const result = page.getByTestId('change-result');
     await expect(result).toContainText('We could not confirm whether your change was saved');
     await expect(result).toContainText('It may or may not have been saved.');
@@ -260,10 +275,11 @@ test.describe('Scope change (mocked states)', () => {
     );
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body)).size).toBe(1);
-    // the words and the version only: no money field is ever sent (OD-W5-04)
+    // FIX-TECH-021 D-8: the words, the version and the reviewed price
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
       expected_version: 5,
       work_description: WORDS,
+      price: SENT_PRICE,
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
   });
@@ -284,7 +300,7 @@ test.describe('Scope change (mocked states)', () => {
       history: (route) => answer(route, 200, reads > 1 ? waitingHistory : historyBody()),
     });
     await openAndWrite(page, 'My own words.');
-    await page.getByTestId('request-change').click();
+    await requestTap(page);
     const result = page.getByTestId('change-result');
     await expect(result).toContainText('Another change is already waiting for a decision');
     await expect(result).toContainText('Nothing was saved');
@@ -294,12 +310,11 @@ test.describe('Scope change (mocked states)', () => {
     await checkAccessibility();
   });
 
-  test('D-10: PRICE_REQUIRED (a race) says only that the change cannot be requested here; no money is shown', async ({
+  test('FIX-TECH-021 D-10: a refused price (PRICE_REQUIRED) names the price, saves nothing and keeps the words and amounts', async ({
     page,
     signInAs,
   }) => {
     await signInAs('homeowner');
-    let reads = 0;
     await mock(page, {
       request: (route) =>
         answer(
@@ -307,19 +322,14 @@ test.describe('Scope change (mocked states)', () => {
           409,
           error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
         ),
-      scope: (route) => {
-        reads += 1;
-        return answer(route, 200, scopeBody({ can_request_scope_change: reads === 1 }));
-      },
     });
     await openAndWrite(page, 'My own words for this job.');
-    await page.getByTestId('request-change').click();
+    await requestTap(page);
     const result = page.getByTestId('change-result');
-    await expect(result).toContainText('This change cannot be requested from this screen');
-    await expect(result).toContainText('Nothing was saved.');
-    await expect(page.getByTestId('change-unsaved-text')).toHaveText('My own words for this job.');
-    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'not-here');
-    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|labor|total/i);
+    await expect(result).toContainText('Fixora did not accept this change as written');
+    await expect(page.getByTestId('change-invalid-fields')).toContainText('the price');
+    await expect(page.getByTestId('change-input')).toHaveValue('My own words for this job.');
+    await expect(page.getByTestId('change-labor')).toHaveValue('145.50');
   });
 
   for (const [name, status, body, title] of [
@@ -340,7 +350,7 @@ test.describe('Scope change (mocked states)', () => {
       const posts = changePosts(page);
       await mock(page, { request: (route) => answer(route, status, body) });
       await openAndWrite(page);
-      await page.getByTestId('request-change').click();
+      await requestTap(page);
       const result = page.getByTestId('change-result');
       await expect(result).toContainText(title);
       await expect(result).not.toContainText(/suspend|assign|ended|status/i);
@@ -368,7 +378,7 @@ test.describe('Scope change (mocked states)', () => {
     await mock(page);
     await openAndWrite(page);
     await context.setOffline(true);
-    await page.getByTestId('request-change').click();
+    await requestTap(page);
     const result = page.getByTestId('change-result');
     await expect(result).toContainText('You are offline, so nothing was sent');
     await expect(result).toContainText('never kept to send later');
@@ -376,7 +386,7 @@ test.describe('Scope change (mocked states)', () => {
     expect(posts).toHaveLength(0);
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     await context.setOffline(false);
-    await page.getByTestId('request-change').click();
+    await requestTap(page);
     await expect(result).toContainText('Change requested.');
     expect(posts).toHaveLength(1);
   });
@@ -407,7 +417,7 @@ test.describe('Scope change (mocked states)', () => {
           scopeBody({
             work_order_state: recorded ? 'CANCELLED' : 'CUSTOMER_REJECTED',
             work_order_version: 7,
-            can_request_scope_change: false,
+            can_request_scope_change_with_price: false,
             can_record_rejection_path: !recorded,
             rejection_path: recorded ? path('2030-01-05T19:00:00Z') : null,
           }),

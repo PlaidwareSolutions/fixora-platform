@@ -128,8 +128,13 @@ async function workInProgress(): Promise<Visit> {
     version: made.version,
   };
   await technicianStep(v, 'acceptWorkOrder', '/accept');
-  await technicianStep(v, 'confirmScope', '/scope/confirm', {
+  // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+  await technicianStep(v, 'confirmScopeV2', '/scope/confirm/v2', {
     work_description: `Clear the condensate line ${String(Date.now())}`,
+    price: {
+      lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+      total: { amount_minor: 12550, currency: 'USD' },
+    },
   });
   await technicianStep(v, 'startWork', '/start');
   return v;
@@ -156,7 +161,19 @@ async function technicianStep(
 /** The technician asks for a change through the real route; returns the proposed words. */
 async function requestChange(v: Visit): Promise<string> {
   const words = `Also replace the trap ${String(Date.now())}`;
-  await technicianStep(v, 'requestScopeChange', '/scope-changes', { work_description: words }, 201);
+  await technicianStep(
+    v,
+    'requestScopeChangeV2',
+    '/scope-changes/v2',
+    {
+      work_description: words,
+      price: {
+        lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+        total: { amount_minor: 12550, currency: 'USD' },
+      },
+    },
+    201,
+  );
   return words;
 }
 

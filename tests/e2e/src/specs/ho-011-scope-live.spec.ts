@@ -20,6 +20,10 @@ import {
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
 
+const PRICE = {
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
 /**
  * FIX-HO-011 against the REAL E2E composition (plan section 4): no `page.route` and no stub of the API
  * origin anywhere in this file (founder round 20). It runs in the `technician` project because
@@ -174,12 +178,18 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     ).work_order;
     const words = `Clear the condensate line and flush the trap ${String(Date.now())}`;
     data(
-      await api(v.technician, 'POST', `/technician/work-orders/${v.workOrder.id}/scope/confirm`, {
-        expected_version: accepted.version,
-        work_description: words,
-      }),
+      await api(
+        v.technician,
+        'POST',
+        `/technician/work-orders/${v.workOrder.id}/scope/confirm/v2`,
+        {
+          expected_version: accepted.version,
+          work_description: words,
+          price: PRICE, // FIX-TECH-021 D-1, D-2 (TEST DATA)
+        },
+      ),
       200,
-      'confirmScope',
+      'confirmScopeV2',
     );
     // the confirmation after the arrival caught the work order up (FIX-TECH-008 F6)
     const confirmed = await homeownerScope(v);
@@ -228,12 +238,18 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
     const started = await technicianWorkOrder(v);
     const proposal = `Also replace the trap ${String(Date.now())}`;
     data(
-      await api(v.technician, 'POST', `/technician/work-orders/${v.workOrder.id}/scope-changes`, {
-        expected_version: started.version,
-        work_description: proposal,
-      }),
+      await api(
+        v.technician,
+        'POST',
+        `/technician/work-orders/${v.workOrder.id}/scope-changes/v2`,
+        {
+          expected_version: started.version,
+          work_description: proposal,
+          price: PRICE, // FIX-TECH-021 D-1, D-2 (TEST DATA)
+        },
+      ),
       201,
-      'requestScopeChange',
+      'requestScopeChangeV2',
     );
     const pending = await homeownerScope(v);
     expect(pending.work_order_state).toBe('SCOPE_CHANGE_PENDING');
@@ -272,12 +288,18 @@ test.describe.serial('FIX-HO-011 Current scope review on the real server', () =>
       'acceptWorkOrder',
     ).work_order;
     data(
-      await api(v.technician, 'POST', `/technician/work-orders/${v.workOrder.id}/scope/confirm`, {
-        expected_version: accepted.version,
-        work_description: words,
-      }),
+      await api(
+        v.technician,
+        'POST',
+        `/technician/work-orders/${v.workOrder.id}/scope/confirm/v2`,
+        {
+          expected_version: accepted.version,
+          work_description: words,
+          price: PRICE, // FIX-TECH-021 D-1, D-2 (TEST DATA)
+        },
+      ),
       200,
-      'confirmScope',
+      'confirmScopeV2',
     );
     const stranger = await mintPrincipal('homeowner');
     await createHouseholdFor(stranger);
