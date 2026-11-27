@@ -450,7 +450,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   it, the owner activates it. Until then every decision is `CLAIM_OUTCOMES_NOT_APPROVED`, so no claim is
   decided or closed and Commerce keeps the payout held: fail closed.
 - **Commands** (`claim-commands.ts`): `OpenClaim`, `RecordClaimEvidence` (the first reference starts the
-  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener), `StartClaimRemediation`,
+  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener, a placeholder under OD-RISK-009-03), `StartClaimRemediation`,
   `CloseClaim`. A person only; the operation id is looked up first (replay or `RISK_WRITE_REJECTED`); the
   four steps are version-checked under a row lock. Audit `risk.claim.open`, `.evidence`, `.review`,
   `.decide`, `.remediation`, `.close`; events `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` (v1,

@@ -49,7 +49,7 @@ None invented; evaluated through the policy engine where the plan finds one appl
 
 Staff only under the placeholder; deciding a claim is separated from opening it where the plan finds role separation required (Operations App Specification journey 5).
 
-As planned (FIX-RISK-009 D-5, D-10): `risk.claim.open` (OpenClaim), `risk.claim.progress` (RecordClaimEvidence, SubmitClaimForReview, StartClaimRemediation, CloseClaim), `risk.claim.decide` (DecideClaim) and `risk.claim.read` (GetClaim, ListClaims), no resource type, `platform_admin` only; the person who opened a claim may not decide it.
+As planned (FIX-RISK-009 D-5, D-10): `risk.claim.open` (OpenClaim), `risk.claim.progress` (RecordClaimEvidence, SubmitClaimForReview, StartClaimRemediation, CloseClaim), `risk.claim.decide` (DecideClaim) and `risk.claim.read` (GetClaim, ListClaims), no resource type, `platform_admin` only. Placeholders under OD-RISK-009-03, not settled rules: the person who opened a claim may not decide it, and deciding and closing need a sign-in within 15 minutes.
 
 ## API Contracts
 

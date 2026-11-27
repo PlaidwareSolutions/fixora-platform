@@ -400,6 +400,32 @@ Not a founder decision; a gap for the lead or the owner to assign. OD-W6-04 opti
 - **Recommendation.** None on the rule: it is the founder's (FD-09). Engineering notes that (B) needs no new mechanism beyond a reason code.
 - **Placeholder until decided (fails closed).** Supply's `supply.claim-opened` reads nothing and writes nothing; no block, suspension or matching effect follows a claim.
 
+### OD-RISK-009-03 Who may decide and close a claim: a second person, and whether it is a money action (owner, with the founder for OD-W6-16; raised by the FIX-RISK-009 review, MAJOR-1 and MINOR-6; links OD-W6-08, OD-W6-16)
+
+- **Question.** (1) Must the person who decides a claim differ from the person who opened it? (2) If so, may one person do both in Development, where one engineer may be the only staff member (the ADR-0010 PE-19 shape)? (3) Is deciding a claim, or closing one (which releases its payout hold, FIX-COM-004), a money action under OD-W6-08 option A, with its two factors and sign-in within 15 minutes?
+- **Why.** OD-W6-16 asks "who decides" and is open; OD-W6-08 decided the staff script for money actions but did not decide that a second person is needed for one. FIX-RISK-009 had to apply something, and applied the stricter answer to each.
+- **Consequence of the placeholder.** With one named engineer as the only staff member, every claim stops at REVIEW: that person opened it and cannot decide it. A second staff member is needed to test the decision in any environment.
+- **Blocks.** Nothing in Wave 6 beyond that (no claim is decided until OD-W6-16's outcome list exists).
+- **Options.** (1) A: a second person always (as built). B: a second person, except in Development when the decider is the sole holder of `risk.claim.decide` (PE-19 shape). C: no separation. (3) A: both are money actions (as built). B: only closing. C: neither (staff rules only).
+- **Recommendation (engineering, labelled).** (1) B for Development convenience, A elsewhere; (3) A until the founder says otherwise, since closing releases money.
+- **Placeholder until decided (fails closed).** The opener cannot decide (`CLAIM_DECISION_SEPARATION_REQUIRED`) in every environment; `decideClaim` and `closeClaim` need a sign-in within 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`), as the Commerce capture and refund routes do.
+
+### OD-RISK-009-04 Withdrawing a claim opened by mistake (founder for the rule; lead for the arrow; raised by the FIX-RISK-009 review, MAJOR-2; links OD-W6-16, OD-RISK-009-01, FIX-COM-004)
+
+- **Question.** How does a claim opened in error (a mis-keyed work order, a duplicate) leave the machine?
+- **Why.** Section 5 has no withdrawal arrow. A claim cannot reach REVIEW without evidence, and with no outcome list nothing passes REVIEW, so a mistaken claim stays open for good. Once FIX-COM-004 holds the payout on `CLAIM_OPENED`, a mis-keyed work order blocks a payee's payout, and the only way out would be a table edit, which the Constitution forbids (section 15 rule 7).
+- **Blocks.** Releasing a payout held by a mistaken claim (FIX-COM-004 and later); nothing before FIX-COM-004.
+- **Options.**
+  - (A) An "opened in error" withdrawal: a new arrow from OPEN or EVIDENCE_GATHERING to CLOSED (or a WITHDRAWN state), recorded by a second person, with a fixed reason and `CLAIM_CLOSED` published so the hold is released. Narrow, audited, mechanical; needs a specification amendment, an event decision (reuse `CLAIM_CLOSED` or a new catalogued event) and a migration.
+  - (B) One outcome code of the approved list usable from any state ("withdrawn"). No new arrow for the outcome, but it depends on OD-W6-16's list and still skips states the machine draws, so it needs the arrows anyway.
+  - (C) Nothing until OD-W6-16 is decided. Simplest; until then a mistaken claim keeps any hold FIX-COM-004 places.
+- **Recommendation (engineering, labelled).** A, before FIX-COM-004 places real holds: it does not depend on the outcome list and keeps the two-person check. The founder decides whether withdrawal needs a second person and whether it publishes `CLAIM_CLOSED`.
+- **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open. FIX-COM-004 must know this (hand-off H-2 of FIX-RISK-009).
+
+### G-RISK-009-2 Service Execution's `CLAIM_OPENED` consumer has no builder (engineering gap; raised by the FIX-RISK-009 plan, review NOTE-4)
+
+Service Execution specification section 10 lists `CLAIM_OPENED` as consumed, and `domains/service-execution/src/contracts/events.ts` says it has no producer yet. Correction W6-C6 names a builder for Supply's consumer only; FIX-RISK-009 does not build Service Execution's, and its consumers test pins that nothing there consumes it. **Remedy:** the lead assigns a requirement (or records it as not consumed by amendment), with what it does set by Service Execution's own rules and no invented consequence. Owner: the lead.
+
 ### G-RISK-009-1 Media evidence on a claim cannot be referenced yet (engineering gap; raised by the FIX-RISK-009 plan)
 
 The requirement names media ids as claim evidence. Work media live in `service.completion_evidence` (Service Execution) and `diagnosis.media_assets` (Diagnosis); neither public facade answers whether a media id exists, so a reference could not be checked. FIX-RISK-009 records work order and incident references only (`risk.claim_evidence.kind` CHECK: `WORK_ORDER`, `INCIDENT`). **Remedy:** a later requirement adds a facade read on the media owner (whether an id exists and belongs to the claim's work order) and a `MEDIA` kind with its own migration. Owner: the lead.
