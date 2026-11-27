@@ -122,6 +122,20 @@ import {
   type ServiceHistoryResponse,
   listServiceHistory,
 } from '../application/queries/service-history-queries.js';
+import {
+  type RecordMaintenanceCompletionCommandInput,
+  type RecordWarrantyCommandInput,
+  recordMaintenanceCompletion,
+  recordWarranty,
+} from '../application/commands/record-commands.js';
+import {
+  type MaintenanceRecordListResponse,
+  type MaintenanceRecordResponse,
+  type WarrantyListResponse,
+  type WarrantyResponse,
+  listMaintenanceRecords,
+  listWarranties,
+} from '../application/queries/record-queries.js';
 import { geographyRepository } from '../infrastructure/repositories/geography-repository.js';
 import { propertyRepository } from '../infrastructure/repositories/property-repository.js';
 
@@ -264,6 +278,12 @@ export interface HomeIntelligenceCommands {
   readonly updateServiceRegionCoverage: Command<GeographyCommandInput, ServiceRegionResponse>;
   readonly openServiceRegion: Command<GeographyCommandInput, ServiceRegionResponse>;
   readonly closeServiceRegion: Command<GeographyCommandInput, ServiceRegionResponse>;
+  // FIX-HOME-009 (D-5): each also records a correction, named by the input's predecessor id
+  readonly recordWarranty: Command<RecordWarrantyCommandInput, WarrantyResponse>;
+  readonly recordMaintenanceCompletion: Command<
+    RecordMaintenanceCompletionCommandInput,
+    MaintenanceRecordResponse
+  >;
 }
 
 /** The Wave 1 queries (requirement invariant 2), each on its own read transaction. */
@@ -301,6 +321,16 @@ export interface HomeIntelligenceQueries {
     requestingUserId: string,
     after?: string,
   ) => Promise<ServiceHistoryResponse>;
+  /**
+   * FIX-HOME-009 D-13: `ListWarranties` and `ListMaintenanceRecords`, one page of the property's
+   * entries (newest first; `after` is the previous page's `next_after`), exactly as entered, with
+   * their source and status; no computed state. Property access is authorised by the route.
+   */
+  readonly listWarranties: (propertyId: string, after?: string) => Promise<WarrantyListResponse>;
+  readonly listMaintenanceRecords: (
+    propertyId: string,
+    after?: string,
+  ) => Promise<MaintenanceRecordListResponse>;
 }
 
 /** Metrics read from committed data on their own transaction (FIX-HOME-006 D12, R2). */
@@ -370,6 +400,8 @@ export function createHomeIntelligenceApplication(
     updateServiceRegionCoverage: (tx, input) => updateServiceRegionCoverage(runtime, tx, input),
     openServiceRegion: (tx, input) => openServiceRegion(runtime, tx, input),
     closeServiceRegion: (tx, input) => closeServiceRegion(runtime, tx, input),
+    recordWarranty: (tx, input) => recordWarranty(runtime, tx, input),
+    recordMaintenanceCompletion: (tx, input) => recordMaintenanceCompletion(runtime, tx, input),
   };
   const queries: HomeIntelligenceQueries = {
     getProperty: (propertyId) => getProperty(reads, propertyId),
@@ -386,6 +418,9 @@ export function createHomeIntelligenceApplication(
     getWaitlistDemand: () => getWaitlistDemand(geographyReads),
     listServiceHistory: (propertyId, requestingUserId, after) =>
       listServiceHistory({ database }, propertyId, requestingUserId, after),
+    listWarranties: (propertyId, after) => listWarranties({ database }, propertyId, after),
+    listMaintenanceRecords: (propertyId, after) =>
+      listMaintenanceRecords({ database }, propertyId, after),
   };
   const observations: HomeIntelligenceObservations = {
     waitlistSize: () => observeWaitlistSize(geographyReads),
@@ -453,3 +488,26 @@ export {
   type ServiceHistoryPartResponse,
   type ServiceHistoryResponse,
 } from '../application/queries/service-history-queries.js';
+
+// FIX-HOME-009: the homeowner's warranty entries and maintenance records (plan D-1 to D-14).
+export type {
+  RecordMaintenanceCompletionCommandInput,
+  RecordWarrantyCommandInput,
+} from '../application/commands/record-commands.js';
+export {
+  MAINTENANCE_RECORD_FIELDS,
+  WARRANTY_FIELDS,
+} from '../application/commands/record-commands.js';
+export {
+  HOME_RECORD_PAGE_LIMIT,
+  type MaintenanceRecordListResponse,
+  type MaintenanceRecordResponse,
+  type WarrantyListResponse,
+  type WarrantyResponse,
+} from '../application/queries/record-queries.js';
+export {
+  MAX_MAINTENANCE_DESCRIPTION_LENGTH,
+  MAX_PROVIDER_NAME_LENGTH,
+  type RecordStatus,
+  type RecordSubject,
+} from '../domain/value-objects/records.js';

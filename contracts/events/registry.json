@@ -435,7 +435,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/warranty_recorded.v1.schema.json",
+      "examples": "home-intelligence/warranty_recorded.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "WARRANTY_EXPIRING",
@@ -459,7 +463,11 @@
       "owner": "home-intelligence",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "home-intelligence/maintenance_completed.v1.schema.json",
+      "examples": "home-intelligence/maintenance_completed.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PROPERTY_DOCUMENT_ATTACHED",

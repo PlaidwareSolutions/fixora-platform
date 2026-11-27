@@ -86,6 +86,9 @@ const SUBJECT_NOT_FOUND = homeError('HOME_SUBJECT_NOT_FOUND');
 const FACT_NOT_FOUND = homeError('HOME_FACT_NOT_FOUND');
 const FACT_TRANSITION_INVALID = homeError('HOME_FACT_TRANSITION_INVALID');
 const CATEGORY_MISMATCH = homeError('HOME_EQUIPMENT_CATEGORY_MISMATCH');
+// FIX-HOME-009 (plan D-5)
+const RECORD_NOT_FOUND = homeError('HOME_RECORD_NOT_FOUND');
+const RECORD_SUPERSEDED = homeError('HOME_RECORD_SUPERSEDED');
 // FIX-HOME-006 (decision D4)
 const CONSENT_REQUIRED = homeError('HOME_WAITLIST_CONSENT_REQUIRED');
 const CONSENT_UNAVAILABLE = homeError('HOME_WAITLIST_CONSENT_UNAVAILABLE');
@@ -116,6 +119,24 @@ const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   VERSION_CONFLICT,
   PROPERTY_ARCHIVED,
   WRITE_REJECTED,
+]);
+
+/**
+ * What a FIX-HOME-009 record command can answer (D-1, D-5): its body, the property, the subject, the
+ * save; no version (the records are their own insert-only aggregates). A correction adds its
+ * predecessor's two refusals.
+ */
+const RECORD_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  PROPERTY_NOT_FOUND,
+  PROPERTY_ARCHIVED,
+  SUBJECT_NOT_FOUND,
+  WRITE_REJECTED,
+]);
+const RECORD_CORRECTION_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  ...RECORD_COMMAND_ERRORS,
+  RECORD_NOT_FOUND,
+  RECORD_SUPERSEDED,
 ]);
 
 /** A lower-case canonical UUID: the grammar of every Home Intelligence id (FIX-HOME-001 D11). */
@@ -410,7 +431,117 @@ export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
           ),
         ),
     }),
+    ...recordRoutes(application, onProperty, propertyId),
     ...geographyRoutes(application),
+  ];
+}
+
+/**
+ * The FIX-HOME-009 routes (plan D-8, D-13, D-14): the homeowner's warranty entries and maintenance
+ * records of a property. Writes need `property.update` and reads `property.read`, both on the
+ * property through `visibleProperty` (ADR-0011 S5; a caller who may not read the property gets its
+ * 404). Every `POST` is idempotent and carries no `expected_version`: the records are their own
+ * insert-only aggregates, and a correction's predecessor is named by the path (D-5). No route
+ * returns a coverage, expiry or due state (FD-13; OD-W7-05).
+ */
+function recordRoutes(
+  application: HomeIntelligenceApplication,
+  onProperty: (request: ApiRequest) => {
+    readonly actor: UserActor;
+    readonly propertyId: string;
+    readonly body: unknown;
+  },
+  propertyId: (request: ApiRequest) => string,
+): RouteDefinition[] {
+  const { commands, queries } = application;
+  const write = (input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: RouteHandler;
+  }): RouteDefinition =>
+    route({
+      method: 'POST',
+      path: input.path,
+      operationId: input.operationId,
+      body: 'json',
+      idempotency: 'required',
+      access: access(PROPERTY_UPDATE, visibleProperty),
+      errors: input.errors,
+      handle: input.handle,
+    });
+  const list = (input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly handle: RouteHandler;
+  }): RouteDefinition =>
+    route({
+      method: 'GET',
+      path: input.path,
+      operationId: input.operationId,
+      access: access(PROPERTY_READ, visibleProperty),
+      errors: READ_ERRORS,
+      handle: input.handle,
+    });
+  const after = (request: ApiRequest): string | undefined =>
+    request.query.get('after') ?? undefined;
+  return [
+    list({
+      path: '/properties/:propertyId/warranties',
+      operationId: 'listWarranties',
+      handle: async (request) =>
+        ok(await queries.listWarranties(propertyId(request), after(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/warranties',
+      operationId: 'recordWarranty',
+      errors: RECORD_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(await commands.recordWarranty(transactionOf(request), onProperty(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/warranties/:warrantyId/correction',
+      operationId: 'correctWarranty',
+      errors: RECORD_CORRECTION_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordWarranty(transactionOf(request), {
+            ...onProperty(request),
+            supersedesWarrantyId: pathId(request, 'warrantyId', 'warranty_id'),
+          }),
+        ),
+    }),
+    list({
+      path: '/properties/:propertyId/maintenance-records',
+      operationId: 'listMaintenanceRecords',
+      handle: async (request) =>
+        ok(await queries.listMaintenanceRecords(propertyId(request), after(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/maintenance-records',
+      operationId: 'recordMaintenanceCompletion',
+      errors: RECORD_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordMaintenanceCompletion(transactionOf(request), onProperty(request)),
+        ),
+    }),
+    write({
+      path: '/properties/:propertyId/maintenance-records/:maintenanceRecordId/correction',
+      operationId: 'correctMaintenanceRecord',
+      errors: RECORD_CORRECTION_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordMaintenanceCompletion(transactionOf(request), {
+            ...onProperty(request),
+            supersedesMaintenanceRecordId: pathId(
+              request,
+              'maintenanceRecordId',
+              'maintenance_record_id',
+            ),
+          }),
+        ),
+    }),
   ];
 }
 

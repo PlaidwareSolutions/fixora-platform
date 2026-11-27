@@ -5073,6 +5073,498 @@ paths:
         - HOME_PROPERTY_NOT_FOUND
         - HOME_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/properties/{propertyId}/warranties:
+    get:
+      operationId: listWarranties
+      summary: "A property's warranty entries"
+      description: "ListWarranties (FIX-HOME-009): one page of the property's warranty entries, newest first, superseded entries included with their successor. Each entry is the homeowner's own, returned exactly as entered with its source (USER_PROVIDED) and status (REPORTED or SUPERSEDED). No state is computed from the dates: no coverage, active, expiring or expired value is returned (FD-13). Permission property.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page: a record of this property. Any other value is refused with HOME_REQUEST_INVALID.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WarrantyListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+    post:
+      operationId: recordWarranty
+      summary: 'Record a warranty entry'
+      description: 'RecordWarranty (FIX-HOME-009): a warranty entry as the homeowner types it (provider and dates as entered), recorded as their own statement (USER_PROVIDED, REPORTED). No state is computed from the dates: no coverage, active, expiring or expired value is returned (FD-13). Permission property.update.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordWarrantyRequest'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WarrantyResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_ARCHIVED
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_REQUEST_INVALID
+        - HOME_SUBJECT_NOT_FOUND
+        - HOME_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+  /api/v1/properties/{propertyId}/warranties/{warrantyId}/correction:
+    post:
+      operationId: correctWarranty
+      summary: 'Correct a warranty entry'
+      description: 'RecordWarranty with a predecessor (FIX-HOME-009 D-5): a complete new entry that supersedes the named one, which is kept and reads SUPERSEDED. An entry already corrected is refused with HOME_RECORD_SUPERSEDED. Permission property.update.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: warrantyId
+          in: path
+          required: true
+          description: The warranty entry this one corrects.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordWarrantyRequest'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WarrantyResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_ARCHIVED
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_RECORD_NOT_FOUND
+        - HOME_RECORD_SUPERSEDED
+        - HOME_REQUEST_INVALID
+        - HOME_SUBJECT_NOT_FOUND
+        - HOME_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+  /api/v1/properties/{propertyId}/maintenance-records:
+    get:
+      operationId: listMaintenanceRecords
+      summary: "A property's maintenance records"
+      description: 'ListMaintenanceRecords (FIX-HOME-009): one page of the maintenance the homeowner recorded, newest first, superseded records included with their successor; each exactly as entered with its source (USER_PROVIDED) and status. No schedule, interval or due state exists (OD-W7-05). Permission property.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page: a record of this property. Any other value is refused with HOME_REQUEST_INVALID.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MaintenanceRecordListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+    post:
+      operationId: recordMaintenanceCompletion
+      summary: 'Record maintenance done'
+      description: 'RecordMaintenanceCompletion (FIX-HOME-009): maintenance the homeowner says was done, with the date and description as they enter them, recorded as their own statement (USER_PROVIDED, REPORTED). Permission property.update.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordMaintenanceRequest'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MaintenanceRecordResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_ARCHIVED
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_REQUEST_INVALID
+        - HOME_SUBJECT_NOT_FOUND
+        - HOME_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+  /api/v1/properties/{propertyId}/maintenance-records/{maintenanceRecordId}/correction:
+    post:
+      operationId: correctMaintenanceRecord
+      summary: 'Correct a maintenance record'
+      description: 'RecordMaintenanceCompletion with a predecessor (FIX-HOME-009 D-5): a complete new record that supersedes the named one, which is kept and reads SUPERSEDED. A record already corrected is refused with HOME_RECORD_SUPERSEDED. Permission property.update.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          description: The property id.
+          schema:
+            type: string
+            format: uuid
+        - name: maintenanceRecordId
+          in: path
+          required: true
+          description: The maintenance record this one corrects.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordMaintenanceRequest'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MaintenanceRecordResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - HOME_PROPERTY_ARCHIVED
+        - HOME_PROPERTY_NOT_FOUND
+        - HOME_RECORD_NOT_FOUND
+        - HOME_RECORD_SUPERSEDED
+        - HOME_REQUEST_INVALID
+        - HOME_SUBJECT_NOT_FOUND
+        - HOME_WRITE_REJECTED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
   /api/v1/serviceability:
     get:
       operationId: checkServiceability
@@ -20342,6 +20834,237 @@ components:
             - system
         id:
           type: string
+          format: uuid
+    RecordSubject:
+      description: 'What a warranty entry or maintenance record is about: the property itself (id null), or one of its systems or equipment items.'
+      oneOf:
+        - type: object
+          required:
+            - type
+            - id
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum:
+                - property
+            id:
+              type: 'null'
+        - type: object
+          required:
+            - type
+            - id
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum:
+                - system
+                - equipment
+            id:
+              type: string
+              format: uuid
+    RecordWarrantyRequest:
+      description: "A warranty entry as the homeowner types it (FD-13 option A): the provider and the dates as they enter them, nothing else. The text is the homeowner's own words, stored and shown as entered and never interpreted. An end_date before the start_date is refused."
+      type: object
+      required:
+        - subject
+        - provider_name
+      additionalProperties: false
+      properties:
+        subject:
+          $ref: '#/components/schemas/RecordSubject'
+        provider_name:
+          description: 'User-provided text: who the homeowner says provides the warranty.'
+          type: string
+          minLength: 1
+          maxLength: 200
+        start_date:
+          description: 'User-provided calendar date, as entered; optional.'
+          type:
+            - string
+            - 'null'
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        end_date:
+          description: 'User-provided calendar date, as entered; optional.'
+          type:
+            - string
+            - 'null'
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    RecordMaintenanceRequest:
+      description: "Maintenance the homeowner says was done, as they enter it: when and what. The description is the homeowner's own words, stored and shown as entered and never interpreted."
+      type: object
+      required:
+        - subject
+        - performed_on
+        - description
+      additionalProperties: false
+      properties:
+        subject:
+          $ref: '#/components/schemas/RecordSubject'
+        performed_on:
+          description: 'User-provided calendar date, as entered.'
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        description:
+          description: 'User-provided text: what the homeowner says was done.'
+          type: string
+          minLength: 1
+          maxLength: 4000
+    WarrantyResponse:
+      description: 'A warranty entry exactly as the homeowner entered it, with its source and status. No state is derived from the dates.'
+      type: object
+      required:
+        - warranty_id
+        - property_id
+        - subject
+        - provider_name
+        - start_date
+        - end_date
+        - source_type
+        - status
+        - supersedes_warranty_id
+        - superseded_by_warranty_id
+        - recorded_at
+      additionalProperties: false
+      properties:
+        warranty_id:
+          type: string
+          format: uuid
+        property_id:
+          type: string
+          format: uuid
+        subject:
+          $ref: '#/components/schemas/RecordSubject'
+        provider_name:
+          description: 'User-provided text, as entered.'
+          type: string
+        start_date:
+          type:
+            - string
+            - 'null'
+        end_date:
+          type:
+            - string
+            - 'null'
+        source_type:
+          description: "USER_PROVIDED: the homeowner's own entry."
+          type: string
+          enum:
+            - USER_PROVIDED
+        status:
+          type: string
+          enum:
+            - REPORTED
+            - SUPERSEDED
+        supersedes_warranty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        superseded_by_warranty_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    WarrantyListResponse:
+      description: "One page of a property's warranty entries, newest first."
+      type: object
+      required:
+        - property_id
+        - warranties
+        - next_after
+      additionalProperties: false
+      properties:
+        property_id:
+          type: string
+          format: uuid
+        warranties:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/WarrantyResponse'
+        next_after:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    MaintenanceRecordResponse:
+      description: 'A maintenance record exactly as the homeowner entered it, with its source and status. No schedule or due state exists.'
+      type: object
+      required:
+        - maintenance_record_id
+        - property_id
+        - subject
+        - performed_on
+        - description
+        - source_type
+        - status
+        - supersedes_maintenance_record_id
+        - superseded_by_maintenance_record_id
+        - recorded_at
+      additionalProperties: false
+      properties:
+        maintenance_record_id:
+          type: string
+          format: uuid
+        property_id:
+          type: string
+          format: uuid
+        subject:
+          $ref: '#/components/schemas/RecordSubject'
+        performed_on:
+          type: string
+        description:
+          description: 'User-provided text, as entered.'
+          type: string
+        source_type:
+          description: "USER_PROVIDED: the homeowner's own entry."
+          type: string
+          enum:
+            - USER_PROVIDED
+        status:
+          type: string
+          enum:
+            - REPORTED
+            - SUPERSEDED
+        supersedes_maintenance_record_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        superseded_by_maintenance_record_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    MaintenanceRecordListResponse:
+      description: "One page of a property's maintenance records, newest first."
+      type: object
+      required:
+        - property_id
+        - maintenance_records
+        - next_after
+      additionalProperties: false
+      properties:
+        property_id:
+          type: string
+          format: uuid
+        maintenance_records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MaintenanceRecordResponse'
+        next_after:
+          type:
+            - string
+            - 'null'
           format: uuid
     FactSubject:
       description: 'What a fact is about: the property, one of its systems or one of its equipment items.'

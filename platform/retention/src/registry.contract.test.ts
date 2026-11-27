@@ -433,6 +433,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home.service_history_outcomes',
         'CONFIDENTIAL',
       ],
+      // FIX-HOME-009 D-16: the homeowner's records, deferred to the OD-W7-14 period
+      [
+        'home-warranty',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.warranties',
+        'CONFIDENTIAL',
+      ],
+      [
+        'home-maintenance-record',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.maintenance_records',
+        'CONFIDENTIAL',
+      ],
       // FIX-ID-008 D-10: the contact address, deferred to OD-W7-14
       [
         'identity-contact-address',
@@ -562,6 +577,11 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-installed-part-projection',
         'home-service-history-outcome',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
+      // FIX-HOME-009 D-16: the homeowner's records stay with the house until a period is named
+      ...['home-warranty', 'home-maintenance-record'].map((id): [string, unknown] => [
+        id,
+        expect.stringContaining('OD-W7-14') as unknown,
+      ]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
     ]);

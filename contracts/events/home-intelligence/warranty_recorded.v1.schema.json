@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:warranty_recorded:v1",
+  "title": "fixora.home_intelligence.warranty_recorded payload, version 1",
+  "description": "A homeowner recorded a warranty entry, or a correction of one, by RecordWarranty (Home Intelligence specification sections 7 and 9; FIX-HOME-009 plan D-12; FD-13 option A). supersedes_warranty_id names the entry a correction replaces, or null. Identifiers and closed values only: never the provider name, a date or any other text the homeowner entered, and never a coverage, expiry or insurance statement (FD-13 statements 2 and 3). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "warranty_id",
+    "property_id",
+    "subject",
+    "source_type",
+    "status",
+    "supersedes_warranty_id"
+  ],
+  "properties": {
+    "warranty_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject": {
+      "description": "What the record is about, as the homeowner chose it: the property root with a null id, or a system or equipment item of the same property with its id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["property"]
+            },
+            "id": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["system", "equipment"]
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      ]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": ["USER_PROVIDED"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["REPORTED"]
+    },
+    "supersedes_warranty_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}
