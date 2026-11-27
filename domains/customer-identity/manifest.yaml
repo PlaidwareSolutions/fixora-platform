@@ -65,6 +65,9 @@ operations:
     # amendment of 2026-11-14 (FIX-ID-006 Part C)
     - RequestDataExport
     - IssueExportDownloadLink
+    # amendment of 2026-11-27 (FIX-ID-008)
+    - SetContactAddress
+    - VerifyContactAddress
   # Section 8
   queries:
     - GetCurrentUserContext
@@ -84,6 +87,9 @@ operations:
     - GetPrivacyExportStatus
     # amendment of 2026-11-25 (FIX-ENG-002): the contact facts Engagement's ContactFacts port reads
     - GetContactFacts
+    # amendment of 2026-11-27 (FIX-ID-008): the own addresses, and the delivery address Engagement reads
+    - GetContactAddresses
+    - GetDeliveryAddress
   # Section 16
   jobs:
     - ExpireHouseholdInvitations

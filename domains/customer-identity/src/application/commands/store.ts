@@ -10,6 +10,10 @@ import {
   runSuspendUser,
   runVerifyUser,
 } from '../../infrastructure/repositories/account-transitions.js';
+import {
+  runSetContactAddress,
+  runVerifyContactAddress,
+} from '../../infrastructure/repositories/contact-address-repository.js';
 import { exportRequestRepository } from '../../infrastructure/repositories/export-request-repository.js';
 import { deletionRequestRepository } from '../../infrastructure/repositories/deletion-request-repository.js';
 import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
@@ -56,6 +60,8 @@ export interface IdentityStore {
   readonly runWithdrawConsent: typeof runWithdrawConsent;
   readonly runAcceptTerms: typeof runAcceptTerms;
   readonly runSetCommunicationPreference: typeof runSetCommunicationPreference;
+  readonly runSetContactAddress: typeof runSetContactAddress;
+  readonly runVerifyContactAddress: typeof runVerifyContactAddress;
   readonly runAssignRole: typeof runAssignRole;
   readonly runRevokeRole: typeof runRevokeRole;
   readonly runCreateOrganizationInvitation: typeof runCreateOrganizationInvitation;
@@ -103,6 +109,8 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   runWithdrawConsent,
   runAcceptTerms,
   runSetCommunicationPreference,
+  runSetContactAddress,
+  runVerifyContactAddress,
   runAssignRole,
   runRevokeRole,
   runCreateOrganizationInvitation,

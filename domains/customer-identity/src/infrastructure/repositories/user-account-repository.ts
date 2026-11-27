@@ -112,6 +112,8 @@ export const LOCK_USERS_FOR_SHARE_SQL = `SELECT ${LOCK_USERS_COLUMNS} FOR SHARE`
 export const DISABLE_MARKETING_SQL = `UPDATE identity.communication_preferences SET enabled = false, updated_at = now() WHERE user_id = $1 AND enabled AND topic = ANY($2::text[]) RETURNING ${PREFERENCE_COLUMNS}`;
 export const ERASE_SQL = Object.freeze([
   'DELETE FROM identity.auth_identity_references WHERE user_id = $1',
+  // FIX-ID-008 (plan D-8): the contact addresses go with the account, under the ADR-0017 pass
+  'DELETE FROM identity.contact_addresses WHERE user_id = $1',
   'DELETE FROM identity.communication_preferences WHERE user_id = $1',
   'DELETE FROM identity.user_profiles WHERE user_id = $1',
   'UPDATE identity.users SET erased_at = now(), updated_at = now(), version = version + 1 WHERE id = $1',
