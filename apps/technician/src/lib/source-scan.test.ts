@@ -1143,3 +1143,55 @@ describe('FIX-TECH-012 completion source scans', () => {
     expect(scope).toMatch(/\{complete === undefined \|\| busy \? null : \(/);
   });
 });
+
+describe('FIX-TECH-016 offline queue source scans', () => {
+  const queueFiles = ['lib/offline-queue.ts', 'lib/offline-replay.ts'];
+
+  it('the queue files exist and are scanned', () => {
+    for (const name of queueFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('D-4: names no storage API (only job-intents.ts touches it), logs nothing and runs no timer', () => {
+    for (const name of queueFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(/,
+      );
+    }
+  });
+
+  it('D-4: the envelope holds no link, photo, brief, address or answer field', () => {
+    const queue = code(join(SRC, 'lib/offline-queue.ts'));
+    expect(queue).not.toMatch(/upload_url|signed|https?:|\bbrief\b|address|photo|\bblob\b|postal/i);
+  });
+
+  it('D-7: the replayer reads only the owner and sends only through the finding sender', () => {
+    const replay = code(join(SRC, 'lib/offline-replay.ts'));
+    expect([...replay.matchAll(/api\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+      'getOrganizationMemberships',
+    ]);
+    expect([...replay.matchAll(/\bsend[A-Z][A-Za-z]*\(/g)].map((m) => m[0])).toEqual([
+      'sendFinding(',
+    ]);
+  });
+
+  it('D-1, D-6, D-9: only the findings screen queues, only a finding, and only while the device says it is offline', () => {
+    for (const file of files) {
+      const text = code(file);
+      if (file.endsWith(join('components', 'findings.tsx'))) continue;
+      expect(text, file).not.toMatch(/\.enqueue\(/);
+    }
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    expect([...screen.matchAll(/\.enqueue\(\{\s*type: '([^']+)'/g)].map((m) => m[1])).toEqual([
+      'service.record_finding',
+    ]);
+    expect(screen).toMatch(/if \(!isOnline\(\)\) \{\s*const queued = offline\.queue\.enqueue\(/);
+    // accepting refuses offline before anything is stored or sent
+    const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(accept.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
+    expect(accept.indexOf('if (!isOnline())')).toBeLessThan(accept.indexOf('store.begin('));
+  });
+});

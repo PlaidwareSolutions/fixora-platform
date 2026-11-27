@@ -390,7 +390,8 @@ function QueuedView({
         </p>
       )}
       <p>
-        Kept since <time dateTime={operation.created_at}>{whenUtc(operation.created_at)}</time>
+        Kept since <time dateTime={operation.created_at}>{whenUtc(operation.created_at)}</time>{' '}
+        (this device’s clock)
       </p>
       <p>You wrote:</p>
       <blockquote data-testid="finding-queued-text">{operation.payload.description}</blockquote>
