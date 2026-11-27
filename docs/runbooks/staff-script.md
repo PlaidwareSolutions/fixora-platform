@@ -117,6 +117,21 @@ Run the takeover with `--dry-run` first and read the printed body: it cannot be 
 | Read one (optional) | `getRejectionPath` | `workOrderId` | the work order's state and the recorded path |
 | Confirm | `confirmRejectionPath` | `workOrderId`; body `{"expected_version": n}` with the row's `work_order_version` | 200: the work order back `IN_PROGRESS` (resume) or `CANCELLED` (cancel); it leaves the list. `409 VERSION_CONFLICT`: list again. `403 AUTH_FORBIDDEN`: you are the work order's technician (another person confirms), Supply does not know the row, or a resume whose assignment ended (nobody can confirm) |
 
-A work order whose assignment ended while it waited, before its technician recorded a path, is on no list (this one or `listPendingScopeChanges`); it is read from the records until the Operations surface exists (OD-W5-02 option B).
+A work order whose assignment ended while it waited, before its technician recorded a path, is on no list (this one or `listPendingScopeChanges`); it is on the stranded list below (since OD-SVC-003-02).
+
+**Work orders stranded after their assignment ended (OD-SVC-003-02, founder round 21; OD-W5-02 option A).** When the homeowner cancels the request during the visit after rejecting a scope change, the work order waits in `CUSTOMER_REJECTED` and no other operation moves it. A person independent of the job closes it with a reason. **Nothing prompts anyone**: during a controlled run the named engineer polls this list. Close only as a staff member who is **not** the work order's technician, **not** the homeowner who made the request, and who holds no technician row at that technician's company. The close is not a power action. **Today every close is refused** (`422 SERVICE_CLOSE_REASONS_UNCONFIGURED`): the founder has not named the reasons (OD-SVC-003-03); the list then shows `reason_codes: null`.
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| List what is stranded | `listEndedAssignmentWorkOrders` | none; while `next_after` is not `null`, repeat with `--query after=<next_after>` | `reason_codes` (the codes the close accepts now, or `null`) and rows oldest work order first: `work_order_id`, `service_request_id`, `work_order_version`, `rejected_at`, `recorded_path` (`RESUME` frozen, or `null`), `assignment_ended_at`, `assignment_end_reason`, `status`. Act only on `CLOSABLE`. `UNKNOWN`: a fact could not be read, or Supply does not know the technician row or Fulfillment the request; list again later. Each list call writes an audit row naming you |
+| Close one | `closeWorkOrderAfterAssignmentEnded` | `workOrderId`; body `{"expected_version": n, "reason_code": "<one of reason_codes>"}` with the row's `work_order_version` | 200: the work order `CANCELLED`; it leaves the list. `409 VERSION_CONFLICT`: list again. `409 SERVICE_PRECONDITION_NOT_MET` (`ASSIGNMENT_NOT_ENDED`, or `REJECTION_PATH_AWAITING_CONFIRMATION`: confirm the recorded cancel with `confirmRejectionPath` instead). `422 SERVICE_CLOSE_REASONS_UNCONFIGURED`: no list, or the code is not on it. `403 AUTH_FORBIDDEN`: you are not independent of the job, or Supply does not know the technician row |
+
+```sh
+node scripts/staff/staff-call.mjs call listEndedAssignmentWorkOrders --environment development
+node scripts/staff/staff-call.mjs call closeWorkOrderAfterAssignmentEnded --environment development \
+  --param workOrderId=<work_order_id> --body '{"expected_version": <n>, "reason_code": "<code>"}'
+```
+
+A work order whose assignment ended in any other state (for example during work, with no rejection) is on no list and cannot be closed (OD-SVC-003-05); read it from the records and record it for the lead.
 
 **Case review (OD-W2-05).** The steps of [Diagnosis review](diagnosis-review.md): `listHeldCases`, `routeHeldCaseToReview`, `listHumanReviewQueue`, `getDiagnosticEvidence`, `startHumanReview`, `closeWithSafetyGuidance`, `concludeHeldCaseWithResult`.
