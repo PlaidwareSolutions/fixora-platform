@@ -130,7 +130,7 @@ export async function getCurrentScope(
   // FIX-TECH-008 D-3: the commands' own steps, for the technician the read has just admitted
   const options = technicianViewer
     ? scopeCommandOptions(workOrder, scope)
-    : { canConfirm: false, canStart: false };
+    : { canConfirm: false, canConfirmWithPrice: false, canStart: false };
   // FIX-TECH-009 D-3: the path recorded after the latest rejection, loaded exactly as
   // `RecordRejectionPathChoice` loads it (same transaction, same domain; no call elsewhere), and
   // what that command and `RequestScopeChange` accept now, by their own steps. Technician only.
@@ -141,7 +141,7 @@ export async function getCurrentScope(
       : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
   const changeOptions = technicianViewer
     ? scopeChangeOptions(workOrder, scope, recordedPath)
-    : { canRequestChange: false, canRecordRejectionPath: false };
+    : { canRequestChange: false, canRequestChangeWithPrice: false, canRecordRejectionPath: false };
   return Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
@@ -153,6 +153,9 @@ export async function getCurrentScope(
     can_request_scope_change: changeOptions.canRequestChange,
     can_record_rejection_path: changeOptions.canRecordRejectionPath,
     rejection_path: recordedPath === undefined ? null : toRejectionPathChoiceDto(recordedPath),
+    // FIX-TECH-021 D-4: what the priced operations (confirmScopeV2, requestScopeChangeV2) accept now
+    can_confirm_scope_with_price: options.canConfirmWithPrice,
+    can_request_scope_change_with_price: changeOptions.canRequestChangeWithPrice,
   });
 }
 

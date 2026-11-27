@@ -51,7 +51,7 @@ import {
   withChange,
   workOrder,
 } from './fixtures.test-support.js';
-import { scopePrice } from '../value-objects/price.js';
+import { type ScopePrice, scopePrice, wouldBeScopePrice } from '../value-objects/price.js';
 import type { RejectionPathChoice } from '../aggregates/model.js';
 import { type ScopeHistory, authorisedScopeVersion, latestScopeVersion } from './scope.js';
 import {
@@ -79,7 +79,7 @@ const drivers: Record<ChildRecord, (state: WorkOrderState) => unknown> = {
       actor: TECH,
       basedOnScopeVersionId: V1,
       workDescription: 'x',
-      price: null,
+      price: wouldBeScopePrice(),
       scope: scopeFor(s),
     }),
   workTask: (s) =>
@@ -438,15 +438,19 @@ describe('FIX-TECH-007 D-3: the read states what RecordTechnicianFinding accepts
 });
 
 describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork accept, by their own steps', () => {
-  /** The command's own steps, run here exactly as `confirmScopeCommand` runs them (no price). */
-  const confirmAccepted = (state: WorkOrderState, scope: ScopeHistory): boolean => {
+  /** The command's own steps, run here exactly as `confirmScopeCommand` runs them. */
+  const confirmAccepted = (
+    state: WorkOrderState,
+    scope: ScopeHistory,
+    price: ScopePrice | null,
+  ): boolean => {
     try {
       const latest = latestScopeVersion(scope.versions);
       prepareScopeVersion(workOrder(state), {
         actor: TECH,
         basedOnScopeVersionId: latest?.id ?? null,
         workDescription: 'x',
-        price: null,
+        price,
         scope,
       });
       const appended = version(V3, (latest?.versionNumber ?? 0) + 1, latest?.id ?? null);
@@ -471,18 +475,27 @@ describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork acce
   })();
   const empty = history([]);
 
-  test('canConfirm is exactly the states in which the command steps accept an unpriced scope', () => {
+  test('FIX-TECH-021 D-4: canConfirmWithPrice is exactly the states in which the command steps accept a priced scope', () => {
     for (const scope of [empty, confirmedScope(), withChange('PENDING'), withChange('APPROVED')]) {
       for (const state of WORK_ORDER_STATES) {
-        expect(scopeCommandOptions(workOrder(state), scope).canConfirm, state).toBe(
-          confirmAccepted(state, scope),
+        expect(scopeCommandOptions(workOrder(state), scope).canConfirmWithPrice, state).toBe(
+          confirmAccepted(state, scope, priced),
         );
       }
     }
     // on a work order with no version yet: only the technician's review accepts a confirmation
     expect(
-      WORK_ORDER_STATES.filter((s) => scopeCommandOptions(workOrder(s), empty).canConfirm),
+      WORK_ORDER_STATES.filter((s) => scopeCommandOptions(workOrder(s), empty).canConfirmWithPrice),
     ).toEqual(['TECH_REVIEW']);
+  });
+
+  test('FIX-TECH-021 D-1: canConfirm (no price) is false in every state and history, as the command steps answer', () => {
+    for (const scope of [empty, confirmedScope(), withChange('PENDING'), withChange('APPROVED')]) {
+      for (const state of WORK_ORDER_STATES) {
+        expect(confirmAccepted(state, scope, null), state).toBe(false);
+        expect(scopeCommandOptions(workOrder(state), scope).canConfirm, state).toBe(false);
+      }
+    }
   });
 
   test('canStart is exactly the states in which startWork accepts', () => {
@@ -506,13 +519,14 @@ describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork acce
     }
   });
 
-  test('a priced history is never offered an unpriced confirmation (PRICE_REQUIRED answers false)', () => {
+  test('a priced history is offered a priced confirmation and never an unpriced one (PRICE_REQUIRED answers false)', () => {
     // not reachable through the commands today (a version exists only after the review ends), held
     // here so the read can never offer what the command refuses
     const pricedScope = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
-    const unpricedScope = history([version(V1, 1, null)], [confirmation(V1)]);
-    expect(scopeCommandOptions(workOrder('TECH_REVIEW'), unpricedScope).canConfirm).toBe(true);
     expect(scopeCommandOptions(workOrder('TECH_REVIEW'), pricedScope).canConfirm).toBe(false);
+    expect(scopeCommandOptions(workOrder('TECH_REVIEW'), pricedScope).canConfirmWithPrice).toBe(
+      true,
+    );
     expect(
       codeOf(() =>
         prepareScopeVersion(workOrder('TECH_REVIEW'), {
@@ -543,15 +557,19 @@ describe('FIX-TECH-008 D-3: the read states what ConfirmScope and StartWork acce
 });
 
 describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRejectionPathChoice accept, by their own steps', () => {
-  /** The command's own steps, run here exactly as `requestScopeChangeCommand` runs them (no price). */
-  const requestAccepted = (state: WorkOrderState, scope: ScopeHistory): boolean => {
+  /** The command's own steps, run here exactly as `requestScopeChangeCommand` runs them. */
+  const requestAccepted = (
+    state: WorkOrderState,
+    scope: ScopeHistory,
+    price: ScopePrice | null,
+  ): boolean => {
     try {
       if (state === 'SCOPE_CHANGE_PENDING') return false;
       prepareScopeVersion(workOrder(state), {
         actor: TECH,
         basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
         workDescription: 'x',
-        price: null,
+        price,
         scope,
       });
       const latest = latestScopeVersion(scope.versions);
@@ -618,31 +636,42 @@ describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRe
     withChange('REJECTED'),
   ];
 
-  test('canRequestChange is exactly the states and histories in which the command steps accept an unpriced change', () => {
+  test('FIX-TECH-021 D-4: canRequestChangeWithPrice is exactly the states and histories in which the command steps accept a priced change', () => {
     for (const scope of histories) {
       for (const state of WORK_ORDER_STATES) {
         expect(
-          scopeChangeOptions(workOrder(state), scope, undefined).canRequestChange,
+          scopeChangeOptions(workOrder(state), scope, undefined).canRequestChangeWithPrice,
           `${state} ${String(scope.changes[0]?.status)}`,
-        ).toBe(requestAccepted(state, scope));
+        ).toBe(requestAccepted(state, scope, priced));
       }
     }
     // only work in progress, on an authorised scope, with no change pending
     expect(
       WORK_ORDER_STATES.filter(
-        (s) => scopeChangeOptions(workOrder(s), confirmedScope(), undefined).canRequestChange,
+        (s) =>
+          scopeChangeOptions(workOrder(s), confirmedScope(), undefined).canRequestChangeWithPrice,
       ),
     ).toEqual(['IN_PROGRESS']);
-    expect(scopeChangeOptions(workOrder('IN_PROGRESS'), empty, undefined).canRequestChange).toBe(
-      false,
-    );
+    expect(
+      scopeChangeOptions(workOrder('IN_PROGRESS'), empty, undefined).canRequestChangeWithPrice,
+    ).toBe(false);
+  });
+
+  test('FIX-TECH-021 D-1: canRequestChange (no price) is false in every state and history, as the command steps answer', () => {
+    for (const scope of histories) {
+      for (const state of WORK_ORDER_STATES) {
+        expect(requestAccepted(state, scope, null), state).toBe(false);
+        expect(scopeChangeOptions(workOrder(state), scope, undefined).canRequestChange).toBe(false);
+      }
+    }
   });
 
   test('OD-W5-06: one pending change per work order: a pending change is never offered a second', () => {
     // the pending history in the state the command would meet it (and, defensively, in progress)
     for (const state of ['SCOPE_CHANGE_PENDING', 'IN_PROGRESS'] as const) {
       expect(
-        scopeChangeOptions(workOrder(state), withChange('PENDING'), undefined).canRequestChange,
+        scopeChangeOptions(workOrder(state), withChange('PENDING'), undefined)
+          .canRequestChangeWithPrice,
         state,
       ).toBe(false);
     }
@@ -661,14 +690,11 @@ describe('FIX-TECH-009 D-3: the read states what RequestScopeChange and RecordRe
     ).toBe('SERVICE_SCOPE_CHANGE_PENDING');
   });
 
-  test('a priced history is never offered an unpriced change (PRICE_REQUIRED answers false)', () => {
+  test('a priced history is offered a priced change and never an unpriced one (PRICE_REQUIRED answers false)', () => {
     const pricedScope = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
-    expect(
-      scopeChangeOptions(workOrder('IN_PROGRESS'), confirmedScope(), undefined).canRequestChange,
-    ).toBe(true);
-    expect(
-      scopeChangeOptions(workOrder('IN_PROGRESS'), pricedScope, undefined).canRequestChange,
-    ).toBe(false);
+    const options = scopeChangeOptions(workOrder('IN_PROGRESS'), pricedScope, undefined);
+    expect(options.canRequestChange).toBe(false);
+    expect(options.canRequestChangeWithPrice).toBe(true);
     expect(
       codeOf(() =>
         prepareScopeVersion(workOrder('IN_PROGRESS'), {

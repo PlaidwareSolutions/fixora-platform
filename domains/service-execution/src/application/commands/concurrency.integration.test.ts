@@ -19,6 +19,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 
 /**
@@ -81,11 +82,19 @@ describe('FIX-SVC-002: concurrent decisions and creations', () => {
     ).aggregateId;
     await inTx((tx) => app.commands.acceptWorkOrder(tx, tech(id)));
     await inTx((tx) =>
-      app.commands.confirmScope(tx, { ...tech(id), workDescription: 'Clear it.' }),
+      app.commands.confirmScope(tx, {
+        ...tech(id),
+        workDescription: 'Clear it.',
+        price: TEST_PRICE,
+      }),
     );
     await inTx((tx) => app.commands.startWork(tx, tech(id)));
     const requested = await inTx((tx) =>
-      app.commands.requestScopeChange(tx, { ...tech(id), workDescription: 'Clear and replace.' }),
+      app.commands.requestScopeChange(tx, {
+        ...tech(id),
+        workDescription: 'Clear and replace.',
+        price: TEST_PRICE,
+      }),
     );
     const change = requested.data.scope_change as {
       id: string;

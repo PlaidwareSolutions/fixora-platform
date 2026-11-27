@@ -319,15 +319,31 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     expect(await scopeFingerprint(party, id)).toBe(before);
   });
 
-  test('a scope confirmed without a price has none, and Commerce has nothing to authorize (OD-SVC-006-02)', async () => {
+  test('FIX-TECH-021 D-1 (OD-SVC-006-02 B): a confirmation without a price is PRICE_REQUIRED on an unpriced work order too, and writes nothing', async () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
     const id = await reviewing(party);
-    await inTx((tx) =>
-      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Inspect only.' })),
-    );
-    expect((await app.queries.getCurrentScope(homeowner(party), id)).current?.price).toBeNull();
-    expect((await facade().getApprovedScopeVersion(id))?.current?.price).toBeNull();
+    const before = await scopeFingerprint(party, id);
+    const handedOver = world.recorded.length;
+    expect(
+      await refusalOf(
+        inTx((tx) =>
+          app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Inspect only.' })),
+        ),
+      ),
+    ).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'PRICE_REQUIRED' },
+    });
+    // nothing written: no version, no state move, nothing handed to the outbox
+    expect(await scopeFingerprint(party, id)).toBe(before);
+    expect(world.recorded.length).toBe(handedOver);
+    expect(await facade().getApprovedScopeVersion(id)).toMatchObject({ current: null });
+    // the read says so: no unpriced confirmation is offered, a priced one is
+    expect(await app.queries.getCurrentScope(technician(party), id)).toMatchObject({
+      can_confirm_scope: false,
+      can_confirm_scope_with_price: true,
+    });
   });
 
   test('an invalid price is SERVICE_REQUEST_INVALID naming the fields, and writes nothing (D-3)', async () => {

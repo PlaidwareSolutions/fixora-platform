@@ -84,6 +84,25 @@ export const OUTCOME_CODES: ServiceOutcomeCodes = Object.freeze({
   codes: Object.freeze(['TEST_RESOLVED']),
 });
 
+/**
+ * FIX-TECH-021 D-1 (OD-SVC-006-02 B): every scope version carries a price, so every test that
+ * confirms a scope or requests a change sends one. TEST DATA, not a price of any job: one labor and
+ * one materials line in the one currency of the ADR-0018 table, as the request body's wire objects.
+ */
+export const TEST_PRICE = Object.freeze({
+  lines: Object.freeze([
+    Object.freeze({
+      kind: 'LABOR',
+      amount: Object.freeze({ amount_minor: 10000, currency: 'USD' }),
+    }),
+    Object.freeze({
+      kind: 'MATERIALS',
+      amount: Object.freeze({ amount_minor: 2550, currency: 'USD' }),
+    }),
+  ]),
+  total: Object.freeze({ amount_minor: 12550, currency: 'USD' }),
+});
+
 export const LIMITS = Object.freeze({
   allowedContentTypes: Object.freeze(['image/jpeg', 'image/png', 'image/heic']),
   maxSizeBytes: 20_971_520,
