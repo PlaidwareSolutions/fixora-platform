@@ -6,6 +6,7 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
@@ -69,6 +70,12 @@ function counting(real: Database, counter: { n: number }): Database {
   });
 }
 
+/** One list read as a request has it: its audit row needs the request's correlation. */
+const page = (on: ServiceApplication, viewer: string, after?: string) =>
+  runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+    on.queries.listWorkOrdersWithEndedAssignment(viewer, after),
+  );
+
 describe('OD-SVC-003-02: the staff close of a work order stranded after its assignment ended', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
@@ -118,10 +125,10 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     const rows: Row[] = [];
     let after = from;
     for (;;) {
-      const page = await app.queries.listWorkOrdersWithEndedAssignment(viewer, after);
-      rows.push(...page.work_orders);
-      if (page.next_after === null) return rows;
-      after = page.next_after;
+      const got = await page(app, viewer, after);
+      rows.push(...got.work_orders);
+      if (got.next_after === null) return rows;
+      after = got.next_after;
     }
   };
   const mine = (rows: readonly Row[], staged: readonly Staged[]) =>
@@ -139,8 +146,8 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
   test('the stranded work order is listed with only what a person needs, closed with the row version, audited, no event; it leaves the list', async () => {
     fresh();
     const s = await stranded();
-    const page = await app.queries.listWorkOrdersWithEndedAssignment(STAFF);
-    expect(page.reason_codes).toEqual(['TEST_REASON_A', 'TEST_REASON_B']);
+    const first = await page(app, STAFF);
+    expect(first.reason_codes).toEqual(['TEST_REASON_A', 'TEST_REASON_B']);
     const [row] = mine(await listed(), [s]);
     expect(Object.keys(row ?? {}).sort()).toEqual([
       'assignment_end_reason',
@@ -272,7 +279,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     fresh();
     const s = await stranded();
     world.closeReasons = null;
-    expect((await app.queries.listWorkOrdersWithEndedAssignment(STAFF)).reason_codes).toBeNull();
+    expect((await page(app, STAFF)).reason_codes).toBeNull();
     expect(mine(await listed(), [s]).map((r) => r.status)).toEqual(['CLOSABLE']);
     const before = await print(s);
     expect(await codeOf(close(s))).toBe('SERVICE_CLOSE_REASONS_UNCONFIGURED');
@@ -332,16 +339,14 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     fresh();
     const viewer = op();
     const cursor = randomUUID();
-    await app.queries.listWorkOrdersWithEndedAssignment(viewer);
-    await app.queries.listWorkOrdersWithEndedAssignment(viewer, cursor);
+    await page(app, viewer);
+    await page(app, viewer, cursor);
     const rows = (await readAuditEvents(db(), { actorId: viewer })).filter(
       (r) => r.action === 'work-order.ended-assignment.list',
     );
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => (r.after_summary as { after: unknown }).after)).toEqual([null, cursor]);
-    expect(await codeOf(app.queries.listWorkOrdersWithEndedAssignment(viewer, 'not-a-uuid'))).toBe(
-      'SERVICE_REQUEST_INVALID',
-    );
+    expect(await codeOf(page(app, viewer, 'not-a-uuid'))).toBe('SERVICE_REQUEST_INVALID');
   });
 
   test('the cursor survives the close of its own row; an unknown cursor is an empty page', async () => {
@@ -360,9 +365,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       b.workOrderId,
       c.workOrderId,
     ]);
-    expect(
-      (await app.queries.listWorkOrdersWithEndedAssignment(STAFF, randomUUID())).work_orders,
-    ).toEqual([]);
+    expect((await page(app, STAFF, randomUUID())).work_orders).toEqual([]);
   });
 
   test(`pages of at most ${String(LIST_LIMIT)}, oldest work order first, a keyset cursor that reaches every candidate; each page is three statements and its audit row whatever its size`, async () => {
@@ -371,8 +374,8 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     const counted = composeFor(counting(db(), counter), world, { outbox });
     const statements = async (after?: string) => {
       counter.n = 0;
-      const page = await counted.queries.listWorkOrdersWithEndedAssignment(STAFF, after);
-      return { page, n: counter.n };
+      const got = await page(counted, STAFF, after);
+      return { page: got, n: counter.n };
     };
     const staged: Staged[] = [await stranded()];
     // every CUSTOMER_REJECTED work order of the database is a candidate (shown or not)
