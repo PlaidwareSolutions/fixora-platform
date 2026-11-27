@@ -13,6 +13,11 @@ import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-wo
  * status), on the caller's own record in any status, and the same refusal for every other record.
  */
 
+interface Eligibility {
+  readonly eligible: boolean;
+  readonly reason_codes: readonly string[];
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function masked(body: Record<string, unknown>): Record<string, unknown> {
   const meta = body.meta as Record<string, unknown> | undefined;
@@ -88,8 +93,8 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
     const blocked = await read(person, technician.id);
     expect([
       blocked.status,
-      blocked.data.eligibility.eligible,
-      blocked.data.eligibility.reason_codes,
+      (blocked.data.eligibility as Eligibility).eligible,
+      (blocked.data.eligibility as Eligibility).reason_codes,
     ]).toEqual([200, false, ['ELIGIBILITY_BLOCKED']]);
     a().supply.control.block = 'CLEAR';
     expect(
@@ -108,8 +113,8 @@ describe('FIX-TECH-014: the technician own credential status over HTTP', () => {
     expect([
       afterSuspension.status,
       afterSuspension.data.technician_status,
-      afterSuspension.data.eligibility.eligible,
-      afterSuspension.data.eligibility.reason_codes,
+      (afterSuspension.data.eligibility as Eligibility).eligible,
+      (afterSuspension.data.eligibility as Eligibility).reason_codes,
     ]).toEqual([200, 'SUSPENDED', false, ['TECHNICIAN_NOT_ACTIVE']]);
     // the administrator routes still refuse the technician, even on their own record
     const adminOnly = await world.get(

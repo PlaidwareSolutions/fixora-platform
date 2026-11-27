@@ -360,7 +360,7 @@ export function createSupplyQueries(
       read(async (tx) => {
         if (!isUuid(technicianId) || !isUuid(userId)) return undefined;
         const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
-        if (aggregate === undefined || aggregate.technician.userId !== userId) return undefined;
+        if (aggregate?.technician.userId !== userId) return undefined;
         return aggregate.technician.contractorId;
       }),
 

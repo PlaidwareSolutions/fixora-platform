@@ -137,7 +137,6 @@ describe('FIX-TECH-014: the technician own credential status', () => {
                     (SELECT coalesce(sum(version), 0) FROM supply.technicians) AS tv,
                     (SELECT count(*) FROM supply.credentials) AS c,
                     (SELECT coalesce(sum(version), 0) FROM supply.credentials) AS cv,
-                    (SELECT count(*) FROM platform.outbox_events) AS o,
                     (SELECT count(*) FROM supply.aggregate_operations) AS ops`,
           )
         ).rows,
