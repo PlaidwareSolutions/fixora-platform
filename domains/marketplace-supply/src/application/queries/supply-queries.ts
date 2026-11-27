@@ -128,7 +128,10 @@ export interface SupplyQueries {
    * `undefined` for an unknown or malformed id, another person's record and an invited slot with no
    * person, so the authoriser refuses each with the one `AUTH_FORBIDDEN`.
    */
-  contractorOfOwnTechnicianRecord(technicianId: string, userId: string): Promise<string | undefined>;
+  contractorOfOwnTechnicianRecord(
+    technicianId: string,
+    userId: string,
+  ): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
   contractorExists(contractorId: string): Promise<string | undefined>;
   /** The agreement status of a company: never the wording (FIX-CON-002). */
@@ -158,7 +161,10 @@ export function createSupplyQueries(
     own: Awaited<ReturnType<SupplyRuntime['credentials']['listCredentialsForTechnician']>>,
   ): Promise<EligibilityResult> {
     const { technician } = aggregate;
-    const held = await runtime.credentials.listCredentialsForContractor(tx, technician.contractorId);
+    const held = await runtime.credentials.listCredentialsForContractor(
+      tx,
+      technician.contractorId,
+    );
     const outside = await readOutsideInputs(runtime, tx, aggregate);
     return evaluateEligibility(technician.status, {
       ...outside,
