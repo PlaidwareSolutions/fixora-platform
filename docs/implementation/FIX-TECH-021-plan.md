@@ -185,3 +185,25 @@ The lead reversed its earlier ruling: founder round 21 says the creator-only cha
 | `pnpm test:architecture`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check` | 33 passed; 91/91; 93/93 (the existing homeowner warning); clean after `openapi.yaml` was reformatted (the edited descriptions had been left unwrapped) and regenerated |
 
 No member case was added to the homeowner browser specs: no existing spec drives a non-creator household member, and the homeowner screens show no price.
+
+### 9.3 Re-review round (APPROVE with two minors) and the final merge
+
+| Item | Finding | Outcome |
+| --- | --- | --- |
+| MINOR-A | `withDecisionRights` asked Fulfillment for the creator twice; the answers could disagree | One read of the request's creator now serves both the decision rights and the price visibility, so the answer can never offer a decision with the prices withheld. It is asked only when the answer holds a pending change (prices) or a decision is possible; with neither no port is asked (FIX-HO-012 S6 holds). One failure behaviour: the retryable `SERVICE_PORT_UNAVAILABLE`. Unit `price-visibility.test.ts` `withDecisionRights`: a non-creator reads no price and may not decide; the creator reads the prices; a failed read is the port error. Broken by hand (V4: `price_change` left for a non-creator): fails |
+| MINOR-B | Wording | The four price field descriptions say null "for every household reader but the request's creator, or when the creator cannot be read"; regenerated. The register entry and the Service Execution amendment say no Service Execution staff route reads a scope or a price (staff read a payment's amount through Commerce's `getPaymentAsStaff`) and how a failed creator read behaves on each read |
+| Option | The review as a pure step | `reviewDraft` in `lib/confirm-state.ts` returns a confirm state or the problems, never a request body; both screens use it; unit tests (it opens a confirm state naming the read version and holds no body field; empty, too long and not-understood input return problems) |
+
+**Final merge of `origin/main` (b60292d2: FIX-HOME-008 Part 1, FIX-TECH-016 Part 1, FIX-RISK-008).** Conflicts in `api.contract.test.ts`, `bootstrap.integration.test.ts`, the Wave 6 register (both sides' entries kept) and the Technician App specification (FIX-TECH-016's amendment, then this one). The offline lane's technician changes merged without conflict; no test of this lane builds an `AppServices` by hand. Pins, read by running the tests: published operations 246, started routes 249, contract operations 249, Service Execution routes 36.
+
+| Check (merged head) | Result |
+| --- | --- |
+| `pnpm contracts:generate`, `pnpm contracts:validate` | generated; OK, 249 operations, artefacts current, baseline compared |
+| `pnpm build`, `db:validate`, `typecheck`, `lint`, `format:check` | 55/55; 76 migrations; 91/91; 93/93 (the existing homeowner warning); clean |
+| `test:architecture`, `test:contract` | 34 passed; 49/49 |
+| Unit: Service Execution / `apps/api` / technician / homeowner | 331 / 1158 / 1105 (1 todo) / 786 passed |
+| Browser, technician project: `tech-008`, `tech-009`, `tech-016` | 38 passed |
+| Under the mutex: Service Execution integration | first run 243 of 244: FIX-HO-012's S6 case ("with nothing to decide no port is asked") failed because MINOR-A's single creator read was asked on every household status. The read is now asked only when a pending change (prices) or a decision is at stake; rerun 19 files, 244 passed |
+| Under the mutex: `apps/api` `bootstrap`, `service-routes`, `service-matrix` | 3 files, 67 passed (before and after the S6 fix) |
+
+Not run in this round: the whole-repository integration suite, the homeowner chromium specs, the pwa project, PostgreSQL 18. The unit and browser rows above were run before the S6 fix; the fix touches only `withDecisionRights`, whose unit file (6 passed) and the Service Execution unit suite (331 passed) were rerun after it.

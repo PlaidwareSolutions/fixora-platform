@@ -498,8 +498,14 @@ export async function withDecisionRights(
   // FIX-TECH-021 re-review MINOR-A: the creator fact is read ONCE and serves both the decision
   // rights (OD-W5-05) and the price visibility (OD-SVC-006-03 option C), so the answer can never
   // offer a decision with the prices withheld; a failed read is the retryable port error (S6)
+  // (asked only when the answer holds a price or a decision is possible: with neither, no port is
+  // asked, as FIX-HO-012 S6 holds)
+  const pending = read.status.pending;
   let creator = viewer.kind !== 'HOMEOWNER';
-  if (viewer.kind === 'HOMEOWNER') {
+  if (
+    viewer.kind === 'HOMEOWNER' &&
+    (pending !== null || options.canApprove || options.canReject)
+  ) {
     const parties = await requestParties(runtime, workOrder.serviceRequestId);
     creator = parties !== null && parties.requesterUserId === viewer.userId;
     if (creator && (options.canApprove || options.canReject)) {
@@ -514,7 +520,6 @@ export async function withDecisionRights(
       }
     }
   }
-  const pending = read.status.pending;
   return Object.freeze({
     ...read.status,
     pending:
