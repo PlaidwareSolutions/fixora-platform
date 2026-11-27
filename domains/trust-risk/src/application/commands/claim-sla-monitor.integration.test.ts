@@ -137,7 +137,7 @@ describe('FIX-RISK-009 ClaimSLAMonitor against a real PostgreSQL', () => {
       database: {
         transaction: <T>(work: (tx: Transaction) => Promise<T>) =>
           db().transaction((tx) => work(recordingTransaction(tx, statements))),
-      } as Pick<Database, 'transaction'>,
+      },
       logger: createLogger({ identity, sink }),
       clock: () => at,
     });

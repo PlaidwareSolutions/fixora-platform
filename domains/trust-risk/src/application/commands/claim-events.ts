@@ -40,7 +40,7 @@ function envelope(
     market_id: null,
     causation_id: null,
     // a copy as a plain object: the outbox takes a JSON record, not the named payload interface
-    payload: { ...payload } as OutboxEventInput['payload'],
+    payload: { ...payload },
   };
 }
 

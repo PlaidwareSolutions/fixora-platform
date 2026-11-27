@@ -159,7 +159,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         operationId: randomUUID(),
         actor: person(),
         ...change,
-      } as never),
+      }),
     );
   const decide = (
     claim: ClaimResponse,
@@ -174,7 +174,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         operationId: randomUUID(),
         actor: person(),
         ...change,
-      } as never),
+      }),
     );
   /** A claim opened by `opener` and moved to REVIEW. */
   async function inReview(opener = person()): Promise<ClaimResponse> {
@@ -736,7 +736,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       let claimId = '';
       await rejection(
         inTx(async (tx) => {
-          claimId = (await app().commands.openClaim(tx, input as never)).claim_id;
+          claimId = (await app().commands.openClaim(tx, input)).claim_id;
           throw new Error('the request failed after the command');
         }),
       );

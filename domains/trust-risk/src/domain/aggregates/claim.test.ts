@@ -59,7 +59,7 @@ describe('FIX-RISK-009 the claim state machine', () => {
       ['DECISION', 'CLOSED'],
       ['REVIEW', 'EVIDENCE_GATHERING'],
       ['CLOSED', 'OPEN'],
-    ]) {
+    ] as const) {
       expect(() => claimAdvance({ ...base, from, to, outcome: null }), `${from}->${to}`).toThrow(
         TypeError,
       );
