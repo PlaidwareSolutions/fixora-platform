@@ -43,7 +43,11 @@ the founder's (FD-01 F-1, F-4) and arrive as data through the privileged command
   offered, naming the market when a closed region covers it. Read from PostgreSQL every time.
 - **A property's market** is resolved from its address ZIP by `CreateProperty` and
   `UpdatePropertyAddress` (never a refusal, OD-HOME-006-01) and kept until the address changes; a
-  coverage change does not re-resolve it. Region and community are derived on read. Every property
+  coverage change never changes a recorded market. A property with **no** market whose US address
+  ZIP a coverage replacement now covers gets the region's `ACTIVE` market in the same transaction,
+  with one `home.property.market.record` audit row each and no event (amendment of 2026-11-26,
+  FIX-VS-004 finding 1); re-applying a region's current list reaches a home created before its ZIP
+  was covered. Region and community are derived on read. Every property
   response carries `geography` (market id and name, time zone, region and community), each part
   `null` when unknown.
 - **Waitlist:** `JoinWaitlist` reads the homeowner's `waitlist` consent at decision time through the

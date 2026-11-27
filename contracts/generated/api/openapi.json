@@ -6335,7 +6335,7 @@
       "post": {
         "operationId": "updateServiceRegionCoverage",
         "summary": "Replace a service region's ZIP coverage",
-        "description": "UpdateServiceRegionCoverage (FIX-HOME-006): replaces the ZIP list at the version the client read; recorded as the next coverage version; a ZIP of another region is refused. Takes effect on the next check; recorded property markets are not re-resolved. Audited with the coverage size, never the list. Permission geography.manage.",
+        "description": "UpdateServiceRegionCoverage (FIX-HOME-006): replaces the ZIP list at the version the client read; recorded as the next coverage version; a ZIP of another region is refused. Takes effect on the next check. A recorded property market is never changed; a property with no market whose US address ZIP the region now covers gets the region market in the same transaction, audited per property (home.property.market.record), with no event (amendment of 2026-11-26). Audited with the coverage size, never the list. Permission geography.manage.",
         "security": [
           {
             "bearerAuth": []

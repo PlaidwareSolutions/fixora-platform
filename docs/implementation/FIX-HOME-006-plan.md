@@ -35,6 +35,8 @@ Sources read: the requirement and prompt; FD-01; FD-14 and its amendment; ADR-00
 | D14 | Time zone and the source scan | `isIanaTimeZone` checks `Intl.supportedValuesOf('timeZone')` (the runtime's IANA list). A unit test walks the repository's source directories and fails on `America/Chicago` outside `0017` and test code. | A copied zone list: drifts from the runtime. | AC-02, AC-11. |
 | D15 | Geography on property responses | `PropertyResponse` gains `geography { market_id, market_name, time_zone, service_region_id, service_region_name, community_id, community_name }` with each field `null` when unknown; every property response (commands, `GetProperty`, the list and the twin's `property`) carries it, read by one join over the property ids. | Only on reads: two shapes of one resource. | AC-15; clients hold no geography constant. |
 
+**Amendment of 2026-11-26 to D2** (FIX-VS-004 Staging finding, `docs/implementation/FIX-VS-004-plan.md` section 10.6, finding 1): "a coverage change does not re-resolve existing properties" no longer holds for a property with **no** market. `UpdateServiceRegionCoverage` now gives every property with no market, not archived, whose US address ZIP the region covers after the change, the region's `ACTIVE` market in the same transaction, with one `home.property.market.record` audit row each and no event. A recorded market is still never changed by a coverage change. Record: `docs/implementation/home-market-after-coverage-change-plan.md`.
+
 #### 1.2.1 Route table (D4)
 
 | Operation | Method and path | Permission | Idempotent / version | Success |
