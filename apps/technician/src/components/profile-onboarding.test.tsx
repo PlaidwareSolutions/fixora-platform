@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { AppContext } from '../lib/app-context';
+import { AppContext, type AppServices } from '../lib/app-context';
 import type { TechnicianContext } from '../lib/context';
 import { type Flow, FlowBody, SUBMITTED_TEXT, announcementOf } from './profile-onboarding';
 import { ContextView, refusalNotice } from './technician-context';
@@ -25,8 +25,25 @@ const body = (flow: Flow, name: string | null = 'Acme Heating LLC') =>
   );
 const slot = { id: 'slot-1', version: 1 };
 
+/** FIX-TECH-016: the offline queue and replayer, inert. */
+const offline = {
+  queue: {
+    list: () => [],
+    get: () => undefined,
+    enqueue: () => ({ kind: 'refused' }),
+    remove: () => undefined,
+    hasAny: () => false,
+    subscribe: () => () => undefined,
+  },
+  replayer: {
+    replay: () => Promise.resolve([]),
+    onResult: () => () => undefined,
+    take: () => undefined,
+    clear: () => undefined,
+  },
+} satisfies AppServices['offline'];
 /** The services the flow reads; the static render never calls them. */
-const services = { api: {}, session: {}, reporter: { report: () => undefined } };
+const services = { api: {}, session: {}, reporter: { report: () => undefined }, offline };
 const inApp = (node: ReactNode) =>
   renderToStaticMarkup(<AppContext.Provider value={services as never}>{node}</AppContext.Provider>);
 
