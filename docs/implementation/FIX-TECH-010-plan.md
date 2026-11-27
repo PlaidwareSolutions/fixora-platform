@@ -103,7 +103,7 @@ No founder decision is opened; nothing is invented. Registered in `docs/executio
 
 | ID | Hand-off | To |
 | --- | --- | --- |
-| H-1 | `PUBLIC_STORAGE_ORIGIN` on `technician-web` in `deploy/railway/development.json` and `staging.json` (the contractor's value), and the bucket CORS rule allowing `PUT` from the technician origin, before any deployed technician app offers upload. Not set here (the FIX-CON-005 precedent) | the lead / owner |
+| H-1 | `PUBLIC_STORAGE_ORIGIN` on `technician-web` in `deploy/railway/development.json` and `staging.json` (the contractor's value) with the key uncommented in `apps/technician/.env.example` (the manifest rules require every named key; the e4da7404 shape), and the bucket CORS rule allowing `PUT` from the technician origin, before any deployed technician app offers upload. Not set here (the FIX-CON-005 precedent) | the lead / owner |
 | H-2 | FIX-TECH-012 reads what completion needs (OD-W5-08) and may link to this screen | FIX-TECH-012 |
 | H-3 | FIX-TECH-016 decides whether evidence metadata queues offline (OD-W5-12 A allows it) | FIX-TECH-016 |
 | H-4 | FIX-VS-005 can drive the screen with the test ids of `tech-010-evidence.spec.ts` | FIX-VS-005 |
