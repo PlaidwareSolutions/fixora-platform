@@ -237,7 +237,7 @@ test.describe('Evidence (mocked states)', () => {
       'attaching',
     );
     await expect(page.getByTestId('evidence-live')).toContainText('It is not attached yet.');
-    await expect(page.getByText(/Attached\. Fixora confirmed/)).toHaveCount(0);
+    await expect(page.getByText(/attached\. Fixora confirmed/i)).toHaveCount(0);
     expect(counts.puts).toBe(1);
     release?.();
     await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
@@ -249,6 +249,7 @@ test.describe('Evidence (mocked states)', () => {
     );
     await expect(page.getByTestId('evidence-attempt')).toContainText('After work: JPEG, 4 KB');
     await expect(page.getByTestId('evidence-item-attached')).toHaveCount(0);
+    await expect(page.getByText(/attached\. Fixora confirmed/i)).toHaveCount(0);
     await checkAccessibility();
     lost = false;
     await page.getByTestId('evidence-retry').click();
