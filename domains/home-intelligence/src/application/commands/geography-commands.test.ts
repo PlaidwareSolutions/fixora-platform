@@ -57,7 +57,7 @@ function harness(recorded: readonly RecordedPropertyMarket[]) {
       if (sql !== INSERT_AUDIT_EVENT_SQL) {
         return Promise.reject(new Error('no statement expected outside the fake repository'));
       }
-      calls.push(`audit:${String(params[2])}`);
+      calls.push(`audit:${typeof params[2] === 'string' ? params[2] : '?'}`);
       audits.push(params);
       return Promise.resolve({
         rows: [{ audit_id: '9d1a7b8c-2e3f-4a5b-8c6d-7e8f9a0b1c2d' }],
