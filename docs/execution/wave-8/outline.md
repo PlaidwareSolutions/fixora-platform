@@ -164,7 +164,7 @@ Same concurrency convention as Waves 1 to 7 (proposed): one requirement alone fi
 
 ## 5. What can start before Waves 5 to 7 finish
 
-No Wave 8 row depends on Wave 7. Wave 5 is needed only by FIX-OPSW-009 (FIX-RISK-007); Wave 6 by FIX-OPS-004 Part B, FIX-OPSW-008 and FIX-OPSW-009. Wave 9 by FIX-MGMT-010 and 011 (W8-C9, W8-C10). Starting before earlier waves finish is the owner's decision (OD-W8-02; precedent OD-W7-02).
+No Wave 8 row depends on unmerged Wave 7 work (FIX-ENG-004, which produces `NOTIFICATION_FAILED`, is DONE). Wave 5 is needed only by FIX-OPSW-009 (FIX-RISK-007); Wave 6 by FIX-OPS-004 Part B, FIX-OPSW-008 and FIX-OPSW-009. Wave 9 by FIX-MGMT-010 and 011 (W8-C9, W8-C10). Starting before earlier waves finish is the owner's decision (OD-W8-02; precedent OD-W7-02).
 
 1. **No dependency on unmerged work; could start on approval of OD-W8-01 and OD-W8-02 (26 of the 30 rows, each after its in-wave predecessors):** FIX-OPS-001, 003, 002, 004 Part A, 005; FIX-OPSW-006, 007, 002, 010, 011, 004, 003, 012, 013, 014, 015 (covering the merged screens); FIX-MGMT-001, 002, 003, 004, 005, 012, 013, 014, 015; FIX-VS-009. The proposed rows FIX-SEC-005, FIX-PLAT-009, FIX-ID-009, FIX-SUP-007, FIX-RISK-014 and FIX-SVC-007 depend only on merged work too.
 2. **Wait for a Wave 5 or Wave 6 row:** FIX-OPS-004 Part B (FIX-COM-004, FIX-RISK-009); FIX-OPSW-008 (FIX-COM-002, 004, 005); FIX-OPSW-009 (FIX-RISK-007, 008, 009).
