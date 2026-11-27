@@ -68,11 +68,39 @@ Changed: `contracts/events/registry.json`, `contracts/schemas/policy-definitions
 
 ## 6. Break-by-hand table
 
-Filled in as built (section 7).
+Each key rule was broken once in the source, the named suite run against PostgreSQL 16 (database `fixora_test_risk007`, under the integration lock), and the change reverted; every row failed as it must (twelve of twelve). Commits were made before the breaks; `git status` was clean after.
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| BH-1 | Only a person opens an incident | the `user` check removed from `OpenIncident` | `incident-commands.integration.test.ts`: a system actor, registered or not, is RISK_ACTOR_NOT_PERMITTED |
+| BH-2 | No list in force refuses every open | no ACTIVE version answered a fixed list | `incident-commands.integration.test.ts`: with no ACTIVE list version every open is INCIDENT_REASONS_NOT_APPROVED; a retired list is no longer in force |
+| BH-3 | An empty or malformed list is no list | the policy logic verdict ignored | `incident-commands.integration.test.ts`: a placeholder, empty or malformed list is no approved list |
+| BH-4 | A code outside the list is refused | the list membership check removed | `incident-commands.integration.test.ts`: a reason outside the approved list is INCIDENT_REASON_NOT_LISTED |
+| BH-5 | A replay writes no audit row and no event | `if (!replayed)` made unconditional | `incident-commands.integration.test.ts`: a replay by operation id writes no audit row and no event |
+| BH-6 | Opening is audited | the audit write removed | `incident-commands.integration.test.ts`: one row, one audit row, one INCIDENT_OPENED (and three more) |
+| BH-7 | No future occurrence | the occurrence check disabled | `incident-commands.integration.test.ts`: an incident stated to occur after the command instant is INCIDENT_OCCURRED_AT_INVALID |
+| BH-8 | An unknown work order is refused | the route used the body id when the facade answered unknown | `apps/api/src/risk-incident-routes.integration.test.ts`: an unknown work order is INCIDENT_WORK_ORDER_UNKNOWN |
+| BH-9 | An incident never changes | the update trigger removed from `0070` | `incident-repository.integration.test.ts`: no UPDATE is allowed |
+| BH-10 | INCIDENT_OPENED is CONFIDENTIAL | the registry class set to INTERNAL | `incident-events.contract.test.ts`: is registered at version 1 as CONFIDENTIAL |
+| BH-11 | No consequence can follow | `open-incident.ts` imports `create-eligibility-block.js` | `incident-consequence.architecture.test.ts`: open-incident.ts imports no other command, consumer, job or domain |
+| BH-12 | The policy refuses an empty list | the empty-list deny disabled | `incident-reasons.test.ts`: an empty list is denied |
 
 ## 7. As built
 
-Filled in as built.
+### 7.1 Deltas from the plan
+
+- **Insert guard before CHECK.** PostgreSQL fires the `BEFORE INSERT` guard before CHECK constraints, so a raw insert with an unknown status reports `incidents_born_open`, not `incidents_status_check` (the eligibility-block precedent); the status CHECK is reachable only by an UPDATE, which the append-only trigger refuses first. Residual, as FIX-RISK-010 RN-2.
+- **Replay and the list version.** A replay is matched on the requested fields only; the list version is derived, so a retry after a new list came into force returns the incident as first stored with its own version label.
+- **Failed list read.** A failure of the policy source other than an ambiguity is `RISK_INPUT_SOURCE_UNAVAILABLE` with `details.source` `reason-list` (the description of that code now lists `work-order` and `reason-list`).
+- **Test harness.** `apps/api/src/test-support/identity-api.ts` composes the real work order reader over Service Execution's facade on the decision pool, counted and switchable to fail; `domains.ts` and `e2e-server.ts` compose the stub and the real reader.
+
+### 7.2 Validation (PostgreSQL 16 on localhost, database `fixora_test_risk007`, Redis database 7)
+
+`pnpm build` (55 tasks), `pnpm typecheck` (90), `pnpm lint` (92; one pre-existing homeowner-web warning), `pnpm format:check` (clean), `pnpm test:architecture` (36), `pnpm test` (root node tests 1449 pass; turbo 80 of 81, the one failure below), `pnpm events:validate` (182 catalogued, 112 registered), `pnpm db:validate` (71 migrations, see below), `node scripts/engineering-control/check-planning-docs.mjs` (164 files), `node --test scripts/validate-workspace.domains.test.mjs` (28 of 28), `pnpm test:contract` (47 of 48, the one failure below), `pnpm contracts:validate` (see below), `pnpm test:integration --concurrency=1` (53 of 56 packages on the first full run; the api and worker bootstrap counts were then fixed and re-run green; the customer-identity seed count is owed, below).
+
+- **Baseline drift, not this change.** `contracts:validate` and the `platform/api-contract` contract test compare with `origin/main`, which moved during the run to `0c012356` (FIX-HO-012 added fields this branch does not have yet), so they report four OAS_BREAKING findings on `approval-status`. Against this branch's base, `node dist/cli.js validate --baseline 6acb6c13` is OK (226 operations, artefacts current).
+- **Migration gap.** `0070` and `0071` leave `0068` and `0069` to the Commerce lane, so `db:validate` on this branch alone reports MIGRATION_VERSION_GAP. Every local run used two untracked placeholder files for `0068` and `0069` (deleted before hand-off, never committed); the lead renumbers or merges after Commerce.
+- **Owed outside this lane.** `domains/customer-identity/src/infrastructure/repositories/seeds.integration.test.ts` pins the permission count (139, now 141) and the platform_admin link count (83, now 85); the lane rule keeps this lane out of that directory.
 
 ## 8. Hand-offs
 
@@ -84,3 +112,14 @@ Filled in as built.
 | H-4 | Technician and homeowner reporting (OD-W5-14 B) once counsel names the categories; a new requirement adds the actors and the client rows | founder with counsel |
 | H-5 | Lifecycle after OPEN and severity (OD-RISK-007-02); retention period (OD-RISK-007-01) | founder; founder with counsel |
 | H-6 | Migrations `0070` and `0071`: renumber at merge if needed | lead |
+| H-7 | The customer-identity seed counts: 139 to 141 permissions, platform_admin links 83 to 85 | lead (at merge) |
+| H-8 | The incident status CHECK is exercised only behind the guards (section 7.1) | a later Trust & Risk test round |
+
+## 9. Completion record
+
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **`OpenIncident` is idempotent, audited and refused for any actor the placeholder does not allow: met.** Staff only by permission (platform_admin) and by the command (no system actor); every open refused until an approved list is in force (BH-1 to BH-6, BH-8).
+- **`INCIDENT_OPENED` is written in the transaction of the state change: met.** A failing audit, a failing append and a failure after the append leave nothing.
+- **Nothing is applied to a technician or contractor as a consequence: met.** No other table or event changes; the incident modules import no other command or domain (BH-11).
+- **Placeholders in force:** the reason list (OD-W5-14, no version exists), severity and lifecycle (OD-RISK-007-02), retention (OD-RISK-007-01, deferred class).
