@@ -513,7 +513,10 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       });
       expect(fake.scripts.adjustAuthorization.callCount).toBe(1);
       const view = await paymentOf(paymentId);
-      expect(view.intents.at(-1)).toMatchObject({ resolution: null });
+      // the test clock is fixed, so both intents share asked_at: find the raise's own by its id
+      expect(view.intents.find((i) => i.operation_id === followUp.operationId)).toMatchObject({
+        resolution: null,
+      });
       expect(view.reconciliation_items).toHaveLength(1);
     });
 
