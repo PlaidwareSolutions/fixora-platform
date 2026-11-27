@@ -86,3 +86,23 @@ No founder decision is opened; nothing is invented. Registered in `docs/executio
 ## 7. Out of scope
 
 Message channels (Wave 7); credential upload or renewal (FIX-CON-005, the contractor's); any notification; any lead-time warning; training status (no record: OD-W3-10 is an attestation).
+
+## 8. Implementation record
+
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Review tier: **HIGH** (a new read, operation, permission key and seed migration); the screens alone are STANDARD.
+
+**Server (D-2, D-3).**
+- **Query:** `getMyCredentialStatus` and the resolver `contractorOfOwnTechnicianRecord` in `domains/marketplace-supply/src/application/queries/supply-queries.ts`; `GetTechnicianEligibility` and the new read share one function (`eligibilityOf`), so they answer alike. DTO `MyCredentialStatusResponse` (`application/queries/dto.ts`). Manifest query `GetMyCredentialStatus`.
+- **Permission:** `TECHNICIAN_SELF_CREDENTIALS_READ` (`technician.self.credentials.read`, organization-typed) in `application/commands/runtime.ts`, exported from `contracts/application.ts`; migration `platform/database/migrations/0078_identity-technician-credential-status-permission.sql` (technician role only).
+- **Route:** `GET /api/v1/technicians/:technicianId/my-credential-status` (`getMyCredentialStatus`) in `apps/api/src/routes/supply.ts`, organization from `ofOwnTechnicianRecord`; the 12-hour technician session age by the key prefix.
+- **Contract:** `contracts/api/openapi.yaml` (the path and `TechnicianCredentialStatusResponse`, composed of `SupplyCredentialResponse` and `TechnicianEligibilityResponse`); regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`.
+
+**Client (D-1, D-4 to D-9).** `apps/technician/src/lib/credentials.ts` (the read, `alertsOf`, the words; `EXPIRING` reads as `VERIFIED`), `src/components/credentials.tsx` (`CredentialStatusPanel`, `CredentialPanels`, `CredentialsScreen`), `src/app/credentials/page.tsx`, `ROUTES.credentials`, a "Credentials" navigation link, and the Today panels above the profile in `src/components/technician-context.tsx`.
+
+**Tests.** Domain integration `domains/marketplace-supply/src/application/queries/credential-status.integration.test.ts` (3); API integration `apps/api/src/supply-credential-status.integration.test.ts` (2) and a `supply-matrix` row (one allow, nine denials; pins 49 routes, 65 allows, 376 denials); role pins in `authorization-matrix` and the identity seed test (142 keys, technician 20 links); route and operation counts (`staff-routes`, `api.contract` 224, `bootstrap` 227); unit `lib/credentials.test.ts` (11), component `components/credentials.test.tsx` (7), source scans (four new); browser `tests/e2e/src/specs/tech-014-credentials.spec.ts` (unmocked, 4) and `tech-014-credentials-states.spec.ts` (mocked, contract-guarded, 7). `tech-001-context.spec.ts` now serves the new read with a contract-checked body and names its profile heading exactly.
+
+**Incidental test change.** `supply-matrix`'s `listTechnicians` test no longer expects one slot on the first page of 50: company A holds more than one page once every matrix row has run, and the paging loop in the same test proves the slot is listed.
+
+**Break by hand (each committed first, restored after).** `alertsOf` raising nothing for `EXPIRED`: 3 tests fail. `EXPIRING` worded "Expiring soon": 4 fail. `EXPIRING` raising an alert: 3 fail. The domain owner guard removed: the domain integration test fails. The route resolving any record's organization: the API integration test fails.
+
+**Not done.** No notification, no lead-time warning, no company credentials (G-TECH-014-1), no training status.
