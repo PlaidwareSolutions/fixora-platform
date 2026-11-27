@@ -87,6 +87,12 @@ export const NO_GEOGRAPHY: PropertyGeography = Object.freeze({
   communityName: null,
 });
 
+/** A property whose market a coverage change recorded (`recordCoveredPropertyMarkets`). */
+export interface RecordedPropertyMarket {
+  readonly propertyId: string;
+  readonly marketId: string;
+}
+
 export interface WaitlistEntryRecord {
   readonly id: string;
   readonly userId: string;
@@ -116,6 +122,17 @@ export interface GeographyRepository {
   resolveMarketId(tx: Transaction, countryCode: string, zipCode: string): Promise<string | null>;
   /** Records the property's market; no version change (D2). */
   setPropertyMarket(tx: Transaction, propertyId: string, marketId: string | null): Promise<void>;
+  /**
+   * The 2026-11-26 amendment of D2 (plan `home-market-after-coverage-change-plan.md` M1, M2): every
+   * property with no market, not archived, whose US address ZIP the region now covers, gets the
+   * region's market when that market is `ACTIVE` and of the address country. Recorded markets are
+   * never changed. Locks the candidates first, then re-checks every condition in a fresh statement,
+   * so an address change that committed meanwhile is seen. Returns what it recorded, by property id.
+   */
+  recordCoveredPropertyMarkets(
+    tx: Transaction,
+    serviceRegionId: string,
+  ): Promise<readonly RecordedPropertyMarket[]>;
   /** The geography of each property id that exists (D15). */
   readPropertyGeography(
     tx: Transaction,
@@ -272,6 +289,24 @@ export const RESOLVE_MARKET_SQL = `SELECT r.market_id FROM home.service_region_p
   WHERE c.postal_code = $2 AND m.country_code = $1 AND m.status = 'ACTIVE'`;
 export const SET_PROPERTY_MARKET_SQL =
   'UPDATE home.properties SET market_id = $2 WHERE id = $1 AND market_id IS DISTINCT FROM $2';
+// The 2026-11-26 amendment of D2: the properties with no market whose address ZIP (a US ZIP or
+// ZIP+4, as `addressZipCode` reads it) the region covers, locked in id order; then the write,
+// restricted to the locked ids, re-checking every condition in its own snapshot.
+const UNRESOLVED_COVERED_CONDITION = `p.market_id IS NULL AND p.status <> 'ARCHIVED'
+    AND a.country_code = 'US' AND a.postal_code ~ '^[0-9]{5}(-[0-9]{4})?$'
+    AND c.postal_code = left(a.postal_code, 5) AND c.service_region_id = $1`;
+export const LOCK_UNRESOLVED_COVERED_SQL = `SELECT p.id FROM home.properties p
+  JOIN home.property_addresses a ON a.property_id = p.id
+  JOIN home.service_region_postal_codes c ON c.postal_code = left(a.postal_code, 5)
+  WHERE ${UNRESOLVED_COVERED_CONDITION}
+  ORDER BY p.id FOR UPDATE OF p`;
+export const RECORD_COVERED_MARKETS_SQL = `UPDATE home.properties p SET market_id = m.id
+  FROM home.property_addresses a, home.service_region_postal_codes c, home.service_regions r,
+    home.markets m
+  WHERE p.id = ANY($2::uuid[]) AND a.property_id = p.id AND ${UNRESOLVED_COVERED_CONDITION}
+    AND r.id = c.service_region_id AND m.id = r.market_id AND m.status = 'ACTIVE'
+    AND m.country_code = a.country_code
+  RETURNING p.id AS property_id, p.market_id`;
 // The region and community are derived from current coverage within the recorded market (D2); a
 // community is the first, by id, whose ZIP list holds the address ZIP.
 export const PROPERTY_GEOGRAPHY_SQL = `SELECT p.id AS property_id, m.id AS market_id,
@@ -396,6 +431,23 @@ export function createGeographyRepository(): GeographyRepository {
       assertUuid(propertyId, 'setPropertyMarket', 'propertyId');
       if (marketId !== null) assertUuid(marketId, 'setPropertyMarket', 'marketId');
       await write(tx, SET_PROPERTY_MARKET_SQL, [propertyId, marketId]);
+    },
+
+    async recordCoveredPropertyMarkets(tx, serviceRegionId) {
+      assertTransaction(tx, 'recordCoveredPropertyMarkets');
+      assertUuid(serviceRegionId, 'recordCoveredPropertyMarkets', 'serviceRegionId');
+      const locked = await tx.query<{ id: string }>(LOCK_UNRESOLVED_COVERED_SQL, [serviceRegionId]);
+      if (locked.rows.length === 0) return Object.freeze([]);
+      const recorded = await write<{ property_id: string; market_id: string }>(
+        tx,
+        RECORD_COVERED_MARKETS_SQL,
+        [serviceRegionId, locked.rows.map((row) => row.id)],
+      );
+      return Object.freeze(
+        recorded.rows
+          .map((row) => Object.freeze({ propertyId: row.property_id, marketId: row.market_id }))
+          .sort((left, right) => (left.propertyId < right.propertyId ? -1 : 1)),
+      );
     },
 
     async readPropertyGeography(tx, propertyIds) {

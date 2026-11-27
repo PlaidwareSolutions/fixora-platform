@@ -43,7 +43,9 @@ import { declareHomePermission } from './permission.js';
  * state, time zone, versions, coverage version and size; a ZIP list is referenced by its coverage
  * version, never written into the audit row), and the DTO. Authorisation happened at the route
  * (`geography.manage`, `platform_admin` only in Wave 1; ADR-0012 R9, R12). No event: the catalog
- * has none for geography. Opening a real region is a founder launch action (FD-01 F-1, F-4).
+ * has none for geography. Opening a real region is a founder launch action (FD-01 F-1, F-4). The
+ * coverage command also records the market of the homes its list now covers (amendment of
+ * 2026-11-26, below).
  */
 
 export const GEOGRAPHY_MANAGE = declareHomePermission({
@@ -51,6 +53,9 @@ export const GEOGRAPHY_MANAGE = declareHomePermission({
   description:
     "Rename a market, service region or community, set a market's time zone, replace a service region's ZIP coverage, and open or close a region (UpdateMarket, RenameServiceRegion, RenameCommunity, UpdateServiceRegionCoverage, OpenServiceRegion, CloseServiceRegion).",
 });
+
+/** The audit action of a market recorded on a property by a coverage change (plan M4). */
+export const PROPERTY_MARKET_RECORD_ACTION = 'home.property.market.record';
 
 const iso = (value: Date): string => value.toISOString();
 
@@ -211,6 +216,8 @@ function onRegion(
       body: Readonly<Record<string, unknown>>,
       actor: UserActor,
     ) => Promise<ServiceRegionRecord>;
+    /** Runs after the region's audit row, in the same transaction (the coverage command's M1 step). */
+    readonly follow?: (region: ServiceRegionRecord, actor: UserActor) => Promise<void>;
   },
 ): Promise<CommandResult<ServiceRegionResponse>> {
   return observe(
@@ -236,6 +243,7 @@ function onRegion(
         before: regionSummary(before, coverageBefore.length),
         after: regionSummary(after, coverageAfter.length),
       });
+      await spec.follow?.(after, actor);
       return {
         outcome: 'changed',
         aggregateId: id,
@@ -266,7 +274,16 @@ export function renameServiceRegion(
  * `UpdateServiceRegionCoverage` (D1): replaces the ZIP list. Each item is a five-digit ZIP; a
  * repeated ZIP counts once; an empty list clears the coverage. A ZIP of another region is
  * `HOME_POSTAL_CODE_COVERED`. The list is recorded as the next coverage version and takes effect on
- * the next check; recorded property markets are not re-resolved (D2).
+ * the next check.
+ *
+ * Amendment of 2026-11-26 to D2 (FIX-VS-004 finding 1; plan
+ * `home-market-after-coverage-change-plan.md` M1 to M5): in the same transaction, every property
+ * with no market, not archived, whose US address ZIP the region now covers gets the region's market
+ * (when it is `ACTIVE`), with one `home.property.market.record` audit row each, after the region's
+ * row. A recorded market is never changed or cleared (D2 otherwise stands). No event: the market is
+ * derived data with no version step, `PROPERTY_UPDATED` names address or status changes only, and
+ * booking reads the market live. Re-applying the current list is how an existing stuck home is
+ * reached.
  */
 export function updateServiceRegionCoverage(
   runtime: CommandRuntime,
@@ -286,6 +303,22 @@ export function updateServiceRegionCoverage(
         type: 'user',
         id: actor.userId,
       });
+    },
+    follow: async (region, actor) => {
+      const recorded = await runtime.geography.recordCoveredPropertyMarkets(tx, region.id);
+      for (const { propertyId, marketId } of recorded) {
+        await audit(tx, {
+          actor: provenanceActor(actor),
+          action: PROPERTY_MARKET_RECORD_ACTION,
+          resource: { type: 'property', id: propertyId },
+          before: { market_id: null },
+          after: {
+            market_id: marketId,
+            service_region_id: region.id,
+            coverage_version: region.coverageVersion,
+          },
+        });
+      }
     },
   });
 }
