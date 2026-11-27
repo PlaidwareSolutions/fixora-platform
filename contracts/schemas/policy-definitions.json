@@ -238,13 +238,13 @@
       "modules": [
         {
           "path": "domains/commerce/src/policies/platform-fee.ts",
-          "sha256": "734ac01c8004ec83869338187d31aa4d132b6e650515335ed0e5c7941f4d7af0"
+          "sha256": "015b0bc9d701ed3214e1db795ff9dd813b5a0440898383fd1fcbdf9f5309b014"
         }
       ],
       "name": "commerce.platform-fee",
       "owner": "commerce",
       "parameters": {
-        "feeRateBasisPoints": "integer"
+        "feeRateBps": "integer"
       },
       "reasons": ["RATE_SET", "VALUES_INVALID"]
     },

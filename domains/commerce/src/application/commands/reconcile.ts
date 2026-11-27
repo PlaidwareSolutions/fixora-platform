@@ -68,7 +68,8 @@ async function intentOf(
   paymentId: string,
   operationId: string,
 ): Promise<ProviderCallIntent> {
-  const intent = await runtime.intents.loadIntent(tx, operationId);
+  // review M2: FOR UPDATE, so a CONFIRM and an advance decide the item one after the other
+  const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent?.paymentId !== paymentId) throw new AppError(COMMERCE_INTENT_NOT_FOUND);
   if (intent.resolution !== null) throw notApplicable('RESOLVED');
   return intent;

@@ -122,3 +122,86 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
     },
   );
 });
+
+describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the replay advance', () => {
+  const advances: unknown[][] = [];
+  const asked: unknown[] = [];
+  const application = {
+    commands: {
+      authorizePayment: (_tx: unknown, input: unknown) => {
+        asked.push(input);
+        return Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: {} });
+      },
+    },
+    queries: {},
+    providerCalls: {
+      advance: (...args: unknown[]) => {
+        advances.push(args);
+        return Promise.resolve({ kind: 'RESOLVED', resolution: 'APPLIED' });
+      },
+    },
+    transitionSink: { record: () => Promise.resolve() },
+  } as unknown as Parameters<typeof commerceRoutes>[0] extends infer O
+    ? O extends { application: infer A }
+      ? A
+      : never
+    : never;
+  const routes = commerceRoutes({ application });
+  const byId = (id: string) => {
+    const found = routes.find((r) => r.operationId === id);
+    if (found === undefined) throw new Error(id);
+    return found;
+  };
+  const PAYMENT = '00000000-0000-4000-8000-000000000001';
+  const OPERATION = '00000000-0000-4000-8000-000000000002';
+  const USER = '00000000-0000-4000-8000-000000000003';
+  const request = (body: unknown) =>
+    ({
+      params: { paymentId: PAYMENT },
+      body,
+      actor: { kind: 'user', id: USER },
+      transaction: {},
+      expectedVersion: 1,
+      afterCommit: () => undefined,
+    }) as never;
+
+  test('the authorize body allow-list itself refuses an amount, before any command runs', async () => {
+    await expect(
+      byId('authorizePayment').handle(
+        request({
+          expected_version: 1,
+          payment_method_reference: 'pm_1',
+          amount: { amount_minor: 1, currency: 'USD' },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['amount'] } });
+    expect(asked).toEqual([]);
+  });
+
+  test('a replayed authorize re-runs the advance of its stored intent with the method reference of its body', async () => {
+    const route = byId('authorizePayment');
+    expect(route.afterReplay).toBeDefined();
+    await route.afterReplay?.(request({ expected_version: 1, payment_method_reference: 'pm_1' }), {
+      payment: {},
+      request: { operation_id: OPERATION, status: 'WAITING' },
+    });
+    expect(advances.at(-1)).toEqual([
+      { operationId: OPERATION, read: false, paymentMethodReference: 'pm_1' },
+      {},
+    ]);
+  });
+
+  test('a replayed READ re-runs a read advance by the same person; a replay naming no intent does nothing', async () => {
+    const route = byId('reconcilePayment');
+    await route.afterReplay?.(request({}), { payment: {}, request: { operation_id: OPERATION } });
+    expect(advances.at(-1)).toEqual([
+      { operationId: OPERATION, read: true },
+      { resolverUserId: USER },
+    ]);
+    const before = advances.length;
+    await route.afterReplay?.(request({}), { payment: {}, result: 'APPLIED' });
+    expect(advances).toHaveLength(before);
+    expect(byId('getPayment').afterReplay).toBeUndefined();
+    expect(byId('createPayment').afterReplay).toBeUndefined();
+  });
+});

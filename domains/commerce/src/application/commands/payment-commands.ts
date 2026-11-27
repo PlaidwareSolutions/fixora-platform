@@ -362,7 +362,7 @@ async function feePolicyOf(
   actor: UserActor,
 ): Promise<IntentFeePolicy> {
   const decided = await decidePolicy(runtime, PLATFORM_FEE_POLICY_NAME, payment, actor);
-  const rate = decided.values.feeRateBasisPoints;
+  const rate = decided.values.feeRateBps;
   if (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate < 0 || rate > 10_000) {
     throw policyNotConfigured(PLATFORM_FEE_POLICY_NAME);
   }

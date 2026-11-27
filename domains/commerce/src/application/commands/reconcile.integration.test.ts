@@ -5,6 +5,7 @@ import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
+import { readPaymentCall } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -25,12 +26,14 @@ import {
   STAFF,
   composeFor,
   followUpOf,
+  runtimeFor,
   newWorld,
   person,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { applyResult } from './advance.js';
 
 /**
  * FIX-COM-002 acceptance "A provider timeout leaves the payment pending with a reconciliation item;
@@ -279,6 +282,99 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       resolved: true,
     });
     expect(fake.scripts.authorize.callCount).toBe(0);
+  });
+
+  /** An asked authorization whose call timed out at the provider, with no Commerce step applied. */
+  async function askedUnknown(job: Job) {
+    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    const createdPayment = await inTx((tx) =>
+      app.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const payment = createdPayment.data.payment;
+    fake.scripts.authorize.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'authorize'));
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    return { paymentId: payment.id, followUp: followUpOf(asked) };
+  }
+
+  test('review M2: the advance racing a staff READ opens exactly one reconciliation item', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { paymentId, followUp } = await askedUnknown(job);
+      const readAsk = await read(paymentId, followUp.operationId);
+      const outcomes = await Promise.all([
+        app.providerCalls.advance(followUp),
+        app.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF }),
+      ]);
+      expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
+      const view = await staffView(paymentId);
+      expect(view.reconciliation_items, `round ${String(round)}`).toHaveLength(1);
+      expect(view.intents[0]?.reconciliation_item_id).toBe(view.reconciliation_items[0]?.id);
+    }
+  });
+
+  test('review M2: two staff READs at once open exactly one item; once resolved, a further advance adds none', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const job = seedJob(world);
+      const { paymentId, followUp } = await askedUnknown(job);
+      // the command's own advance never ran: the record path, never sent (G-COM-002-2)
+      const [first, second] = await Promise.all([
+        read(paymentId, followUp.operationId),
+        read(paymentId, followUp.operationId),
+      ]);
+      await Promise.all([
+        app.providerCalls.advance(followUpOf(first), { resolverUserId: STAFF }),
+        app.providerCalls.advance(followUpOf(second), { resolverUserId: STAFF }),
+      ]);
+      const view = await staffView(paymentId);
+      expect(view.reconciliation_items, `round ${String(round)}`).toHaveLength(1);
+      expect(view.intents).toEqual([expect.objectContaining({ resolution: 'RECONCILIATION' })]);
+      expect(await app.providerCalls.advance(followUp)).toEqual({
+        kind: 'RESOLVED',
+        resolution: 'RECONCILIATION',
+      });
+      expect((await staffView(paymentId)).reconciliation_items).toHaveLength(1);
+    }
+    expect(fake.scripts.authorize.callCount).toBe(0);
+  });
+
+  test('review MINOR-2: a refused confirmer in CONFIRM is a refusal; the intent stays open and no fact is marked refused', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await timedOut(job);
+    providerShowsTheHold();
+    await app.providerCalls.advance(followUpOf(await read(paymentId, operationId)));
+    const runtime = runtimeFor(handle.db(), world, fake.providers);
+    // below the command's own payer check: the rule itself refuses the payer as confirmer
+    const error = await appRejection(
+      inTx(async (tx) => {
+        const intent = await runtime.intents.lockIntent(tx, operationId);
+        const result = await readPaymentCall(tx, operationId);
+        const itemId = intent?.reconciliationItemId;
+        if (intent === undefined || typeof itemId !== 'string' || result === undefined) {
+          throw new Error('setup');
+        }
+        return applyResult(runtime, tx, intent, result, {
+          source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+          confirmer: { kind: 'PERSON', userId: job.payerUserId },
+        });
+      }),
+    );
+    expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');
+    const view = await staffView(paymentId);
+    expect(view.state).toBe('AUTHORIZATION_PENDING');
+    expect(view.intents).toEqual([expect.objectContaining({ resolution: null })]);
+    expect(view.reconciliation_items).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' }),
+    ]);
   });
 
   test('an unknown operation id, or one of another payment, is not found', async () => {

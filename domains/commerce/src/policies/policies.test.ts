@@ -15,7 +15,7 @@ import { REFUND_POLICY_NAME, refundPolicy } from './refund.js';
 describe('the Commerce policies hold no founder value', () => {
   test('names, owners and parameters', () => {
     expect(platformFeePolicy.name).toBe(PLATFORM_FEE_POLICY_NAME);
-    expect(platformFeePolicy.parameters).toEqual({ feeRateBasisPoints: 'integer' });
+    expect(platformFeePolicy.parameters).toEqual({ feeRateBps: 'integer' });
     expect(refundPolicy.name).toBe(REFUND_POLICY_NAME);
     expect(refundPolicy.parameters).toEqual({ staffRefundsAllowed: 'boolean' });
     expect(COMMERCE_DECIDED_VALUE_POLICIES).toEqual([PLATFORM_FEE_POLICY_NAME]);
@@ -24,12 +24,10 @@ describe('the Commerce policies hold no founder value', () => {
   test('the fee policy allows any rate a version names within 0 to 10,000 basis points, and nothing else', () => {
     const context = { payment_id: '00000000-0000-4000-8000-000000000001' };
     for (const rate of [0, 1, 1_250, 10_000]) {
-      expect(platformFeePolicy.evaluate(context, { feeRateBasisPoints: rate }).outcome).toBe(
-        'allow',
-      );
+      expect(platformFeePolicy.evaluate(context, { feeRateBps: rate }).outcome).toBe('allow');
     }
     for (const rate of [-1, 10_001, 1.5]) {
-      expect(platformFeePolicy.evaluate(context, { feeRateBasisPoints: rate })).toEqual({
+      expect(platformFeePolicy.evaluate(context, { feeRateBps: rate })).toEqual({
         outcome: 'deny',
         reasons: ['VALUES_INVALID'],
       });

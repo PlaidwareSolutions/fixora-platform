@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { type Money, money } from '@fixora/money';
 import type { Database, Transaction } from '@fixora/platform-database';
-import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { noActiveVersionError } from '@fixora/platform-policy';
 
@@ -20,7 +21,14 @@ import {
   refundPolicy,
 } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import { customerPaymentProfileRepository } from '../../infrastructure/repositories/records-repositories.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import {
+  customerPaymentProfileRepository,
+  reconciliationRepository,
+} from '../../infrastructure/repositories/records-repositories.js';
+import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
 
 /**
  * Test support of the FIX-COM-002 command suites (test-only). In-memory stand-ins for the ports the
@@ -212,4 +220,37 @@ export const OTHER_STAFF: string = randomUUID();
 export function followUpOf(result: { readonly followUp?: FollowUp | undefined }): FollowUp {
   if (result.followUp === undefined) throw new Error('the command named no follow-up');
   return result.followUp;
+}
+
+/**
+ * Review MINOR-2: the command runtime the composition builds, for the tests that call an
+ * application step directly (below the command's own checks).
+ */
+export function runtimeFor(
+  database: Database,
+  world: World,
+  providers: RegisteredPaymentProviders | undefined,
+): CommerceRuntime {
+  return Object.freeze({
+    payments: paymentRepository,
+    operations: operationRepository,
+    intents: intentRepository,
+    reconciliation: reconciliationRepository,
+    profiles: customerPaymentProfileRepository,
+    database,
+    providers,
+    approvedScope: undefined,
+    parties: undefined,
+    memberships: undefined,
+    policy: undefined,
+    transitions: recordingSink(world),
+    logger: createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    }),
+    counter: NOOP_TELEMETRY.counter(COMMERCE_COMMANDS_COUNTER),
+    audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    clock: () => new Date(world.now.getTime()),
+    newId: randomUUID,
+  });
 }

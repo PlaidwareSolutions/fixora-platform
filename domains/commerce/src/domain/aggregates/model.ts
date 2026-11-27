@@ -595,6 +595,11 @@ export interface IntentRepository {
   /** The same operation id twice is `COMMERCE_WRITE_CONFLICT`. */
   recordIntent(tx: Transaction, input: NewProviderCallIntent): Promise<ProviderCallIntent>;
   loadIntent(tx: Transaction, operationId: string): Promise<ProviderCallIntent | undefined>;
+  /**
+   * FIX-COM-002 review M2: the intent read `FOR UPDATE`, so two advances, or an advance and a
+   * person's READ or CONFIRM, decide its item and its resolution one after the other.
+   */
+  lockIntent(tx: Transaction, operationId: string): Promise<ProviderCallIntent | undefined>;
   listIntentsForPayment(tx: Transaction, paymentId: string): Promise<readonly ProviderCallIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReconciliationItem(

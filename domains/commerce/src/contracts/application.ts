@@ -226,6 +226,13 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     throw new TypeError('composeCommerceApplication: database and logger are required');
   }
   const sink = deps.transitions ?? PENDING_TRANSITION_SINK;
+  // review MINOR-3 (G-COM-002-3): a provider may be composed only with a real transition writer;
+  // with the pending sink every applied answer's move would go unpublished (FIX-COM-004)
+  if (deps.providers !== undefined && sink === PENDING_TRANSITION_SINK) {
+    throw new TypeError(
+      'composeCommerceApplication: a payment provider needs a transition writer (FIX-COM-004); the pending sink publishes nothing',
+    );
+  }
   const runtime = createRuntime(deps, sink);
   return Object.freeze({
     commands: Object.freeze({

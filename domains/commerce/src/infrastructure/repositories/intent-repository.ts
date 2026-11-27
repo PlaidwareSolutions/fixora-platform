@@ -184,6 +184,13 @@ export function createIntentRepository(): IntentRepository {
       return load(tx, operationId);
     },
 
+    async lockIntent(tx: Transaction, operationId) {
+      assertTransaction(tx, 'lockIntent');
+      assertThat(isUuid(operationId), 'lockIntent', 'operationId', 'a lowercase uuid');
+      const row = (await tx.query<IntentRow>(`${SELECT_SQL} FOR UPDATE`, [operationId])).rows[0];
+      return row === undefined ? undefined : toIntent(row);
+    },
+
     async listIntentsForPayment(tx: Transaction, paymentId) {
       const operation = 'listIntentsForPayment';
       assertTransaction(tx, operation);

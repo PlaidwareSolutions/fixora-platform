@@ -133,6 +133,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     readonly recent?: boolean;
     readonly errors: readonly ErrorDefinition[];
     readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
+    /** Review M1: a provider command re-runs its idempotent advance on a replayed key. */
+    readonly replay?: 'advance' | 'read';
   }): RouteDefinition {
     const declared: RouteAccess = Object.freeze({
       permission: input.permission.permission,
@@ -157,6 +159,12 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           ? staffAccess(declared, { powerAction: input.method === 'POST' })
           : declared,
       errors: input.errors,
+      ...(input.replay === undefined
+        ? {}
+        : {
+            afterReplay: (request: ApiRequest, data: JsonValue) =>
+              advanceOnReplay(request, data, input.replay === 'read'),
+          }),
       handle: async (request) => {
         try {
           return await input.handle(request);
@@ -182,6 +190,34 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
   }
 
   /** ADR-0019 PC-4: the provider call runs once the ask committed, outside any transaction. */
+  /**
+   * Review M1: a replayed key answers the stored 202 and runs no handler, so an intent whose first
+   * attempt committed but never reached its after-commit step (a request deadline, a stop) would be
+   * stranded. The replay names the intent in its stored `data.request`, and its body is the first
+   * attempt's (the key's fingerprint holds it), so `AuthorizePayment`'s method reference is in memory
+   * again; the advance is idempotent through the call record, so a replay after a completed advance
+   * calls nothing.
+   */
+  async function advanceOnReplay(
+    request: ApiRequest,
+    data: JsonValue,
+    read: boolean,
+  ): Promise<void> {
+    const stored = data as { readonly request?: { readonly operation_id?: unknown } } | null;
+    const operationId = stored?.request?.operation_id;
+    if (typeof operationId !== 'string' || !UUID.test(operationId)) return;
+    const body = request.body as { readonly payment_method_reference?: unknown } | null | undefined;
+    const reference = body?.payment_method_reference;
+    await providerCalls.advance(
+      Object.freeze({
+        operationId,
+        read,
+        ...(typeof reference === 'string' ? { paymentMethodReference: reference } : {}),
+      }),
+      read ? { resolverUserId: actingUser(request).userId } : {},
+    );
+  }
+
   function afterCommit(request: ApiRequest, followUp: FollowUp | undefined): void {
     if (followUp === undefined) return;
     if (request.afterCommit === undefined) {
@@ -271,6 +307,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/authorize',
       operationId: 'authorizePayment',
+      replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',
       versioned: true,
@@ -291,6 +328,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/payments/:paymentId/adjust-authorization',
       operationId: 'adjustAuthorization',
+      replay: 'advance',
       permission: PAYMENT_AUTHORIZE,
       audience: 'payer',
       versioned: true,
@@ -314,6 +352,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       // section 3 path is an illustration of the resource principle (plan D-15)
       path: '/manage/payments/:paymentId/capture',
       operationId: 'capturePayment',
+      replay: 'advance',
       permission: PAYMENT_CAPTURE,
       audience: 'staff',
       versioned: true,
@@ -330,6 +369,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payments/:paymentId/refunds',
       operationId: 'refundPayment',
+      replay: 'advance',
       permission: PAYMENT_REFUND,
       audience: 'staff',
       versioned: true,
@@ -349,6 +389,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       method: 'POST',
       path: '/manage/payments/:paymentId/reconcile',
       operationId: 'reconcilePayment',
+      replay: 'read',
       permission: PAYMENT_RECONCILE,
       audience: 'staff',
       versioned: true,

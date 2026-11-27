@@ -14,7 +14,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     })),
   );
 
-  // FIX-COM-002: the intent repository (five methods) and the items of a payment (one)
+  // FIX-COM-002: the intent repository (six methods, the lock since review M2) and the items of a payment (one)
   test('the walk covers the seven repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'customerPaymentProfileRepository',
@@ -25,7 +25,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
       'providerEventRepository',
       'reconciliationRepository',
     ]);
-    expect(entries).toHaveLength(39);
+    expect(entries).toHaveLength(40);
   });
 
   test.each(entries)('$name', async ({ call }) => {

@@ -1,7 +1,7 @@
 import { type Money, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
-import { type AppError, isAppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
@@ -15,6 +15,7 @@ import {
 
 import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
+import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { FactSource, TransitionRecord } from '../../domain/state-machines/common.js';
 import {
   completeRefund,
@@ -173,12 +174,11 @@ export async function openReconciliation(
       difference: differenceOf(intent, options.fact ?? null),
       detectedAt: runtime.clock(),
     });
-    const { intent: linked } = await runtime.intents.linkReconciliationItem(
-      tx,
-      intent.operationId,
-      item.id,
-    );
-    itemId = linked.reconciliationItemId ?? item.id;
+    const link = await runtime.intents.linkReconciliationItem(tx, intent.operationId, item.id);
+    // review M2: the intent is read FOR UPDATE first, so another writer linking meanwhile is a
+    // defect; refuse rather than leave a second, orphaned item
+    if (!link.linked) throw new AppError(COMMERCE_WRITE_CONFLICT);
+    itemId = item.id;
   }
   if (options.resolve) {
     await runtime.intents.resolveIntent(tx, intent.operationId, {
@@ -351,7 +351,7 @@ async function applyOutcome(
   resolverUserId: string | undefined,
   canResend: boolean,
 ): Promise<AdvanceOutcome> {
-  const intent = await runtime.intents.loadIntent(tx, operationId);
+  const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
   if (intent.resolution !== null) {
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
@@ -439,6 +439,15 @@ export async function applyResult(
     applied = await applyFact(runtime, tx, intent, fact, application);
   } catch (error) {
     if (isWriteConflict(error)) throw error;
+    // review MINOR-2: in a person's CONFIRM an actor refusal is a refusal of that person, never a
+    // fact refused: it propagates and the intent stays open for a permitted confirmer
+    if (
+      how !== undefined &&
+      isAppError(error) &&
+      error.code === COMMERCE_ACTOR_NOT_PERMITTED.code
+    ) {
+      throw error;
+    }
     if (asksReconciliation(error)) {
       // FIX-COM-003 hand-off: a refusal on a provider path records the fact for a person
       return openReconciliation(runtime, tx, intent, 'PROVIDER_FACT_REFUSED', {
@@ -534,7 +543,7 @@ export async function advancePaymentIntent(
     if (recorded === undefined) {
       // never claimed, so never sent (PC-3); without the method reference it cannot be sent now
       return database.transaction(async (tx) => {
-        const intent = await runtime.intents.loadIntent(tx, operationId);
+        const intent = await runtime.intents.lockIntent(tx, operationId);
         if (intent === undefined) throw new Error('advance: the intent vanished');
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
@@ -574,7 +583,7 @@ export async function advancePaymentIntent(
     if (!isWriteConflict(error)) throw error;
   }
   return database.transaction(async (tx) => {
-    const intent = await runtime.intents.loadIntent(tx, operationId);
+    const intent = await runtime.intents.lockIntent(tx, operationId);
     if (intent === undefined) throw new Error('advance: the intent vanished');
     if (intent.resolution !== null) {
       return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });

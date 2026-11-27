@@ -502,7 +502,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const paymentId = await authorized(job);
       world.policies.set('commerce.platform-fee', {
         version: 3,
-        values: { feeRateBasisPoints: TEST_FEE_BPS },
+        values: { feeRateBps: TEST_FEE_BPS },
       });
       const before = await paymentOf(paymentId);
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', 12_550n));
@@ -517,7 +517,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       // a later version does not change the split of this capture
       world.policies.set('commerce.platform-fee', {
         version: 4,
-        values: { feeRateBasisPoints: 0 },
+        values: { feeRateBps: 0 },
       });
       expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
       expect(fake.sentInputs('capture')[0]).toMatchObject({
@@ -544,7 +544,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const paymentId = await authorized(job);
       world.policies.set('commerce.platform-fee', {
         version: 1,
-        values: { feeRateBasisPoints: 0 },
+        values: { feeRateBps: 0 },
       });
       const before = await paymentOf(paymentId);
       const error = await appRejection(
@@ -565,7 +565,7 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       const paymentId = await authorized(job);
       world.policies.set('commerce.platform-fee', {
         version: 1,
-        values: { feeRateBasisPoints: TEST_FEE_BPS },
+        values: { feeRateBps: TEST_FEE_BPS },
       });
       const before = await paymentOf(paymentId);
       fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));

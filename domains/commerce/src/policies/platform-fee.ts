@@ -20,12 +20,10 @@ export const platformFeePolicy = definePolicy({
   owner: 'commerce',
   description:
     "Fixora's platform fee on a captured job, in basis points of the approved price, rounded down and taken from the contractor's share (OD-W6-05).",
-  parameters: { feeRateBasisPoints: 'integer' },
+  parameters: { feeRateBps: 'integer' },
   reasons: ['RATE_SET', 'VALUES_INVALID'],
   evaluate: (_context, values) =>
-    Number.isSafeInteger(values.feeRateBasisPoints) &&
-    values.feeRateBasisPoints >= 0 &&
-    values.feeRateBasisPoints <= 10_000
+    Number.isSafeInteger(values.feeRateBps) && values.feeRateBps >= 0 && values.feeRateBps <= 10_000
       ? { outcome: 'allow', reasons: ['RATE_SET'] }
       : { outcome: 'deny', reasons: ['VALUES_INVALID'] },
 });

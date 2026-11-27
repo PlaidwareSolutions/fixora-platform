@@ -994,9 +994,14 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
+            // a test-only transition writer, so the provider guard (review MINOR-3) admits the fake;
+            // FIX-COM-004 composes the outbox writer in the deployables
             ...(options.commerce.providers === undefined
               ? {}
-              : { providers: options.commerce.providers }),
+              : {
+                  providers: options.commerce.providers,
+                  transitions: { record: () => Promise.resolve() },
+                }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
