@@ -242,15 +242,9 @@ describe('FIX-RISK-009 the claim commands over stubs', () => {
       findTransitionByOperation: () => Promise.resolve(step),
       load: () => Promise.resolve(decided),
     });
-    // the label read goes through the policy version read repository: give the stub a transaction
-    const tx = {
-      query: () =>
-        Promise.resolve({
-          rows: [{ id: VERSION_ID, label: 'v3', policy_name: CLAIM_OUTCOMES_POLICY_NAME }],
-        }),
-    } as unknown as Transaction;
+    // TX refuses every statement: the answer comes from the stored step and claim only
     const result = await createDecideClaim(deps(claims, outcome))
-      .handle(tx, decideInput())
+      .handle(TX, decideInput())
       .catch((error: unknown) => error);
     expect(calls).toEqual(['findTransitionByOperation', 'load']);
     expect(outcome.actives).toEqual([]);
