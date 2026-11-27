@@ -138,6 +138,16 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
+import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
+import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+import {
+  COMMERCE_DECIDED_VALUE_POLICIES,
+  composeCommerceApplication,
+  createApprovedScopeAdapter,
+  createCommercePolicyAdapter,
+  createOrganizationMembershipAdapter,
+  createPaymentPartiesAdapter,
+} from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -501,6 +511,14 @@ export interface StartIdentityApiOptions {
   readonly serviceExecution?: Partial<
     Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes'>
   > & { readonly policy?: 'real' };
+  /**
+   * FIX-COM-002: the Commerce routes, composed as the bootstrap composes them (the real ports over
+   * Service Execution, Fulfillment, Supply, Customer & Identity and Trust & Risk with the suite's
+   * `declared` policies) plus, unlike any deployable, the suite's registered payment provider (the
+   * scripted fake, passed in because only a test file may import a `/testing` entry). Absent, no
+   * payment route is composed.
+   */
+  readonly commerce?: { readonly providers?: RegisteredPaymentProviders };
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -966,11 +984,50 @@ export async function startIdentityApi(
       },
     },
   };
+  // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
+  const serviceFacade = createServiceExecutionFacade({ database: decision });
+  const commerce =
+    options.commerce === undefined
+      ? undefined
+      : {
+          application: composeCommerceApplication({
+            database: faults,
+            logger,
+            telemetry: riskTelemetry,
+            ...(options.commerce.providers === undefined
+              ? {}
+              : { providers: options.commerce.providers }),
+            approvedScope: createApprovedScopeAdapter(serviceFacade),
+            parties: createPaymentPartiesAdapter({
+              requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
+              technicianOfRequest: (id) => serviceFulfillment.lookups.technicianOfRequest(id),
+              supply: createMarketplaceSupplyFacade({ database: decision }),
+            }),
+            memberships: createOrganizationMembershipAdapter(identityFacade),
+            policy: createCommercePolicyAdapter(
+              createTrustRiskFacade({
+                database: decision,
+                declared,
+                logger,
+                telemetry: riskTelemetry,
+                serviceVersion: 'test',
+                decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
+              }),
+            ),
+          }),
+          workOrderProperty: async (workOrderId: string) => {
+            const scope = await serviceFacade.getApprovedScopeVersion(workOrderId);
+            return scope === undefined
+              ? undefined
+              : (await serviceFulfillment.lookups.requestFacts(scope.serviceRequestId))?.propertyId;
+          },
+        };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         supply,
         serviceExecution,
+        ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
         // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
         // candidate pool composed (every policy-gated command fails closed); the facts are read through

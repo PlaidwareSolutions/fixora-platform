@@ -13,6 +13,7 @@ import { type FulfillmentRoutesOptions, fulfillmentRoutes } from './fulfillment.
 import { type ServiceExecutionRoutesOptions, serviceExecutionRoutes } from './service-execution.js';
 import { type SupplyRoutesOptions, supplyRoutes } from './supply.js';
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
+import { type CommerceRoutesOptions, commerceRoutes } from './commerce.js';
 import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 
@@ -50,6 +51,11 @@ export interface ApiDomains {
   readonly payments?: PaymentWebhookComposition;
   /** FIX-ENG-002: the Engagement routes (the inbox and the staff template, suppression and status routes). */
   readonly engagement: EngagementRoutesOptions;
+  /**
+   * FIX-COM-002 Part 1: the Commerce payment routes, with the work-order property their homeowner
+   * routes are authorised on. Absent (a test composition without Commerce), no payment route exists.
+   */
+  readonly commerce?: CommerceRoutesOptions;
 }
 
 /**
@@ -76,5 +82,6 @@ export function apiRoutes(
     ...serviceExecutionRoutes(domains.serviceExecution),
     ...paymentWebhookRoutes(domains.payments),
     ...engagementRoutes(domains.engagement),
+    ...commerceRoutes(domains.commerce),
   ];
 }

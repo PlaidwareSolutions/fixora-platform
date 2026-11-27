@@ -326,6 +326,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@fixora/domain-commerce':
+        specifier: workspace:*
+        version: link:../../domains/commerce
       '@fixora/domain-customer-identity':
         specifier: workspace:*
         version: link:../../domains/customer-identity

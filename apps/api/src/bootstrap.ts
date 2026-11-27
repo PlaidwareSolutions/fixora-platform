@@ -45,6 +45,7 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { createOutbox } from '@fixora/platform-outbox';
 
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
 
 import { composeCustomerIdentity } from './composition/customer-identity.js';
 import {
@@ -56,6 +57,15 @@ import {
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
+import {
+  COMMERCE_DECIDED_VALUE_POLICIES,
+  COMMERCE_POLICY_DEFINITIONS,
+  composeCommerceApplication,
+  createApprovedScopeAdapter,
+  createCommercePolicyAdapter,
+  createOrganizationMembershipAdapter,
+  createPaymentPartiesAdapter,
+} from './composition/commerce.js';
 import {
   SERVICE_DECIDED_VALUE_POLICIES,
   composeServiceApplication,
@@ -221,6 +231,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...SUPPLY_POLICY_DEFINITIONS,
       // FIX-SVC-002 review M4: the completion evidence conditions of OD-W5-08
       ...SERVICE_POLICY_DEFINITIONS,
+      // FIX-COM-002 D-11, D-12: the fee and refund policies (no version: capture and refund refuse)
+      ...COMMERCE_POLICY_DEFINITIONS,
     ],
   );
   // FIX-HOME-004 D6: the one outbox of the process, over the event contracts loaded and validated
@@ -350,6 +362,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       decidedValuesPolicies: [
         ...FULFILLMENT_DECIDED_VALUE_POLICIES,
         ...SERVICE_DECIDED_VALUE_POLICIES,
+        // FIX-COM-002 D-11: the fee rate of the version a capture took
+        ...COMMERCE_DECIDED_VALUE_POLICIES,
       ],
     });
     const diagnosis = composeDiagnosis({
@@ -460,6 +474,25 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       evidenceLimits: settings.workOrderEvidenceLimits,
     });
+    // FIX-COM-002 Part 1 (ADR-0011 S2, P1; plan D-7, D-8, D-21): the Commerce application. Its ports
+    // read Service Execution's approved scope, Fulfillment's and Supply's payer and payee, Customer &
+    // Identity's memberships and Trust & Risk's policies, all on the decision pool. NO payment
+    // provider is composed (OD-W6-17, OD-W6-09): every command that would call one refuses with
+    // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. No event is published (FIX-COM-004).
+    const serviceExecutionFacade = createServiceExecutionFacade({ database: decisionDatabase });
+    const commerce = composeCommerceApplication({
+      database,
+      logger,
+      telemetry,
+      approvedScope: createApprovedScopeAdapter(serviceExecutionFacade),
+      parties: createPaymentPartiesAdapter({
+        requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
+        technicianOfRequest: (id) => fulfillmentForService.lookups.technicianOfRequest(id),
+        supply: fulfillmentSupply,
+      }),
+      memberships: createOrganizationMembershipAdapter(identityFacade),
+      policy: createCommercePolicyAdapter(trustRiskFacade),
+    });
     // FIX-ENG-002 (ADR-0011 S2, P1; plan D-5, D-8, D-14): the Engagement application. Its
     // ContactFacts port reads Customer & Identity's facade on the decision pool, so every send reads
     // current consent and preference at decision time; the quiet-hours configuration is the empty
@@ -512,6 +545,16 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
+          // FIX-COM-002 (S4): the property of a work order, for the homeowner payment routes' resource
+          commerce: {
+            application: commerce,
+            workOrderProperty: async (workOrderId) => {
+              const scope = await serviceExecutionFacade.getApprovedScopeVersion(workOrderId);
+              return scope === undefined
+                ? undefined
+                : (await fulfillment.lookups.requestFacts(scope.serviceRequestId))?.propertyId;
+            },
+          },
           serviceExecution: {
             application: serviceExecution,
             // S4: the property of a request, for the homeowner routes' resource (resolve-then-authorize)

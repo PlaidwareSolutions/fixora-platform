@@ -1,0 +1,412 @@
+import {
+  COMMERCE_APPLICATION_ERRORS,
+  COMMERCE_ERRORS,
+  COMMERCE_RULE_ERRORS,
+  type CommerceApplication,
+  type CommercePermission,
+  type FollowUp,
+  PAYMENT_AUTHORIZE,
+  PAYMENT_CAPTURE,
+  PAYMENT_CREATE,
+  PAYMENT_READ,
+  PAYMENT_RECONCILE,
+  PAYMENT_REFUND,
+  PAYMENT_STAFF_READ,
+} from '@fixora/domain-commerce/application';
+import { AUTH_FORBIDDEN } from '@fixora/platform-auth';
+import { VERSION_CONFLICT } from '@fixora/platform-database';
+import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
+import type { JsonValue } from '@fixora/shared-types';
+
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteAccess,
+  type RouteDefinition,
+  defineRoute,
+} from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
+
+/**
+ * The Commerce routes of FIX-COM-002 Part 1 (plan sections 3, D-2, D-14, D-15; ADR-0011 S4, S5;
+ * ADR-0019 PC-4). Every route declares `access`, authorised before any transaction opens: homeowner
+ * routes on the property of the payment's work order's service request (resolve-then-authorize; an
+ * unknown payment or work order resolves to a resource that exists for nobody), staff routes with
+ * the staff session rules and a sign-in within 15 minutes. Every POST is idempotent (FIX-API-003)
+ * and every money command carries `expected_version` (FIX-API-004). The actor is `request.actor`,
+ * never a body field; bodies are closed, so no route accepts an amount for a hold or a charge, and
+ * no route accepts or returns card data. A command that asks the provider answers `202` and its
+ * provider call runs after the commit (`request.afterCommit`), outside any transaction; a replay of
+ * the same key answers the stored `202` and calls nothing.
+ */
+export interface CommerceRoutesOptions {
+  readonly application: CommerceApplication;
+  /** Built by the bootstrap over Service Execution and Fulfillment (S4): the property of a work order. */
+  readonly workOrderProperty: (workOrderId: string) => Promise<string | undefined>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const byCode = new Map(
+  [...COMMERCE_ERRORS, ...COMMERCE_RULE_ERRORS, ...COMMERCE_APPLICATION_ERRORS].map(
+    (definition) => [definition.code, definition],
+  ),
+);
+function error(code: string): ErrorDefinition {
+  const definition = byCode.get(code);
+  if (definition === undefined) throw new TypeError(`commerceRoutes: no error ${code}`);
+  return definition;
+}
+const REQUEST_INVALID = error('COMMERCE_REQUEST_INVALID');
+const NOT_PERMITTED = error('COMMERCE_ACTOR_NOT_PERMITTED');
+const PORT = error('COMMERCE_PORT_UNAVAILABLE');
+
+/** What every payment command can answer (COMMERCE_ACTOR_NOT_PERMITTED leaves as AUTH_FORBIDDEN). */
+const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  PORT,
+  VERSION_CONFLICT,
+  error('COMMERCE_IDEMPOTENCY_MISMATCH'),
+  error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+  error('COMMERCE_APPROVED_PRICE_UNAVAILABLE'),
+  error('COMMERCE_INVALID_STATE_TRANSITION'),
+  error('COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE'),
+  error('COMMERCE_PRECONDITION_NOT_MET'),
+  error('COMMERCE_AMOUNT_NOT_ALLOWED'),
+  error('COMMERCE_WRITE_CONFLICT'),
+  error('COMMERCE_WRITE_REJECTED'),
+]);
+const POLICY_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  error('COMMERCE_POLICY_NOT_CONFIGURED'),
+]);
+const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, PORT]);
+
+function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+}
+
+function pathId(request: ApiRequest, param: string, field: string): string {
+  const value = request.params[param];
+  if (value === undefined || !UUID.test(value)) throw requestInvalid([field]);
+  return value;
+}
+
+function actingUser(request: ApiRequest): { readonly type: 'user'; readonly userId: string } {
+  const actor = request.actor;
+  if (actor?.kind !== 'user')
+    throw new Error('a commerce route was reached without a registered actor');
+  return Object.freeze({ type: 'user', userId: actor.id });
+}
+
+function transactionOf(request: ApiRequest) {
+  if (request.transaction === undefined) {
+    throw new Error('a commerce command was reached without its request transaction');
+  }
+  return request.transaction;
+}
+
+/** A closed body: absent or `{}` is empty; any other shape or an unknown key is refused. */
+function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<string, unknown>> {
+  if (body === undefined || body === null) return Object.freeze({});
+  if (typeof body !== 'object' || Array.isArray(body)) throw requestInvalid(['body']);
+  const record = body as Record<string, unknown>;
+  const unknown = Object.keys(record).filter((field) => !allowed.includes(field));
+  if (unknown.length > 0) throw requestInvalid(unknown);
+  return record;
+}
+
+const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
+const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
+const accepted = (data: unknown): ApiResponse => ({ status: 202, data: data as JsonValue });
+
+export function commerceRoutes(options: CommerceRoutesOptions | undefined): RouteDefinition[] {
+  if (options === undefined) return [];
+  const { application, workOrderProperty } = options;
+  const { commands, queries, lookups, providerCalls } = application;
+
+  function route(input: {
+    readonly method: 'GET' | 'POST';
+    readonly path: string;
+    readonly operationId: string;
+    readonly permission: CommercePermission;
+    /** Who the route is for: the resource the permission is checked on. */
+    readonly audience: 'payer-payment' | 'payer-work-order' | 'staff';
+    readonly versioned?: boolean;
+    readonly recent?: boolean;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: (request: ApiRequest) => Promise<ApiResponse>;
+  }): RouteDefinition {
+    const declared: RouteAccess = Object.freeze({
+      permission: input.permission.permission,
+      ...(input.audience === 'payer-payment'
+        ? { resource: propertyOfPayment }
+        : input.audience === 'payer-work-order'
+          ? { resource: propertyOfWorkOrder }
+          : {}),
+      ...(input.recent === true ? { recentAuthentication: true } : {}),
+    });
+    return defineRoute({
+      method: input.method,
+      path: `${API_PREFIX}${input.path}`,
+      operationId: input.operationId,
+      auth: 'authenticated',
+      ...(input.method === 'POST'
+        ? {
+            body: 'json' as const,
+            idempotency: 'required' as const,
+            serializationRetries: 2,
+            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+          }
+        : {}),
+      access:
+        input.audience === 'staff'
+          ? staffAccess(declared, { powerAction: input.method === 'POST' })
+          : declared,
+      errors: input.errors,
+      handle: async (request) => {
+        try {
+          return await input.handle(request);
+        } catch (failure) {
+          // the FIX-SVC-002 review m1 rule: a command's non-participant refusal answers EXACTLY like
+          // the Authorizer's deny, so a household member who is not the payer learns nothing more
+          if (isAppError(failure) && failure.code === NOT_PERMITTED.code) {
+            throw new AppError(AUTH_FORBIDDEN);
+          }
+          throw failure;
+        }
+      },
+    });
+  }
+
+  /** `property:<id>` of the payment's work order; an unknown payment exists for nobody (403). */
+  async function propertyOfPayment(request: ApiRequest): Promise<{ type: string; id: string }> {
+    const id = pathId(request, 'paymentId', 'payment_id');
+    const facts = await lookups.paymentFacts(id);
+    const property = facts === undefined ? undefined : await workOrderProperty(facts.workOrderId);
+    return Object.freeze({ type: 'property', id: property ?? id });
+  }
+
+  async function propertyOfWorkOrder(request: ApiRequest): Promise<{ type: string; id: string }> {
+    const id = pathId(request, 'workOrderId', 'work_order_id');
+    return Object.freeze({ type: 'property', id: (await workOrderProperty(id)) ?? id });
+  }
+
+  /** ADR-0019 PC-4: the provider call runs once the ask committed, outside any transaction. */
+  function afterCommit(request: ApiRequest, followUp: FollowUp | undefined): void {
+    if (followUp === undefined) return;
+    if (request.afterCommit === undefined) {
+      throw new Error('a commerce command that asks the provider was reached without afterCommit');
+    }
+    const resolverUserId = followUp.read ? actingUser(request).userId : undefined;
+    request.afterCommit(async () => {
+      await providerCalls.advance(followUp, resolverUserId === undefined ? {} : { resolverUserId });
+    });
+  }
+
+  const onPayment = (request: ApiRequest) => ({
+    actor: actingUser(request),
+    paymentId: pathId(request, 'paymentId', 'payment_id'),
+    ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
+  });
+
+  return [
+    // ---- homeowner (the payer only; OD-W6-18 option A) ----------------------------------------
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/payments',
+      operationId: 'createPayment',
+      permission: PAYMENT_CREATE,
+      audience: 'payer-work-order',
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PARTIES_UNAVAILABLE'),
+        error('COMMERCE_LIVE_PAYMENT_EXISTS'),
+      ],
+      handle: async (request) => {
+        readBody(request.body, []);
+        const result = await commands.createPayment(transactionOf(request), {
+          actor: actingUser(request),
+          workOrderId: pathId(request, 'workOrderId', 'work_order_id'),
+        });
+        return created(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/work-orders/:workOrderId/payment-status',
+      operationId: 'getPaymentStatus',
+      permission: PAYMENT_READ,
+      audience: 'payer-work-order',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.getPaymentStatus(
+            { kind: 'payer', userId: actingUser(request).userId },
+            pathId(request, 'workOrderId', 'work_order_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/payments/:paymentId',
+      operationId: 'getPayment',
+      permission: PAYMENT_READ,
+      audience: 'payer-payment',
+      errors: READ_ERRORS,
+      handle: async (request) =>
+        ok(
+          await queries.getPayment(
+            { kind: 'payer', userId: actingUser(request).userId },
+            pathId(request, 'paymentId', 'payment_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/payments/:paymentId/refunds/:refundId',
+      operationId: 'getRefund',
+      permission: PAYMENT_READ,
+      audience: 'payer-payment',
+      errors: [...READ_ERRORS, error('COMMERCE_REFUND_NOT_FOUND')],
+      handle: async (request) =>
+        ok(
+          await queries.getRefund(
+            { kind: 'payer', userId: actingUser(request).userId },
+            pathId(request, 'paymentId', 'payment_id'),
+            pathId(request, 'refundId', 'refund_id'),
+          ),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/authorize',
+      operationId: 'authorizePayment',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer-payment',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('COMMERCE_PAYMENT_METHOD_NOT_READY')],
+      handle: async (request) => {
+        // no amount: the hold is the approved price the server reads (plan D-7)
+        const body = readBody(request.body, ['expected_version', 'payment_method_reference']);
+        const result = await commands.authorizePayment(transactionOf(request), {
+          ...onPayment(request),
+          paymentMethodReference: body.payment_method_reference,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/payments/:paymentId/adjust-authorization',
+      operationId: 'adjustAuthorization',
+      permission: PAYMENT_AUTHORIZE,
+      audience: 'payer-payment',
+      versioned: true,
+      recent: true,
+      errors: COMMAND_ERRORS,
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.adjustAuthorization(
+          transactionOf(request),
+          onPayment(request),
+        );
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+
+    // ---- staff (the audited fallback; OD-W6-03 option D, OD-W6-06, OD-W6-08 option A) ---------
+    route({
+      method: 'POST',
+      // under /manage, where every staff route lives (staff-routes.test); the API specification's
+      // section 3 path is an illustration of the resource principle (plan D-15)
+      path: '/manage/payments/:paymentId/capture',
+      operationId: 'capturePayment',
+      permission: PAYMENT_CAPTURE,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        // no amount: exactly the held approved price (OD-COM-001-01)
+        readBody(request.body, ['expected_version']);
+        const result = await commands.capturePayment(transactionOf(request), onPayment(request));
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds',
+      operationId: 'refundPayment',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [...COMMAND_ERRORS, ...POLICY_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'amount', 'reason']);
+        const result = await commands.refundPayment(transactionOf(request), {
+          ...onPayment(request),
+          amount: body.amount,
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      method: 'POST',
+      path: '/manage/payments/:paymentId/reconcile',
+      operationId: 'reconcilePayment',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_INTENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PROVIDER_FACT_REQUIRED'),
+        error('COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, [
+          'expected_version',
+          'operation_id',
+          'action',
+          'reason',
+        ]);
+        const result = await commands.reconcilePayment(transactionOf(request), {
+          ...onPayment(request),
+          operationId: body.operation_id,
+          action: body.action,
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return result.followUp === undefined ? ok(result.data) : accepted(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/payments/:paymentId',
+      operationId: 'getPaymentAsStaff',
+      permission: PAYMENT_STAFF_READ,
+      audience: 'staff',
+      errors: [...READ_ERRORS, error('COMMERCE_PAYMENT_NOT_FOUND')],
+      handle: async (request) => {
+        try {
+          return ok(
+            await queries.getPayment({ kind: 'staff' }, pathId(request, 'paymentId', 'payment_id')),
+          );
+        } catch (failure) {
+          // staff see a missing payment as missing, not as a refusal
+          if (isAppError(failure) && failure.code === NOT_PERMITTED.code) {
+            throw new AppError(error('COMMERCE_PAYMENT_NOT_FOUND'));
+          }
+          throw failure;
+        }
+      },
+    }),
+  ];
+}
