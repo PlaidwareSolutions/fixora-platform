@@ -182,8 +182,10 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       const text = JSON.stringify(row);
       expect(text).toContain('"priced":true');
       expect(text).toContain('"price_currency":"USD"');
+      // The row carries random identifiers, and a UUID can contain these digits by chance, so the
+      // amount is looked for as a value of its own: not inside a run of hex digits or dashes.
       for (const amount of ['12550', '14550', '8000', '10000', '4550']) {
-        expect(text).not.toContain(amount);
+        expect(text).not.toMatch(new RegExp(`(?<![0-9a-f-])${amount}(?![0-9a-f-])`, 'i'));
       }
     }
   });
