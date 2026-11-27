@@ -144,6 +144,11 @@ export const REASON_WORDS: Readonly<Record<string, string>> = Object.freeze({
   NO_ACTIVE_REQUIREMENTS: 'Fixora has not set up what a technician needs to take work yet.',
 });
 
+/** Whether the app has words for this reason (an unknown one is shown with its code, plan D-6). */
+export function isKnownReason(code: string): boolean {
+  return Object.prototype.hasOwnProperty.call(REASON_WORDS, code);
+}
+
 /** The words for a reason; an unknown reason is said to be unknown, never dropped. */
 export function reasonWords(code: string): string {
   return Object.prototype.hasOwnProperty.call(REASON_WORDS, code)

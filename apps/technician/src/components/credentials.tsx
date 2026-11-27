@@ -12,6 +12,7 @@ import {
   credentialStatusCopy,
   kindWord,
   loadCredentialStatus,
+  isKnownReason,
   reasonWords,
 } from '../lib/credentials';
 import { ROUTES } from '../lib/routes';
@@ -89,6 +90,12 @@ export function EligibilityAnswer({ view }: { readonly view: CredentialStatusVie
           {view.reasons.map((code) => (
             <li key={code} data-testid="eligibility-reason" data-reason={code}>
               {reasonWords(code)}
+              {isKnownReason(code) ? null : (
+                <>
+                  {' '}
+                  <code data-testid="eligibility-reason-code">{code}</code>
+                </>
+              )}
             </li>
           ))}
         </ul>

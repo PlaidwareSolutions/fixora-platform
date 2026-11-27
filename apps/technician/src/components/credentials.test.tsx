@@ -82,6 +82,16 @@ describe('the eligibility answer (D-6)', () => {
       out.indexOf('data-reason="SOMETHING_NEW"'),
     );
     expect(out).toContain('A reason this app does not recognise.');
+    // review m2: the unknown code is shown beside the sentence; a known one shows no code
+    expect(out).toContain('<code data-testid="eligibility-reason-code">SOMETHING_NEW</code>');
+    expect(out.match(/eligibility-reason-code/g)).toHaveLength(1);
+  });
+
+  it('review m3: eligible false with no reason never says Yes', () => {
+    const out = answer(view({ eligible: false, reasons: [] }));
+    expect(out).toContain('data-eligible="false"');
+    expect(out).toContain('No, Fixora says not now.');
+    expect(out).not.toContain('Yes');
   });
 });
 

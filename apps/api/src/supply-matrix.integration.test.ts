@@ -1373,13 +1373,18 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         'listTechnicians',
         `/contractors/${cast.a.id}/technicians?limit=1${after === null ? '' : `&after=${after}`}`,
       );
-      for (const t of next.data.technicians as { id: string }[]) seen.push(t.id);
+      for (const t of next.data.technicians as { id: string; contractor_id: string }[]) {
+        seen.push(t.id);
+        // every page holds company A's rows only (review m1 of FIX-TECH-014)
+        expect(t.contractor_id).toBe(cast.a.id);
+      }
       after = next.data.next_after as string | null;
       if (after === null) break;
     }
     expect(after).toBeNull();
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toContain(own.id);
+    expect(seen).not.toContain(foreign.id);
     const bad = await world.get(
       cast.a.admin,
       'listTechnicians',

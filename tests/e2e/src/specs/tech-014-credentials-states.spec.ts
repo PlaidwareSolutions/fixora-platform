@@ -252,7 +252,8 @@ test.describe('Credential alerts (mocked states)', () => {
     await expect(page.getByTestId('eligibility-reason')).toHaveCount(3);
     await expect(
       page.locator('[data-testid="eligibility-reason"][data-reason="SOMETHING_NEW"]'),
-    ).toHaveText('A reason this app does not recognise.');
+    ).toHaveText('A reason this app does not recognise. SOMETHING_NEW');
+    await expect(page.getByTestId('eligibility-reason-code')).toHaveText('SOMETHING_NEW');
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
