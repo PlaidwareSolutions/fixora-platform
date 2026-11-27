@@ -14,6 +14,7 @@ import type {
   ClaimStepDto,
 } from '../commands/claim-commands.js';
 import type { IncidentDto, OpenIncidentResult } from '../commands/open-incident.js';
+import type { ComplaintDto } from '../commands/open-complaint.js';
 import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.js';
 import type { PolicyVersionDetailDto } from './get-policy-version.js';
 import type { PolicyDecisionDto } from './get-policy-decision.js';
@@ -23,6 +24,7 @@ import type { OverrideHistoryResult } from './get-override-history.js';
 import type { ClaimDetail } from './get-claim.js';
 import type { ClaimListResult } from './list-claims.js';
 import type { IncidentListResult } from './list-incidents.js';
+import type { ComplaintListResult } from './list-complaints.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
 
@@ -413,6 +415,54 @@ export interface IncidentListResponse {
 export function incidentListResponse(result: IncidentListResult): IncidentListResponse {
   return Object.freeze({
     incidents: Object.freeze(result.incidents.map(incidentResponse)),
+    truncated: result.truncated,
+  });
+}
+
+/** One complaint (FIX-RISK-008 D-12): identifiers, the subject kind, the governed code and instants. */
+export interface ComplaintResponse {
+  readonly complaint_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly subject_kind: string;
+  readonly category_code: string;
+  readonly policy_version: string;
+  readonly status: string;
+  readonly version: number;
+  readonly opened_at: string;
+  readonly updated_at: string;
+}
+
+export function complaintResponse(complaint: ComplaintDto): ComplaintResponse {
+  return Object.freeze({
+    complaint_id: complaint.id,
+    work_order_id: complaint.workOrderId,
+    service_request_id: complaint.serviceRequestId,
+    subject_kind: complaint.subjectKind,
+    category_code: complaint.categoryCode,
+    policy_version: complaint.policyVersion,
+    status: complaint.status,
+    version: complaint.version,
+    opened_at: complaint.openedAt,
+    updated_at: complaint.updatedAt,
+  });
+}
+
+/** The answer of a complaint command: the complaint only (a replay is the idempotency record's answer). */
+export function complaintCommandResponse(result: {
+  readonly complaint: ComplaintDto;
+}): ComplaintResponse {
+  return complaintResponse(result.complaint);
+}
+
+export interface ComplaintListResponse {
+  readonly complaints: readonly ComplaintResponse[];
+  readonly truncated: boolean;
+}
+
+export function complaintListResponse(result: ComplaintListResult): ComplaintListResponse {
+  return Object.freeze({
+    complaints: Object.freeze(result.complaints.map(complaintResponse)),
     truncated: result.truncated,
   });
 }

@@ -1,6 +1,6 @@
 # FIX-TECH-016 - Offline mutation queue
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 17 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`).
 **Priority:** P1
@@ -71,12 +71,29 @@ Local pending-operation envelopes only; non-authoritative.
 
 Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
 
+## Parts
+
+Set by `docs/implementation/FIX-TECH-016-plan.md` (sections 7 and 9). This requirement **stays IN PROGRESS after the Part 1 merge**; it is DONE only when every part below is merged or the lead closes a gated part by ruling.
+
+- **Part 1 (pull request #463):** the queue mechanism and the one operation type a recorded decision allows and a server command exists for: `service.record_finding` (the replay of `recordTechnicianFinding`, read as "draft finding updates": lead ruling of 2026-11-27, owner to confirm, register G-TECH-016-0). Offline Save on the findings screen is queued, replayed once with its key and version, and its answer shown; offline Accept refuses and keeps nothing. Only findings not yet answered are stored on the device.
+- **Part 2 (ruled 2026-11-27, G-TECH-016-3 option A):** the appointment's en-route and arrival taps refuse offline and keep nothing (FIX-TECH-005 D5 is withdrawn). Until Part 2 merges, acceptance criterion 2 is **not met** for those two taps.
+- **Part 3 (gated on OD-TECH-016-01, founder, privacy):** evidence metadata, with the photo held on the device under the founder's rule. Not built while the placeholder (nothing of a photo on the device) stands.
+- **Part 4 (gated on G-TECH-016-1 and G-TECH-016-2):** non-authoritative notes and completion-checklist progress, each once a server record exists.
+
 ## Acceptance Criteria
 
+Part 1, the queue and the finding replay:
+
 - [ ] Each allowlisted operation queues offline and replays exactly once after reconnect.
-- [ ] A non-allowlisted operation is refused offline and never queued.
-- [ ] A stale-version replay returns a conflict and keeps the local draft.
+- [ ] A non-allowlisted operation is refused offline and never queued (met for every action of the findings, scope, scope-change, evidence, parts and completion screens; **not met for the en-route and arrival taps until Part 2**).
+- [ ] A stale-version replay returns a conflict and keeps the local draft (on the screen and in the form, in memory only: the device keeps nothing of it, review fix round MAJOR-1).
 - [ ] Pending operations survive reload and are cleared on sign-out.
+
+Part 2, the appointment taps (G-TECH-016-3 option A):
+
+- [ ] "I'm on my way" and "I've arrived" tapped while the device says it is offline send nothing and keep nothing; a tap already queued on a device by the Wave 4 build is dropped, never sent.
+
+Parts 3 and 4: written when their gate opens.
 
 ## Tests
 

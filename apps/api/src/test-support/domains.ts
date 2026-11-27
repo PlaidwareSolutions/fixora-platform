@@ -21,6 +21,7 @@ import {
   PENDING_TRANSITION_SINK as ENGAGEMENT_PENDING_SINK,
   composeEngagementApplication,
 } from '@fixora/domain-engagement/application';
+import { composeCommerceApplication } from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -136,6 +137,17 @@ export function stubEngagementRoutes(): ApiDomains['engagement'] {
   });
 }
 
+/** FIX-COM-002: the Commerce routes over a refusing database, no provider and no ports (fail closed). */
+export function stubCommerceRoutes(): NonNullable<ApiDomains['commerce']> {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  return Object.freeze({
+    application: composeCommerceApplication({ logger, database: NO_DATABASE }),
+  });
+}
+
 export function stubApiDomains(): ApiDomains {
   const logger = createLogger({
     identity: {
@@ -156,6 +168,12 @@ export function stubApiDomains(): ApiDomains {
     fulfillment: stubFulfillmentRoutes(),
     serviceExecution: stubServiceExecutionRoutes(),
     engagement: stubEngagementRoutes(),
+    // FIX-CON-009: the route-table stub reads no report
+    contractorJobReport: Object.freeze({
+      contractorExists: () => Promise.reject(new Error('the route-table stub reads no contractor')),
+      readJobReport: () => Promise.reject(new Error('the route-table stub reads no report')),
+    }),
+    commerce: stubCommerceRoutes(),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({

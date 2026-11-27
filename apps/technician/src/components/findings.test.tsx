@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { BriefAnswer } from '../lib/brief';
 import type { FindingIntent } from '../lib/finding-intents';
 import type { FindingSettled, FindingsView } from '../lib/findings';
+import type { OfflineOperation } from '../lib/offline-queue';
 import type { TextProblem } from '../lib/text-bound';
 import {
   AiHypothesis,
@@ -413,5 +414,140 @@ describe('review M2, m2, m3, m4', () => {
     });
     expect(html).toContain('This request saved nothing');
     expect(html).not.toContain('The job changed');
+  });
+});
+
+describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
+  const operation: OfflineOperation = {
+    operation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+    operation_type: 'service.record_finding',
+    operation_version: 1,
+    entity_type: 'WorkOrder',
+    entity_id: WORK_ORDER,
+    expected_entity_version: 5,
+    created_at: '2030-01-05T15:00:00.000Z',
+    payload: {
+      expected_version: 5,
+      description: 'Queued words',
+      observed_at: '2030-01-05T15:00:00.000Z',
+      supersedes_finding_id: null,
+    },
+    subject_id: REQUEST,
+    owner_id: 'u1',
+    correlation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+    status: 'QUEUED',
+  };
+
+  it('queued: kept on this device, not a finding until Fixora confirms it; Send now and Forget; no form', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation });
+    expect(html).toContain('Kept on this device, not sent yet');
+    expect(html).toContain('It is not a finding until Fixora confirms it.');
+    expect(html).toContain('Queued words');
+    expect(html).toContain('data-testid="finding-send-now"');
+    expect(html).toContain('data-testid="finding-forget"');
+    expect(html).toContain(
+      'Kept since <time dateTime="2030-01-05T15:00:00.000Z">Sat, Jan 5, 3:00 PM UTC</time> (this device’s clock)',
+    );
+    expect(html).not.toContain('data-testid="finding-form"');
+    expect(html).not.toContain('data-testid="correct-finding"');
+    expect(html).not.toMatch(/Finding saved|Fixora confirmed it/);
+  });
+
+  it('a try with no answer says "may or may not"; not taken says it was not saved', () => {
+    const lost = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'queued',
+      operation,
+      lastTry: 'unconfirmed',
+    });
+    expect(lost).toContain('Kept on this device, not confirmed yet');
+    expect(lost).toContain('may or may not have been saved');
+    const refused = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'queued',
+      operation,
+      lastTry: 'not_delivered',
+    });
+    expect(refused).toContain('It was not saved.');
+  });
+
+  it('a queued finding answered with a conflict keeps the text and says it will not be sent again', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'Queued words', correcting: null },
+      {
+        kind: 'settled',
+        settled: { kind: 'changed' },
+        queued: operation,
+      },
+    );
+    expect(html).toContain('The job changed, so this request saved nothing');
+    expect(html).toContain('kept on this device while it was offline');
+    expect(html).toContain('the app will not send it again');
+    expect(html).toContain('data-testid="finding-queued-text"');
+    // review MAJOR-1: nothing of it is on the device any more; the screen says so and offers no Forget
+    expect(html).toContain('This device no longer keeps these words');
+    expect(html).toContain('copy them before you leave or reload this page');
+    expect(html).not.toContain('data-testid="finding-forget"');
+    // the form is offered again with the text back in it (a new save is a new tap)
+    expect(html).toContain('data-testid="finding-form"');
+    expect(html).toContain('>Queued words</textarea>');
+  });
+
+  it('MINOR-1: a queued correction says it corrects an earlier finding', () => {
+    const correction: OfflineOperation = {
+      ...operation,
+      payload: { ...operation.payload, supersedes_finding_id: F2 },
+    };
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'queued',
+      operation: correction,
+    });
+    expect(html).toContain('This corrects one of your earlier findings');
+    expect(
+      render({ phase: 'ready', view: view() }, EMPTY, { kind: 'queued', operation }),
+    ).not.toContain('finding-queued-corrects');
+  });
+
+  it('MINOR-4: a Save refused because a finding already waits says so and keeps the new words on the page', () => {
+    const html = render(
+      { phase: 'ready', view: view() },
+      { text: 'Newer words', correcting: null },
+      { kind: 'queued', operation, blocked: true },
+    );
+    expect(html).toContain('Nothing new was kept.');
+    expect(html).toContain('only one can wait at a time');
+    expect(html).toContain('data-testid="finding-unsaved-text">Newer words');
+    expect(html).not.toContain('data-testid="finding-form"');
+  });
+
+  it('a queued finding the server committed is the server’s confirmation, no "not saved" words', () => {
+    const html = render({ phase: 'ready', view: view() }, EMPTY, {
+      kind: 'settled',
+      settled: { kind: 'saved' },
+      queued: operation,
+    });
+    expect(html).toContain('Finding saved. Fixora confirmed it.');
+    expect(html).not.toContain('will not send it again');
+  });
+
+  it('accept while offline: nothing sent or kept, said plainly', () => {
+    const html = render(
+      { phase: 'ready', view: view({ canRecord: false, canAccept: true }) },
+      EMPTY,
+      {
+        kind: 'settled',
+        settled: { kind: 'accept_offline' },
+      },
+    );
+    expect(html).toContain('This device is offline, so the job was not accepted');
+    expect(html).toContain('Nothing was sent and nothing is kept on this device.');
+  });
+
+  it('the live region speaks a queued finding; one found on load takes no focus', () => {
+    expect(announcementOf({ kind: 'queued', operation })).toBe(
+      'Your finding is kept on this device and has not been sent. It is not saved yet.',
+    );
+    expect(announcementOf({ kind: 'queued', operation, initial: true })).toBe('');
+    expect(takesFocus({ kind: 'queued', operation, initial: true })).toBe(false);
+    expect(takesFocus({ kind: 'queued', operation })).toBe(true);
   });
 });

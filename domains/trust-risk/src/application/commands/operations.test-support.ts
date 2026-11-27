@@ -35,6 +35,8 @@ import {
   createSubmitClaimForReview,
 } from './claim-commands.js';
 import { createOpenIncident } from './open-incident.js';
+import { createOpenComplaint } from './open-complaint.js';
+import { createAdvanceComplaint } from './advance-complaint.js';
 import { createPlaceRetentionHold } from './place-retention-hold.js';
 import { createRecordRiskFinding } from './record-risk-finding.js';
 import { createReleaseRetentionHold } from './release-retention-hold.js';
@@ -49,6 +51,8 @@ import { createGetClaim } from '../queries/get-claim.js';
 import { createGetIncident } from '../queries/get-incident.js';
 import { createListClaims } from '../queries/list-claims.js';
 import { createListIncidents } from '../queries/list-incidents.js';
+import { createGetComplaint } from '../queries/get-complaint.js';
+import { createListComplaints } from '../queries/list-complaints.js';
 import { createGetOverrideHistory } from '../queries/get-override-history.js';
 import { createGetPolicyDecision } from '../queries/get-policy-decision.js';
 import { createGetRetentionHolds } from '../queries/get-retention-holds.js';
@@ -219,6 +223,30 @@ export function operations(observability: Observed, options: OperationOptions) {
     }),
     getIncident: createGetIncident(base),
     listIncidents: createListIncidents(base),
+    // FIX-RISK-008: the complaint commands (over the repository's real outbox) and the two reads
+    openComplaint: createOpenComplaint({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    triageComplaint: createAdvanceComplaint('triage', {
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    investigateComplaint: createAdvanceComplaint('investigate', {
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    proposeComplaintResolution: createAdvanceComplaint('propose-resolution', {
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    resolveComplaint: createAdvanceComplaint('resolve', {
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    closeComplaint: createAdvanceComplaint('close', {
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    getComplaint: createGetComplaint(base),
+    listComplaints: createListComplaints(base),
     // FIX-RISK-009: the six claim commands (over the repository's real outbox) and the two reads
     openClaim: createOpenClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
     recordClaimEvidence: createRecordClaimEvidence({

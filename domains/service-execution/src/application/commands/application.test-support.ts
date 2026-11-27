@@ -11,6 +11,7 @@ import {
   type RequestParties,
   type ServiceApplication,
   type ServiceFulfillmentPort,
+  type ServiceCloseReasons,
   type ServiceOutcomeCodes,
   type ServicePolicyPort,
   type ServiceWorker,
@@ -52,7 +53,11 @@ export interface World {
   policyValues: CompletionValues | null;
   /** The decisions the stand-in recorded, newest last. */
   readonly decisions: { decisionId: string; outcome: string; reasonCodes: readonly string[] }[];
+  /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
+  previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
+  /** OD-SVC-003-02: the close reasons the world's governed configuration answers (`null`: none). */
+  closeReasons: ServiceCloseReasons | null;
   failFulfillment: boolean;
   failTechnicians: boolean;
   /** FIX-SVC-005 review M1: technician rows Supply knows that no user has claimed. */
@@ -82,6 +87,19 @@ export const OUTCOME_CODES: ServiceOutcomeCodes = Object.freeze({
   codes: Object.freeze(['TEST_RESOLVED']),
 });
 
+/** The statuses Supply's `techniciansOfUser` returns (`findWorkingTechniciansOfUser`). */
+export const WORKING_STATUSES = Object.freeze(['ACTIVE', 'SUSPENDED'] as const);
+
+/** The contractor of every unclaimed technician row in the world (a fixed test id). */
+export const UNCLAIMED_CONTRACTOR = '00000000-0000-4000-8000-00000000c0de';
+
+/** OD-SVC-003-02: a test list of close reasons (opaque codes; no founder value, OD-SVC-003-03). */
+export const CLOSE_REASONS: ServiceCloseReasons = Object.freeze({
+  listName: 'service.ended-assignment-close-reasons',
+  listVersion: 1,
+  codes: Object.freeze(['TEST_REASON_A', 'TEST_REASON_B']),
+});
+
 export const LIMITS = Object.freeze({
   allowedContentTypes: Object.freeze(['image/jpeg', 'image/png', 'image/heic']),
   maxSizeBytes: 20_971_520,
@@ -96,7 +114,9 @@ export function newWorld(store: TestStore): World {
     recorded: [],
     policyValues: null,
     decisions: [],
+    previews: 0,
     outcomeCodes: null,
+    closeReasons: null,
     failFulfillment: false,
     failTechnicians: false,
     unclaimedTechnicians: new Set(),
@@ -159,18 +179,34 @@ export function composeFor(
     logger: TEST_LOGGER(),
     fulfillment: fulfillmentOf(world),
     technicians: {
+      // as Supply's `techniciansOfUser`: the WORKING rows only (ACTIVE and SUSPENDED)
       techniciansOfUser: (userId) =>
         world.failTechnicians
           ? Promise.reject(new Error('supply down'))
-          : Promise.resolve(world.technicians.get(userId) ?? []),
+          : Promise.resolve(
+              (world.technicians.get(userId) ?? []).filter((r) =>
+                (WORKING_STATUSES as readonly string[]).includes(r.status),
+              ),
+            ),
+      // as Supply's `isTechnicianOfContractor`: any row of the user at the contractor, any status
+      isTechnicianOfContractor: (contractorId, userId) =>
+        world.failTechnicians
+          ? Promise.reject(new Error('supply down'))
+          : Promise.resolve(
+              (world.technicians.get(userId) ?? []).some((r) => r.contractorId === contractorId),
+            ),
       // FIX-SVC-005 review M1: the owner of a row whatever its status, as Supply's affiliation
       ownerOfTechnician: (technicianId) => {
         if (world.failTechnicians) return Promise.reject(new Error('supply down'));
         for (const [userId, rows] of world.technicians) {
-          if (rows.some((r) => r.technicianId === technicianId)) return Promise.resolve({ userId });
+          const row = rows.find((r) => r.technicianId === technicianId);
+          // OD-SVC-003-02 D-5: Supply's affiliation also names the row's contractor
+          if (row !== undefined) return Promise.resolve({ userId, contractorId: row.contractorId });
         }
         return Promise.resolve(
-          world.unclaimedTechnicians.has(technicianId) ? { userId: null } : null,
+          world.unclaimedTechnicians.has(technicianId)
+            ? { userId: null, contractorId: UNCLAIMED_CONTRACTOR }
+            : null,
         );
       },
     },
@@ -194,12 +230,31 @@ export function composeFor(
         world.decisions.push(decision);
         return Promise.resolve(decision);
       },
+      // FIX-TECH-012 D-3: the same evaluation, recorded nowhere (no entry in `world.decisions`)
+      preview: (request) => {
+        world.previews += 1;
+        if (request.policyName !== completionEvidencePolicy.name) {
+          return Promise.reject(new Error('unknown policy'));
+        }
+        if (world.policyValues === null) return Promise.reject(noActiveVersionError());
+        const evaluation = completionEvidencePolicy.evaluate(
+          request.context as never,
+          world.policyValues,
+        );
+        return Promise.resolve({
+          policyName: completionEvidencePolicy.name,
+          policyVersion: 'v1',
+          outcome: evaluation.outcome,
+          reasonCodes: evaluation.reasons,
+        });
+      },
       valuesOf: () =>
         world.policyValues === null
           ? Promise.reject(new Error('no version'))
           : Promise.resolve(world.policyValues as never),
     },
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
+    closeReasons: { current: () => Promise.resolve(world.closeReasons) },
     ...(options.store === false ? {} : { objectStore: world.store }),
     evidenceLimits: options.limits === false ? null : LIMITS,
     ...(options.outbox === undefined ? { transitions: sink } : { outbox: options.outbox }),

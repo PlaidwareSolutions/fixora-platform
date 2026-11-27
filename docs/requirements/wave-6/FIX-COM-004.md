@@ -128,3 +128,9 @@ Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/F
 ## Hand-off from FIX-COM-006 (2026-11-25, final check)
 
 - [ ] **The reconciliation sweep before the webhook address (FIX-COM-006 final check m5).** The `ReconcilePayments` sweep (re-settling from recorded provider events, re-joining held facts, resolving unknown calls) is a hard dependency: FIX-COM-006 Part 2 does not switch on `/webhooks/payments/<provider>` until it is DONE, because an after-commit settlement cut off by a crash or a shutdown is redone only by it.
+
+## Hand-off from FIX-COM-002 (2026-11-27, review)
+
+Acceptance items added by the FIX-COM-002 Part 1 review (`docs/implementation/FIX-COM-002-plan.md`, section 10; register G-COM-002-3 and G-COM-002-4). They add to the criteria above.
+
+- [ ] **Both before any provider is composed.** This requirement's acceptance covers (1) the transition writer: the outbox writer of the Commerce `TransitionSink`, composed in place of the pending sink (`composeCommerceApplication` refuses a provider without one), with each applied provider answer audited under a registered Commerce system actor; and (2) the sweep of unresolved intents: `ReconcilePayments` finds every `commerce.provider_call_intents` row with no resolution past a margin (no call record, an answered call with no Commerce step, or an open call) and advances or reconciles it through the FIX-COM-002 advance, never re-sending a call the provider did not take without a person. No deployable composes a payment provider until both are merged.

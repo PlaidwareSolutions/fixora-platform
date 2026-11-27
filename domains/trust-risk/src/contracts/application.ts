@@ -58,6 +58,14 @@ import {
   createOpenIncident,
 } from '../application/commands/open-incident.js';
 import {
+  type OpenComplaintInput,
+  createOpenComplaint,
+} from '../application/commands/open-complaint.js';
+import {
+  type AdvanceComplaintInput,
+  createAdvanceComplaint,
+} from '../application/commands/advance-complaint.js';
+import {
   type ClaimStepInput,
   type DecideClaimInput,
   type OpenClaimInput,
@@ -74,6 +82,9 @@ import {
   CLAIM_OPEN,
   CLAIM_PROGRESS,
   CLAIM_READ,
+  COMPLAINT_ADVANCE,
+  COMPLAINT_OPEN,
+  COMPLAINT_READ,
   ELIGIBILITY_BLOCK_CLEAR,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_READ,
@@ -104,6 +115,8 @@ import {
 } from '../application/commands/record-risk-finding.js';
 import { createReleaseRetentionHold } from '../application/commands/release-retention-hold.js';
 import {
+  readComplaintQuery,
+  readComplaintStep,
   readClaimEvidence,
   readClaimQuery,
   readClaimStep,
@@ -112,6 +125,7 @@ import {
   readHoldQuery,
   readId,
   readIncidentQuery,
+  readOpenComplaint,
   readOpenClaim,
   readOpenIncident,
   readOverrideBlock,
@@ -128,6 +142,8 @@ import { createGetClaim } from '../application/queries/get-claim.js';
 import { createGetIncident } from '../application/queries/get-incident.js';
 import { createListClaims } from '../application/queries/list-claims.js';
 import { createListIncidents } from '../application/queries/list-incidents.js';
+import { createGetComplaint } from '../application/queries/get-complaint.js';
+import { createListComplaints } from '../application/queries/list-complaints.js';
 import { createGetOverrideHistory } from '../application/queries/get-override-history.js';
 import { createGetPolicyDecision } from '../application/queries/get-policy-decision.js';
 import { createGetPolicyVersion } from '../application/queries/get-policy-version.js';
@@ -135,6 +151,8 @@ import { createGetRetentionHolds } from '../application/queries/get-retention-ho
 import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
 import {
+  type ComplaintListResponse,
+  type ComplaintResponse,
   type ClaimDetailResponse,
   type ClaimListResponse,
   type ClaimResponse,
@@ -155,6 +173,9 @@ import {
   type RetentionHoldResponse,
   type RetiredPolicyVersionResponse,
   type RiskQueueResponse,
+  complaintCommandResponse,
+  complaintListResponse,
+  complaintResponse,
   eligibilityBlocksResponse,
   incidentListResponse,
   incidentResponse,
@@ -174,6 +195,11 @@ import type { ClaimQuery } from '../application/commands/request-bodies.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
 
 export {
+  COMPLAINT_CATEGORIES_NOT_APPROVED,
+  COMPLAINT_CATEGORY_NOT_LISTED,
+  COMPLAINT_NOT_FOUND,
+  COMPLAINT_TRANSITION_INVALID,
+  COMPLAINT_WORK_ORDER_UNKNOWN,
   CLAIM_DECISION_SEPARATION_REQUIRED,
   CLAIM_EVIDENCE_ALREADY_RECORDED,
   CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
@@ -217,6 +243,9 @@ export {
   RISK_WRITE_REJECTED,
 } from '../domain/errors/risk-errors.js';
 export {
+  COMPLAINT_ADVANCE,
+  COMPLAINT_OPEN,
+  COMPLAINT_READ,
   CLAIM_DECIDE,
   CLAIM_OPEN,
   CLAIM_PROGRESS,
@@ -251,6 +280,7 @@ export type {
   ClaimEvidenceRequest,
   ClaimQuery,
   CreateVersionRequest,
+  OpenComplaintRequest,
   OpenClaimRequest,
   OpenIncidentRequest,
   OverrideBlockRequest,
@@ -362,6 +392,18 @@ export interface TrustRiskCommands {
    */
   readonly openIncident: Command<OpenIncidentCommand, IncidentResponse>;
   /**
+   * `OpenComplaint` and the five steps of the complaint machine (FIX-RISK-008 D-6 to D-8; OD-W6-15
+   * placeholder): staff only, no consequence. The routes under `/manage/complaints` are the only
+   * callers; the open route passes the work order facts it read from Service Execution's facade.
+   * Every open is refused until a category list is approved.
+   */
+  readonly openComplaint: Command<OpenComplaintCommand, ComplaintResponse>;
+  readonly triageComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly startComplaintInvestigation: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly proposeComplaintResolution: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly resolveComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+  readonly closeComplaint: Command<ComplaintStepCommand, ComplaintResponse>;
+  /**
    * The claim commands (FIX-RISK-009 D-2 to D-7; OD-W6-16 placeholder): staff only. The claim routes
    * are their only callers; the open and evidence routes pass the work order facts they read from
    * Service Execution's facade. `decideClaim` is refused until an outcome list is approved.
@@ -372,6 +414,16 @@ export interface TrustRiskCommands {
   readonly decideClaim: Command<DecideClaimCommand, ClaimResponse>;
   readonly startClaimRemediation: Command<ClaimStepCommand, ClaimResponse>;
   readonly closeClaim: Command<ClaimStepCommand, ClaimResponse>;
+}
+
+/** The input of `openComplaint`: the route's facts and body, the request's internal user. */
+export interface OpenComplaintCommand extends Omit<OpenComplaintInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
+}
+
+/** The input of a complaint step: the complaint, the version the caller read, the request's user. */
+export interface ComplaintStepCommand extends Omit<AdvanceComplaintInput, 'actor'> {
+  readonly actor: TrustRiskUserActor;
 }
 
 export interface OpenClaimCommand extends Omit<OpenClaimInput, 'actor'> {
@@ -390,6 +442,12 @@ export interface DecideClaimCommand extends Omit<DecideClaimInput, 'actor'> {
   readonly actor: TrustRiskUserActor;
 }
 
+export interface ComplaintQuery {
+  readonly complaintId: string;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
+}
+
 export interface ClaimQueryInput {
   readonly claimId: string;
   /** The staff member whose read is audited. */
@@ -398,6 +456,12 @@ export interface ClaimQueryInput {
 
 export interface ClaimListQuery {
   readonly filter: ClaimQuery;
+  /** The staff member whose read is audited. */
+  readonly actor: TrustRiskUserActor;
+}
+
+export interface WorkOrderComplaintsQuery {
+  readonly workOrderId: string;
   /** The staff member whose read is audited. */
   readonly actor: TrustRiskUserActor;
 }
@@ -443,6 +507,10 @@ export interface TrustRiskQueries {
   readonly getIncident: (query: IncidentQuery) => Promise<IncidentResponse>;
   /** `ListIncidents` (FIX-RISK-007 D-9); the read is audited in its own transaction, with a count. */
   readonly listIncidents: (query: WorkOrderIncidentsQuery) => Promise<IncidentListResponse>;
+  /** `GetComplaint` (FIX-RISK-008 D-12); the read is audited in its own transaction. */
+  readonly getComplaint: (query: ComplaintQuery) => Promise<ComplaintResponse>;
+  /** `ListComplaints` (FIX-RISK-008 D-12); audited in its own transaction, with a count. */
+  readonly listComplaints: (query: WorkOrderComplaintsQuery) => Promise<ComplaintListResponse>;
   /** `GetClaim` (FIX-RISK-009 D-9); the read is audited in its own transaction. */
   readonly getClaim: (query: ClaimQueryInput) => Promise<ClaimDetailResponse>;
   /** `ListClaims` (FIX-RISK-009 D-9); the read is audited in its own transaction, with a count. */
@@ -468,6 +536,9 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   overrideBlock: readOverrideBlock,
   openIncident: readOpenIncident,
   incidentQuery: readIncidentQuery,
+  openComplaint: readOpenComplaint,
+  complaintStep: readComplaintStep,
+  complaintQuery: readComplaintQuery,
   openClaim: readOpenClaim,
   claimEvidence: readClaimEvidence,
   claimStep: readClaimStep,
@@ -553,6 +624,14 @@ export function createTrustRiskApplication(
   const openIncident = createOpenIncident({ ...shared, outbox });
   const getIncident = createGetIncident(shared);
   const listIncidents = createListIncidents(shared);
+  const openComplaint = createOpenComplaint({ ...shared, outbox });
+  const triageComplaint = createAdvanceComplaint('triage', { ...shared, outbox });
+  const investigateComplaint = createAdvanceComplaint('investigate', { ...shared, outbox });
+  const proposeResolution = createAdvanceComplaint('propose-resolution', { ...shared, outbox });
+  const resolveComplaint = createAdvanceComplaint('resolve', { ...shared, outbox });
+  const closeComplaint = createAdvanceComplaint('close', { ...shared, outbox });
+  const getComplaint = createGetComplaint(shared);
+  const listComplaints = createListComplaints(shared);
   const openClaim = createOpenClaim({ ...shared, outbox });
   const recordClaimEvidence = createRecordClaimEvidence({ ...shared, outbox });
   const submitClaimForReview = createSubmitClaimForReview({ ...shared, outbox });
@@ -590,6 +669,18 @@ export function createTrustRiskApplication(
     clearEligibilityBlock: (tx, input) => clearBlock.handle(tx, input),
     createManualOverride: (tx, input) => createOverride.handle(tx, input),
     openIncident: async (tx, input) => openIncidentResponse(await openIncident.handle(tx, input)),
+    openComplaint: async (tx, input) =>
+      complaintCommandResponse(await openComplaint.handle(tx, input)),
+    triageComplaint: async (tx, input) =>
+      complaintCommandResponse(await triageComplaint.handle(tx, input)),
+    startComplaintInvestigation: async (tx, input) =>
+      complaintCommandResponse(await investigateComplaint.handle(tx, input)),
+    proposeComplaintResolution: async (tx, input) =>
+      complaintCommandResponse(await proposeResolution.handle(tx, input)),
+    resolveComplaint: async (tx, input) =>
+      complaintCommandResponse(await resolveComplaint.handle(tx, input)),
+    closeComplaint: async (tx, input) =>
+      complaintCommandResponse(await closeComplaint.handle(tx, input)),
     openClaim: async (tx, input) => claimCommandResponse(await openClaim.handle(tx, input)),
     recordClaimEvidence: async (tx, input) =>
       recordedClaimEvidenceResponse(await recordClaimEvidence.handle(tx, input)),
@@ -690,6 +781,31 @@ export function createTrustRiskApplication(
         });
         return incidentListResponse(result);
       }),
+    // FIX-RISK-008 D-12: the staff read of one complaint is audited in the read's own transaction,
+    // with the complaint reference only, never its category code
+    getComplaint: (query) =>
+      database.transaction(async (tx) => {
+        const result = await getComplaint.handle(tx, { complaintId: query.complaintId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: COMPLAINT_READ.key,
+          resource: { type: 'complaint', id: result.id },
+          after: { count: 1 },
+        });
+        return complaintResponse(result);
+      }),
+    // D-12: the staff read of one work order's complaints is audited with the size of the answer only
+    listComplaints: (query) =>
+      database.transaction(async (tx) => {
+        const result = await listComplaints.handle(tx, { workOrderId: query.workOrderId });
+        await audit(tx, {
+          actor: { type: 'user', id: query.actor.id },
+          action: COMPLAINT_READ.key,
+          resource: { type: 'work_order', id: query.workOrderId.toLowerCase() },
+          after: { count: result.complaints.length, truncated: result.truncated },
+        });
+        return complaintListResponse(result);
+      }),
     // FIX-RISK-009 D-9: the staff read of one claim is audited in the read's own transaction, with
     // the claim reference and the number of evidence references only
     getClaim: (query) =>
@@ -757,6 +873,14 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   openIncident: INCIDENT_OPEN,
   getIncident: INCIDENT_READ,
   listIncidents: INCIDENT_READ,
+  openComplaint: COMPLAINT_OPEN,
+  triageComplaint: COMPLAINT_ADVANCE,
+  startComplaintInvestigation: COMPLAINT_ADVANCE,
+  proposeComplaintResolution: COMPLAINT_ADVANCE,
+  resolveComplaint: COMPLAINT_ADVANCE,
+  closeComplaint: COMPLAINT_ADVANCE,
+  getComplaint: COMPLAINT_READ,
+  listComplaints: COMPLAINT_READ,
   openClaim: CLAIM_OPEN,
   recordClaimEvidence: CLAIM_PROGRESS,
   submitClaimForReview: CLAIM_PROGRESS,

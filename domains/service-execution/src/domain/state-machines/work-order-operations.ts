@@ -7,6 +7,7 @@ import type {
   NewScopeConfirmation,
   NewTechnicianCompletion,
   NewWorkOrder,
+  RejectionPathChoice,
   ScopeChange,
   ScopeChangeDecisionInput,
   TechnicianCompletion,
@@ -607,6 +608,64 @@ export const resumeAfterRejection = (workOrder: WorkOrder, input: AfterRejection
 /** OD-W5-06: after a rejection, the work order is cancelled (technician records, a person confirms). */
 export const cancelAfterRejection = (workOrder: WorkOrder, input: AfterRejectionInput) =>
   afterRejection(workOrder, input, 'cancelAfterRejection');
+
+// the staff close after the assignment ended (OD-SVC-003-02) ---------------------------------------
+
+export interface CloseAfterAssignmentEndedInput {
+  /** The work order's own Fulfillment assignment, read through the port (`endedAt` null while live). */
+  readonly assignment: AssignmentEndFact;
+  /**
+   * The recorded path awaiting a person's confirmation (`rejectionPathAwaitingConfirmation`), or
+   * `undefined` when none awaits.
+   */
+  readonly awaiting: RejectionPathChoice | undefined;
+}
+
+export interface CloseAfterAssignmentEndedResult extends WorkOrderResult {
+  /** The instant Fulfillment ended the assignment, for the caller's audit. */
+  readonly assignmentEndedAt: Date;
+}
+
+/**
+ * OD-SVC-003-02 (founder round 21; plan D-2, D-3): a work order stranded in `CUSTOMER_REJECTED`
+ * because Fulfillment ENDED its assignment (any end reason) is closed as `CANCELLED` by a person.
+ * It takes the existing arrow of specification section 5 through the table's one row for it
+ * (`cancelAfterRejection`), so no state and no arrow is added and OD-SVC-003-01 option N is
+ * otherwise unchanged (no general cancel: every other state is refused by the table). A recorded
+ * `CANCEL` awaiting confirmation is refused (`ConfirmRejectionPath` closes it, needing no live
+ * assignment); a frozen `RESUME`, or no recorded path, may be closed. It takes no actor: who may run
+ * it (a person independent of the job) is the command's check, as `supersedeWorkOrder` leaves it.
+ */
+export function closeAfterAssignmentEnded(
+  workOrder: WorkOrder,
+  input: CloseAfterAssignmentEndedInput,
+): CloseAfterAssignmentEndedResult {
+  const operation = 'cancelAfterRejection';
+  assertWorkOrder(workOrder, operation);
+  const result = move(workOrder, operation);
+  const fact = inputField(input, 'assignment');
+  assertThat(isRecord(fact), operation, 'assignment', 'an assignment fact');
+  const a = fact as Record<string, unknown>;
+  if (a.assignmentId !== workOrder.assignmentId) {
+    throw new TypeError(`${operation}: assignment must be the work order's own`);
+  }
+  const endedAt = a.endedAt ?? null;
+  if (endedAt === null) throw precondition('ASSIGNMENT_NOT_ENDED');
+  assertInstant(endedAt, operation, 'assignment.endedAt');
+  const awaiting = inputField(input, 'awaiting');
+  if (awaiting !== undefined) {
+    assertThat(
+      isRecord(awaiting) && awaiting.workOrderId === workOrder.id,
+      operation,
+      'awaiting',
+      "the work order's own awaiting choice",
+    );
+    if ((awaiting as RejectionPathChoice).choice === 'CANCEL') {
+      throw precondition('REJECTION_PATH_AWAITING_CONFIRMATION');
+    }
+  }
+  return Object.freeze({ ...result, assignmentEndedAt: endedAt });
+}
 
 // supersession on reassignment (OD-SVC-003-01 option N) --------------------------------------------
 

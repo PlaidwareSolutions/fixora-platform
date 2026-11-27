@@ -225,6 +225,8 @@ describe('startWorker', () => {
       'trust-risk.technician-compliance',
       // FIX-RISK-007 D-2: the incident reason list (structure only; no version)
       'trust-risk.incident-reasons',
+      // FIX-RISK-008 D-3: the complaint category list (structure only; no version)
+      'trust-risk.complaint-categories',
       // FIX-RISK-009 D-3: the claim outcome list (structure only; no version)
       'trust-risk.claim-outcomes',
     ]);

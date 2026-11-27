@@ -135,6 +135,16 @@ export {
 } from '../policies/incident-reasons.js';
 
 /**
+ * The complaint category list policy (FIX-RISK-008 D-3; OD-W6-15), declared in code like every
+ * policy: the codes are a version's value only.
+ */
+export {
+  COMPLAINT_CATEGORIES_POLICY_NAME,
+  contextSchema as complaintCategoriesContextSchema,
+  complaintCategoriesPolicy,
+} from '../policies/complaint-categories.js';
+
+/**
  * The claim outcome list policy (FIX-RISK-009 D-3; OD-W6-16), declared in code like every policy:
  * the codes are a version's value only.
  */

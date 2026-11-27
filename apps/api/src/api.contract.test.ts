@@ -15,6 +15,11 @@ import {
 } from '@fixora/domain-engagement/application';
 import { HOME_ERRORS } from '@fixora/domain-home-intelligence/application';
 import {
+  COMMERCE_APPLICATION_ERRORS,
+  COMMERCE_ERRORS,
+  COMMERCE_RULE_ERRORS,
+} from '@fixora/domain-commerce/application';
+import {
   SUPPLY_APPLICATION_ERRORS,
   SUPPLY_ERRORS,
   SUPPLY_TRANSITION_ERRORS,
@@ -102,6 +107,9 @@ const CATALOG = createErrorCatalog([
   ...ENGAGEMENT_ERRORS,
   ...ENGAGEMENT_RULE_ERRORS,
   ...ENGAGEMENT_APPLICATION_ERRORS,
+  ...COMMERCE_ERRORS,
+  ...COMMERCE_RULE_ERRORS,
+  ...COMMERCE_APPLICATION_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -190,16 +198,24 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-011: +1 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: +1 (listUnconfirmedRejectionPaths)
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
+    // FIX-CON-009: +1 (getContractorJobReport)
+    // FIX-COM-002 Part 1: +10 (createPayment, getPaymentStatus, getPayment, getRefund,
+    // authorizePayment, adjustAuthorization, capturePayment, refundPayment, reconcilePayment,
+    // getPaymentAsStaff)
+    // FIX-ID-008: +2 (getContactAddresses, setContactAddress)
+    // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
+    // OD-SVC-003-02: +2 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
     // FIX-RISK-009: +8 (the six claim commands, getClaim, listClaims)
-    expect(published).toBe(231);
+    expect(published).toBe(254);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
     const contract = loadApiContract({ repositoryRoot, baseline: false });
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
+    // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
     // FIX-RISK-009: +8 (the claim routes)
-    expect(risk).toHaveLength(24);
+    expect(risk).toHaveLength(32);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

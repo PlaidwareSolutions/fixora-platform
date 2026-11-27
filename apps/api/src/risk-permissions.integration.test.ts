@@ -31,7 +31,7 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
     await api?.close();
   });
 
-  test('twenty-three rows (FIX-RISK-009 adds the four claim keys), each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
+  test('twenty-six rows (FIX-RISK-008 adds three complaint keys, FIX-RISK-009 four claim keys), each with the declared resource type and no recovery mark, owned by trust-risk', async () => {
     const rows = await a().admin.rows<{
       key: string;
       resource_type: string | null;
@@ -45,13 +45,13 @@ describe('FIX-RISK-005 permission rows (AC-15)', () => {
         .sort((x, y) => byCodePoint(x.key, y.key))
         .map((row) => ({ key: row.key, resource_type: row.resourceType, recovery_allowed: false })),
     );
-    expect(rows).toHaveLength(23);
+    expect(rows).toHaveLength(26);
     expect(new Set(PERMISSION_TABLE.map((row) => row.permission.owner))).toEqual(
       new Set(['trust-risk']),
     );
   });
 
-  test('platform_admin holds all twenty-three; no other role holds any', async () => {
+  test('platform_admin holds all twenty-six; no other role holds any', async () => {
     const links = await a().admin.rows<{ role: string; key: string }>(
       `SELECT r.key AS role, p.key AS key FROM identity.role_permissions l
          JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id

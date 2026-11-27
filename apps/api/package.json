@@ -16,6 +16,7 @@
     "test:contract": "vitest run --config vitest.contract.config.ts"
   },
   "dependencies": {
+    "@fixora/domain-commerce": "workspace:*",
     "@fixora/domain-customer-identity": "workspace:*",
     "@fixora/domain-diagnosis-ai": "workspace:*",
     "@fixora/domain-engagement": "workspace:*",

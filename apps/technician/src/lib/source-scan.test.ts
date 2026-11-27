@@ -6,6 +6,7 @@ import { APPOINTMENT_ACTION_OPERATIONS } from './appointment-actions';
 import { APPOINTMENT_OPERATIONS } from './appointments';
 import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
+import { COMPLETION_OPERATIONS } from './completion';
 import { CONTEXT_OPERATIONS } from './context';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
@@ -70,29 +71,33 @@ describe('FIX-TECH-001 source scans', () => {
     // person has no account yet, registering that same person (the invitation acceptance screen)
     expect([...named].sort()).toEqual(
       [
-        ...CONTEXT_OPERATIONS,
-        ...OFFER_OPERATIONS,
-        ...OFFER_ACTION_OPERATIONS,
-        ...APPOINTMENT_OPERATIONS,
-        ...APPOINTMENT_ACTION_OPERATIONS,
-        ...AVAILABILITY_OPERATIONS,
-        ...BRIEF_OPERATIONS,
-        ...PROFILE_ACTION_OPERATIONS,
-        // FIX-TECH-020: the technician's own job list and the visit time
-        ...JOB_OPERATIONS,
-        ...VISIT_TIME_OPERATIONS,
-        // FIX-TECH-007: the technician's own work orders, their findings and recording one
-        ...FINDINGS_OPERATIONS,
-        // FIX-TECH-008: the job's scope, confirming it and starting work
-        ...SCOPE_OPERATIONS,
-        // FIX-TECH-009: requesting a scope change and recording the path after a rejection
-        ...SCOPE_CHANGE_OPERATIONS,
-        // FIX-TECH-011: the job's installed parts and recording one
-        ...PARTS_OPERATIONS,
-        // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
-        ...EVIDENCE_OPERATIONS,
-        'acceptOrganizationInvitation',
-        'registerUser',
+        ...new Set([
+          ...CONTEXT_OPERATIONS,
+          ...OFFER_OPERATIONS,
+          ...OFFER_ACTION_OPERATIONS,
+          ...APPOINTMENT_OPERATIONS,
+          ...APPOINTMENT_ACTION_OPERATIONS,
+          ...AVAILABILITY_OPERATIONS,
+          ...BRIEF_OPERATIONS,
+          ...PROFILE_ACTION_OPERATIONS,
+          // FIX-TECH-020: the technician's own job list and the visit time
+          ...JOB_OPERATIONS,
+          ...VISIT_TIME_OPERATIONS,
+          // FIX-TECH-007: the technician's own work orders, their findings and recording one
+          ...FINDINGS_OPERATIONS,
+          // FIX-TECH-008: the job's scope, confirming it and starting work
+          ...SCOPE_OPERATIONS,
+          // FIX-TECH-009: requesting a scope change and recording the path after a rejection
+          ...SCOPE_CHANGE_OPERATIONS,
+          // FIX-TECH-011: the job's installed parts and recording one
+          ...PARTS_OPERATIONS,
+          // FIX-TECH-010: the job's evidence, requesting an upload slot and attaching the photo
+          ...EVIDENCE_OPERATIONS,
+          // FIX-TECH-012: the completion statement (the evidence read) and completing the work
+          ...COMPLETION_OPERATIONS,
+          'acceptOrganizationInvitation',
+          'registerUser',
+        ]),
       ].sort(),
     );
   });
@@ -653,7 +658,7 @@ describe('FIX-TECH-008 scope source scans', () => {
     // screen; FIX-TECH-010 D-1 its evidence screen
     for (const attribute of screen.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
       expect(attribute[1] ?? '', attribute[0]).toMatch(
-        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts|evidence)$/,
+        /^(ROUTES\.jobs|ROUTES\.schedule|findings|changes|parts|evidence|complete)$/,
       );
     }
     expect(screen).toMatch(/const findings = findingsPath\(requestId\);/);
@@ -1041,5 +1046,157 @@ describe('FIX-TECH-010 evidence source scans', () => {
     const scope = code(join(SRC, 'components/scope.tsx'));
     expect(scope).toMatch(/const evidence = evidencePath\(requestId\);/);
     expect(scope).toMatch(/\{evidence === undefined \|\| busy \? null : \(/);
+  });
+});
+
+describe('FIX-TECH-012 completion source scans', () => {
+  const completionFiles = [
+    'lib/completion.ts',
+    'components/completion.tsx',
+    'app/jobs/[requestId]/complete/page.tsx',
+  ];
+  const screen = (): string => code(join(SRC, 'components/completion.tsx'));
+  const handler = (name: string): string =>
+    new RegExp(`\\n {4}${name}: \\(\\) => \\{[\\s\\S]*?\\n {4}\\},`).exec(screen())?.[0] ?? '';
+
+  it('the completion files exist and are scanned', () => {
+    for (const name of completionFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('OD-W5-12 A: no completion file touches device storage, a cache, a worker, a timer or the console', () => {
+    for (const name of completionFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(/,
+      );
+    }
+  });
+
+  it('restates no rule: no work-order state but the one confirming word, no count compared, no amount', () => {
+    for (const name of ['lib/completion.ts', 'components/completion.tsx']) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(
+        /IN_PROGRESS|ARRIVED|SCOPE_CHANGE_PENDING|CUSTOMER_APPROVED|CUSTOMER_REVIEW|CLOSED|price|amount|payment/,
+      );
+      // the screen never compares what Fixora holds with a minimum
+      expect(text, name).not.toMatch(/held\s*[<>]=?|minimum\s*[<>]=?|[<>]=?\s*r\.minimum/);
+    }
+    expect(code(join(SRC, 'lib/completion.ts')).match(/'COMPLETED'/g)).toHaveLength(1);
+    expect(screen()).not.toMatch(/'COMPLETED'/);
+  });
+
+  it('D-4: only the confirm handler starts an attempt; open and cancel send nothing', () => {
+    const text = screen();
+    expect(text.match(/\bcreateIntent\(\)/g)).toHaveLength(1);
+    expect(handler('confirm')).toMatch(/createIntent\(\)/);
+    for (const name of ['open', 'cancel', 'reload']) {
+      expect(handler(name), name).not.toBe('');
+      expect(handler(name), name).not.toMatch(/run\(|sendCompletion|createIntent/);
+    }
+    // the confirm state is opened only from the server's true
+    expect(handler('open')).toMatch(/view\?\.canComplete !== true\) return;/);
+    // and confirm re-checks that what it names is still what the server last stated
+    expect(handler('confirm')).toMatch(
+      /view\.workOrderId !== named\.workOrderId \|\|\s*view\.version !== named\.version \|\|\s*!view\.canComplete/,
+    );
+    // Try again re-sends the HELD attempt (its key), never a new one
+    expect(handler('retry')).toMatch(/const attempt = attemptRef\.current;/);
+    expect(handler('retry')).not.toMatch(/createIntent/);
+  });
+
+  it('nothing is sent while offline; leaving the screen aborts; nothing follows the answer once gone', () => {
+    const text = screen();
+    const run = /const run = useCallback\([\s\S]*?\n {2}\);/.exec(text)?.[0] ?? '';
+    expect(run).not.toBe('');
+    expect(run.indexOf('isOnline()')).toBeGreaterThan(-1);
+    expect(run.indexOf('isOnline()')).toBeLessThan(run.indexOf('sendCompletion('));
+    expect(text).toMatch(/abortRef\.current\?\.abort\(\);/);
+    expect(run).toMatch(/sendCompletion\(api, session, attempt, controller\.signal\)/);
+    const after = run.slice(run.indexOf('sendCompletion('));
+    expect(after.indexOf('if (!live()) return;')).toBeGreaterThan(-1);
+    expect(after.indexOf('if (!live()) return;')).toBeLessThan(after.indexOf('settleCompletion('));
+  });
+
+  it('D-4 and D-5: a read closes a confirm state whose job changed and drops an attempt of another work order', () => {
+    const text = screen();
+    const apply =
+      /const apply = \(next: Screen\): void => \{[\s\S]*?\n {4}\};/.exec(text)?.[0] ?? '';
+    expect(apply).toMatch(
+      /^const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
+    );
+    expect(apply).toMatch(
+      /view\?\.workOrderId !== named\.workOrderId \|\|\s*view\.version !== named\.version \|\|\s*!view\.canComplete/,
+    );
+    expect(apply).toMatch(/view\.workOrderId !== held\.workOrderId\) \{\s*hold\(undefined\);/);
+  });
+
+  it('links only to routes of this app: the scope and photos screens of the same job and My jobs; the scope screen links here', () => {
+    const text = screen();
+    for (const attribute of text.matchAll(/href=\{([^}]*)\}|href="([^"]*)"/g)) {
+      expect(attribute[1] ?? '', attribute[0]).toMatch(/^(ROUTES\.jobs|scope|evidence)$/);
+    }
+    const scope = code(join(SRC, 'components/scope.tsx'));
+    expect(scope).toMatch(/const complete = completePath\(requestId\);/);
+    expect(scope).toMatch(/\{complete === undefined \|\| busy \? null : \(/);
+  });
+});
+
+describe('FIX-TECH-016 offline queue source scans', () => {
+  const queueFiles = ['lib/offline-queue.ts', 'lib/offline-replay.ts', 'lib/offline-findings.ts'];
+
+  it('the queue files exist and are scanned', () => {
+    for (const name of queueFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('D-4: names no storage API (only job-intents.ts touches it), logs nothing and runs no timer', () => {
+    for (const name of queueFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(/,
+      );
+    }
+  });
+
+  it('D-4: the envelope holds no link, photo, brief, address or answer field', () => {
+    const queue = code(join(SRC, 'lib/offline-queue.ts'));
+    expect(queue).not.toMatch(/upload_url|signed|https?:|\bbrief\b|address|photo|\bblob\b|postal/i);
+  });
+
+  it('D-7: the replayer reads only the owner and sends only through the finding sender', () => {
+    const replay = code(join(SRC, 'lib/offline-replay.ts'));
+    expect([...replay.matchAll(/\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+      'getOrganizationMemberships',
+    ]);
+    expect([...replay.matchAll(/\bsend[A-Z][A-Za-z]*\(/g)].map((m) => m[0])).toEqual([
+      'sendFinding(',
+    ]);
+  });
+
+  it('D-1, D-6, D-9: only the findings screen queues, only a finding, and only while the device says it is offline', () => {
+    for (const file of files) {
+      const text = code(file);
+      if (file.endsWith(join('components', 'findings.tsx'))) continue;
+      expect(text, file).not.toMatch(/\.enqueue\(/);
+    }
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    expect([...screen.matchAll(/\.enqueue\(\{\s*type: '([^']+)'/g)].map((m) => m[1])).toEqual([
+      'service.record_finding',
+    ]);
+    // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
+    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\),/);
+    expect(screen).toMatch(
+      /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
+    );
+    // accepting refuses offline before anything is stored or sent
+    const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";
+    expect(accept.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(accept.indexOf(refusal)).toBeLessThan(accept.indexOf('store.begin('));
   });
 });

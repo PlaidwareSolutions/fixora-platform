@@ -45,6 +45,20 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'risk.claim_transitions',
   'risk.claim_evidence',
   'risk.claims',
+  // 0075_risk-complaints.sql (FIX-RISK-008); the step rows before the complaints they reference,
+  // the complaints before risk.policy_versions
+  'risk.complaint_transitions',
+  'risk.complaints',
+  // 0074_home-service-history.sql (FIX-HOME-008), the link before home.properties
+  'home.service_history_outcomes',
+  'home.installed_part_projections',
+  'home.service_history_findings',
+  'home.service_history_entries',
+  'home.service_request_links',
+  // 0073_identity-contact-addresses.sql (FIX-ID-008)
+  'identity.contact_addresses',
+  // 0071_commerce-provider-call-intents.sql (FIX-COM-002), before the payments it references
+  'commerce.provider_call_intents',
   // 0068_risk-incidents.sql (FIX-RISK-007); references risk.policy_versions
   'risk.incidents',
   // 0067_payment-provider-calls.sql (FIX-COM-006; ADR-0019), the amounts before the calls they reference
@@ -238,6 +252,14 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'risk.guard_claim_update()',
   'risk.guard_claim_transition_insert()',
   'risk.guard_claim_evidence_insert()',
+  // 0075_risk-complaints.sql (FIX-RISK-008)
+  'risk.guard_complaint_insert()',
+  'risk.guard_complaint_update()',
+  'risk.guard_complaint_transition_insert()',
+  // 0073_identity-contact-addresses.sql (FIX-ID-008)
+  'identity.contact_addresses_guard()',
+  // 0071_commerce-provider-call-intents.sql (FIX-COM-002)
+  'commerce.provider_call_intents_guard()',
   // 0068_risk-incidents.sql (FIX-RISK-007)
   'risk.guard_incident_insert()',
   // engagement-events-and-erasure.sql (FIX-ENG-004; 0066)

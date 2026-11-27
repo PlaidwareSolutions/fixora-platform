@@ -45,6 +45,9 @@ const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
   'assignRole',
+  // FIX-COM-002 D-14: founder round 18, OD-W6-08 option A: every money action needs two factors and a
+  // sign-in within 15 minutes (the founder's decision, not a lead extension of the list)
+  'capturePayment',
   // FIX-RISK-009 review MINOR-6: deciding and closing a claim (closing releases its payout hold,
   // FIX-COM-004). Whether either is a money action under OD-W6-08 option A is the owner's question
   // OD-RISK-009-03; the founder's list does not name them, and the lead applied the stricter rule
@@ -66,10 +69,14 @@ const POWER_ACTIONS = [
   'decideClaim',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
+  'reconcilePayment',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
   'recordCustomerSignoff',
+  // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
+  'refundPayment',
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
@@ -99,7 +106,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 82 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 96 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -110,8 +117,11 @@ describe('the staff-route declaration (AC-01)', () => {
     // getNotificationDeliveryStatus (67 -> 70)
     // G-TECH-009-1 adds one: listUnconfirmedRejectionPaths (70 -> 71)
     // FIX-RISK-007 adds three: openIncident, getIncident, listIncidents (71 -> 74)
-    // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (74 -> 82)
-    expect(staff).toHaveLength(82);
+    // FIX-COM-002 adds four: capturePayment, refundPayment, reconcilePayment, getPaymentAsStaff (74 -> 78)
+    // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
+    // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
+    // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
+    expect(staff).toHaveLength(96);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
@@ -213,6 +223,9 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   // FIX-SVC-002 (OD-W5-05, ADR-0014 decision 2): the creator's scope-change decision
   'approveScopeChange',
   'rejectScopeChange',
+  // FIX-COM-002 (OD-W6-18 option A, ADR-0014 decision 2): the payer's authorization and its raise
+  'authorizePayment',
+  'adjustAuthorization',
 ];
 
 /** The pipeline's clock, so session ages are exact. */

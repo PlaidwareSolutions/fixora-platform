@@ -110,7 +110,9 @@ import {
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
+import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -140,6 +142,15 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
+import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+import {
+  COMMERCE_DECIDED_VALUE_POLICIES,
+  composeCommerceApplication,
+  createApprovedScopeAdapter,
+  createCommercePolicyAdapter,
+  createOrganizationMembershipAdapter,
+  createPaymentPartiesAdapter,
+} from '../composition/commerce.js';
 import { supplyRoutesForTests } from './supply-api.js';
 
 const IDENTITY = Object.freeze({
@@ -380,6 +391,13 @@ export interface IdentityApi {
     readonly application: EngagementApplication;
     readonly contactFacts: { readonly reads: number; fail(error: Error | undefined): void };
   };
+  /**
+   * FIX-CON-009: the job report's three owner reads, as the bootstrap composes them; `fail` makes
+   * one of them reject while set (`undefined`: the real read), for the no-partial-report rule.
+   */
+  readonly jobReport: {
+    fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined): void;
+  };
   /** FIX-SUP-002: the Marketplace Supply routes' application, port controls and object store. */
   readonly supply: ReturnType<typeof supplyRoutesForTests>;
   /** FIX-FUL-006 review M1: the zone source of the booking fails while set (`undefined`: the real one). */
@@ -509,8 +527,16 @@ export interface StartIdentityApiOptions {
    * Trust & Risk facade with the suite's `declared` policies.
    */
   readonly serviceExecution?: Partial<
-    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes'>
+    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
   > & { readonly policy?: 'real' };
+  /**
+   * FIX-COM-002: the Commerce routes, composed as the bootstrap composes them (the real ports over
+   * Service Execution, Fulfillment, Supply, Customer & Identity and Trust & Risk with the suite's
+   * `declared` policies) plus, unlike any deployable, the suite's registered payment provider (the
+   * scripted fake, passed in because only a test file may import a `/testing` entry). Absent, no
+   * payment route is composed.
+   */
+  readonly commerce?: { readonly providers?: RegisteredPaymentProviders };
 }
 
 /** FIX-SEC-004: the same person signed in another way (`StartIdentityApiOptions.sessions`). */
@@ -945,6 +971,10 @@ export async function startIdentityApi(
       ...(options.serviceExecution?.outcomeCodes === undefined
         ? {}
         : { outcomeCodes: options.serviceExecution.outcomeCodes }),
+      // OD-SVC-003-02: the close reasons a suite configures (absent: none, as in production)
+      ...(options.serviceExecution?.closeReasons === undefined
+        ? {}
+        : { closeReasons: options.serviceExecution.closeReasons }),
       // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
       ...(options.serviceExecution?.policy === 'real'
         ? {
@@ -966,6 +996,13 @@ export async function startIdentityApi(
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+  };
+  // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
+  const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });
+  const jobReportFailure: Record<'supply' | 'fulfillment' | 'service', Error | undefined> = {
+    supply: undefined,
+    fulfillment: undefined,
+    service: undefined,
   };
   // FIX-ENG-002: the real Engagement application, as the bootstrap composes it
   const contactAdapter = createEngagementContactFactsAdapter(identityFacade);
@@ -995,12 +1032,68 @@ export async function startIdentityApi(
       },
     },
   };
+  // FIX-COM-002: Commerce as the bootstrap composes it, with the suite's provider when it gives one
+  const serviceFacade = createServiceExecutionFacade({ database: decision });
+  const commerce =
+    options.commerce === undefined
+      ? undefined
+      : {
+          application: composeCommerceApplication({
+            database: faults,
+            logger,
+            telemetry: riskTelemetry,
+            // a test-only transition writer, so the provider guard (review MINOR-3) admits the fake;
+            // FIX-COM-004 composes the outbox writer in the deployables
+            ...(options.commerce.providers === undefined
+              ? {}
+              : {
+                  providers: options.commerce.providers,
+                  transitions: { record: () => Promise.resolve() },
+                }),
+            approvedScope: createApprovedScopeAdapter(serviceFacade),
+            parties: createPaymentPartiesAdapter({
+              requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
+              technicianOfRequest: (id) => serviceFulfillment.lookups.technicianOfRequest(id),
+              supply: createMarketplaceSupplyFacade({ database: decision }),
+            }),
+            memberships: createOrganizationMembershipAdapter(identityFacade),
+            policy: createCommercePolicyAdapter(
+              createTrustRiskFacade({
+                database: decision,
+                declared,
+                logger,
+                telemetry: riskTelemetry,
+                serviceVersion: 'test',
+                decidedValuesPolicies: COMMERCE_DECIDED_VALUE_POLICIES,
+              }),
+            ),
+          }),
+        };
   const server: ApiServer = createApiServer({
     router: createRouter(
       apiRoutes(IDENTITY, HEALTH, {
         supply,
         serviceExecution,
+        ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
+        contractorJobReport: {
+          contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+          readJobReport: composeContractorJobReport({
+            technicianIdsOfContractor: (contractorId) =>
+              jobReportFailure.supply === undefined
+                ? serviceSupply.technicianIdsOfContractor(contractorId)
+                : Promise.reject(jobReportFailure.supply),
+            assignmentCountsOfTechnicians: (ids) =>
+              jobReportFailure.fulfillment === undefined
+                ? serviceFulfillment.lookups.assignmentCountsOfTechnicians(ids)
+                : Promise.reject(jobReportFailure.fulfillment),
+            countWorkOrdersOfTechnicians: (ids) =>
+              jobReportFailure.service === undefined
+                ? workOrderCounts.countWorkOrdersOfTechnicians(ids)
+                : Promise.reject(jobReportFailure.service),
+          }),
+        },
         // FIX-FUL-002: the real Fulfillment application over the suite's database, with no policy and no
         // candidate pool composed (every policy-gated command fails closed); the facts are read through
         // the Diagnosis and Home Intelligence applications of the same harness (ADR-0011 S4)
@@ -1123,6 +1216,11 @@ export async function startIdentityApi(
     risk,
     diagnosis,
     engagement,
+    jobReport: {
+      fail(source: 'supply' | 'fulfillment' | 'service', error: Error | undefined) {
+        jobReportFailure[source] = error;
+      },
+    },
     declared,
     supply,
     zones: {
