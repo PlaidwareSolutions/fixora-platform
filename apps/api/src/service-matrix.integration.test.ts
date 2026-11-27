@@ -84,6 +84,9 @@ const PRICE_KEYS: ReadonlySet<string> = new Set([
   'base_price',
   'proposed_price',
   'price_change',
+  // FIX-TECH-021 D-4: the technician scope read's priced statements (booleans, no amount)
+  'can_confirm_scope_with_price',
+  'can_request_scope_change_with_price',
 ]);
 /** FIX-SVC-006: the price the scope cells send (ADR-0018 wire amounts). */
 const MATRIX_PRICE = {
