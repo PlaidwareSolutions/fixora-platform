@@ -21,6 +21,7 @@ import {
   type HomeIntelligenceApplication,
   createHomeIntelligenceApplication,
 } from '../../contracts/application.js';
+import { geographyRepository } from '../../infrastructure/repositories/geography-repository.js';
 import { connectTestDatabase, newId } from '../../infrastructure/repositories/home.test-support.js';
 
 /**
@@ -246,5 +247,56 @@ describe('review finding 2: a property command and a coverage change of the same
     const moved = await move.done;
     expect(moved.data.geography).toMatchObject({ market_id: MARKET, service_region_id: REGION });
     expect(await marketOf(created.aggregateId)).toBe(MARKET);
+  });
+  test('no deadlock when the moving home is itself a candidate: the move takes the ZIP lock before its row lock', async () => {
+    // a stuck home (no market) whose committed ZIP is covered, moving into a ZIP being added
+    const covered = '55544';
+    const added = '55545';
+    await runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, async () =>
+      db().transaction(await addCoverage(covered)),
+    );
+    const created = await runWithContext(
+      { correlation_id: randomUUID(), request_id: randomUUID() },
+      () => db().transaction(create(covered)),
+    );
+    await adm().rows('UPDATE home.properties SET market_id = NULL WHERE id = $1', [
+      created.aggregateId,
+    ]);
+    // the coverage side in the command's own order: the ZIP lock (inside replaceCoverage), then,
+    // after the pause, the candidate row locks
+    const region = await regionState();
+    let resume!: () => void;
+    const resumed = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let stored!: () => void;
+    const storedList = new Promise<void>((resolve) => {
+      stored = resolve;
+    });
+    const coverage = db().transaction(async (tx) => {
+      await geographyRepository.replaceCoverage(tx, REGION, [...region.postal_codes, added], {
+        type: 'user',
+        id: adminActor.userId,
+      });
+      stored();
+      await resumed;
+      return geographyRepository.recordCoveredPropertyMarkets(tx, REGION);
+    });
+    await storedList;
+    const move = paused((tx) =>
+      commands().updatePropertyAddress(tx, {
+        actor: owner,
+        propertyId: created.aggregateId,
+        body: { expected_version: 1, address: address(added) },
+      }),
+    );
+    expect(await blockedOrReady(move)).toBe('blocked');
+    // the move holds no row of the home, so the coverage side can lock it: no 40P01
+    resume();
+    expect((await coverage).map((item) => item.propertyId)).toContain(created.aggregateId);
+    await move.ready;
+    move.release();
+    const moved = await move.done;
+    expect(moved.data.geography).toMatchObject({ market_id: MARKET });
   });
 });
