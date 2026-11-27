@@ -1,4 +1,4 @@
-import { AppError, isAppError } from '@fixora/platform-errors';
+import { type AppError, isAppError } from '@fixora/platform-errors';
 import { runWithContext } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
