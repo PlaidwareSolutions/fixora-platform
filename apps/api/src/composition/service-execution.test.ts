@@ -78,6 +78,12 @@ describe('the Service Execution composition', () => {
               { technicianId: ID(2), contractorId: ID(3), status: 'SUSPENDED' } as never,
             ])
           : Promise.reject(new Error('supply down')),
+      isTechnicianOfContractor: (contractorId, userId) =>
+        contractorId === ID(3) && userId === ID(5)
+          ? Promise.resolve(true)
+          : contractorId === ID(9)
+            ? Promise.reject(new Error('supply down'))
+            : Promise.resolve(false),
       technicianAffiliation: (technicianId) =>
         technicianId === ID(2)
           ? Promise.resolve({ contractorId: ID(3), userId: ID(1) })
@@ -90,9 +96,14 @@ describe('the Service Execution composition', () => {
     ]);
     await expect(port.techniciansOfUser(ID(9))).rejects.toThrow('supply down');
     // FIX-SVC-005 review M1: the owner of a row (any status), null when unknown, a failure propagates
-    expect(await port.ownerOfTechnician(ID(2))).toEqual({ userId: ID(1) });
+    // OD-SVC-003-02 D-5: with the row's contractor
+    expect(await port.ownerOfTechnician(ID(2))).toEqual({ userId: ID(1), contractorId: ID(3) });
     expect(await port.ownerOfTechnician(ID(4))).toBeNull();
     await expect(port.ownerOfTechnician(ID(9))).rejects.toThrow('supply down');
+    // OD-SVC-003-02 review MAJOR-1: Supply's affiliation test, passed through unchanged
+    expect(await port.isTechnicianOfContractor(ID(3), ID(5))).toBe(true);
+    expect(await port.isTechnicianOfContractor(ID(3), ID(1))).toBe(false);
+    await expect(port.isTechnicianOfContractor(ID(9), ID(1))).rejects.toThrow('supply down');
   });
 
   test('FIX-SVC-004 D-4: the composed application writes its transitions through the outbox, and refuses to compose without one', () => {

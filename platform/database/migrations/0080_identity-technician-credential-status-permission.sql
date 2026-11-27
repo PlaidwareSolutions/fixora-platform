@@ -1,4 +1,4 @@
--- 0078_identity-technician-credential-status-permission.sql (FIX-TECH-014; number reserved by the lead)
+-- 0080_identity-technician-credential-status-permission.sql (FIX-TECH-014; number allotted by the lead at merge: 0078 reserved first, 0080 after the claims lane)
 -- owner: customer-identity
 --
 -- The permission Marketplace Supply declares for the technician's own credential status read

@@ -11,7 +11,7 @@
  * Twelve are appended by the commands of FIX-SUP-002 in the transaction of their state change;
  * `CREDENTIAL_EXPIRING` and `CREDENTIAL_EXPIRED` by the expiration scans (decision D-7). Supply
  * consumes `POLICY_VERSION_ACTIVATED`, `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED`
- * (decision D-8); `CLAIM_OPENED` has no producer before Wave 6 and is not consumed.
+ * (decision D-8); `CLAIM_OPENED` is consumed from FIX-RISK-009 on and records nothing (W6-C6).
  */
 
 export type {
@@ -89,7 +89,11 @@ export const SUPPLY_AGGREGATES = Object.freeze({
   credential: 'Credential',
 } as const);
 
-/** The events Supply consumes, by machine type (`CLAIM_OPENED` waits for its producer: G-8). */
+/**
+ * The events Supply consumes, by machine type. `CLAIM_OPENED` is consumed from FIX-RISK-009 on
+ * (W6-C6, decision D-13) and records nothing.
+ */
 export const POLICY_VERSION_ACTIVATED_EVENT_TYPE = 'fixora.trust_risk.policy_version_activated';
 export const ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_created';
 export const ELIGIBILITY_BLOCK_CLEARED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_cleared';
+export const CLAIM_OPENED_EVENT_TYPE = 'fixora.trust_risk.claim_opened';

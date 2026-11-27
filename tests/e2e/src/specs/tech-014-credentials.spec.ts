@@ -23,7 +23,7 @@ import {
  * the E2E composition (no `page.route` anywhere in this file: the owner's no-mocked-server rule for
  * journey specs). Every state shown is what the real `GET /technicians/{id}/my-credential-status`
  * answered, through the real pipeline, the real Customer & Identity `Authorizer` with the migrated
- * seeds (migration 0078), the real Marketplace Supply and the real Trust & Risk block.
+ * seeds (migration 0080), the real Marketplace Supply and the real Trust & Risk block.
  *
  * Fixtures: staff create the company through the real routes; the technicians are FIX-VS-004's named
  * stand-in (`seedActiveTechnicians`: an ACTIVE record and one VERIFIED credential of the fixture

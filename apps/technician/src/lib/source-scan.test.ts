@@ -1147,6 +1147,63 @@ describe('FIX-TECH-012 completion source scans', () => {
   });
 });
 
+describe('FIX-TECH-016 offline queue source scans', () => {
+  const queueFiles = ['lib/offline-queue.ts', 'lib/offline-replay.ts', 'lib/offline-findings.ts'];
+
+  it('the queue files exist and are scanned', () => {
+    for (const name of queueFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('D-4: names no storage API (only job-intents.ts touches it), logs nothing and runs no timer', () => {
+    for (const name of queueFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(/,
+      );
+    }
+  });
+
+  it('D-4: the envelope holds no link, photo, brief, address or answer field', () => {
+    const queue = code(join(SRC, 'lib/offline-queue.ts'));
+    expect(queue).not.toMatch(/upload_url|signed|https?:|\bbrief\b|address|photo|\bblob\b|postal/i);
+  });
+
+  it('D-7: the replayer reads only the owner and sends only through the finding sender', () => {
+    const replay = code(join(SRC, 'lib/offline-replay.ts'));
+    expect([...replay.matchAll(/\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+      'getOrganizationMemberships',
+    ]);
+    expect([...replay.matchAll(/\bsend[A-Z][A-Za-z]*\(/g)].map((m) => m[0])).toEqual([
+      'sendFinding(',
+    ]);
+  });
+
+  it('D-1, D-6, D-9: only the findings screen queues, only a finding, and only while the device says it is offline', () => {
+    for (const file of files) {
+      const text = code(file);
+      if (file.endsWith(join('components', 'findings.tsx'))) continue;
+      expect(text, file).not.toMatch(/\.enqueue\(/);
+    }
+    const screen = code(join(SRC, 'components/findings.tsx'));
+    expect([...screen.matchAll(/\.enqueue\(\{\s*type: '([^']+)'/g)].map((m) => m[1])).toEqual([
+      'service.record_finding',
+    ]);
+    // the queue branch is taken only on the device's offline word (routeSave, unit-tested in offline-findings)
+    expect(screen).toMatch(/routeSave\(\{ online: isOnline\(\),/);
+    expect(screen).toMatch(
+      /if \(routed\.kind === 'queue'\) \{\s*const queued = offline\.queue\.enqueue\(/,
+    );
+    // accepting refuses offline before anything is stored or sent
+    const accept = /accept: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";
+    expect(accept.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(accept.indexOf(refusal)).toBeLessThan(accept.indexOf('store.begin('));
+  });
+});
+
 describe('FIX-TECH-014 credential source scans', () => {
   const credentialFiles = [
     'lib/credentials.ts',

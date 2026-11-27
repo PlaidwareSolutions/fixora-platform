@@ -53,3 +53,30 @@ describe('G-TECH-009-1: one rule for the confirm command and the staff list', ()
     );
   });
 });
+
+describe('OD-SVC-003-02: one rule for the staff close and its staff list (lesson 7)', () => {
+  test('the close decides with closeAfterAssignmentEnded on the awaiting choice rejectionPathAwaitingConfirmation answers', () => {
+    const close = functionBody(
+      code('./ended-assignment-close.ts'),
+      'closeWorkOrderAfterAssignmentEndedCommand',
+    );
+    expect(close).toMatch(
+      /const awaiting = rejectionPathAwaitingConfirmation\(\s*workOrder,\s*scope,/,
+    );
+    expect(close).toMatch(/const closed = closeAfterAssignmentEnded\(workOrder, \{/);
+    expect(close).toMatch(/await requireIndependentOfJob\(runtime, actor, workOrder\)/);
+    expect(functionBody(code('./ended-assignment-close.ts'), 'requireIndependentOfJob')).toMatch(
+      /await requireIndependentOf\(runtime, actor\.userId, workOrder\)/,
+    );
+  });
+
+  test('the list decides each row with the same two functions', () => {
+    const list = code('../queries/ended-assignment.ts');
+    expect(functionBody(list, 'listRejectedWorkOrders')).toMatch(
+      /awaiting: rejectionPathAwaitingConfirmation\(\s*candidate\.workOrder,/,
+    );
+    expect(functionBody(list, 'withEndedAssignmentStatus')).toMatch(
+      /closeAfterAssignmentEnded\(workOrder, \{[\s\S]*awaiting: row\.awaiting,/,
+    );
+  });
+});

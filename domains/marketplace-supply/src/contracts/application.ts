@@ -73,6 +73,7 @@ import type {
 } from '../application/ports/eligibility.js';
 import type { StepGatePort } from '../application/ports/step-gate.js';
 import { createRecalculationTriggerConsumers } from '../application/commands/recalculation-triggers.js';
+import { createClaimOpenedConsumer } from '../application/commands/claim-opened-consumer.js';
 import {
   type EligibilityRecalculationSettings,
   createEligibilityRecalculationJob,
@@ -205,6 +206,7 @@ export {
   ELIGIBILITY_BLOCK_CREATED_CONSUMER,
   POLICY_VERSION_ACTIVATED_CONSUMER,
 } from '../application/commands/recalculation-triggers.js';
+export { CLAIM_OPENED_CONSUMER } from '../application/commands/claim-opened-consumer.js';
 export {
   createFakeBackgroundCheckPort,
   refusingBackgroundCheckPort,
@@ -447,7 +449,11 @@ export function createSupplyWorker(options: SupplyWorkerOptions): SupplyWorker {
     clock,
   });
   return Object.freeze({
-    consumers: createRecalculationTriggerConsumers(jobRepository),
+    // FIX-RISK-009 D-13 (W6-C6): CLAIM_OPENED is consumed and records nothing
+    consumers: Object.freeze([
+      ...createRecalculationTriggerConsumers(jobRepository),
+      createClaimOpenedConsumer(),
+    ]),
     credentialExpirationScan: createCredentialExpirationScan({
       runtime,
       database,

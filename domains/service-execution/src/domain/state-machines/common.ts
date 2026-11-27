@@ -83,6 +83,8 @@ export const PRECONDITIONS = Object.freeze([
   'NO_REJECTION_PATH_CHOICE',
   // FIX-SVC-006 D-4: once a version of the work order is priced, every later one must be
   'PRICE_REQUIRED',
+  // OD-SVC-003-02 D-2: a recorded CANCEL path is closed by its confirmation, not by the staff close
+  'REJECTION_PATH_AWAITING_CONFIRMATION',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

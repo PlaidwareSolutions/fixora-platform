@@ -452,6 +452,12 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Permission.** `contractor.job-report.read` is added, bound to the `organization` resource type: the contractor company's own job report (counts and closed statuses of its assignments and work orders, OD-W5-15 option A). Only the contractor administrator holds it. Staff do not: a staff grant, if wanted, comes with the Wave 8 Operations work and is not decided here. The route `GET /api/v1/contractors/{contractorId}/job-report` resolves the organization from the path through Supply, as every contractor route does.
 - **Cross-domain facade.** `technicianIdsOfContractor` answers the ids of every technician row of one contractor, in any status (a row that ended or was rejected may still hold past jobs), and nothing else; none for an unknown contractor. The API composition passes these ids to Marketplace Fulfillment and Service Execution, which count their own rows. It is a facade read for a composition root, not a client query, so no name is added to section 8.
 
+# Amendment 2026-11-27: FIX-RISK-009 (the claim-opened consumer)
+
+Recorded under the founder's delegation of 2026-11-03 (specification amendments that transcribe what a requirement builds are merged by engineering), under correction W6-C6 (OD-W6-01 option A, founder round 18, 2026-11-23) and FIX-RISK-009 decision D-13. It adds no command, query, event, table or state; the text above is unchanged and reads together with it.
+
+- **Consumed events (section 10).** CLAIM_OPENED, now registered by Trust & Risk, is consumed by supply.claim-opened under consumeOnce, for version 1. It reads no field of the payload, writes nothing in the supply schema (the runner's marker is the only record) and reports that it had nothing to do. Supply's eligibility reads no claim (invariants 1 and 3), so no recalculation is requested; a suspension, an eligibility block or any other consequence of a claim for a technician or contractor is not decided (OD-RISK-009-02, links FD-09 and OD-W6-16) and is added here when it is.
+
 # Amendment 2026-11-27: FIX-TECH-014 (the technician's own credential status)
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-TECH-014-plan.md`, decisions D-2 and D-3). It adds no command, event, table or state.

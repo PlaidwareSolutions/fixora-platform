@@ -120,7 +120,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-SUP-006 (the identity-supply-reference-permissions migration): the technician's own availability
     'technician.self.availability.read',
     'technician.self.availability.set',
-    // FIX-TECH-014 (0078): the technician's own credential status
+    // FIX-TECH-014 (0080): the technician's own credential status
     'technician.self.credentials.read',
   ],
   platform_admin: [
@@ -173,6 +173,15 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-RISK-007 (0071): the two incident keys, platform_admin only
     'risk.incident.open',
     'risk.incident.read',
+    // FIX-RISK-008 (0076): the three complaint keys, platform_admin only
+    'risk.complaint.open',
+    'risk.complaint.advance',
+    'risk.complaint.read',
+    // FIX-RISK-009 (0079): the four claim keys, platform_admin only
+    'risk.claim.open',
+    'risk.claim.progress',
+    'risk.claim.decide',
+    'risk.claim.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
@@ -188,6 +197,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
     'work-order.staff-read',
+    // OD-SVC-003-02 (0077): the staff close of a work order stranded after its assignment ended
+    'work-order.ended-assignment.close',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',

@@ -85,7 +85,7 @@ FIX-TECH-014: `getMyCredentialStatus` (query `GetMyCredentialStatus`) answers th
 account status, technician-held credentials and the `GetTechnicianEligibility` answer (one shared
 function, `eligibilityOf`) in one READ COMMITTED transaction, for the caller's own record in any status; the resolver
 `contractorOfOwnTechnicianRecord` serves its route. Key `technician.self.credentials.read`, seeded by
-migration 0078.
+migration 0080.
 No event is added: section 9 names none for reference data or skills.
 
 ## Events, consumers and jobs (FIX-SUP-004)
