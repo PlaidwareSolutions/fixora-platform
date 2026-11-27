@@ -78,11 +78,54 @@ Changed (additive): `contracts/events/registry.json`, `contracts/schemas/policy-
 
 ## 6. Break-by-hand table
 
-Filled in at build time (section 7).
+Each key rule was broken once in the source, the named test run, and the change reverted (`git checkout`); every row failed as it must (fifteen of fifteen). Commits were made before the breaks; `git status` was clean after. BH-7 and BH-9 ran against PostgreSQL 16 (`fixora_test_risk009`) under the integration lock with the migrations renamed for the run only (section 7.2).
+
+| # | Rule broken | Mutation | Named test that failed |
+| --- | --- | --- | --- |
+| BH-1 | Only a person acts | the `user` check removed from `person()` | `claim-commands.test.ts`: a system actor reads nothing (open, evidence, step) |
+| BH-2 | No list in force refuses the decision | no ACTIVE version answered a fixed list | `claim-commands.test.ts`: no ACTIVE version is CLAIM_OUTCOMES_NOT_APPROVED |
+| BH-3 | An empty or malformed list is no list | the policy logic verdict ignored | `claim-commands.test.ts`: an empty list is CLAIM_OUTCOMES_NOT_APPROVED |
+| BH-4 | A code outside the list is refused | the membership check replaced | `claim-commands.test.ts`: no list, or a code not on it, refuses the decision |
+| BH-5 | The opener may not decide | the separation check disabled | `claim-commands.test.ts`: the opener may not decide |
+| BH-6 | The operation id is looked up first | the step's replay lookup skipped | `claim-commands.test.ts`: a stored step of the same request answers first |
+| BH-7 | Every step is audited | the step's audit write disabled | `claim-commands.integration.test.ts`: the whole path |
+| BH-8 | Steps are version-checked | the version comparison disabled | `claim-commands.test.ts`: the version is checked before the state |
+| BH-9 | The schema allows one step at a time | the `claims_transition` condition of `guard_claim_update` disabled | `claim-repository.integration.test.ts`: an update that skips a step ... is refused |
+| BH-10 | The claim events are CONFIDENTIAL | `claim_decided` registered INTERNAL | `claim-events.contract.test.ts`: is registered at version 1 as CONFIDENTIAL |
+| BH-11 | No consequence can follow | `claim-commands.ts` imports `create-eligibility-block.js` | `claim-consequence.architecture.test.ts`: claim-commands.ts imports no other command ... |
+| BH-12 | Supply's consumer reads nothing | the handler reads `event.payload` | `claim-opened-consumer.test.ts`: reads no field ... and reports skipped |
+| BH-13 | An unknown work order is refused at the route | the route answered unknown with the body's id | `routes/trust-risk.test.ts`: open: an unknown work order is refused and the command is never called |
+| BH-14 | The monitor writes nothing | the run sent one more statement | `claim-sla-monitor.test.ts`: a run reads once, logs the report and succeeds |
+| BH-15 | No evidence after REVIEW | `acceptsEvidence` admitted REVIEW | `claim-commands.test.ts`: evidence on a claim past EVIDENCE_GATHERING is CLAIM_TRANSITION_INVALID |
 
 ## 7. As built
 
-Filled in at build time.
+### 7.1 Deltas from the plan
+
+- **Separation status.** `CLAIM_DECISION_SEPARATION_REQUIRED` is 409 `CONFLICT` (as `POLICY_APPROVAL_SEPARATION_REQUIRED`), not 403.
+- **Step bodies.** The four step routes carry `expected_version` in the body (the pipeline's FIX-API-004 convention; the plan said If-Match); the decision body adds `outcome_code`.
+- **Test-only injections.** `ClaimCommandDeps` takes `outcomeReads` and `labelOf` so every refusing branch and the replay path run over stubs with a transaction that refuses every statement.
+- **No natural key on evidence other than (claim, kind, reference).** A second reference to the same id on one claim is `CLAIM_EVIDENCE_ALREADY_RECORDED`, checked under the row lock; the unique key is the final guard.
+- **Supply's consumer** takes no parameters at all (it cannot read the transaction or the event).
+- **Service Execution's specification** also lists `CLAIM_OPENED` as consumed (its `contracts/events.ts` says it has no producer); W6-C6 names no builder for it, so it is not built (question Q-2 for the lead).
+
+### 7.2 Validation (PostgreSQL 16 on localhost, database `fixora_test_risk009`, Redis database 10)
+
+Migrations `0075` and `0076` were renamed to `0070` and `0071` for each database run only and restored (never committed).
+
+- `pnpm build`: 55 of 55. `pnpm typecheck`: 90 of 90. `pnpm lint`: 92 of 92 (one homeowner-web warning already there). `pnpm format:check`: clean. `pnpm test:architecture`: 36 of 36.
+- `pnpm test`: root node tests 1449 of 1449; turbo 78 of 81 packages, the three failures explained here: `@fixora/platform-database` (4 tests, the `0070` to `0074` migration gap of this branch alone; with the migrations renamed for the run, 24 files and 403 tests pass), `@fixora/platform-api-contract` (baseline drift, below) and one `@fixora/domain-trust-risk` architecture test fixed in `e315522b` (re-run green). Trust & Risk unit: 58 files, 934 tests.
+- `pnpm events:validate`: OK, 182 catalogued, 115 registered (three more than `main`). `node scripts/engineering-control/check-planning-docs.mjs`: OK, 166 files. `pnpm db:validate`: with the renamed migrations OK, 71 migrations (0001 to 0071); on the branch as committed it reports the reserved gap, which the lead closes by renumbering at merge.
+- `pnpm contracts:validate` and `pnpm test:contract` (47 of 48): the one failure is baseline drift, not this change: `origin/main` moved to `bd215e28` during the run (another lane's work-order evidence fields), so the comparison reports OAS_BREAKING on paths this branch does not touch. Against this branch's base, `node dist/cli.js validate --baseline bd597d20` is OK (234 operations, artefacts current).
+- `pnpm test:integration --concurrency=1` (under the lock): 55 of 56 packages on the full run; the api package then failed 18 files, 17 with `Hook timed out in 10000ms` (load average above 10 on the shared machine) and one real failure (the authorization matrix did not list the four claim keys, fixed in `7d6e6eb4`). Re-run alone under the lock: api 81 files, 768 tests, all pass. Trust & Risk 37 files, 638 tests; Supply 16 files, 136 tests; Customer & Identity 26 files, 311 tests; worker 14 files, 75 tests; retention 2 files, 11 tests.
+- The three lint fixes after the full run (`--fix` of needless type assertions and one `as const` in two integration tests, one unit test and `claim-events.ts`) change no runtime behaviour; the touched unit and contract tests were re-run green.
+
+### 7.3 Owner and lead items
+
+- **Migrations** `0075` and `0076` to be renumbered at merge to the next free numbers.
+- **No configuration key** was added (the monitor's cadence is a constant), so no manifest or sealed value changes; no owner action.
+- **Q-1.** The routes reuse `incidentWorkOrder` for the claim work order read (critique 6); a rename is a small follow-up.
+- **Q-2.** Service Execution's specification section 10 lists `CLAIM_OPENED` too; W6-C6 names no builder for it and it is not built.
 
 ## 8. Hand-offs
 
@@ -93,3 +136,13 @@ Filled in at build time.
 | H-3 | Media evidence (G-RISK-009-1) | a later Trust & Risk requirement with the media owner |
 | H-4 | Categories, response targets and remediation rules (OD-W6-16); the arrows of OD-RISK-009-01; Supply's consequence (OD-RISK-009-02) | founder; lead |
 | H-5 | The claim workbench (FIX-OPSW-009, Wave 8) replaces the staff routes as the fallback | Wave 8 |
+
+## 9. Completion record
+
+**Status: complete on this branch; DONE only by the reconciliation after merge.**
+
+- **Every transition has a command and a test; commands are idempotent, audited and staff-only under the placeholder: met.** Six commands for the six arrows of section 5; operation id looked up first; one audit row per change; person only; the opener cannot decide (BH-1 to BH-9, BH-15).
+- **The three events are written in the transaction of their state change and are registered: met.** CONFIDENTIAL, strict; a failing audit or outbox leaves nothing (BH-10).
+- **`ClaimSLAMonitor` reports and changes nothing: met.** One SELECT per run, no write (BH-14).
+- **Supply's consumer is idempotent and applies no consequence: met.** `supply.claim-opened` reads and writes nothing (BH-12).
+- **Placeholders in force:** the outcome list (OD-W6-16, no version exists, so no claim is decided); categories, targets and remediation (OD-W6-16); retention (OD-W6-14, deferred classes); OD-RISK-009-01 and OD-RISK-009-02; media evidence (G-RISK-009-1).
