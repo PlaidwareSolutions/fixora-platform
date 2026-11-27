@@ -387,6 +387,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_provider_call_amounts',
         'CONFIDENTIAL',
       ],
+      // FIX-ID-008 D-10: the contact address, deferred to OD-W7-14
+      [
+        'identity-contact-address',
+        'deferred',
+        '@fixora/domain-customer-identity',
+        'identity.contact_addresses',
+        'CONFIDENTIAL',
+      ],
     ]);
   });
 
@@ -497,6 +505,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
+      // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
+      ['identity-contact-address', expect.stringContaining('OD-W7-14')],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
@@ -508,7 +518,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
               ? /OD-W5-11/
               : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
                 ? /OD-W6-14/
-                : entry.id.startsWith('engagement-')
+                : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
                   ? /OD-W7-14[\s\S]*never purged automatically/
                   : /redelivery horizon/,
       );

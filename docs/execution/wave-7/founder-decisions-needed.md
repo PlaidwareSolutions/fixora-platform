@@ -394,6 +394,19 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** B or C if any claim or legal hold could rest on a job's communications; A only if counsel says job communications are never evidence a hold must preserve. Engineering does not choose: it is a legal-preservation question.
 - **Placeholder until decided (fails closed).** The pass is not scheduled; nothing of Engagement is erased. When scheduled after the decision, it runs together with Identity's pass.
 
+### OD-ID-008-01 Who verifies a contact address (owner, by an ADR; raised by the FIX-ID-008 plan, 2026-11-27)
+
+- **Question.** FIX-ID-008 stores a person's own email address as `UNVERIFIED` and builds the operation that marks it `VERIFIED` (`VerifyContactAddress`, system actors only), but names no verifier. Which proof may verify it: (A) the sign-in provider's verified email address, delivered as an authentication fact; (B) an email code sent to the address through FIX-ENG-006; (C) both?
+- **Why.** Engagement may send only to a verified address (FIX-ID-008 port rule). The provider verdict carries only a boolean `emailVerified` and no address (`platform/auth/src/provider.ts`, ADR-0014 decision 1's closed set), so (A) needs an amendment of ADR-0014 decision 1 (the facts carrying the verified address, or a second adapter operation that looks the user up): a material change, an ADR. (B) needs a code lifetime and an attempt limit nobody has named, and sends an email, which OD-W7-12 allows only to test addresses in test environments.
+- **Blocks.** Any address becoming verified outside a test, so any email delivery (FIX-ENG-006, FIX-VS-010's external channel). Not the build.
+- **Options.** (A) ADR-0014 amendment: the adapter maps the provider's verified primary email onto the facts, and a registered system actor verifies the stored address when it equals that one. (B) An email code: a challenge row (hash only), a send through Engagement, a lifetime and attempt limit set by the owner. (C) A, with B for an address that differs from the sign-in email.
+- **Engineering recommendation.** C, with A first: it reuses a proof the person already made at sign-in (OD-HO-001-04 rule 8) and sends nothing; B only for a second address.
+- **Placeholder until decided (fails closed).** No verifier: `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS` is empty, so no address is verified in any deployed environment and `GetDeliveryAddress` answers "no address" for everyone. Test suites verify as the fixture actor only.
+
+### G-ID-008-1 The idempotency fingerprint of the address route (engineering gap; raised by the FIX-ID-008 plan, 2026-11-27)
+
+Not a founder decision; a gap for the lead. `PUT /api/v1/me/contact-addresses/{channel}` stores no address in its stored response (FIX-ID-008 D-6), but the platform's HTTP idempotency record keeps an unsalted SHA-256 fingerprint of the request, whose body is the address (`platform/idempotency/src/http.ts`). A digest of an email address can be guessed from a list of addresses; it is kept 30 days (FD-14 statement 8) and is not reached by the account erasure. **Held here until assigned**: either the fingerprint becomes keyed (a server-side secret, a platform change for every route) or the account erasure also deletes the user's stored idempotency records. Meanwhile the record holds no address in clear and expires in 30 days.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
