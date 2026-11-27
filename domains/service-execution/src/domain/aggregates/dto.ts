@@ -275,9 +275,23 @@ export interface TechnicianFindingsDto {
   readonly can_accept_work_order: boolean;
 }
 
+/** The configured evidence limits (OD-SVC-001-01), as the environment sets them. */
+export interface EvidenceLimitsDto {
+  readonly allowed_content_types: readonly string[];
+  readonly max_size_bytes: number;
+}
+
 export interface CompletionEvidenceListDto {
   readonly work_order_id: string;
   readonly evidence: readonly CompletionEvidenceDto[];
+  /**
+   * FIX-TECH-010 D-3: true only for the work order's technician while the evidence commands' state
+   * rule accepts a photo (`evidenceWriteOptions`, which runs `prepareEvidence`), read in the same
+   * transaction; the commands' answers stay final.
+   */
+  readonly can_add_evidence: boolean;
+  /** FIX-TECH-010 D-3: the limits the upload request checks, or null while the environment sets none. */
+  readonly evidence_limits: EvidenceLimitsDto | null;
 }
 
 /** `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. */

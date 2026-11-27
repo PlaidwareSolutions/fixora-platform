@@ -818,7 +818,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               contactFacts: createEngagementContactFactsAdapter(identityFacade),
             }),
           },
-          // FIX-SVC-002: the Service Execution routes over the real application; nothing configured
+          // FIX-SVC-002: the Service Execution routes over the real application (FIX-TECH-010: with the
+          // loopback store and E2E evidence limits)
           serviceExecution: {
             application: composeServiceApplication({
               database,
@@ -830,6 +831,12 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                   .lookups,
               ),
               technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+              // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
+              objectStore: storage.store,
+              evidenceLimits: {
+                allowedContentTypes: ['image/jpeg', 'image/png'],
+                maxSizeBytes: 100_000,
+              },
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,

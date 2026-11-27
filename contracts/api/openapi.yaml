@@ -14502,7 +14502,7 @@ paths:
     get:
       operationId: getCompletionEvidence
       summary: 'Get the completion evidence'
-      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
+      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. With it (FIX-TECH-010 D-3), whether the evidence commands accept a photo now and the configured limits. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
@@ -23153,9 +23153,9 @@ components:
           description: "True only for the work order's technician while AcceptWorkOrder would accept it now (accepting also begins the technician's review), by the command's own steps; the command's answer stays final."
           type: boolean
     CompletionEvidenceListResponse:
-      description: 'The evidence metadata of a work order.'
+      description: "The evidence metadata of a work order, and what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule)."
       type: object
-      required: [work_order_id, evidence]
+      required: [work_order_id, evidence, can_add_evidence, evidence_limits]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -23163,6 +23163,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CompletionEvidenceResponse'
+        can_add_evidence:
+          description: "True only for the work order's technician while the state rule of requestCompletionEvidenceUpload and attachCompletionEvidence accepts a photo now (prepareEvidence); the configured limits are stated separately, and the commands' answers stay final."
+          type: boolean
+        evidence_limits:
+          description: 'The limits requestCompletionEvidenceUpload checks (OD-SVC-001-01, set per environment as configuration), or null while none are set (no upload link is then issued).'
+          type: [object, 'null']
+          required: [allowed_content_types, max_size_bytes]
+          additionalProperties: false
+          properties:
+            allowed_content_types:
+              type: array
+              items: { type: string }
+            max_size_bytes: { type: integer, minimum: 1 }
     ServiceOutcomeViewResponse:
       description: 'The outcome nothing supersedes, or null while none is recorded.'
       type: object
