@@ -193,7 +193,7 @@ describe('fixora-api bootstrap against the real database', () => {
       log_level: 'info',
       port: bound?.port,
       cors_allowed_origins: 1,
-      declared_policies: 13, // FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+      declared_policies: 15, // FIX-COM-002 the fee and refund policies; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     });
     // the two successful probes are logged at debug, below this logger's info level (D5)
     expect(messages.filter((message) => message === 'api request')).toHaveLength(6);

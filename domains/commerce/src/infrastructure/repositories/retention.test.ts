@@ -16,14 +16,19 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
-const file = readdirSync(migrations).find((name) => name.endsWith('_commerce-foundation.sql'));
-const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+// FIX-COM-002: the provider-call intents (migration 0068) join the foundation's fourteen tables
+const files = readdirSync(migrations).filter(
+  (name) =>
+    name.endsWith('_commerce-foundation.sql') || name.endsWith('_commerce-provider-call-intents.sql'),
+);
+const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
-  test('the migration creates the fourteen tables', () => {
-    expect(tables).toHaveLength(14);
+  test('the two commerce migrations create the fifteen tables', () => {
+    expect(files).toHaveLength(2);
+    expect(tables).toHaveLength(15);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

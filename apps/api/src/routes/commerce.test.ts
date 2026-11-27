@@ -1,0 +1,116 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { stubCommerceRoutes } from '../test-support/domains.js';
+import { commerceRoutes } from './commerce.js';
+
+/**
+ * FIX-COM-002 acceptance "No route accepts or returns card data" and "An amount supplied by a
+ * client is ignored or refused" (plan D-15, D-20), held on the published contract the routes are
+ * compared with (`api.contract.test.ts`): every schema a Commerce operation reads or answers, walked
+ * through its references, names no card, bank, credential or token field; every request body is
+ * closed; the hold, the raise and the charge take no amount.
+ */
+type Schema = Record<string, unknown>;
+const document = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL('../../../../contracts/generated/api/openapi.json', import.meta.url)),
+    'utf8',
+  ),
+) as { paths: Record<string, Record<string, Schema>>; components: { schemas: Record<string, Schema> } };
+
+const OPERATIONS = [
+  'createPayment',
+  'getPaymentStatus',
+  'getPayment',
+  'getRefund',
+  'authorizePayment',
+  'adjustAuthorization',
+  'capturePayment',
+  'refundPayment',
+  'reconcilePayment',
+  'getPaymentAsStaff',
+];
+
+function operation(id: string): Schema {
+  for (const item of Object.values(document.paths)) {
+    for (const op of Object.values(item)) if (op.operationId === id) return op;
+  }
+  throw new Error(`no operation ${id}`);
+}
+
+const resolve = (schema: Schema): Schema => {
+  const ref = schema.$ref;
+  if (typeof ref !== 'string') return schema;
+  const name = ref.replace('#/components/schemas/', '');
+  const found = document.components.schemas[name];
+  if (found === undefined) throw new Error(`no schema ${name}`);
+  return found;
+};
+
+/** Every property name reachable from a schema. */
+function propertyNames(schema: Schema, seen = new Set<Schema>()): string[] {
+  const s = resolve(schema);
+  if (seen.has(s)) return [];
+  seen.add(s);
+  const names: string[] = [];
+  const props = s.properties as Record<string, Schema> | undefined;
+  for (const [name, child] of Object.entries(props ?? {})) {
+    names.push(name, ...propertyNames(child, seen));
+  }
+  for (const key of ['items', 'oneOf', 'anyOf', 'allOf'] as const) {
+    const value = s[key];
+    const list = Array.isArray(value) ? value : value === undefined ? [] : [value];
+    for (const child of list as Schema[]) names.push(...propertyNames(child, seen));
+  }
+  return names;
+}
+
+function requestSchema(op: Schema): Schema | undefined {
+  const body = op.requestBody as { content: { 'application/json': { schema: Schema } } } | undefined;
+  return body === undefined ? undefined : resolve(body.content['application/json'].schema);
+}
+
+function responseSchemas(op: Schema): Schema[] {
+  return Object.entries(op.responses as Record<string, Schema>)
+    .filter(([status]) => status.startsWith('2'))
+    .map(([, response]) => {
+      const content = (response as { content: { 'application/json': { schema: Schema } } }).content;
+      return content['application/json'].schema;
+    });
+}
+
+const CARD_DATA =
+  /card|pan$|cvc|cvv|security_code|expir|account_number|routing|iban|bank|token|secret|password|ssn|tax_id/i;
+
+describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
+  test('the routes are exactly the ten published operations', () => {
+    expect(commerceRoutes(stubCommerceRoutes()).map((r) => r.operationId).sort()).toEqual(
+      [...OPERATIONS].sort(),
+    );
+    expect(commerceRoutes(undefined)).toEqual([]);
+  });
+
+  test.each(OPERATIONS)('%s: no card, bank, credential or token field in or out', (id) => {
+    const op = operation(id);
+    const request = requestSchema(op);
+    const names = [
+      ...(request === undefined ? [] : propertyNames(request)),
+      ...responseSchemas(op).flatMap((schema) => propertyNames(schema)),
+    ];
+    expect(names.filter((name) => CARD_DATA.test(name))).toEqual([]);
+    // the one provider-originated input is the opaque method reference, on authorize only
+    expect(names.includes('payment_method_reference')).toBe(id === 'authorizePayment');
+    if (request !== undefined) expect(request.additionalProperties, id).toBe(false);
+  });
+
+  test.each(['authorizePayment', 'adjustAuthorization', 'capturePayment', 'createPayment'])(
+    '%s takes no amount: the server reads the approved or held price',
+    (id) => {
+      const request = requestSchema(operation(id));
+      expect(Object.keys((request?.properties as object | undefined) ?? {})).not.toContain('amount');
+    },
+  );
+});

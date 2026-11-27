@@ -451,6 +451,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "The provider's customer identifier of a payer, no payment method (append only).",
   ),
+  // FIX-COM-002 (plan D-3; migration 0068): what a command asked the provider for, a financial record
+  commerceRecord(
+    'commerce-provider-call-intent',
+    'commerce.provider_call_intents',
+    'CONFIDENTIAL',
+    'What a Commerce command asked the payment provider for, recorded before the call under its operation id, and its resolution (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
