@@ -26,7 +26,9 @@ export async function readHttpRecordsOf(
   actor: IdempotencyActor,
 ): Promise<readonly HttpRecordRow[]> {
   if (typeof actor.provider !== 'string' || typeof actor.subject !== 'string') {
-    throw new TypeError('readHttpRecordsOf: actor must be a verified identity { provider, subject }');
+    throw new TypeError(
+      'readHttpRecordsOf: actor must be a verified identity { provider, subject }',
+    );
   }
   const result = await database.transaction((tx) =>
     tx.query<HttpRecordRow>(SELECT_HTTP_RECORDS_OF_SQL, [`${actor.provider}:${actor.subject}`]),

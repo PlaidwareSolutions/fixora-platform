@@ -128,9 +128,7 @@ export async function forgetHttpRecordsOf(
     );
   }
   if (actors.length === 0) return 0;
-  const result = await tx.query(FORGET_HTTP_RECORDS_OF_SQL, [
-    [...new Set(actors.map(actorIdOf))],
-  ]);
+  const result = await tx.query(FORGET_HTTP_RECORDS_OF_SQL, [[...new Set(actors.map(actorIdOf))]]);
   return result.rowCount;
 }
 
