@@ -93,3 +93,32 @@ Payout reports (Commerce, FIX-TECH-013 and later), any job list or job detail, a
 | No partial report | the work-order count's rejection caught as zeros | composition "any owner rejecting rejects the whole report"; API "a failed owner read fails the request" |
 
 **Migration number and the validator.** The migration was built as the reserved 0076. `db:validate` requires contiguous versions (`MIGRATION_VERSION_GAP`), and 0068 to 0075 were other lanes', so every local integration run before the review renamed the file to 0068 for the run and back after. On 2026-11-27 the lead merged `origin/main` into the branch (`59d4e3c0`) and renamed the file to 0068; the lead sets the final number at merge.
+
+## 8. Review fix round (draft PR #453; review APPROVE WITH FIXES, no blocker or major)
+
+| Finding | Fix |
+| --- | --- |
+| m1 | This record says 0068 (built as 0076, renumbered by the lead, final number at merge); battery, commits and the Part 2 hand-off added below |
+| m2 | `apps/api/src/routes/contractor-job-report.test.ts`: over `apiRoutes(stubApiDomains())`, `getContractorJobReport` is one GET route under the contractor path, keyed `contractor.job-report.read`, with an organization resolver and no staff session rules, and no other route uses the key. Broken by hand (the key swapped to `TECHNICIAN_READ`): both tests failed; restored |
+| m3 | D-2 no longer claims a roster bound. Both counts refuse a list of more than 1,000 technician rows with a `TypeError` (`MAX_COUNTED_TECHNICIANS`, an engineering bound like the repositories' 1,000 page limit, not a product value); the composition passes the rejection on, so the report fails (500), never zeros. Tests: the review m3 cases in `organization-counts.integration.test.ts` and `assignment-counts.integration.test.ts` (1,001 refused, 1,000 accepted) and in `composition/contractor-job-report.test.ts`. Broken by hand (the bound multiplied by ten in both): both integration tests failed; restored. Recorded in G-CON-009-1's known limits |
+| m4 | `docs/requirements/wave-5/FIX-CON-009.md`: Acceptance Criteria (Part 1 and Part 2 marked), Out of Scope and Open Decisions written from section 4 |
+| n1 | D-7: a database outage answers 503 `DATABASE_UNAVAILABLE`; an out-of-contract answer 500 `INTERNAL_UNEXPECTED` |
+| n2 | OpenAPI description: Supply first, then the two counts in parallel; regenerated |
+
+## 9. Checks after the fix round (head after `690f8cca`, database `fixora_test_con009`, Redis database 6)
+
+- Unit: `apps/api` 1,050 passed (54 files); `domain-marketplace-supply` 163 passed; `domain-marketplace-fulfillment` 333 passed; `domain-service-execution` 323 passed.
+- Integration under the mutex: `organization-counts.integration.test.ts` 5 passed; `assignment-counts.integration.test.ts` 4 passed; `technician-ids-of-contractor.integration.test.ts` 2 passed; `contractor-job-report.integration.test.ts` with `supply-matrix.integration.test.ts` 64 passed.
+- `pnpm test:architecture` 33 passed; `pnpm contracts:generate` OK (current); `pnpm contracts:validate` OK, 224 operations, baseline compared; `pnpm db:validate` OK, 68 migrations (0001..0068); `pnpm typecheck` 90 of 90; `pnpm lint` 92 of 92 (one pre-existing homeowner-web warning); `pnpm format:check` exit 0.
+- Not run in this round, as the lead asked: the whole-repository `pnpm test:integration`, `pnpm test` and the e2e project. Before the review (with the file renamed to 0068 for the run) the whole integration run was spoiled by `vertical-slice.integration.test.ts` timing out in its setup hook, which left the test database without its marker so later API suites refused to run; its cause was not found here and it does not touch this change. The whole `pnpm test` run then failed only on the migration gap (since resolved by the rename), the OpenAPI baseline against a newer `origin/main` (since merged by the lead), and one property test of `visit-allowance.test.ts` timing out under load (5 passed alone).
+
+## 10. Commits
+
+`b72b3bd7` plan; `5a717042` server read (owner counts, route, key, migration, contract); `9295458f` owner, composition and API tests, seed and matrix pins; `df04ff93` specification amendments and G-CON-009-1; `a4a07b11` plan record; `6c542dc3` Supply matrix sets the composed route aside; `59d4e3c0` the lead's merge of `origin/main` and the rename to 0068; `690f8cca` review fix round; and the commit carrying this section.
+
+## 11. Hand-off to Part 2 (the screen; after the lead's go-ahead)
+
+- Read `getContractorJobReport` through the generated client; show `assignments.live`, `assignments.ended_by_reason` and `work_orders.by_state` with closed label tables for the four reasons and fifteen states (a value outside the table shows a neutral "unknown status", never raw text), and `as_of` as the time the counts were read. No rate, total, percentage or comparison is derived on the client.
+- A `NAV` row `Jobs` for `contractor_admin` only, read by `offersSection`; a technician-role person sees no entry and the forbidden state without a request; a server 403 renders the forbidden state; a 500 or 503 the error state with retry (no partial numbers).
+- A funnel event `job_report_viewed` (name only), with the pinned list in `reporting.test.ts`.
+- Browser specs on ports 5600 to 5606 and `fixora_test_con009_e2e`: an unmocked journey (an administrator sees the counts the server seeded) and a mocked states spec held to the contract (loading, empty company, error and retry, forbidden, technician role), each with axe.
