@@ -17,9 +17,11 @@ import {
   rejectionPathAwaitingConfirmation,
   scopeChangeOptions,
   scopeCommandOptions,
+  scopeDecisionOptions,
 } from './child-writes.js';
 import {
   CHANGE_ID,
+  T0,
   HOMEOWNER_ID,
   OTHER_TECH,
   OTHER_WORK_ORDER_ID,
@@ -52,7 +54,13 @@ import {
 import { scopePrice } from '../value-objects/price.js';
 import type { RejectionPathChoice } from '../aggregates/model.js';
 import { type ScopeHistory, authorisedScopeVersion, latestScopeVersion } from './scope.js';
-import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
+import {
+  approveScopeChange,
+  confirmScope,
+  rejectScopeChange,
+  requestScopeChange,
+  startWork,
+} from './work-order-operations.js';
 import { CHILD_WRITE_STATES, type ChildRecord } from './transitions.js';
 
 /**
@@ -911,5 +919,119 @@ describe('G-TECH-009-1: the recorded path awaiting a person, the rule ConfirmRej
       [change('REJECTED', V1, V2, { workOrderId: OTHER_WORK_ORDER_ID })],
     );
     expect(awaiting('CUSTOMER_REJECTED', foreign, recorded())).toBeUndefined();
+  });
+});
+
+describe('FIX-HO-012 D-2: the approval status states what the two decision commands accept, by their own steps', () => {
+  /** The pure command run as `decide` runs it, with the pending change's own version and proposal. */
+  const accepted = (
+    run: typeof approveScopeChange,
+    state: WorkOrderState,
+    scope: ScopeHistory,
+  ): boolean => {
+    const pending = scope.changes.find((c) => c.status === 'PENDING');
+    if (pending === undefined) return false;
+    try {
+      run(workOrder(state), pending, {
+        actor: { kind: 'PERSON', userId: HOMEOWNER_ID },
+        expectedChangeVersion: pending.version,
+        proposedScopeVersionId: pending.proposedScopeVersionId,
+        scope,
+        decidedAt: T1,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const histories = [
+    history([]),
+    draftScope(),
+    confirmedScope(),
+    withChange('PENDING'),
+    withChange('APPROVED'),
+    withChange('REJECTED'),
+  ];
+
+  test('both answers are exactly what the commands accept, over every state and history', () => {
+    for (const scope of histories) {
+      for (const state of WORK_ORDER_STATES) {
+        const options = scopeDecisionOptions(workOrder(state), scope, T1);
+        const label = `${state} ${String(scope.changes[0]?.status)}`;
+        expect(options.canApprove, label).toBe(accepted(approveScopeChange, state, scope));
+        expect(options.canReject, label).toBe(accepted(rejectScopeChange, state, scope));
+      }
+    }
+    // only a pending change on a work order waiting for it
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => scopeDecisionOptions(workOrder(s), withChange('PENDING'), T1).canApprove,
+      ),
+    ).toEqual(['SCOPE_CHANGE_PENDING']);
+    expect(
+      WORK_ORDER_STATES.filter(
+        (s) => scopeDecisionOptions(workOrder(s), withChange('PENDING'), T1).canReject,
+      ),
+    ).toEqual(['SCOPE_CHANGE_PENDING']);
+  });
+
+  test('a decided change, no change, a stale base and a decision before the request are never offered', () => {
+    const waiting = workOrder('SCOPE_CHANGE_PENDING');
+    for (const status of ['APPROVED', 'REJECTED'] as const) {
+      expect(scopeDecisionOptions(waiting, withChange(status), T1)).toEqual({
+        canApprove: false,
+        canReject: false,
+      });
+    }
+    expect(scopeDecisionOptions(waiting, confirmedScope(), T1)).toEqual({
+      canApprove: false,
+      canReject: false,
+    });
+    // invariant 4: a change no longer based on the current authorised version is stale
+    const staleBase = history(
+      [version(V1, 1, null), version(V2, 2, V1), version(V3, 3, V1)],
+      [confirmation(V1)],
+      [change('PENDING', V3, V2)],
+    );
+    expect(scopeDecisionOptions(waiting, staleBase, T1)).toEqual({
+      canApprove: false,
+      canReject: false,
+    });
+    expect(
+      codeOf(() =>
+        approveScopeChange(waiting, change('PENDING', V3, V2), {
+          actor: { kind: 'PERSON', userId: HOMEOWNER_ID },
+          expectedChangeVersion: 3,
+          proposedScopeVersionId: V2,
+          scope: staleBase,
+          decidedAt: T1,
+        }),
+      ).code,
+    ).toBe('SERVICE_SCOPE_VERSION_STALE');
+    // the read's clock before the request (a skewed clock): the command would refuse it too
+    expect(
+      scopeDecisionOptions(waiting, withChange('PENDING'), new Date(T0.getTime() - 1)),
+    ).toEqual({ canApprove: false, canReject: false });
+    expect(scopeDecisionOptions(waiting, withChange('PENDING'), T1)).toEqual({
+      canApprove: true,
+      canReject: true,
+    });
+  });
+
+  test('rows of another work order, or a malformed work order, are a defect, not an answer', () => {
+    expect(() =>
+      scopeDecisionOptions(
+        workOrder('SCOPE_CHANGE_PENDING'),
+        history([], [], [change('PENDING', V1, V2, { workOrderId: OTHER_WORK_ORDER_ID })]),
+        T1,
+      ),
+    ).toThrow(TypeError);
+    expect(() =>
+      scopeDecisionOptions(
+        { ...workOrder('SCOPE_CHANGE_PENDING'), id: 'x' },
+        withChange('PENDING'),
+        T1,
+      ),
+    ).toThrow();
   });
 });

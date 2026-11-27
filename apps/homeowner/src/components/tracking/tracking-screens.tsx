@@ -211,6 +211,7 @@ function ServiceWork({
           stale={state.phase === 'success' && state.stale}
           onRetry={retry}
           scopeHref={ROUTES.serviceScope(requestId)}
+          changeHref={ROUTES.serviceScopeChange(requestId)}
         />
       ) : null}
     </>
