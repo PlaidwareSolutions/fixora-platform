@@ -1,0 +1,373 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Database } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+  recordTransactionWrites,
+} from '@fixora/platform-database/testing';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { IDENTITY } from './application.test-support.js';
+import {
+  EVENT_CONTRACTS,
+  type Harness,
+  TEST_SYSTEM,
+  codeOf,
+  createHarness,
+  userAt,
+  valueOf,
+} from './application-integration.test-support.js';
+import { createCommandRuntime } from './command-support.js';
+import { eraseUserPersonalData } from './erase-user.js';
+import { buildIdentitySection } from './privacy-export-preparation.js';
+import { IDENTITY_STORE } from './store.js';
+import { createCustomerIdentityFacade } from '../../contracts/public.js';
+import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
+
+/**
+ * FIX-ID-008 against a real PostgreSQL (plan section 3): the set and verify commands, the delivery
+ * address port for every account state, the privacy export, the ADR-0017 erasure, the schema rules,
+ * and the special care: the address appears in no audit row, outbox row or log line.
+ */
+
+describe('FIX-ID-008 contact addresses for delivery', () => {
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  let harness: Harness | undefined;
+  const h = (): Harness => {
+    if (harness === undefined) throw new Error('harness not initialised');
+    return harness;
+  };
+  const db = (): Database => {
+    if (database === undefined) throw new Error('database not initialised');
+    return database;
+  };
+  const as = (userId: string) => ({ type: 'user' as const, userId });
+  const SENDER = Object.freeze({
+    type: 'system' as const,
+    id: systemActorId('engagement.send-notification', SYSTEM_ACTORS),
+  });
+  const RETRIER = Object.freeze({
+    type: 'system' as const,
+    id: systemActorId('engagement.retry-delivery', SYSTEM_ACTORS),
+  });
+  /** A fresh test address: unique per call, so every scan below finds only its own runs. */
+  const newAddress = () => `person-${randomUUID()}@example.test`;
+  const sql = <Row extends Record<string, unknown>>(
+    text: string,
+    params: readonly unknown[] = [],
+  ) => db().transaction(async (tx) => [...(await tx.query<Row>(text, params as never)).rows]);
+  const set = (userId: string, address: string) =>
+    h().run((tx) =>
+      h().app.commands.setContactAddress(tx, {
+        actor: as(userId),
+        channel: 'email',
+        body: { address },
+      }),
+    );
+  const verify = (userId: string, address: string) =>
+    h().run((tx) =>
+      h().app.commands.verifyContactAddress(tx, {
+        actor: TEST_SYSTEM,
+        userId,
+        channel: 'email',
+        address,
+      }),
+    );
+  const delivery = (userId: string, actor: object = SENDER, channel = 'email') =>
+    createCustomerIdentityFacade({ database: db() }).getDeliveryAddress(actor as never, userId, {
+      channel,
+    });
+
+  beforeAll(async () => {
+    database = connectTestDatabase();
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+    harness = createHarness(recordTransactionWrites(database));
+  });
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  test('SetContactAddress: created UNVERIFIED, the same address unchanged, a new one replaces and loses verification', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const first = newAddress();
+    const created = valueOf(await set(user.userId, first));
+    expect(created.outcome).toBe('created');
+    expect(created.data).toMatchObject({ channel: 'email', state: 'UNVERIFIED', version: 1 });
+    expect(JSON.stringify(created)).not.toContain(first);
+    const again = await set(user.userId, first);
+    expect(valueOf(again).outcome).toBe('unchanged');
+    expect(again.tables).toEqual([]);
+    expect(valueOf(await verify(user.userId, first)).data.result).toBe('verified');
+    const second = newAddress();
+    const replaced = valueOf(await set(user.userId, second));
+    expect(replaced.outcome).toBe('changed');
+    expect(replaced.data).toMatchObject({ state: 'UNVERIFIED', verified_at: null, version: 3 });
+    const own = await h().app.queries.getContactAddresses(user.userId);
+    expect(own.contact_addresses).toEqual([
+      expect.objectContaining({ channel: 'email', address: second, state: 'UNVERIFIED' }),
+    ]);
+    // the proof of the old address does not verify the new one
+    expect(valueOf(await verify(user.userId, first)).data.result).toBe('not-current');
+    expect((await delivery(user.userId)).address).toBeNull();
+  });
+
+  test('SetContactAddress refuses a restricted account, an erased user and a bad address, and writes nothing', async () => {
+    const operator = await userAt(h(), 'ACTIVE');
+    for (const status of ['PENDING_VERIFICATION', 'SUSPENDED', 'CLOSED'] as const) {
+      const user = await userAt(h(), status, operator.userId);
+      const refused = await set(user.userId, newAddress());
+      expect(codeOf(refused), status).toBe('IDENTITY_ACCOUNT_RESTRICTED');
+      expect(refused.tables, status).toEqual([]);
+    }
+    const user = await userAt(h(), 'ACTIVE');
+    const bad = await set(user.userId, 'not an address');
+    expect(codeOf(bad)).toBe('IDENTITY_REQUEST_INVALID');
+    expect(JSON.stringify((bad as { error: unknown }).error)).not.toContain('not an address');
+    expect(await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [user.userId])).toEqual([]);
+  });
+
+  test('GetDeliveryAddress answers an address only for a verified address of an ACTIVE account', async () => {
+    const operator = await userAt(h(), 'ACTIVE');
+    // missing
+    const none = await userAt(h(), 'ACTIVE');
+    expect(await delivery(none.userId)).toEqual({
+      userId: none.userId,
+      channel: 'email',
+      address: null,
+    });
+    // unverified
+    const unverified = await userAt(h(), 'ACTIVE');
+    valueOf(await set(unverified.userId, newAddress()));
+    expect((await delivery(unverified.userId)).address).toBeNull();
+    // verified and ACTIVE: the one case that answers, for both delivery actors
+    const verified = await userAt(h(), 'ACTIVE');
+    const address = newAddress();
+    valueOf(await set(verified.userId, address));
+    valueOf(await verify(verified.userId, address));
+    expect((await delivery(verified.userId)).address).toBe(address);
+    expect((await delivery(verified.userId, RETRIER)).address).toBe(address);
+    // an unknown channel and an unknown user
+    expect((await delivery(verified.userId, SENDER, 'sms')).address).toBeNull();
+    expect((await delivery(randomUUID())).address).toBeNull();
+    // the same verified address on an account in every other state
+    const suspended = await userAt(h(), 'ACTIVE');
+    const suspendedAddress = newAddress();
+    valueOf(await set(suspended.userId, suspendedAddress));
+    valueOf(await verify(suspended.userId, suspendedAddress));
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.suspendUser(tx, {
+          actor: as(operator.userId),
+          userId: suspended.userId,
+          body: { expected_version: suspended.version, reason: 'Fixture suspension' },
+        }),
+      ),
+    );
+    expect((await delivery(suspended.userId)).address).toBeNull();
+    const closed = await userAt(h(), 'ACTIVE');
+    const closedAddress = newAddress();
+    valueOf(await set(closed.userId, closedAddress));
+    valueOf(await verify(closed.userId, closedAddress));
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: as(closed.userId),
+          body: { expected_version: closed.version },
+        }),
+      ),
+    );
+    expect((await delivery(closed.userId)).address).toBeNull();
+    // PENDING_VERIFICATION: a verified row cannot be set through the command; the port still refuses it
+    const pending = await userAt(h(), 'PENDING_VERIFICATION');
+    await sql(
+      "INSERT INTO identity.contact_addresses (user_id, channel, address, state, verified_at) VALUES ($1, 'email', $2, 'VERIFIED', now())",
+      [pending.userId, newAddress()],
+    );
+    expect((await delivery(pending.userId)).address).toBeNull();
+  });
+
+  test('GetDeliveryAddress refuses every actor but the two Engagement delivery actors, before any statement', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    for (const actor of [
+      { type: 'user', userId: user.userId },
+      { type: 'system', id: systemActorId('engagement.privacy-export', SYSTEM_ACTORS) },
+      { type: 'system', id: systemActorId('customer-identity.hard-delete', SYSTEM_ACTORS) },
+      { type: 'system', id: TEST_SYSTEM.id },
+    ]) {
+      await expect(delivery(user.userId, actor)).rejects.toThrow(TypeError);
+    }
+  });
+
+  test('VerifyContactAddress: refused for a CLOSED account, idempotent when verified', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const address = newAddress();
+    valueOf(await set(user.userId, address));
+    expect(valueOf(await verify(user.userId, address)).data.result).toBe('verified');
+    const again = await verify(user.userId, address);
+    expect(valueOf(again).data.result).toBe('already-verified');
+    expect(again.tables).toEqual([]);
+    const closing = await userAt(h(), 'ACTIVE');
+    const closingAddress = newAddress();
+    valueOf(await set(closing.userId, closingAddress));
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: as(closing.userId),
+          body: { expected_version: closing.version },
+        }),
+      ),
+    );
+    expect(codeOf(await verify(closing.userId, closingAddress))).toBe('IDENTITY_ACCOUNT_RESTRICTED');
+  });
+
+  test('the Identity export section carries the person’s own address, and the ADR-0017 erasure removes it', async () => {
+    const runtime = createCommandRuntime({
+      store: IDENTITY_STORE,
+      logger: createLogger({ identity: IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox: createOutbox({ contracts: EVENT_CONTRACTS }),
+    });
+    const user = await userAt(h(), 'ACTIVE');
+    const other = await userAt(h(), 'ACTIVE');
+    const address = newAddress();
+    const otherAddress = newAddress();
+    valueOf(await set(user.userId, address));
+    valueOf(await verify(user.userId, address));
+    valueOf(await set(other.userId, otherAddress));
+    const section = JSON.parse(
+      new TextDecoder().decode(
+        await db().transaction((tx) => buildIdentitySection(runtime, tx, user.userId)),
+      ),
+    ) as { contact_addresses: unknown[] };
+    expect(section.contact_addresses).toEqual([
+      {
+        channel: 'email',
+        address,
+        state: 'VERIFIED',
+        verified_at: expect.any(String) as unknown,
+        updated_at: expect.any(String) as unknown,
+      },
+    ]);
+    expect(JSON.stringify(section)).not.toContain(otherAddress);
+    // the erasure: closed, then EraseUserPersonalData as the ADR-0017 hard-delete pass runs it
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.closeOwnAccount(tx, {
+          actor: as(user.userId),
+          body: { expected_version: user.version },
+        }),
+      ),
+    );
+    const erased = await runWithContext({ correlation_id: randomUUID() }, () =>
+      db().transaction((tx) =>
+        eraseUserPersonalData(runtime, tx, {
+          actor: {
+            type: 'system',
+            id: systemActorId('customer-identity.hard-delete', SYSTEM_ACTORS),
+          },
+          userId: user.userId,
+        }),
+      ),
+    );
+    expect(erased.data.result).toBe('erased');
+    expect(
+      await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [user.userId]),
+    ).toEqual([]);
+    expect(
+      await sql('SELECT 1 FROM identity.contact_addresses WHERE user_id = $1', [other.userId]),
+    ).toHaveLength(1);
+    expect((await delivery(user.userId)).address).toBeNull();
+    // an erased user can never be given an address again
+    expect(codeOf(await set(user.userId, newAddress()))).toBe('IDENTITY_USER_ERASED');
+  });
+
+  test('no audit row, outbox row or log line carries the address', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const first = newAddress();
+    const second = newAddress();
+    valueOf(await set(user.userId, first));
+    valueOf(await verify(user.userId, first));
+    valueOf(await set(user.userId, second));
+    expect(codeOf(await set(user.userId, `${second} `))).toBe('IDENTITY_REQUEST_INVALID');
+    await delivery(user.userId);
+    const actions = await sql<{ action: string }>(
+      "SELECT action FROM platform.audit_events WHERE action LIKE 'identity.contact_address.%' AND resource_id IN (SELECT id::text FROM identity.contact_addresses WHERE user_id = $1) ORDER BY occurred_at, audit_id",
+      [user.userId],
+    );
+    expect(actions.map((row) => row.action)).toEqual([
+      'identity.contact_address.set',
+      'identity.contact_address.verify',
+      'identity.contact_address.set',
+    ]);
+    for (const address of [first, second]) {
+      const pattern = `%${address}%`;
+      expect(
+        await sql(
+          'SELECT 1 FROM platform.audit_events a WHERE row_to_json(a)::text LIKE $1',
+          [pattern],
+        ),
+      ).toEqual([]);
+      expect(
+        await sql(
+          'SELECT 1 FROM platform.outbox_events o WHERE row_to_json(o)::text LIKE $1',
+          [pattern],
+        ),
+      ).toEqual([]);
+      expect(JSON.stringify(h().sink.records)).not.toContain(address);
+    }
+  });
+
+  test('the schema refuses a second row per channel, another channel, a verified row without an instant and a verified address change', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    const insert = (channel: string, state: string, verified: boolean) =>
+      sql(
+        `INSERT INTO identity.contact_addresses (user_id, channel, address, state, verified_at) VALUES ($1, $2, $3, $4, ${verified ? 'now()' : 'NULL'})`,
+        [user.userId, channel, newAddress(), state],
+      );
+    await expect(insert('sms', 'UNVERIFIED', false)).rejects.toThrow();
+    await expect(insert('email', 'VERIFIED', false)).rejects.toThrow();
+    await expect(insert('email', 'UNVERIFIED', true)).rejects.toThrow();
+    await expect(
+      sql(
+        "INSERT INTO identity.contact_addresses (user_id, channel, address) VALUES ($1, 'email', 'has space@example.test')",
+        [user.userId],
+      ),
+    ).rejects.toThrow();
+    await insert('email', 'VERIFIED', true);
+    await expect(insert('email', 'UNVERIFIED', false)).rejects.toThrow();
+    await expect(
+      sql('UPDATE identity.contact_addresses SET address = $2 WHERE user_id = $1', [
+        user.userId,
+        newAddress(),
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      sql("UPDATE identity.contact_addresses SET channel = 'sms' WHERE user_id = $1", [
+        user.userId,
+      ]),
+    ).rejects.toThrow();
+  });
+});
