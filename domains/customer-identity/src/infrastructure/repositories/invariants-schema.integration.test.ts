@@ -739,7 +739,7 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
       'consents_marketing_withdrawal_disable',
       'consents_reject_truncate',
       'consents_reject_update_delete',
-      // FIX-ID-008 (0072)
+      // FIX-ID-008's migration
       'contact_addresses_guard_update',
       'deletion_intents_guard_update',
       'deletion_intents_reject_delete',
