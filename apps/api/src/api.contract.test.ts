@@ -190,7 +190,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-011: +1 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: +1 (listUnconfirmedRejectionPaths)
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
-    expect(published).toBe(223);
+    // FIX-TECH-021 D-2: +2 (confirmScopeV2, requestScopeChangeV2)
+    expect(published).toBe(225);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

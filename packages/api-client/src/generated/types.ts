@@ -2013,11 +2013,18 @@ export type ScopePriceRequest = {
   readonly total: PositiveMoney;
 };
 
-/** The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. */
+/** The body of the retired confirmScope and requestScopeChange: the work authorised, in words, and the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. Since FIX-TECH-021 (OD-SVC-006-02 option B) a body without a price is refused (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED); PricedScopeDescriptionRequest is the body of their successors. */
 export type ScopeDescriptionRequest = {
   readonly expected_version: number;
   readonly work_description: string;
   readonly price?: ScopePriceRequest;
+};
+
+/** The work authorised, in words, and the technician-confirmed price, which is required (FIX-TECH-021, OD-SVC-006-02 option B; ADR-0018 amounts); the server computes which version it is based on. */
+export type PricedScopeDescriptionRequest = {
+  readonly expected_version: number;
+  readonly work_description: string;
+  readonly price: ScopePriceRequest;
 };
 
 /** A task performed under the current authorised scope version (invariant 3). */
@@ -2238,7 +2245,7 @@ export type WorkOrderCommandResponse = {
   readonly rejection_path?: RejectionPathChoiceResponse;
 };
 
-/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps). */
+/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps). */
 export type CurrentScopeResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
@@ -2277,6 +2284,8 @@ export type CurrentScopeResponse = {
     readonly chosen_at: string;
     readonly confirmed_at: string | null;
   } | null;
+  readonly can_confirm_scope_with_price: boolean;
+  readonly can_request_scope_change_with_price: boolean;
 };
 
 /** Every scope version and change of a work order, oldest first, and which version is current. */
@@ -3645,6 +3654,12 @@ export interface OperationTypes {
     readonly body: ScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
+  readonly requestScopeChangeV2: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: PricedScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
   readonly getScopeHistoryAsTechnician: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
@@ -3655,6 +3670,12 @@ export interface OperationTypes {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
     readonly body: ScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly confirmScopeV2: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: PricedScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly startWork: {

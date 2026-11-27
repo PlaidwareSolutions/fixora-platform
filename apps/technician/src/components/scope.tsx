@@ -8,6 +8,13 @@ import { useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
+import {
+  EMPTY_PRICE_DRAFT,
+  type PriceDraft,
+  type PriceView,
+  type PriceWire,
+  readPriceEntry,
+} from '../lib/price-entry';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import {
   ROUTES,
@@ -40,6 +47,7 @@ import {
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenUtc } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
 import { StateView } from './state-view';
 
 /**
@@ -48,15 +56,30 @@ import { StateView } from './state-view';
  * (offered exactly when the server says `can_confirm_scope`), and the start of work (offered exactly
  * when the server says `can_start_work`). Every answer is the server's; the words being written are
  * kept on every refusal and every unknown outcome; a stale version shows what Fixora holds now beside
- * the unsent words and is never resent by itself (D-9). Nothing is queued offline (D-7), and no money
- * field is read or shown (OD-W5-04, D-10).
+ * the unsent words and is never resent by itself (D-9). Nothing is queued offline (D-7).
+ * FIX-TECH-021: the confirmation carries the technician's price (D-6), reviewed in place before
+ * anything is sent (D-7); each version shows its price as Fixora holds it (D-9).
  */
 
-/** The scope words being written. In memory only (D-7). */
+/** The scope words and the typed price being written. In memory only (D-7). */
 export interface Draft {
   readonly text: string;
+  readonly price: PriceDraft;
 }
-const EMPTY_DRAFT: Draft = Object.freeze({ text: '' });
+const EMPTY_DRAFT: Draft = Object.freeze({ text: '', price: EMPTY_PRICE_DRAFT });
+
+/**
+ * FIX-TECH-021 D-7: the in-place confirmation. It names the work-order version, the words and the
+ * price understood at the review; nothing is stored or sent until "Yes". It closes by itself when a
+ * read names another version or no longer offers the confirmation.
+ */
+export interface Confirming {
+  readonly workOrderId: string;
+  readonly version: number;
+  readonly words: string;
+  readonly price: PriceWire;
+  readonly view: PriceView;
+}
 
 export type Screen =
   | { readonly phase: 'loading' }
@@ -95,6 +118,11 @@ export type Outcome =
 
 export interface ScopeHandlers {
   readonly edit: (draft: Draft) => void;
+  /** FIX-TECH-021 D-7: checks the words and the price and opens the confirm state; sends nothing. */
+  readonly review: () => void;
+  /** "Not now": closes the confirm state; sends nothing. */
+  readonly cancel: () => void;
+  /** "Yes": the one confirmed send of what the confirm state names. */
   readonly confirm: () => void;
   readonly start: () => void;
   readonly check: () => void;
@@ -120,7 +148,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirmed: 'Scope confirmed. Fixora confirmed it.',
   confirm_forbidden: 'Fixora did not let you confirm this scope',
   confirm_conflict: 'The job changed, so this request saved nothing',
-  confirm_not_here: 'This scope cannot be confirmed from this screen',
   confirm_invalid: 'Fixora did not accept this scope as written',
   confirm_key_reused: 'This request saved nothing',
   confirm_not_delivered: 'Fixora could not take your scope right now',
@@ -146,7 +173,6 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
     'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   confirm_conflict:
     'Nothing was saved by this request and nothing was merged. What Fixora holds now is shown below beside your words, which were not sent again.',
-  confirm_not_here: 'Nothing was saved. Your words are kept below.',
   confirm_invalid: 'Nothing was saved. Your words are kept below.',
   confirm_key_reused:
     'Nothing was saved by this request. What Fixora holds now is shown below beside your words.',
@@ -179,6 +205,9 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
 
 const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
   work_description: 'the scope of work (the text)',
+  price: 'the price',
+  price_total: 'the total of the price',
+  price_line: 'an amount of the price',
 });
 
 /** What the persistent live region says; empty while nothing has changed yet. */
@@ -306,6 +335,9 @@ function OutcomeView({
         <p data-testid="scope-invalid-fields">
           Fixora named what it did not accept:{' '}
           {settled.fields.map((f) => FIELD_WORDS[f]).join(', ')}.
+          {settled.fields.some((f) => f !== 'work_description')
+            ? ' Your amounts are kept below.'
+            : null}
         </p>
       ) : null}
       {settled.kind === 'confirm_failed' || settled.kind === 'start_failed' ? (
@@ -323,6 +355,7 @@ function VersionText({ version }: { readonly version: ScopeVersionView }) {
       <p className="finding-text" data-testid="scope-version-text">
         {version.text}
       </p>
+      <VersionPrice price={version.price} testId="scope-version-price" />
       <p className="notice">
         Recorded <time dateTime={version.recordedAt}>{whenUtc(version.recordedAt)}</time>
       </p>
@@ -381,13 +414,16 @@ function ScopeForm({
   draft,
   handlers,
   problem,
+  priceShown,
   inputRef,
 }: {
   readonly draft: Draft;
   readonly handlers: ScopeHandlers;
   readonly problem: TextProblem | undefined;
+  readonly priceShown: boolean;
   readonly inputRef: Ref<HTMLTextAreaElement>;
 }) {
+  const entry = readPriceEntry(draft.price);
   return (
     <form
       data-testid="scope-form"
@@ -395,7 +431,7 @@ function ScopeForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        handlers.confirm();
+        handlers.review();
       }}
     >
       <h3 id="scope-form-heading">Confirm the scope of work</h3>
@@ -417,7 +453,7 @@ function ScopeForm({
         aria-invalid={problem === undefined ? undefined : true}
         ref={inputRef}
         onChange={(event) => {
-          handlers.edit({ text: event.target.value });
+          handlers.edit({ ...draft, text: event.target.value });
         }}
       />
       {problem === undefined ? null : (
@@ -427,12 +463,62 @@ function ScopeForm({
             : `The scope is longer than ${String(MAX_WORK_DESCRIPTION)} characters. Shorten it before confirming.`}
         </p>
       )}
+      <PriceFields
+        idPrefix="scope"
+        draft={draft.price}
+        entry={entry}
+        showProblems={priceShown}
+        onChange={(price) => {
+          handlers.edit({ ...draft, price });
+        }}
+      />
+      {entry.kind === 'unavailable' ? null : (
+        <p>
+          <button type="submit" data-testid="confirm-scope">
+            Review the scope and price
+          </button>
+        </p>
+      )}
+    </form>
+  );
+}
+
+/**
+ * FIX-TECH-021 D-7: what will be sent, in place, before anything is: the words, each line and the
+ * total, and the version they are based on. Nothing is stored or sent until "Yes".
+ */
+function ConfirmStep({
+  confirming,
+  handlers,
+  headingRef,
+}: {
+  readonly confirming: Confirming;
+  readonly handlers: ScopeHandlers;
+  readonly headingRef?: Ref<HTMLHeadingElement> | undefined;
+}) {
+  return (
+    <section aria-labelledby="scope-confirm-heading" data-testid="scope-confirm">
+      <h3 id="scope-confirm-heading" tabIndex={-1} ref={headingRef}>
+        Confirm this scope and price
+      </h3>
       <p>
-        <button type="submit" data-testid="confirm-scope">
-          Confirm this scope
+        Confirming records this scope and this price with Fixora as a new version that cannot be
+        edited afterwards. The homeowner approves exactly this price. Nothing has been sent yet.
+      </p>
+      <p>The scope of work:</p>
+      <blockquote data-testid="scope-confirm-text">{confirming.words}</blockquote>
+      <p>The price Fixora will receive:</p>
+      <PriceLines price={confirming.view} testId="scope-confirm-price" />
+      <NotForRelease testId="scope-confirm-not-for-release" />
+      <p>
+        <button type="button" onClick={handlers.confirm} data-testid="scope-confirm-yes">
+          Yes, confirm this scope and price
+        </button>{' '}
+        <button type="button" onClick={handlers.cancel} data-testid="scope-confirm-cancel">
+          Not now
         </button>
       </p>
-    </form>
+    </section>
   );
 }
 
@@ -514,6 +600,10 @@ export function ScopeRegion({
   problem,
   inputRef,
   refreshing = false,
+  confirming,
+  confirmClosed = false,
+  priceShown = false,
+  confirmRef,
 }: {
   readonly view: ScopeView;
   readonly draft: Draft;
@@ -524,6 +614,13 @@ export function ScopeRegion({
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** A re-read after an answer is in flight; no action is offered from the old view. */
   readonly refreshing?: boolean;
+  /** FIX-TECH-021 D-7: the open confirm state, if any. */
+  readonly confirming?: Confirming | undefined;
+  /** FIX-TECH-021 D-7: a read closed the confirm state because what it named changed. */
+  readonly confirmClosed?: boolean;
+  /** FIX-TECH-021 D-6: the person asked to review, so price problems are shown. */
+  readonly priceShown?: boolean;
+  readonly confirmRef?: Ref<HTMLHeadingElement> | undefined;
 }) {
   const busy = outcome?.kind === 'sending' || outcome?.kind === 'pending' || refreshing;
   const conflict =
@@ -535,9 +632,19 @@ export function ScopeRegion({
   const evidence = evidencePath(requestId);
   const complete = completePath(requestId);
   let confirmPart: ReactNode = null;
-  if (!busy && view.canConfirm) {
+  if (!busy && view.canConfirm && confirming !== undefined) {
     confirmPart = (
-      <ScopeForm draft={draft} handlers={handlers} problem={problem} inputRef={inputRef ?? null} />
+      <ConfirmStep confirming={confirming} handlers={handlers} headingRef={confirmRef} />
+    );
+  } else if (!busy && view.canConfirm) {
+    confirmPart = (
+      <ScopeForm
+        draft={draft}
+        handlers={handlers}
+        problem={problem}
+        priceShown={priceShown}
+        inputRef={inputRef ?? null}
+      />
     );
   } else if (!busy && view.current === null) {
     confirmPart = (
@@ -594,6 +701,12 @@ export function ScopeRegion({
             A proposed change to this scope is waiting for a decision.
           </p>
         )}
+        {confirmClosed ? (
+          <p className="notice" data-testid="scope-confirm-closed">
+            The job changed while you were reviewing it, so the confirmation was closed and nothing
+            was sent. Check the scope as Fixora holds it now.
+          </p>
+        ) : null}
         {confirmPart}
         {!conflict && (busy || !view.canConfirm) ? <UnsavedText draft={draft} /> : null}
         {startPart}
@@ -653,6 +766,10 @@ export function ScopeBody({
   focusRef,
   inputRef,
   refreshing = false,
+  confirming,
+  confirmClosed = false,
+  priceShown = false,
+  confirmRef,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -663,6 +780,10 @@ export function ScopeBody({
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   readonly refreshing?: boolean;
+  readonly confirming?: Confirming | undefined;
+  readonly confirmClosed?: boolean;
+  readonly priceShown?: boolean;
+  readonly confirmRef?: Ref<HTMLHeadingElement> | undefined;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
@@ -736,6 +857,10 @@ export function ScopeBody({
             requestId={requestId}
             problem={problem}
             refreshing={refreshing}
+            confirming={confirming}
+            confirmClosed={confirmClosed}
+            priceShown={priceShown}
+            confirmRef={confirmRef}
             {...(inputRef === undefined ? {} : { inputRef })}
           />
           {reread}
@@ -768,6 +893,12 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
   const [problem, setProblem] = useState<TextProblem | undefined>(undefined);
+  // FIX-TECH-021 D-6, D-7: price problems shown after a review; the in-place confirm state
+  const [priceShown, setPriceShown] = useState(false);
+  const [confirming, setConfirming] = useState<Confirming | undefined>(undefined);
+  const [confirmClosed, setConfirmClosed] = useState(false);
+  const confirmingRef = useRef<Confirming | undefined>(undefined);
+  const confirmRef = useRef<HTMLHeadingElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -840,8 +971,10 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       } else if (settled.kind === 'started') {
         reporter.report({ kind: 'funnel', name: 'work_started', route });
       } else if (isConfirmRefusal(settled) && mounted.current) {
-        // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own)
-        setDraft({ text: (intent.body as ConfirmBody).work_description });
+        // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
+        // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
+        const words = (intent.body as ConfirmBody).work_description;
+        setDraft((current) => ({ ...current, text: words }));
       }
       announce({
         kind: 'settled',
@@ -921,6 +1054,16 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       }
       const { view } = read.data;
       viewRef.current = view;
+      // FIX-TECH-021 D-7: the confirm state closes by itself when what it names changed
+      const open = confirmingRef.current;
+      if (
+        open !== undefined &&
+        (!view.canConfirm || view.version !== open.version || view.workOrderId !== open.workOrderId)
+      ) {
+        confirmingRef.current = undefined;
+        setConfirming(undefined);
+        setConfirmClosed(true);
+      }
       reporter.report({ kind: 'funnel', name: 'scope_viewed', route });
       apply({ phase: 'ready', view });
     })();
@@ -933,6 +1076,10 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+  // FIX-TECH-021 D-11: the confirm state's heading takes focus when it opens
+  useEffect(() => {
+    if (confirming !== undefined) confirmRef.current?.focus();
+  }, [confirming]);
 
   /** Begins a stored send of `action` with `body`, or shows the other unresolved send of this job. */
   const begin = (action: 'confirm' | 'start', body: ConfirmBody | StartBody): void => {
@@ -948,6 +1095,11 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
     void run();
   };
 
+  const closeConfirm = (): void => {
+    confirmingRef.current = undefined;
+    setConfirming(undefined);
+  };
+
   const handlers: ScopeHandlers = {
     edit: (next) => {
       setDraft(next);
@@ -955,26 +1107,63 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         setProblem(undefined);
       }
     },
-    confirm: () => {
+    // FIX-TECH-021 D-6, D-7: everything is checked here, before anything is stored or sent
+    review: () => {
       const view = viewRef.current;
       if (view === undefined || refreshing || !view.canConfirm || sendingRef.current) return;
-      // review m2: the server's own count (code points), checked before anything is stored or sent
+      setConfirmClosed(false);
+      // review m2: the server's own count (code points)
       const issue = textProblem(draft.text, MAX_WORK_DESCRIPTION);
+      const entry = readPriceEntry(draft.price);
+      setPriceShown(true);
       if (issue !== undefined) {
         setProblem(issue);
         inputRef.current?.focus();
         return;
       }
+      if (entry.kind !== 'ready') return;
+      const next: Confirming = {
+        workOrderId: view.workOrderId,
+        version: view.version,
+        words: draft.text,
+        price: entry.price,
+        view: entry.view,
+      };
+      confirmingRef.current = next;
+      setConfirming(next);
+      setFocusTick((n) => n + 1);
+    },
+    cancel: () => {
+      closeConfirm();
+      inputRef.current?.focus();
+    },
+    confirm: () => {
+      const view = viewRef.current;
+      const named = confirmingRef.current;
+      if (view === undefined || named === undefined || refreshing || sendingRef.current) return;
+      // the confirm state names one version of one work order; anything else sends nothing
+      if (
+        !view.canConfirm ||
+        view.version !== named.version ||
+        view.workOrderId !== named.workOrderId
+      ) {
+        closeConfirm();
+        setConfirmClosed(true);
+        return;
+      }
       // D-7: final scope confirmation needs live server validation; nothing is kept to send later
       if (!isOnline()) {
+        closeConfirm();
         announce({ kind: 'settled', settled: { kind: 'confirm_offline' } });
         return;
       }
       reporter.report({ kind: 'funnel', name: 'scope_confirmation_started', route });
       const body: ConfirmBody = {
-        expected_version: view.version,
-        work_description: draft.text,
+        expected_version: named.version,
+        work_description: named.words,
+        price: named.price,
       };
+      closeConfirm();
       begin('confirm', body);
     },
     start: () => {
@@ -997,7 +1186,8 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       const mine = held();
       if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
       if (mine?.action === 'confirm' && draft.text.trim() === '') {
-        setDraft({ text: (mine.body as ConfirmBody).work_description });
+        const words = (mine.body as ConfirmBody).work_description;
+        setDraft((current) => ({ ...current, text: words }));
       }
       announce(undefined);
       reread();
@@ -1020,6 +1210,10 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         focusRef={focusRef}
         inputRef={inputRef}
         refreshing={refreshing}
+        confirming={confirming}
+        confirmClosed={confirmClosed}
+        priceShown={priceShown}
+        confirmRef={confirmRef}
       />
       <p>
         <Link href={ROUTES.jobs} data-testid="back-to-jobs">
