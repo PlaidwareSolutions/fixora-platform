@@ -85,6 +85,12 @@ function fakeApplication(
       recordRiskFinding: command('record'),
       createManualOverride: command('override', OVERRIDE_RESULT),
       openIncident: command('openIncident', { incident_id: 'i' }),
+      openComplaint: command('openComplaint', { complaint_id: 'c' }),
+      triageComplaint: command('triageComplaint', { complaint_id: 'c' }),
+      startComplaintInvestigation: command('startComplaintInvestigation', { complaint_id: 'c' }),
+      proposeComplaintResolution: command('proposeComplaintResolution', { complaint_id: 'c' }),
+      resolveComplaint: command('resolveComplaint', { complaint_id: 'c' }),
+      closeComplaint: command('closeComplaint', { complaint_id: 'c' }),
     },
     queries: {
       listPolicies: () => Promise.resolve({ policies: [] }),
@@ -218,9 +224,43 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
     ['POST', '/api/v1/manage/incidents', 'openIncident', 'risk.incident.open'],
     ['GET', '/api/v1/manage/incidents/:incidentId', 'getIncident', 'risk.incident.read'],
     ['GET', '/api/v1/manage/incidents', 'listIncidents', 'risk.incident.read'],
+    // FIX-RISK-008 D-11
+    ['POST', '/api/v1/manage/complaints', 'openComplaint', 'risk.complaint.open'],
+    [
+      'POST',
+      '/api/v1/manage/complaints/:complaintId/triage',
+      'triageComplaint',
+      'risk.complaint.advance',
+    ],
+    [
+      'POST',
+      '/api/v1/manage/complaints/:complaintId/investigate',
+      'startComplaintInvestigation',
+      'risk.complaint.advance',
+    ],
+    [
+      'POST',
+      '/api/v1/manage/complaints/:complaintId/propose-resolution',
+      'proposeComplaintResolution',
+      'risk.complaint.advance',
+    ],
+    [
+      'POST',
+      '/api/v1/manage/complaints/:complaintId/resolve',
+      'resolveComplaint',
+      'risk.complaint.advance',
+    ],
+    [
+      'POST',
+      '/api/v1/manage/complaints/:complaintId/close',
+      'closeComplaint',
+      'risk.complaint.advance',
+    ],
+    ['GET', '/api/v1/manage/complaints/:complaintId', 'getComplaint', 'risk.complaint.read'],
+    ['GET', '/api/v1/manage/complaints', 'listComplaints', 'risk.complaint.read'],
   ];
 
-  test('the sixteen routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the twenty-four routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -250,8 +290,11 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
       expect(route.idempotency, route.operationId).toBe(
         route.method === 'POST' ? 'required' : 'none',
       );
+      // FIX-RISK-008 D-11: and every complaint step
       const versioned =
-        route.path.includes('/policy-versions/:versionId/') || route.path.endsWith('/release');
+        route.path.includes('/policy-versions/:versionId/') ||
+        route.path.endsWith('/release') ||
+        route.path.includes('/complaints/:complaintId/');
       expect(route.concurrency, route.operationId).toBe(versioned ? 'expected-version' : 'none');
     }
   });
@@ -770,5 +813,138 @@ describe('FIX-RISK-007 the incident open route and its work order read', () => {
       ),
     );
     expect([code, reads, calls.log]).toEqual(['RISK_REQUEST_INVALID', 0, []]);
+  });
+});
+
+/**
+ * FIX-RISK-008 decision D-10 (the FIX-RISK-007 review MINOR-3 lesson from the start): the complaint
+ * open route reads the work order through the stubbed reader before the command. A known work order
+ * passes the facade's ids once; an unknown work order, a rejected read, an answer for another work
+ * order and a malformed answer are each refused with their code, and the command is never called.
+ * The step routes pass the path id, the pipeline's expected version and the person, and refuse a
+ * body with content before the command.
+ */
+describe('FIX-RISK-008 the complaint routes and the work order read', () => {
+  const WORK_ORDER = '5e7d1c2b-3a4f-4b6c-9d8e-000000080101';
+  const SERVICE_REQUEST = '5e7d1c2b-3a4f-4b6c-9d8e-000000080102';
+  const COMPLAINT = '8a1b2c3d-4e5f-4a6b-8c9d-000000080201';
+  const BODY = {
+    work_order_id: WORK_ORDER,
+    subject_kind: 'TECHNICIAN',
+    category_code: 'TEST_CATEGORY_A',
+  };
+  const run = (
+    calls: Calls,
+    incidentWorkOrder: Parameters<typeof trustRiskRoutes>[0]['incidentWorkOrder'],
+    body: unknown = BODY,
+  ) =>
+    byId(routes(calls, { incidentWorkOrder }), 'openComplaint').handle(
+      request({ params: {}, body }),
+    );
+
+  test('a known work order: the command gets the facade ids, once', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const reads: string[] = [];
+    await run(calls, (id) => {
+      reads.push(id);
+      return Promise.resolve({ workOrderId: WORK_ORDER, serviceRequestId: SERVICE_REQUEST });
+    });
+    expect(reads).toEqual([WORK_ORDER]);
+    expect(calls.log).toEqual(['openComplaint']);
+    expect(calls.inputs[0]).toMatchObject({
+      workOrderId: WORK_ORDER,
+      serviceRequestId: SERVICE_REQUEST,
+      subjectKind: 'TECHNICIAN',
+      categoryCode: 'TEST_CATEGORY_A',
+      actor: { type: 'user', id: USER_ID },
+    });
+    expect((calls.inputs[0] as { operationId: string }).operationId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test.each([
+    ['an unknown work order', () => Promise.resolve(undefined), 'COMPLAINT_WORK_ORDER_UNKNOWN'],
+    [
+      'a rejected read',
+      () => Promise.reject(new Error('service execution is down')),
+      'RISK_INPUT_SOURCE_UNAVAILABLE',
+    ],
+    [
+      'an answer for another work order',
+      () =>
+        Promise.resolve({
+          workOrderId: '5e7d1c2b-3a4f-4b6c-9d8e-000000080199',
+          serviceRequestId: SERVICE_REQUEST,
+        }),
+      'RISK_INPUT_SOURCE_UNAVAILABLE',
+    ],
+    ['a malformed answer', () => Promise.resolve('yes' as never), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+    [
+      'an answer without a service request',
+      () => Promise.resolve({ workOrderId: WORK_ORDER } as never),
+      'RISK_INPUT_SOURCE_UNAVAILABLE',
+    ],
+  ] as const)('%s is refused and the command is never called', async (_label, reader, code) => {
+    const calls: Calls = { log: [], inputs: [] };
+    expect(await codeOf(run(calls, reader as never))).toBe(code);
+    expect(calls.log).toEqual([]);
+  });
+
+  test.each([
+    ['free text as a category', { ...BODY, category_code: 'late and rude' }],
+    ['a subject outside the set', { ...BODY, subject_kind: 'HOMEOWNER' }],
+    ['a party id', { ...BODY, technician_id: SERVICE_REQUEST }],
+    ['a description', { ...BODY, description: 'free text' }],
+  ])('%s is refused before the work order is read', async (_label, body) => {
+    const calls: Calls = { log: [], inputs: [] };
+    let reads = 0;
+    const code = await codeOf(
+      run(
+        calls,
+        () => {
+          reads += 1;
+          return Promise.resolve(undefined);
+        },
+        body,
+      ),
+    );
+    expect([code, reads, calls.log]).toEqual(['RISK_REQUEST_INVALID', 0, []]);
+  });
+
+  test.each([
+    ['triageComplaint'],
+    ['startComplaintInvestigation'],
+    ['proposeComplaintResolution'],
+    ['resolveComplaint'],
+    ['closeComplaint'],
+  ])(
+    '%s runs its own command with the path id, the expected version and the person',
+    async (op) => {
+      const calls: Calls = { log: [], inputs: [] };
+      await byId(routes(calls), op).handle(
+        request({
+          params: { complaintId: COMPLAINT.toUpperCase() },
+          body: { expected_version: 3 },
+        }),
+      );
+      expect(calls.log).toEqual([op]);
+      expect(calls.inputs[0]).toMatchObject({
+        complaintId: COMPLAINT,
+        expectedVersion: 3,
+        actor: { type: 'user', id: USER_ID },
+      });
+    },
+  );
+
+  test('a step with content or a malformed id is refused before its command', async () => {
+    for (const overrides of [
+      { params: { complaintId: COMPLAINT }, body: { expected_version: 3, severity: 'HIGH' } },
+      { params: { complaintId: 'complaint-1' }, body: { expected_version: 3 } },
+    ]) {
+      const calls: Calls = { log: [], inputs: [] };
+      expect(await codeOf(byId(routes(calls), 'resolveComplaint').handle(request(overrides)))).toBe(
+        'RISK_REQUEST_INVALID',
+      );
+      expect(calls.log).toEqual([]);
+    }
   });
 });

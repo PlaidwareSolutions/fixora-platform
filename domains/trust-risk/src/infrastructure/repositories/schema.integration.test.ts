@@ -22,6 +22,8 @@ import { write } from './sql.js';
  */
 
 const RISK_TABLES = [
+  'complaint_transitions',
+  'complaints',
   'deletion_decisions',
   'eligibility_blocks',
   'incidents',
@@ -37,6 +39,9 @@ const RISK_TABLES = [
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'deletion_decisions_guard',
+  'guard_complaint_insert',
+  'guard_complaint_transition_insert',
+  'guard_complaint_update',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
@@ -53,6 +58,34 @@ const RISK_FUNCTIONS = [
 ];
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  // FIX-RISK-008 D-1, D-2, D-15: references, a closed subject kind, a governed code, instants and
+  // actors' internal ids only; no free text, severity or party column, so account erasure has
+  // nothing to remove here
+  complaint_transitions: [
+    'actor_id',
+    'actor_type',
+    'complaint_id',
+    'created_at',
+    'from_status',
+    'id',
+    'operation_id',
+    'to_status',
+  ],
+  complaints: [
+    'category_code',
+    'category_policy_version_id',
+    'created_at',
+    'id',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'service_request_id',
+    'status',
+    'subject_kind',
+    'updated_at',
+    'version',
+    'work_order_id',
+  ],
   deletion_decisions: [
     'created_at',
     'decided_at',
@@ -266,6 +299,14 @@ const INDEXES: Readonly<Record<string, string>> = {
   incidents_work_order_idx: 'ON risk.incidents USING btree (work_order_id, created_at DESC, id)',
   incidents_reason_policy_version_idx: 'ON risk.incidents USING btree (reason_policy_version_id)',
   incidents_operation_id_key: 'ON risk.incidents USING btree (operation_id)',
+  complaints_work_order_idx: 'ON risk.complaints USING btree (work_order_id, created_at DESC, id)',
+  complaints_category_policy_version_idx:
+    'ON risk.complaints USING btree (category_policy_version_id)',
+  complaints_operation_id_key: 'ON risk.complaints USING btree (operation_id)',
+  complaint_transitions_operation_id_key:
+    'ON risk.complaint_transitions USING btree (operation_id)',
+  complaint_transitions_step_key:
+    'ON risk.complaint_transitions USING btree (complaint_id, to_status)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -279,6 +320,8 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   eligibility_blocks: 'RESTRICTED.',
   manual_overrides: 'RESTRICTED.',
   incidents: 'CONFIDENTIAL.',
+  complaints: 'CONFIDENTIAL.',
+  complaint_transitions: 'CONFIDENTIAL.',
 };
 
 interface Statement {
@@ -397,6 +440,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
       'deletion_decisions_guard',
+      'guard_complaint_insert',
+      'guard_complaint_transition_insert',
+      'guard_complaint_update',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
@@ -419,7 +465,9 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
     // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
-    expect(triggers.length).toBe(35);
+    // and the eight of 0075 (FIX-RISK-008): complaints (insert guard, update guard, no delete, no
+    // truncate) and complaint_transitions (insert guard, no update, no delete, no truncate)
+    expect(triggers.length).toBe(43);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -431,6 +479,8 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
+      'complaint_transitions_complaint_fkey',
+      'complaints_category_policy_version_fkey',
       'deletion_decisions_policy_version_id_fkey',
       'incidents_reason_policy_version_fkey',
       'manual_overrides_block_id_fkey',
@@ -474,6 +524,7 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .map((row) => row.table_name)
         .sort(),
     ).toEqual([
+      'complaints',
       'deletion_decisions',
       'eligibility_blocks',
       'incidents',

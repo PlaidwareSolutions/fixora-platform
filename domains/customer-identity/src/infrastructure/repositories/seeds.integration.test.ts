@@ -98,7 +98,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
     // FIX-ID-008's 0073_identity-contact-addresses adds contact-address.read and .set (homeowner)
-    expect(keys).toHaveLength(152); // 129 plus OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
+    expect(keys).toHaveLength(155); // 129 plus OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
+    // FIX-RISK-008's 0076_identity-complaint-permissions adds the three complaint keys (platform_admin only)
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
       'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
@@ -106,8 +107,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 19 },
       { role: 'homeowner', links: 25 },
-      // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (89 -> 90)
-      { role: 'platform_admin', links: 90 },
+      // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (92 -> 93)
+      { role: 'platform_admin', links: 93 },
       { role: 'technician', links: 19 },
     ]);
   });
