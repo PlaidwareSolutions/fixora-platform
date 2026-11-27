@@ -301,6 +301,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // FIX-HOME-008 D-15: the five completed-work learning consumers
+        'home-intelligence.service-requested',
+        'home-intelligence.work-completed',
+        'home-intelligence.technician-finding-recorded',
+        'home-intelligence.part-installed',
+        'home-intelligence.service-outcome-recorded',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -407,6 +413,12 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
+        // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
+        'home-service-request-link',
+        'home-service-history-entry',
+        'home-service-history-finding',
+        'home-installed-part-projection',
+        'home-service-history-outcome',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
       ],

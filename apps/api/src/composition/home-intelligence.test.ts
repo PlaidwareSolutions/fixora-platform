@@ -56,7 +56,8 @@ describe('composeHomeIntelligence', () => {
       outbox,
     });
     expect(Object.keys(application.commands)).toHaveLength(18);
-    expect(Object.keys(application.queries)).toHaveLength(11);
+    // FIX-HOME-008 adds listServiceHistory (no route yet; FIX-HO-015 amendment A-1)
+    expect(Object.keys(application.queries)).toHaveLength(12);
     expect(() => composeHomeIntelligence(undefined as never)).toThrow(TypeError);
     // FIX-HOME-004 D5: a composition without an outbox cannot drop events silently
     expect(() =>

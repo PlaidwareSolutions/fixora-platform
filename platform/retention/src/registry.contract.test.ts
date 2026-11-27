@@ -397,6 +397,42 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_provider_call_amounts',
         'CONFIDENTIAL',
       ],
+      // FIX-HOME-008 D-12: the service-history projections, deferred to the OD-W7-14 period
+      [
+        'home-service-request-link',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.service_request_links',
+        'CONFIDENTIAL',
+      ],
+      [
+        'home-service-history-entry',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.service_history_entries',
+        'CONFIDENTIAL',
+      ],
+      [
+        'home-service-history-finding',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.service_history_findings',
+        'CONFIDENTIAL',
+      ],
+      [
+        'home-installed-part-projection',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.installed_part_projections',
+        'CONFIDENTIAL',
+      ],
+      [
+        'home-service-history-outcome',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.service_history_outcomes',
+        'CONFIDENTIAL',
+      ],
       // FIX-ID-008 D-10: the contact address, deferred to OD-W7-14
       [
         'identity-contact-address',
@@ -518,6 +554,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       // FIX-COM-006 D-12: the provider-call record waits for OD-W6-14 with the records it backs
       ['payment-provider-call', expect.stringContaining('OD-W6-14')],
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
+      // FIX-HOME-008 D-12: the service history stays with the house until a period is named
+      ...[
+        'home-service-request-link',
+        'home-service-history-entry',
+        'home-service-history-finding',
+        'home-installed-part-projection',
+        'home-service-history-outcome',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
     ]);
@@ -531,11 +575,13 @@ describe('the real retention registry (FD-14 statement 8)', () => {
               ? /OD-W5-11/
               : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
                 ? /OD-W6-14/
-                : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
-                  ? /OD-W7-14[\s\S]*never purged automatically/
-                  : entry.id === 'risk-incident'
-                    ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                    : /redelivery horizon/,
+                : entry.id.startsWith('home-')
+                  ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
+                  : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
+                    ? /OD-W7-14[\s\S]*never purged automatically/
+                    : entry.id === 'risk-incident'
+                      ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                      : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

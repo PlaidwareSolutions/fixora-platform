@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 22,
+  version: 23,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -585,6 +585,51 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 22,
       description:
         "The Engagement erasure pass (FIX-ENG-004 D-12, ADR-0017 phase 3): for a cleared intent past its window, deletes the user's notifications, attempts, preference projections and review requests and marks the intent DELETED; suppressions and audit rows are kept.",
+    }),
+    Object.freeze({
+      key: 'home-intelligence.service-requested',
+      actor_id: 'c69f2ba5-d2c7-441b-b87c-f482418dc523',
+      kind: 'consumer',
+      owner: 'FIX-HOME-008',
+      since: 23,
+      description:
+        'The Home Intelligence consumer of SERVICE_REQUESTED (FIX-HOME-008 D-1): records the property of a Fulfillment service request (ids and the request instant only) in home.service_request_links; the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.work-completed',
+      actor_id: 'b659351c-8d66-4f91-b8e9-6018e5c6d23c',
+      kind: 'consumer',
+      owner: 'FIX-HOME-008',
+      since: 23,
+      description:
+        'The Home Intelligence consumer of WORK_COMPLETED (FIX-HOME-008 D-2): records the completed work order of the house in home.service_history_entries (ids and the completion instant only); the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.technician-finding-recorded',
+      actor_id: '6780e722-ded5-4007-a04a-eadd7c4341d7',
+      kind: 'consumer',
+      owner: 'FIX-HOME-008',
+      since: 23,
+      description:
+        'The Home Intelligence consumer of TECHNICIAN_FINDING_RECORDED (FIX-HOME-008 D-2): records a reference to the technician finding in home.service_history_findings, never its text; the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.part-installed',
+      actor_id: '66be3192-31ff-45ad-b0cd-6f1d13fcf671',
+      kind: 'consumer',
+      owner: 'FIX-HOME-008',
+      since: 23,
+      description:
+        'The Home Intelligence consumer of PART_INSTALLED (FIX-HOME-008 D-2): records the installed part (quantity and instants, no description, make, model or serial) in home.installed_part_projections; the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'home-intelligence.service-outcome-recorded',
+      actor_id: '9864d43b-d328-4b5c-9422-14fc9036f50c',
+      kind: 'consumer',
+      owner: 'FIX-HOME-008',
+      since: 23,
+      description:
+        'The Home Intelligence consumer of SERVICE_OUTCOME_RECORDED (FIX-HOME-008 D-2): records the outcome code and its instant in home.service_history_outcomes, never the summary; the recording mechanism stored on each row it writes.',
     }),
   ]),
 });
