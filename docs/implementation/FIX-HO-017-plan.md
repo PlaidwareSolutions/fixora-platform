@@ -232,3 +232,35 @@ Email, SMS and push; contact addresses (FIX-ID-008); a `can_disable` field; any 
 **Docs.** This section; Customer & Identity specification amendment of 2026-11-27 (the choices); Homeowner App Specification amendment of 2026-11-27 (the preference route); G-HO-017-1 marked built in the Wave 7 register; the requirement (`Part 2 built, IN PROGRESS`, dated note).
 
 **Pins (old -> new).** Homeowner unit tests 93 files / 786 tests at `dfb725d1` -> 101 files / 821 tests. Homeowner pages classified by `critical.test.ts`: one more (non-critical). Planning-docs check: 171 files.
+
+#### 9.6.1 Test evidence (2026-11-27, this worktree)
+
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm --filter @fixora/api run build:e2e` | exit 0 |
+| `pnpm typecheck`, `pnpm lint` (the pre-existing `diagnose-views.tsx` warning), `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs` (171 files) | all exit 0 |
+| `pnpm test` | exit 0: turbo 82 of 82 tasks; workspace node tests 1449 passed, 0 failed; homeowner app 101 files, 821 passed. The known `visit-allowance.test.ts` timeout did not occur in this run |
+| `pnpm test:integration --concurrency=1` (mutex held; `fixora_test_ho017b`, Redis database 5) | exit 0: 57 of 57 tasks; `domain-customer-identity` 28 files, 328 passed; `apps/api` 85 files, 791 passed, 1 todo |
+| Browser, `ho-017-preferences-live.spec.ts` (**unmocked**: no `page.route`) / `ho-017-preferences-states.spec.ts` (mocked, contract-held) with Part 1's two specs | 25 passed (3 live + 9 states of Part 2, 13 of Part 1) |
+| Browser, whole `chromium` project (fresh `fixora_test_ho017b_e2e`, ports 5750 to 5756) | 304: 277 passed, 27 failed, all 27 in `ho-003-dashboard` (1), `ho-003-mocked` (4), `ho-009-tracking` (17), `ho-010-technician-status` (5), the specs that hard-code the origin `http://127.0.0.1:3101` (known, FIX-HO-012 H-6; the same 27 as Part 1) |
+
+#### 9.6.2 Break-by-hand (all work committed before each break; each restored with `git checkout`; the homeowner app rebuilt after the browser break)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | a choice listed for a channel that is not switched on (`email` added to the read's channels only) | domain integration "AC-3: the choices name exactly the channels GetContactFacts answers on ...", "AC-3: a row stored on a channel that is not switched on ..." and 5 more (7 of 8) |
+| S2 | `can_enable` true where the command refuses (the shared refusal not asked) | domain integration "D-16: an ACTIVE account without the marketing consent ...", "D-16, invariant 4 ...", "D-16: an account the actor or subject rule refuses ...", "D-16 step 1 ..." |
+| S3 | the marketing consent rule skipped in the read (the choice asked as a switch-off) | domain integration "D-16: an ACTIVE account without the marketing consent ...", "D-16, invariant 4 ...", "D-16 step 1 ..." |
+| S4 | the route's permission step dropped | domain integration "D-16 step 1: without communication-preference.update ..." |
+| B5 | the stored rows read as choices | unit `read.test.ts` "AC-3: only the choices are read ...", "... a repeated choice, makes the whole list unreadable"; source scan "holds no channel or topic list ..." |
+| B6 | switch-on offered whatever `can_enable` says | unit `confirm.test.ts` "a control offers only what the server offers ..."; component "D-16, D-17: a control only where the server offers the change ..." |
+| B7 | a change sent on the first tap, without the confirm step (homeowner app rebuilt) | **unmocked** "AC-2: a confirmed change ..." and "invariant 4: marketing ..."; mocked "D-20: Go back sends nothing ...", "D-20: the confirm state closes ...", "D-21: a marketing switch-on refused ...", "D-21: a 409 ...", "D-21, D-24: a change sent offline ..." (7 of 12) |
+| B8 | the in-flight guard removed | unit `actions.test.ts` "a second confirm in the same tick ..." |
+| B9 | the confirm state never closes | unit `confirm.test.ts` "closes when the choice is gone ..." |
+| B10 | the outcome taken from the value sent, not the server answer | unit `change.test.ts` "turns the server answer into the outcome ..." |
+| B11 | the choices stored on the device | source scan "stores nothing on the device and caches nothing" |
+| B12 | a topic claimed not switch-off-able | source scan "D-17: never claims a topic cannot be switched off" |
+
+#### 9.6.3 Not run
+
+The `pwa` and `technician` browser projects (no worker, manifest or technician change; the page classification is held by `critical.test.ts`); anything deployed; no push, no pull request.
