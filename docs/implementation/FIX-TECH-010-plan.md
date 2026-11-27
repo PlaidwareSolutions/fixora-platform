@@ -110,4 +110,33 @@ No founder decision is opened; nothing is invented. Registered in `docs/executio
 
 ## 8. Completion record
 
-(Written after implementation.)
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.
+
+**Server (D-3; HIGH look).**
+- **Rule:** `evidenceWriteOptions` in `domains/service-execution/src/domain/state-machines/child-writes.ts` (runs `prepareEvidence` itself; only `SERVICE_WRITE_NOT_ALLOWED_IN_STATE` answers false).
+- **Query:** `getCompletionEvidence` in `application/queries/queries.ts` states `can_add_evidence` (technician viewer only) and `evidence_limits` (from `runtime.evidenceLimits`, or null).
+- **Types:** `CompletionEvidenceListDto` gains both fields and `EvidenceLimitsDto` is new in `domain/aggregates/dto.ts`, exported from `contracts/public.ts`.
+- **Contract:** `CompletionEvidenceListResponse` in `contracts/api/openapi.yaml` (two required fields, the operation description); regenerated `contracts/generated/api/openapi.json` and `packages/api-client/src/generated/types.ts`. No route, operation, permission, policy, event, migration, state or manifest name is added (223 operations, unchanged).
+- **Specification amendments of 2026-11-26:** Service Execution specification (`GetCompletionEvidence` bullet), API and Contract Specification (sections 14 and 19), Technician App Specification (sections 5, 11 and 18).
+- **E2E composition (test-only):** `apps/api/src/test-support/e2e-server.ts` gives Service Execution the loopback store and E2E limits (`image/jpeg`, `image/png`, 100,000 bytes: test data, not the decided values).
+- **No migration** (0068 stays free).
+
+**Client.**
+- **New:** `lib/evidence.ts` (allowlist read, the two steps, the outcome table, `nextStep`), `lib/uploader.ts` (the FIX-CON-005 copy), `components/evidence.tsx`, `app/jobs/[requestId]/evidence/page.tsx`, and the tests `lib/evidence.test.ts`, `lib/uploader.test.ts` (copied), `lib/settings.test.ts`, `components/evidence.test.tsx`.
+- **Changed:** `lib/public-config.ts`, `lib/settings.ts`, `lib/server-settings.ts`, `lib/security-headers.ts`, `proxy.ts` (the optional storage origin, alone in `connect-src`); `lib/routes.ts` (`evidencePath`); `components/scope.tsx` (the "Photos of this job" link, not drawn while busy); `app/globals.css` (`.evidence-text`); `.env.example` (the key, commented out); tests `lib/source-scan.test.ts`, `lib/routes.test.ts`, `lib/security-headers.test.ts`, `components/scope.test.tsx`.
+- **Browser:** `tests/e2e/src/specs/tech-010-evidence.spec.ts` (unmocked) and `tech-010-evidence-states.spec.ts` (mocked, contract-guarded); `tests/e2e/src/harness/servers.ts` gives the technician app the loopback storage origin.
+- **Docs:** this plan; the Wave 5 register (G-TECH-010-1 to 3); the requirement's note of 2026-11-26 and status IN PROGRESS.
+
+**Pins (measured on this branch; old -> new).**
+
+| Pin | Old | New | Where |
+| --- | --- | --- | --- |
+| Published operations | 223 | 223 | `contracts:validate` |
+| Technician app operation allowlist | 36 | 39 named operations | `getCompletionEvidence`, `requestCompletionEvidenceUpload`, `attachCompletionEvidence` |
+| `localStorage` allowlist | three files | three files | no evidence file touches device storage |
+| Planning-docs check | 161 | 162 files | this plan |
+| Migrations | 67 | 67 | `db:validate` |
+
+### 8.1 Test evidence
+
+(Filled below with the runs of this branch.)
