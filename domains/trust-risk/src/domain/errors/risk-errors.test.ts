@@ -52,6 +52,13 @@ const INCIDENT_CODES = [
   'INCIDENT_WORK_ORDER_UNKNOWN',
   'INCIDENT_NOT_FOUND',
 ];
+const COMPLAINT_CODES = [
+  'COMPLAINT_CATEGORIES_NOT_APPROVED',
+  'COMPLAINT_CATEGORY_NOT_LISTED',
+  'COMPLAINT_WORK_ORDER_UNKNOWN',
+  'COMPLAINT_NOT_FOUND',
+  'COMPLAINT_TRANSITION_INVALID',
+];
 
 function ownerOf(code: string): string {
   if (FOUNDATION_CODES.includes(code)) return 'FIX-RISK-001';
@@ -59,6 +66,7 @@ function ownerOf(code: string): string {
   if (ELIGIBILITY_CODES.includes(code)) return 'FIX-RISK-010';
   if (OVERRIDE_CODES.includes(code)) return 'FIX-RISK-012';
   if (INCIDENT_CODES.includes(code)) return 'FIX-RISK-007';
+  if (COMPLAINT_CODES.includes(code)) return 'FIX-RISK-008';
   return APPLICATION_CODES.includes(code) ? 'FIX-RISK-002' : 'FIX-RISK-003';
 }
 
@@ -73,6 +81,7 @@ describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3, FIX-RISK-002
       ...ELIGIBILITY_CODES,
       ...OVERRIDE_CODES,
       ...INCIDENT_CODES,
+      ...COMPLAINT_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {
