@@ -362,6 +362,26 @@ screen. Record: `docs/implementation/FIX-HO-012-plan.md`.
   `tests/e2e/src/specs/ho-012-scope-change-live.spec.ts` (unmocked, technician project) and
   `ho-012-scope-change-states.spec.ts` (stubbed, contract-guarded).
 
+## Notifications inbox (FIX-HO-017 Part 1)
+
+`/notifications`: the caller's own in-app notices as Engagement delivered them, newest first, with
+"Mark as read" on each unread one and "Open" to the record a notice is about. The header's
+"Notifications" link carries the server's unread count. Record: `docs/implementation/FIX-HO-017-plan.md`.
+
+- **The server's list only:** `listNotifications` (page one with no `after`; "Show older notifications"
+  sends `next_after`); an item that cannot be read whole makes the page unreadable. Subject and body
+  are text nodes only (no markup, no markdown, no auto-linking).
+- **Marked read once** (`src/lib/notifications/mark-read.ts`, the only caller): the item's own version,
+  one idempotency key per notice and version, the button disabled while its send is in flight; a 409
+  re-reads and says nothing was recorded.
+- **Badge:** `getUnreadNotificationCount` on mount, route change, return to the tab, `online`, every
+  `POLL.ceilingMs` while visible and after a recorded read; a failed read shows no number.
+- **Not built (Part 2):** the preference screen, which waits for a server statement of the switched-on
+  channels and settable choices (G-HO-017-1). No channel or topic list is held here.
+- **Tests:** `src/lib/notifications/*.test.ts`, `src/components/notifications/inbox-view.test.tsx`,
+  `tests/e2e/src/specs/ho-017-inbox-live.spec.ts` (unmocked, chromium project) and
+  `ho-017-inbox-states.spec.ts` (stubbed, contract-guarded).
+
 ## FIX-HO-021 (password sign-up, reset and passkeys)
 
 - **Sign-up is email first** (code, then password), so no account holds a password or a passkey before its address is proven; passkeys are managed only on an `ACTIVE` account (screen and server).
