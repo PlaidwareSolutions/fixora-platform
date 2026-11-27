@@ -82,4 +82,39 @@ Sending email (FIX-ENG-006); phone numbers, SMS and push tokens (OD-W7-03); veri
 
 ## 6. Implementation record
 
-Filled at the end of the build (section 7).
+### 6.1 What was added
+
+- **Migration** `platform/database/migrations/0072_identity-contact-addresses.sql` (owner `customer-identity`; `0073` unused): `identity.contact_addresses`, its guard `identity.contact_addresses_guard()` (identity columns fixed; a changed address is never still `VERIFIED`), the permissions `contact-address.read` and `contact-address.set`, both linked to `homeowner`. `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` (`platform/database/src/testing.ts`) list them.
+- **Domain** (`domains/customer-identity`): `domain/aggregates/contact-address.ts` (channels, states, `isEmailAddress`); `infrastructure/repositories/contact-address-repository.ts` (`runSetContactAddress`, `runVerifyContactAddress`, `listForUser`, `readDeliveryAddress`); `application/commands/contact-addresses.ts` (`SetContactAddress`, `VerifyContactAddress`, the empty `VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS`); `application/queries/contact-addresses.ts` (`GetContactAddresses`, `GetDeliveryAddress`, `DELIVERY_ADDRESS_SYSTEM_ACTOR_KEYS`); the facade method `getDeliveryAddress` (`contracts/public.ts`); the application entry wiring and permission list; `ERASE_SQL` deletes the rows; the export section carries them; `SetContactAddress` joins `ACTOR_OPERATIONS`, `VerifyContactAddress` the subject and granting lists; the manifest commands and queries; README.
+- **API**: `GET /api/v1/me/contact-addresses` and `PUT /api/v1/me/contact-addresses/{channel}` (`apps/api/src/routes/identity.ts`); `contracts/api/openapi.yaml` and the regenerated contract and api-client files.
+- **Retention**: deferred class `identity-contact-address` (`platform/retention/src/registry.ts`, README).
+- **Documents**: specification amendment of 2026-11-27 (`docs/04-domains/01-customer-identity.md`); runbook `docs/runbooks/account-erasure.md` (erasure and export); register entries OD-ID-008-01 and G-ID-008-1 (`docs/execution/wave-7/founder-decisions-needed.md`); hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`; requirement status IN PROGRESS.
+- **Pinned lists updated**: facade methods (6 to 7), Customer & Identity amended commands and queries (`scripts/validate-workspace.domains.test.mjs`), identity route table and permission count (36 to 38), published operations (220 to 222), API route count (223 to 225), identity tables, versioned tables, triggers, permission rows (139 to 141) and homeowner links (20 to 22), the erase statement pattern, the authorization matrix, the retention class lists (registry contract suite, worker bootstrap suite).
+
+### 6.2 Tests
+
+- Unit: `domains/customer-identity/src/application/commands/contact-addresses.test.ts` (9 tests).
+- PostgreSQL: `domains/customer-identity/src/application/commands/contact-addresses.integration.test.ts` (8 tests).
+- API: `apps/api/src/identity-contact-address.integration.test.ts` (3 tests).
+
+### 6.3 Break by hand (each committed first, restored after; the named test failed)
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| 1 | The port ignores the account status | "GetDeliveryAddress answers an address only for a verified address of an ACTIVE account" |
+| 2 | The port ignores verification | the same, and "SetContactAddress: created UNVERIFIED ..." |
+| 3 | The erasure keeps the address | "the Identity export section carries the person's own address, and the ADR-0017 erasure removes it" |
+| 4 | The export omits the address | the same |
+| 5 | An audit summary carries the address | "no audit row, outbox row or log line carries the address" |
+| 6 | A third Engagement actor may read the port | "GetDeliveryAddress refuses every actor but the two Engagement delivery actors" |
+| 7 | Verification ignores which address was proven | "SetContactAddress: created UNVERIFIED, ... loses verification" |
+| 8 | The set answer carries the address | API "a homeowner sets and reads their own address; the answer, the stored record and the logs hold no address" |
+| 9 | A pending account may set an address | "SetContactAddress refuses a restricted account, an erased user and a bad address" |
+
+### 6.4 The migration number on the branch
+
+`db:validate` and the migration runner require contiguous versions, and `0068` to `0071` are other lanes'. On this branch alone `0072` is a gap, so `pnpm db:validate` and the `platform-database` unit suite report `MIGRATION_VERSION_GAP` and the integration suites cannot migrate. Every integration run and break-by-hand above ran with the file renamed to `0068` for the run only (restored after, never committed); with that rename `db:validate` passes (68 migrations) and the `platform-database` unit suite passes (403 tests). The lead renumbers at merge.
+
+### 6.5 Checks
+
+`pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture` (257), `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `node scripts/engineering-control/check-planning-docs.mjs` pass. `pnpm test` passes except `platform-database`, whose only failures are the version gap of 6.4 (it passes, 403 tests, with the file renamed). `pnpm db:validate` fails only on the gap (passes with the rename). `pnpm test:integration --concurrency=1 --continue` (with the rename): 55 of 56 packages passed; `apps/api` then failed on two pinned counts this change had to update (authorization matrix, route count; fixed) and on one flaky file. The re-run of `apps/api` alone passed every test except `src/composition/diagnosis.integration.test.ts`, whose `beforeAll` timed out at 10 s while the machine was loaded (not a file this change touches); its final re-run with a longer hook timeout could not run because the local PostgreSQL had stopped after a session restart. CI on the pull request is the full gate.
