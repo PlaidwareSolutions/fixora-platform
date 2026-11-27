@@ -51,13 +51,22 @@ export { composeServiceApplication };
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the
- * one synchronous command, `readDecidedPolicyValues` reads the values of the version a decision
+ * one synchronous command, `previewPolicy` the unrecorded evaluation of a read (FIX-TECH-012 D-3),
+ * `readDecidedPolicyValues` reads the values of the version a decision
  * named (allowlisted: `SERVICE_DECIDED_VALUE_POLICIES`). The FIX-FUL-002 adapter's shape.
  */
 export function createServicePolicyAdapter(
-  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues'>,
+  facade: Pick<TrustRiskFacade, 'evaluatePolicy' | 'readDecidedPolicyValues' | 'previewPolicy'>,
 ): ServicePolicyPort {
   return Object.freeze({
+    // FIX-TECH-012 D-3: the read's statement previews the policy; nothing is recorded (PE-22)
+    preview: (request: Parameters<NonNullable<ServicePolicyPort['preview']>>[0]) =>
+      facade.previewPolicy({
+        policyName: request.policyName,
+        subject: request.subject,
+        scope: request.scope,
+        context: request.context,
+      }),
     evaluate: (request: Parameters<ServicePolicyPort['evaluate']>[0]) =>
       facade.evaluatePolicy({
         policyName: request.policyName,

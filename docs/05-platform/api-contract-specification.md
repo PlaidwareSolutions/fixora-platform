@@ -601,6 +601,12 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 14, Technician API Surface; section 19, media upload.** The technician's evidence read `GET /api/v1/technician/work-orders/{workOrderId}/evidence` (`getCompletionEvidence`, permission `technician.work-order.read`) also states `can_add_evidence` (whether the upload request and the attach would accept a photo now, by the commands' own state rule) and `evidence_limits` (the configured media types and largest size, or null while none are set), so the client holds no media rule of its own. The upload itself stays the section 19 flow: request a slot and a short signed link, upload directly, then attach, which verifies the stored object. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.
 
+# Amendment 2026-11-27: FIX-TECH-012 (completion stated by the technician's evidence read)
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-TECH-012-plan.md`, decision D-3; Service Execution specification, amendment of the same date).
+
+- **Section 14, Technician API Surface.** The technician's evidence read `GET /api/v1/technician/work-orders/{workOrderId}/evidence` (`getCompletionEvidence`) also states `can_complete_work`, `work_order_version` and `completion_check` (what `completeWork`, `POST /api/v1/technician/work-orders/{workOrderId}/complete`, would answer now and what completion needs), so the client holds no completion rule of its own and never counts evidence. Completion needs live server validation and is never queued offline. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.
+
 # Amendment 2026-11-27: FIX-COM-002 Part 1 (the payment routes)
 
 Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with this note (`docs/implementation/FIX-COM-002-plan.md`, decision D-15; the lead's review ruling of 2026-11-27).

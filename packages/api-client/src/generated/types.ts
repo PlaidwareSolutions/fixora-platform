@@ -2488,7 +2488,7 @@ export type TechnicianFindingsResponse = {
   readonly can_accept_work_order: boolean;
 };
 
-/** The evidence metadata of a work order, and what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule). */
+/** The evidence metadata of a work order, what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule), and what completeWork would answer now (FIX-TECH-012 D-3). */
 export type CompletionEvidenceListResponse = {
   readonly work_order_id: string;
   readonly evidence: readonly CompletionEvidenceResponse[];
@@ -2497,6 +2497,17 @@ export type CompletionEvidenceListResponse = {
     readonly allowed_content_types: readonly string[];
     readonly max_size_bytes: number;
   } | null;
+  readonly can_complete_work: boolean;
+  readonly work_order_version: number;
+  readonly completion_check: {
+    readonly status: "READY" | "NOT_NOW" | "CONDITIONS_UNCONFIGURED" | "CONDITIONS_NOT_MET" | "UNAVAILABLE";
+    readonly missing_kinds: ReadonlyArray<"BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION">;
+    readonly required_evidence: ReadonlyArray<{
+      readonly evidence_kind: "BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION";
+      readonly minimum: number;
+      readonly verified_count: number;
+    }>;
+  };
 };
 
 /** The outcome nothing supersedes, or null while none is recorded. */
