@@ -118,6 +118,7 @@ import {
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import {
   SUPPLY_JOB_SETTINGS,
@@ -307,6 +308,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       ...SUPPLY_POLICY_DEFINITIONS,
       // FIX-SVC-002 review M4: the completion evidence conditions of OD-W5-08
       ...SERVICE_POLICY_DEFINITIONS,
+      // FIX-COM-002 D-11, D-12: the fee and refund policies, as fixora-api declares them
+      ...COMMERCE_POLICY_DEFINITIONS,
     ],
   );
   // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,

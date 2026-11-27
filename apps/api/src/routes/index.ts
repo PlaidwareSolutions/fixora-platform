@@ -17,6 +17,7 @@ import {
   contractorJobReportRoutes,
 } from './contractor-job-report.js';
 import { type OrganizationRoutesOptions, organizationRoutes } from './organization.js';
+import { type CommerceRoutesOptions, commerceRoutes } from './commerce.js';
 import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
 
@@ -56,6 +57,11 @@ export interface ApiDomains {
   readonly engagement: EngagementRoutesOptions;
   /** FIX-CON-009: the contractor job report; its three owner reads are composed by the bootstrap. */
   readonly contractorJobReport: ContractorJobReportRoutesOptions;
+  /**
+   * FIX-COM-002 Part 1: the Commerce payment routes. Absent (a test composition without Commerce),
+   * no payment route exists.
+   */
+  readonly commerce?: CommerceRoutesOptions;
 }
 
 /**
@@ -83,5 +89,6 @@ export function apiRoutes(
     ...paymentWebhookRoutes(domains.payments),
     ...engagementRoutes(domains.engagement),
     ...contractorJobReportRoutes(domains.contractorJobReport),
+    ...commerceRoutes(domains.commerce),
   ];
 }

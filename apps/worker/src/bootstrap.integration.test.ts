@@ -269,7 +269,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 14 }); // FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+    ).toMatchObject({ declared_policies: 16 }); // FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -389,6 +389,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-reconciliation-item',
         'commerce-provider-event',
         'commerce-customer-payment-profile-reference',
+        // FIX-COM-002 (migration 0071)
+        'commerce-provider-call-intent',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
