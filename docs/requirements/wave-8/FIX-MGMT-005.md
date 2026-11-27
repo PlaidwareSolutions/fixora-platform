@@ -7,7 +7,7 @@
 **Owner:** platform
 **Participating domains:** Trust & Risk
 **Client applications:** Management
-**Dependencies:** FIX-MGMT-004, FIX-RISK-005, ADR-0010
+**Dependencies:** FIX-MGMT-004, FIX-RISK-005, ADR-0010; simulation: FIX-RISK-014 (proposed, W8-C7, the preview route, if OD-W8-21 adopts it)
 **Required reading:** Management App Specification (`docs/03-apps/management-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/management/README.md`; the FIX-OPSW-001 record (the gate pattern); journey 1; ADR-0010 (PE-12, PE-19, OD-0010-1); ADR-0012 R12; ADR-0014; the FIX-RISK-003 to FIX-RISK-005 records; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
 > Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -29,7 +29,7 @@ The author of a version and a second staff member who approves it (PE-19); in De
 
 ## Primary Flow
 
-1. Validate (`validatePolicyVersion`): the server's result shown (the "simulation" of journey 1 is validation until a simulation command exists, OD-W8-21).
+1. Validate (`validatePolicyVersion`): the server's result shown. The "simulation" of journey 1: recommended (OD-W8-21), the existing Trust & Risk query `previewPolicy` (`domains/trust-risk/src/application/queries/preview-policy.ts`; ADR-0010 PE-22; FIX-RISK-002 H-12), exposed by FIX-RISK-014, shows the outcome a chosen request would get without recording a decision; if not adopted, simulation is validation only.
 2. Approve (`approvePolicyVersion`, a power action): refused by the server for the author in Staging and Production; the screen says who may approve.
 3. Activate (`activatePolicyVersion`, a power action): the scope, effective period and the version it supersedes shown before confirmation.
 4. Retire (`retirePolicyVersion`, a power action) with what stops applying.

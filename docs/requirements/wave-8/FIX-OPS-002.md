@@ -7,7 +7,7 @@
 **Owner:** operations
 **Participating domains:** Operations; Customer & Identity (operator permission); each owning domain through a declared port for its manual-action kinds
 **Client applications:** Operations (through FIX-OPSW-002, 010, 011, 004, 003, 012, 013)
-**Dependencies:** FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014
+**Dependencies:** FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014; staff-close kind: OD-SVC-003-02 follow-up (Wave 5, not merged)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 7, 8, 11, 13 to 15, 20; API and Contract Specification (`docs/05-platform/api-contract-specification.md`); ADR-0011 (ports), ADR-0012 (R11, R16, R17), ADR-0014 (staff factors, recent sign-in); `apps/api/src/staff-routes.test.ts` (`STAFF_SESSION_RULES`, `POWER_ACTIONS`); the FIX-ENG-002 and FIX-SVC-002 records; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
 > Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -30,7 +30,7 @@ Staff (today `platform_admin`; the roles of OD-W8-03 once seeded); system actors
 
 1. Commands of section 7: `CreateOpsCase`, `AssignOpsCase`, `EscalateOpsCase`, `AddInternalNote`, `ResolveOpsCase`, `CloseOpsCase`, `ProposeManualAction`, `AuthorizeManualAction`, `ExecuteManualAction`; each follows the section 7 handler order (authenticate, authorize, load, version and idempotency, policy, invariants, mutate, persist with outbox).
 2. Queries of section 8: `ListOpsQueues`, `GetOpsCase`, `GetManualActionHistory`, `GetSLAStatus`; `GetUnifiedTimeline` and `SearchOperationalEntities` are declared here and filled by FIX-OPS-004 and FIX-OPSW-003's plan (OD-W8-18, OD-W8-19).
-3. One declared port per manual-action kind to the owning domain's existing staff command (ADR-0011), for example Fulfillment's `takeOverServiceRequest` and `assignTechnician`, Supply's credential decisions, Trust & Risk's `overrideEligibilityBlock`, Service Execution's `confirmRejectionPath` and the staff close of FIX-SVC-007 (proposed). The port's refusal, timeout or unknown answer is never success (ADR-0011 S6).
+3. One declared port per manual-action kind to the owning domain's existing staff command (ADR-0011), for example Fulfillment's `takeOverServiceRequest` and `assignTechnician`, Supply's credential decisions, Trust & Risk's `overrideEligibilityBlock`, Service Execution's `confirmRejectionPath` and, once merged, the staff close built by the Wave 5 follow-up of OD-SVC-003-02 (a manual-action kind; it carries no fee, refund or other money consequence, which founder round 21 left undecided). The port's refusal, timeout or unknown answer is never success (ADR-0011 S6).
 4. Declare the Operations permissions under ADR-0012 R16 and R17; the seed lands as a Customer & Identity migration in this row's pull request (R11), held by `platform_admin` and any OD-W8-03 role.
 5. Mount the routes under `/api/v1/manage/` so the staff factor and session rules apply; propose which new commands are power actions (OD-W8-24); add them to `contracts/api/openapi.yaml` with permissions and error codes; regenerate the client and the staff script's contract index.
 
@@ -96,7 +96,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Hand-offs Carried In
 
 - OD-OPSW-005-03 (b): a hand-over of a stranded AI review "by a second administrator with a reason, audited" was adopted by the lead and is not built (`docs/execution/wave-2/founder-decisions-needed.md`); it becomes a manual-action kind once Diagnosis builds the command (OD-W8-17).
-- OD-SVC-003-02: the staff close is decided and unbuilt (`docs/execution/wave-5/founder-decisions-needed.md`); its kind waits for FIX-SVC-007 (proposed).
+- OD-SVC-003-02: the staff close is decided and unbuilt (`docs/execution/wave-5/founder-decisions-needed.md`). The close, its list of frozen work orders and the specification amendment adding the edge into `CANCELLED` are a Wave 5 follow-up already queued with the Waves 5 and 6 lead (founder round 21, "What follows" item 3; owner item 6, 2026-11-26), not a Wave 8 row. This row adds the close as a manual-action kind once that follow-up merges; the rest of this row does not wait for it. The closed list of close reasons (round 21, "Not decided here") is asked of the founder by whichever of the follow-up and this row builds the close first; the other reuses it.
 
 ## Open Decisions
 

@@ -6,7 +6,7 @@
 **Status:** DRAFT (PROPOSED). Drafted 2026-11-27.
 **Requirements:** the 30 catalog rows of Wave 8 (outline section 2): FIX-OPS-001 to 005, FIX-VS-009, FIX-OPSW-002 to 004 and 006 to 015, FIX-MGMT-001 to 005 and 010 to 015; and, only if the founder approves W8-C3 to W8-C8, the six proposed rows FIX-SEC-005, FIX-PLAT-009, FIX-ID-009, FIX-SUP-007, FIX-RISK-014 and FIX-SVC-007 (shown below without a sequence number and without code formatting, so no tool reads them as catalog rows).
 **Wave:** 8 - Operations Hardening
-**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph, the staff routes in `contracts/generated/api/operations.json` and `docs/execution/wave-8/outline.md`, not the catalog's dependency column (correction W8-C1, a proposal). No Wave 8 row depends on unmerged Wave 7 work (FIX-ENG-004, the one Wave 7 producer it needs, is DONE); three depend on Wave 5 or 6 rows (outline section 5).
+**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph, the staff routes in `contracts/generated/api/operations.json` and `docs/execution/wave-8/outline.md`, not the catalog's dependency column (correction W8-C1, a proposal). No Wave 8 row depends on unmerged Wave 7 work (FIX-ENG-004, the one Wave 7 producer it needs, is DONE); three depend on Wave 5 or 6 rows, and the staff-close kind of FIX-OPS-002 and FIX-OPSW-011 waits for the Wave 5 follow-up of OD-SVC-003-02 (outline section 5).
 
 ## Purpose
 
@@ -18,12 +18,11 @@ The catalog has 242 rows, 30 in Wave 8: FIX-OPS-001 to 005 (5), FIX-VS-009 (1), 
 
 ## Entry gates
 
-1. The founder approves this sequence and the outline (OD-W8-01).
-2. Start timing (OD-W8-02): either (a) Wave 8 opens after the Wave 7 exit gate, or (b) the owner approves group 1 of outline section 5 to run beside Waves 5 to 7, those waves keeping priority when both are ready. Without (b), gate (a) applies.
-3. OD-W8-01 decided (catalog corrections and specification amendments).
-4. Each requirement's plan approved before it starts (the owner removed the per-requirement plan-approval gate on 2026-10-31; the plan is still written and recorded first).
-5. Per-row gates: OD-W8-03 before sequence 03 is planned for build and before FIX-ID-009; OD-W8-17 and OD-W8-04 before sequence 15; OD-W8-14 before sequence 04 is planned for build; OD-W8-06 before sequences 16 and 17; OD-W8-08 before sequences 18 and 22; OD-W8-05 before sequence 19 shows anything beyond age; OD-W8-09 before sequence 08 adds any market creation; OD-W8-13 (owner actions) before any Part 2 Staging run and before rule R-1 can be lifted. Every other OD-W8 has a fail-closed placeholder and blocks no build.
-6. **Rule R-1 binds every screen.** Any Operations or Management screen may be built, merged and proven on stubs (the FIX-OPSW-005 precedent), but no staff member uses real data in either application before FIX-SEC-005 (proposed) is merged and its live proof recorded (`apps/operations/README.md`).
+1. The founder approves this sequence, the outline, the catalog corrections and the specification amendments (OD-W8-01).
+2. Start timing (OD-W8-02, with OD-W8-16, the screens needed before invited users): either (a) Wave 8 opens after the Wave 7 exit gate, or (b) the owner approves group 1 of outline section 5 to run beside Waves 5 to 7, those waves keeping priority when both are ready. Without (b), gate (a) applies.
+3. Each requirement's plan written and recorded before it starts (the owner removed the per-requirement plan-approval gate on 2026-10-31).
+4. Per-row gates: OD-W8-03 (with OD-0012-3) before sequence 03 is planned for build, before FIX-ID-009 and before sequence 06 admits any role other than `platform_admin`; OD-W8-17 and OD-W8-04 before sequence 15; OD-W8-06 before sequences 16 and 17 and before FIX-ID-009 lists users; OD-W8-08 before sequences 18 and 22; OD-W8-05 before sequence 19 shows anything beyond age; OD-W8-09 before sequence 08 adds any market creation; OD-W8-13 (owner actions) before any Part 2 Staging run and before rule R-1 can be lifted. OD-W8-14 is asked in the round but blocks no build: sequence 04 builds the consumers of its placeholder and adds the others the answer names. Every other OD-W8 has a fail-closed placeholder and blocks no build.
+5. **Rule R-1 binds every screen.** Any Operations or Management screen may be built, merged and proven on stubs (the FIX-OPSW-005 precedent), but no staff member uses real data in either application before FIX-SEC-005 (proposed) is merged and its live proof recorded (`apps/operations/README.md`).
 
 ## Ordered sequence (PROPOSED)
 
@@ -32,24 +31,24 @@ The catalog has 242 rows, 30 in Wave 8: FIX-OPS-001 to 005 (5), FIX-VS-009 (1), 
 | - | FIX-SEC-005 (proposed, W8-C3) | Staff session backend-for-frontend and edge access for both staff applications | FIX-SEC-004, FIX-OPSW-001, FIX-OPSW-005, ADR-0013, ADR-0014, ADR-0015, OD-W8-13, OD-W8-28 |
 | 01 | `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012, OD-W8-12 |
 | 02 | `FIX-OPS-003` | Operations: state-machine and invariant enforcement | FIX-OPS-001 |
-| 03 | `FIX-OPS-002` | Operations: command/query application layer | FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014, OD-W8-03, OD-W8-04, OD-W8-17 |
+| 03 | `FIX-OPS-002` | Operations: command/query application layer | FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014, staff-close kind: OD-SVC-003-02 follow-up (Wave 5), OD-W8-03, OD-W8-04, OD-W8-17 |
 | 04 | `FIX-OPS-004` | Operations: canonical events and consumers | FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004, FIX-COM-004, FIX-RISK-009, OD-W8-05, OD-W8-14, OD-W8-18 |
 | 05 | `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | FIX-OPS-002, FIX-OPS-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-004 |
-| 06 | `FIX-MGMT-001` | Privileged authentication/session shell | FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005, ADR-0013, ADR-0014, ADR-0015, OD-W8-28 |
-| - | FIX-RISK-014 (proposed, W8-C7) | Trust & Risk: staff routes for eligibility blocks, override history and policy version lists | FIX-RISK-005, FIX-RISK-010, FIX-RISK-012 |
+| 06 | `FIX-MGMT-001` | Privileged authentication/session shell | FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005, ADR-0013, ADR-0014, ADR-0015, live: FIX-SEC-005, OD-W8-28, OD-0012-3 (via OD-W8-03) |
+| - | FIX-RISK-014 (proposed, W8-C7) | Trust & Risk: staff routes for eligibility blocks, override history, policy version lists and (recommended) the policy preview | FIX-RISK-005, FIX-RISK-010, FIX-RISK-012, FIX-ID-005, ADR-0014, OD-W8-21, OD-W8-24 |
 | - | FIX-SUP-007 (proposed, W8-C6) | Marketplace Supply: reviewer reads and trade and skill retirement | FIX-SUP-002, FIX-SUP-004, FIX-SUP-006, FIX-DIAG-010, OD-W8-23 |
 | 07 | `FIX-MGMT-003` | Trade/service category configuration | FIX-MGMT-001, FIX-SUP-006, FIX-SUP-007, OD-W8-23 |
 | 08 | `FIX-MGMT-002` | Market/service-region management | FIX-MGMT-001, FIX-HOME-006, OD-W8-09, OD-W8-11 |
 | 09 | `FIX-MGMT-004` | Policy version management | FIX-MGMT-001, FIX-RISK-005, FIX-RISK-014, OD-W8-21 |
-| 10 | `FIX-MGMT-005` | Policy validate/activate/retire | FIX-MGMT-004, FIX-RISK-005, ADR-0010, OD-W8-21 |
-| 11 | `FIX-OPSW-006` | Dispatch exception workbench | FIX-OPSW-001, FIX-FUL-002, FIX-FUL-005, FIX-FUL-007, FIX-FUL-008, FIX-SEC-004, OD-W8-16 |
-| 12 | `FIX-OPSW-007` | Credential review workbench | FIX-OPSW-001, FIX-SUP-002, FIX-SUP-005, FIX-RISK-012, FIX-SEC-004, FIX-SUP-007, FIX-RISK-014, OD-W8-16 |
+| 10 | `FIX-MGMT-005` | Policy validate/activate/retire | FIX-MGMT-004, FIX-RISK-005, ADR-0010, simulation: FIX-RISK-014, OD-W8-21 |
+| 11 | `FIX-OPSW-006` | Dispatch exception workbench | FIX-OPSW-001, FIX-FUL-002, FIX-FUL-005, FIX-FUL-007, FIX-FUL-008, FIX-SEC-004, case link: FIX-OPS-002, live: FIX-SEC-005, OD-W8-16 |
+| 12 | `FIX-OPSW-007` | Credential review workbench | FIX-OPSW-001, FIX-SUP-002, FIX-SUP-005, FIX-RISK-012, FIX-SEC-004, FIX-SUP-007, FIX-RISK-014, live: FIX-SEC-005, OD-W8-16 |
 | 13 | `FIX-OPSW-002` | Queue dashboard | FIX-OPSW-001, FIX-OPS-002, FIX-OPS-004, FIX-OPS-005, OD-W8-15 |
 | 14 | `FIX-OPSW-010` | Ops case notes/assignment/escalation | FIX-OPS-002, FIX-OPS-003, FIX-OPS-005, FIX-OPSW-002, OD-W8-03, OD-W8-07 |
-| - | FIX-SVC-007 (proposed, W8-C8) | Service Execution: staff resolution reads and the staff close of a work order whose assignment ended | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-FUL-008 |
-| 15 | `FIX-OPSW-011` | Authorized manual actions | FIX-OPS-002, FIX-OPS-005, FIX-OPSW-010, FIX-FUL-008, FIX-SVC-007, ADR-0014, OD-W8-04, OD-W8-17, OD-W8-24 |
+| - | FIX-SVC-007 (proposed, W8-C8) | Service Execution: staff reads of needs-person records and of refused completions | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-FUL-008 |
+| 15 | `FIX-OPSW-011` | Authorized manual actions | FIX-OPS-002, FIX-OPS-005, FIX-OPSW-010, FIX-FUL-008, FIX-SVC-007, ADR-0014, staff-close kind: OD-SVC-003-02 follow-up (Wave 5), OD-W8-04, OD-W8-17, OD-W8-24 |
 | 16 | `FIX-OPSW-004` | Customer/property/service timeline | FIX-OPS-004, FIX-OPS-005, FIX-OPSW-010, OD-W8-06, OD-W8-18 |
-| - | FIX-ID-009 (proposed, W8-C5) | Customer & Identity: staff administration reads and the Wave 8 staff roles | FIX-ID-002, FIX-ID-005, FIX-SEC-004, ADR-0012, OD-W8-03 |
+| - | FIX-ID-009 (proposed, W8-C5) | Customer & Identity: staff administration reads and the Wave 8 staff roles | FIX-ID-002, FIX-ID-005, FIX-SEC-004, ADR-0012, OD-W8-03, OD-W8-06 |
 | 17 | `FIX-OPSW-003` | Unified operational search | FIX-OPS-002, FIX-OPS-005, FIX-ID-009, OD-W8-06, OD-W8-19 |
 | - | FIX-PLAT-009 (proposed, W8-C4) | Staff reads of platform records: audit events and job failures | FIX-SEC-003, FIX-EVT-003, FIX-ID-005, OD-W8-08 |
 | 18 | `FIX-OPSW-012` | Audit history UX | FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011, OD-W8-08 |
@@ -59,14 +58,14 @@ The catalog has 242 rows, 30 in Wave 8: FIX-OPS-001 to 005 (5), FIX-VS-009 (1), 
 | 22 | `FIX-MGMT-013` | Audit/change history | FIX-MGMT-001, FIX-PLAT-009, OD-W8-08 |
 | 23 | `FIX-MGMT-014` | Rollback/confirmation UX | FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-005, FIX-MGMT-012, OD-W8-22 |
 | 24 | `FIX-VS-009` | Operations exception handling | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005, OD-W8-13, OD-W8-14 |
-| 25 | `FIX-OPSW-009` | Complaint/claim workbench | FIX-RISK-007, FIX-RISK-008, FIX-RISK-009, FIX-OPS-004, FIX-OPSW-010, OD-W8-04 |
-| 26 | `FIX-OPSW-008` | Payment/payout exception workbench | FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-OPS-004, FIX-OPSW-011, OD-W8-04 |
+| 25 | `FIX-OPSW-009` | Complaint/claim workbench | FIX-RISK-007, FIX-RISK-008, FIX-RISK-009, FIX-OPS-004, FIX-OPSW-010, OD-W8-04, OD-W8-06 |
+| 26 | `FIX-OPSW-008` | Payment/payout exception workbench | FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-OPS-004, FIX-OPSW-011, OD-W8-04, OD-W8-17, OD-W8-24 |
 | 27 | `FIX-OPSW-015` | Accessibility/security baseline | FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005, FIX-OBS-002, OD-W8-26 |
 | 28 | `FIX-MGMT-015` | Privileged security baseline | FIX-MGMT-001, FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-012, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-OBS-002, OD-W8-26 |
 | 29 | `FIX-MGMT-010` | Campaign/growth configuration | FIX-MGMT-001, FIX-GROW-002, FIX-GROW-005 |
 | 30 | `FIX-MGMT-011` | Analytics/marketplace-health dashboards | FIX-MGMT-001, FIX-INT-002, FIX-INT-005, FIX-OBS-003, OD-W8-11 |
 
-Rows of other waves named above that are not merged on `main`: FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-RISK-008, FIX-RISK-009 (Wave 6); FIX-RISK-007 (Wave 5); FIX-GROW-002, FIX-GROW-005, FIX-INT-002, FIX-INT-005 (Wave 9). Every other FIX identifier above is DONE. The proposed rows appear as dependencies of catalog rows: until W8-C3 to W8-C8 are decided they are unmet tokens, so those rows cannot start, which is the intended fail-closed reading. FIX-OPS-004 lists FIX-COM-004 and FIX-RISK-009 because the row is DONE only with Part B; its plan may land Part A first. Sequences 29 and 30 leave Wave 8 if W8-C9 and W8-C10 are approved.
+Rows of other waves named above that are not merged on `main`: FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-RISK-008, FIX-RISK-009 (Wave 6); FIX-RISK-007 (Wave 5); FIX-GROW-002, FIX-GROW-005, FIX-INT-002, FIX-INT-005 (Wave 9). The OD-SVC-003-02 follow-up (Wave 5: the staff close, its list of frozen work orders and the `CANCELLED` edge, queued with the Waves 5 and 6 lead after founder round 21) is not merged either; it gates only the staff-close kind of sequences 03 and 15. Every other FIX identifier above is DONE. A `live:` dependency gates staff use of real data (rule R-1), not the build; a `case link:` dependency gates the part of the row that links its work to an `OpsCase`. The proposed rows appear as dependencies of catalog rows: until W8-C3 to W8-C8 are decided they are unmet tokens, so those rows cannot start, which is the intended fail-closed reading. FIX-OPS-004 lists FIX-COM-004 and FIX-RISK-009 because the row is DONE only with Part B; its plan may land Part A first. Sequences 29 and 30 leave Wave 8 if W8-C9 and W8-C10 are approved.
 
 ## Notes on the order
 
@@ -74,8 +73,8 @@ Rows of other waves named above that are not merged on `main`: FIX-COM-002, FIX-
 - **Operations domain pattern.** FIX-OPS-001, 003, 002, 004, 005: the order Waves 1 to 7 used. FIX-OPS-001 goes first and alone in `domains/operations`.
 - **FIX-OPS-004 in two parts.** Part A consumes the events whose producers are merged (`HUMAN_REVIEW_REQUESTED`, `MANUAL_DISPATCH_REQUIRED`, `CREDENTIAL_REJECTED`, `NOTIFICATION_FAILED`, and the further registered signals OD-W8-14 confirms); Part B adds `PAYMENT_CAPTURE_FAILED`, `PAYOUT_FAILED` and `CLAIM_OPENED` when Wave 6 merges their producers. This is what lets lane A run with no Wave 6 dependency.
 - **Management early.** FIX-MGMT-001 to 005 sit on routes that exist today (geography, trades, the policy lifecycle of FIX-RISK-005), so lane C can begin as soon as the wave opens and gives the founder the policy screens that every fixture version on Staging needs today (`docs/implementation/FIX-VS-003-plan.md`, line 175). FIX-MGMT-003's retire control waits for FIX-SUP-007; the rest of it does not.
-- **Dispatch and credential workbenches before the domain screens.** FIX-OPSW-006 needs only merged Fulfillment routes; FIX-OPSW-007 needs FIX-SUP-007 and FIX-RISK-014. Both replace staff-script legs that every Staging run uses (H-2, H-3) and are the first candidates for the minimal surface before invited users (OD-W8-16). A later part of each links its work to an `OpsCase` once FIX-OPS-002 exists.
-- **Queues, cases, then actions.** FIX-OPSW-002, 010, 011: the manual-action screen needs a case to hang on and the closed kinds of OD-W8-17. FIX-SVC-007 lands before FIX-OPSW-011 so that the stuck-work-order close is one of its kinds.
+- **Dispatch and credential workbenches before the domain screens.** FIX-OPSW-006's workbench needs only merged Fulfillment routes (its case link needs FIX-OPS-002); FIX-OPSW-007 needs FIX-SUP-007 and FIX-RISK-014. Both replace staff-script legs that every Staging run uses (H-2, H-3) and are the first candidates for the minimal surface before invited users (OD-W8-16). A later part of each links its work to an `OpsCase` once FIX-OPS-002 exists.
+- **Queues, cases, then actions.** FIX-OPSW-002, 010, 011: the manual-action screen needs a case to hang on and the closed kinds of OD-W8-17. FIX-SVC-007 lands before FIX-OPSW-011 so that its needs-person and refused-completion lists are case sources. The staff close of a work order whose assignment ended is not built in Wave 8: it is the Wave 5 follow-up of OD-SVC-003-02, and it becomes a manual-action kind of FIX-OPS-002 and FIX-OPSW-011 once merged (no fee or refund consequence: round 21 left that undecided). Its closed list of reasons is asked of the founder by whichever builds the close first.
 - **Timeline and search after cases.** Both are projections (invariant 4); they need the consumers of FIX-OPS-004 and the privacy answer OD-W8-06.
 - **Audit last among the reads.** FIX-PLAT-009 (proposed) gives FIX-OPSW-012 and FIX-MGMT-013 their read; it changes a platform package that every domain writes to, so it waits for a quiet slot.
 - **Slice before the Wave 6 workbenches.** FIX-VS-009 proves the exit gate with failures whose producers exist (a matching failure, a credential rejection, a failed notice); it does not wait for Commerce.
@@ -86,7 +85,7 @@ Rows of other waves named above that are not merged on `main`: FIX-COM-002, FIX-
 
 ## Could start early, alongside Waves 5 to 7
 
-Group 1 of outline section 5 depends only on merged work: 26 of the 30 catalog rows, each after its in-wave predecessors, and all six proposed rows. The heads that could start the day the wave opens: FIX-OPS-001 (lane A), FIX-MGMT-001 (lane C), FIX-OPSW-006 (lane B) and, if approved, FIX-SEC-005, FIX-RISK-014 and FIX-SUP-007. Inside the three-in-implementation limit shared with Waves 5 to 7, the recommendation (OD-W8-02) is FIX-SEC-005 and FIX-OPS-001 first, then FIX-MGMT-001 or FIX-OPSW-006 as a slot frees, Waves 5 to 7 keeping priority.
+Group 1 of outline section 5: 26 rows need nothing from Waves 5-7 or 9, counting FIX-OPS-004 Part A only and assuming the six proposed rows are approved, each after its in-wave predecessors. About 12 of the 26 (12 directly and 13 transitively by the build dependencies above, `live:` entries not counted) wait for a proposed row that is not built yet; the six proposed rows depend only on merged work. The heads that could start the day the wave opens: FIX-OPS-001 (lane A), FIX-MGMT-001 (lane C), the first part of FIX-OPSW-006 (lane B: the workbench over merged Fulfillment routes; the row depends on FIX-OPS-002 for its case link, so it finishes after sequence 03) and, if approved, FIX-SEC-005, FIX-RISK-014 and FIX-SUP-007. Inside the three-in-implementation limit shared with Waves 5 to 7, the recommendation (OD-W8-02) is FIX-SEC-005 and FIX-OPS-001 first, then FIX-MGMT-001 or FIX-OPSW-006 as a slot frees, Waves 5 to 7 keeping priority.
 
 ## What the founder approves
 
