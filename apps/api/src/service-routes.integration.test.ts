@@ -1130,6 +1130,70 @@ describe('FIX-SVC-002: the Service Execution routes with the real Authorizer', (
     ).toBe(401);
   });
 
+  test('FIX-TECH-010 D-3: the evidence read over HTTP states what the upload accepts and the configured limits, holds no key or link, and every non-participant answers exactly like the Authorizer deny', async () => {
+    const own = await create((await seedAssigned(technicianId)).assignmentId);
+    const base = `/technician/work-orders/${own.id}`;
+    let v = own.version;
+    const move = async (operationId: string, path: string, body: Record<string, unknown> = {}) => {
+      const response = await call(operationId, 'POST', `${base}${path}`, technician.principal, {
+        expected_version: v,
+        ...body,
+      });
+      expect(response.status, `${operationId} ${JSON.stringify(response.body)}`).toBeLessThan(300);
+      v = workOrder(response).version;
+    };
+    const evidenceRead = async (who: Principal = technician.principal, id = own.id) =>
+      call('getCompletionEvidence', 'GET', `/technician/work-orders/${id}/evidence`, who);
+    const data = (response: { body: unknown }) =>
+      (response.body as { data: Record<string, unknown> }).data;
+    const limits = {
+      allowed_content_types: ['image/jpeg', 'image/png', 'image/heic'],
+      max_size_bytes: 20_971_520,
+    };
+    const created = await evidenceRead();
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    expect(data(created)).toEqual({
+      work_order_id: own.id,
+      evidence: [],
+      can_add_evidence: false, // CREATED: the state rule refuses a photo
+      evidence_limits: limits,
+    });
+    await move('acceptWorkOrder', '/accept');
+    await move('confirmScope', '/scope/confirm', { work_description: 'Replace the trap.' });
+    await move('startWork', '/start');
+    expect(data(await evidenceRead())).toMatchObject({
+      can_add_evidence: true,
+      evidence_limits: limits,
+    });
+    const slot = await call(
+      'requestCompletionEvidenceUpload',
+      'POST',
+      `${base}/evidence`,
+      technician.principal,
+      { evidence_kind: 'BEFORE', content_type: 'image/jpeg', size_bytes: 1000 },
+    );
+    expect(slot.status, JSON.stringify(slot.body)).toBe(201);
+    const read = data(await evidenceRead());
+    expect(read.evidence).toEqual([(slot.body as { data: { evidence: unknown } }).data.evidence]);
+    // RESTRICTED objects: the read carries neither the key, the bucket nor a link
+    expect(JSON.stringify(read)).not.toMatch(/work-orders\/|upload_url|memory:|bucket/);
+
+    // lesson 1: one byte-identical refusal for every non-participant, the household included
+    const deny = answer(await evidenceRead(rival.principal));
+    expect(deny.status).toBe(403);
+    expect(deny.keys).toEqual(['error', 'meta']);
+    const answers = [
+      answer(await evidenceRead(technician.principal, randomUUID())),
+      answer(await evidenceRead(colleague.principal)),
+      answer(await evidenceRead(owner.principal)),
+      answer(await evidenceRead(stranger)),
+    ];
+    for (const one of answers) expect(one).toEqual(deny);
+    expect((await call('getCompletionEvidence', 'GET', `${base}/evidence`, undefined)).status).toBe(
+      401,
+    );
+  });
+
   test('FIX-FUL-008 D-11 against the REAL Fulfillment lookup: superseded only after the staff takeover and a reassignment made after the end', async () => {
     const reassign = async (
       madeBefore: boolean,

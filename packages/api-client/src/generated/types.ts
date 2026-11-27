@@ -2280,10 +2280,15 @@ export type TechnicianFindingsResponse = {
   readonly can_accept_work_order: boolean;
 };
 
-/** The evidence metadata of a work order. */
+/** The evidence metadata of a work order, and what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule). */
 export type CompletionEvidenceListResponse = {
   readonly work_order_id: string;
   readonly evidence: readonly CompletionEvidenceResponse[];
+  readonly can_add_evidence: boolean;
+  readonly evidence_limits: {
+    readonly allowed_content_types: readonly string[];
+    readonly max_size_bytes: number;
+  } | null;
 };
 
 /** The outcome nothing supersedes, or null while none is recorded. */

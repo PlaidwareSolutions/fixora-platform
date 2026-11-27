@@ -382,3 +382,26 @@ describe('FIX-TECH-011 D-1: the scope screen links to the parts of the same job'
     expect(rereading).not.toContain('data-testid="scope-parts-link"');
   });
 });
+
+describe('FIX-TECH-010 D-1: the scope screen links to the photos of the same job', () => {
+  it('offers the link after the parts link on a ready read, never while a send or a re-read is in flight', () => {
+    const html = render(ready({ current: v1, history: [v1] }));
+    expect(html).toContain(`href="/jobs/${REQUEST}/evidence"`);
+    expect(html.indexOf('data-testid="scope-evidence-link"')).toBeGreaterThan(
+      html.indexOf('data-testid="scope-parts-link"'),
+    );
+    const sending = render(ready({ current: v1, history: [v1] }), EMPTY, {
+      kind: 'sending',
+      action: 'start',
+    });
+    expect(sending).not.toContain('data-testid="scope-evidence-link"');
+    const rereading = render(
+      ready({ current: v1, history: [v1] }),
+      EMPTY,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(rereading).not.toContain('data-testid="scope-evidence-link"');
+  });
+});

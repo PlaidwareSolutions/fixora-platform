@@ -28,6 +28,7 @@ export type {
   CompletionEvidenceListDto,
   CurrentScopeDto,
   CustomerApprovalStatusDto,
+  EvidenceLimitsDto,
   InstalledPartDto,
   InstalledPartsDto,
   PendingLiveness,
