@@ -344,12 +344,12 @@ describe('FIX-RISK-008 the complaint request readers', () => {
     ).toEqual({ fields: ['body'] });
   });
 
-  test('a step body is absent or empty; the list query names exactly one work order', () => {
+  test('a step body holds the expected version only; the list query names exactly one work order', () => {
     expect(() => {
       readComplaintStep(undefined);
     }).not.toThrow();
     expect(() => {
-      readComplaintStep({});
+      readComplaintStep({ expected_version: 3 });
     }).not.toThrow();
     expect(() => {
       readComplaintStep({ severity: 'HIGH' });

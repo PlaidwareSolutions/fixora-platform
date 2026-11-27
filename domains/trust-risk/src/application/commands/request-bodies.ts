@@ -280,10 +280,11 @@ export function readOpenComplaint(body: unknown): OpenComplaintRequest {
 
 /**
  * The body of a complaint step (`POST /manage/complaints/{complaintId}/<step>`, FIX-RISK-008 D-11):
- * absent or an empty object. A step carries no content (OD-RISK-008-02).
+ * `{ expected_version }` only, which the pipeline reads (FIX-API-004). A step carries no content
+ * (OD-RISK-008-02), so any other key is refused.
  */
 export function readComplaintStep(body: unknown): void {
-  readBody(body, []);
+  readBody(body, ['expected_version']);
 }
 
 /** The query of `GET /manage/complaints` (FIX-RISK-008 D-12): exactly one `work_order_id`. */

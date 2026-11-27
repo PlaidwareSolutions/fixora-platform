@@ -1,4 +1,12 @@
 import {
+  COMPLAINT_ADVANCE,
+  COMPLAINT_CATEGORIES_NOT_APPROVED,
+  COMPLAINT_CATEGORY_NOT_LISTED,
+  COMPLAINT_NOT_FOUND,
+  COMPLAINT_OPEN,
+  COMPLAINT_READ,
+  COMPLAINT_TRANSITION_INVALID,
+  COMPLAINT_WORK_ORDER_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
@@ -134,7 +142,8 @@ export interface TrustRiskRoutesOptions {
   /**
    * Built by the bootstrap over Service Execution's facade on the decision pool (FIX-RISK-007 D-7):
    * the work order and service request ids an incident names, or `undefined` for an unknown work
-   * order; a rejection is a failed read and the route fails closed.
+   * order; a rejection is a failed read and the route fails closed. The complaint open route reads
+   * the same facts through it (FIX-RISK-008 D-10).
    */
   readonly incidentWorkOrder: IncidentWorkOrderReader;
   /** The deployment environment from configuration (`APP_ENV`). */
@@ -142,6 +151,15 @@ export interface TrustRiskRoutesOptions {
   /** The refusal counter's telemetry; no-op when absent. */
   readonly telemetry?: Telemetry;
 }
+
+/** The five complaint step routes (FIX-RISK-008 D-11): the path segment and the command it runs. */
+const COMPLAINT_STEP_ROUTES = Object.freeze([
+  ['triage', 'triageComplaint'],
+  ['investigate', 'startComplaintInvestigation'],
+  ['propose-resolution', 'proposeComplaintResolution'],
+  ['resolve', 'resolveComplaint'],
+  ['close', 'closeComplaint'],
+] as const);
 
 const VERSION_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   RISK_REQUEST_INVALID,
@@ -755,6 +773,114 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         ok(
           await queries.listIncidents({
             workOrderId: requests.incidentQuery(request.query),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/complaints',
+      operationId: 'openComplaint',
+      // FIX-RISK-008 D-11 (OD-W6-15 placeholder): staff only; not on the OD-HO-001-04 item 6 list
+      permission: COMPLAINT_OPEN,
+      errors: [
+        RISK_REQUEST_INVALID,
+        COMPLAINT_WORK_ORDER_UNKNOWN,
+        COMPLAINT_CATEGORIES_NOT_APPROVED,
+        COMPLAINT_CATEGORY_NOT_LISTED,
+        RISK_INPUT_SOURCE_UNAVAILABLE,
+        RISK_ACTOR_NOT_PERMITTED,
+        RISK_WRITE_REJECTED,
+      ],
+      handle: async (request) => {
+        const body = requests.openComplaint(request.body);
+        // D-10 (ADR-0011 S4, S6, P1): the work order is read from Service Execution's facade on the
+        // decision pool; unknown is refused, a failed or mismatched read fails closed, nothing is written
+        let facts: Awaited<ReturnType<IncidentWorkOrderReader>>;
+        try {
+          facts = await incidentWorkOrder(body.workOrderId);
+        } catch (error) {
+          throw unavailable('work-order', error);
+        }
+        if (facts === undefined) throw new AppError(COMPLAINT_WORK_ORDER_UNKNOWN);
+        if (
+          !isRecord(facts) ||
+          facts.workOrderId !== body.workOrderId ||
+          typeof facts.serviceRequestId !== 'string'
+        ) {
+          throw unavailable('work-order', new Error('the work order answer is malformed'));
+        }
+        return ok(
+          await commands.openComplaint(transactionOf(request), {
+            workOrderId: facts.workOrderId,
+            serviceRequestId: facts.serviceRequestId,
+            subjectKind: body.subjectKind,
+            categoryCode: body.categoryCode,
+            // each handler run is one operation; a replay of the request is the idempotency
+            // record's (FIX-API-003), never a second handler run
+            operationId: crypto.randomUUID(),
+            actor: actingUser(request),
+          }),
+          201,
+        );
+      },
+    }),
+    // FIX-RISK-008 D-6, D-8, D-11: one route per step of section 5, version-checked (If-Match)
+    ...COMPLAINT_STEP_ROUTES.map(([path, operationId]) =>
+      route({
+        method: 'POST',
+        path: `/complaints/:complaintId/${path}`,
+        operationId,
+        permission: COMPLAINT_ADVANCE,
+        versioned: true,
+        errors: [
+          RISK_REQUEST_INVALID,
+          COMPLAINT_NOT_FOUND,
+          VERSION_CONFLICT,
+          COMPLAINT_TRANSITION_INVALID,
+          RISK_ACTOR_NOT_PERMITTED,
+          RISK_WRITE_REJECTED,
+        ],
+        handle: async (request) => {
+          const complaintId = requests.id(request.params.complaintId, 'complaint_id');
+          requests.complaintStep(request.body);
+          return ok(
+            await commands[operationId](transactionOf(request), {
+              complaintId,
+              expectedVersion: expectedVersionOf(request),
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+          );
+        },
+      }),
+    ),
+    route({
+      method: 'GET',
+      path: '/complaints/:complaintId',
+      operationId: 'getComplaint',
+      permission: COMPLAINT_READ,
+      errors: [RISK_REQUEST_INVALID, COMPLAINT_NOT_FOUND],
+      // D-12: the read is audited in its own transaction
+      handle: async (request) =>
+        ok(
+          await queries.getComplaint({
+            complaintId: requests.id(request.params.complaintId, 'complaint_id'),
+            actor: actingUser(request),
+          }),
+        ),
+    }),
+    route({
+      method: 'GET',
+      path: '/complaints',
+      operationId: 'listComplaints',
+      permission: COMPLAINT_READ,
+      errors: [RISK_REQUEST_INVALID],
+      // D-12: the complaints of one work order; the read is audited with a count
+      handle: async (request) =>
+        ok(
+          await queries.listComplaints({
+            workOrderId: requests.complaintQuery(request.query),
             actor: actingUser(request),
           }),
         ),

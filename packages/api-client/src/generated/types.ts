@@ -995,6 +995,38 @@ export type IncidentListResponse = {
   readonly truncated: boolean;
 };
 
+/** The work order, what the complaint is about (the job, the technician on it or the contractor on it) and a category code of the approved list in force (an upper-case token; whether it is listed is checked by the command). No free text and no party id are taken (FIX-RISK-008). */
+export type OpenComplaintRequest = {
+  readonly work_order_id: string;
+  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly category_code: string;
+};
+
+/** A complaint step at the version the client read (FIX-API-004). A step carries no content (FIX-RISK-008). */
+export type ComplaintStepRequest = {
+  readonly expected_version: number;
+};
+
+/** A complaint (FIX-RISK-008): references to the work order and its service request, the subject kind, the category code, the v<n> label of the trust-risk.complaint-categories version that listed it, the status, the version and instants. No free text, party id, operation or actor. */
+export type ComplaintResponse = {
+  readonly complaint_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly category_code: string;
+  readonly policy_version: string;
+  readonly status: "OPEN" | "TRIAGED" | "INVESTIGATING" | "RESOLUTION_PENDING" | "RESOLVED" | "CLOSED";
+  readonly version: number;
+  readonly opened_at: string;
+  readonly updated_at: string;
+};
+
+/** The complaints of one work order, newest first (FIX-RISK-008). */
+export type ComplaintListResponse = {
+  readonly complaints: readonly ComplaintResponse[];
+  readonly truncated: boolean;
+};
+
 /** The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times. */
 export type RiskQueueResponse = {
   readonly findings: ReadonlyArray<{
@@ -2715,6 +2747,54 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: CommunityResponse;
+  };
+  readonly listComplaints: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id: string; };
+    readonly body: undefined;
+    readonly data: ComplaintListResponse;
+  };
+  readonly openComplaint: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OpenComplaintRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly getComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ComplaintResponse;
+  };
+  readonly closeComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly startComplaintInvestigation: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly proposeComplaintResolution: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly resolveComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly triageComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
   };
   readonly createContractor: {
     readonly params: undefined;
