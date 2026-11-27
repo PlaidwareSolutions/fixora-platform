@@ -171,6 +171,17 @@ opened, the event moves to a new version classified `CONFIDENTIAL`. The producer
 the consumer `trust-risk.credential-expired` (system actor of the same name, system-actor registry
 version 12).
 
+## Trust & Risk incident event (FIX-RISK-007)
+
+`fixora.trust_risk.incident_opened` v1 under `trust-risk/` (producer `trust-risk`, aggregate
+`Incident`), `additionalProperties: false`, every field required, payload type in the Trust & Risk
+`./events` entry. It is **`CONFIDENTIAL`** with retention class `delivered-outbox-event`: the payload
+carries identifiers (incident, work order, service request, policy version), an instant and a reason
+code that is a member of the approved list of a `trust-risk.incident-reasons` policy version (OD-W5-14),
+an upper-case token but not a schema enumeration, and it ties a safety or loss event to a work order.
+No description, severity, party id, media or evidence. The producer is Trust & Risk's `OpenIncident`,
+called only by a staff member; no consumer exists, and nothing follows automatically.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

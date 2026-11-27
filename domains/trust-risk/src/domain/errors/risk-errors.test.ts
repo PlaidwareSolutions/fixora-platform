@@ -45,12 +45,20 @@ const OVERRIDE_CODES = [
   'OVERRIDE_NEW_ONBOARDING_REQUIRED',
   'OVERRIDE_ELIGIBILITY_CHECK_FAILED',
 ];
+const INCIDENT_CODES = [
+  'INCIDENT_REASONS_NOT_APPROVED',
+  'INCIDENT_REASON_NOT_LISTED',
+  'INCIDENT_OCCURRED_AT_INVALID',
+  'INCIDENT_WORK_ORDER_UNKNOWN',
+  'INCIDENT_NOT_FOUND',
+];
 
 function ownerOf(code: string): string {
   if (FOUNDATION_CODES.includes(code)) return 'FIX-RISK-001';
   if (AUTHORING_CODES.includes(code)) return 'FIX-RISK-005';
   if (ELIGIBILITY_CODES.includes(code)) return 'FIX-RISK-010';
   if (OVERRIDE_CODES.includes(code)) return 'FIX-RISK-012';
+  if (INCIDENT_CODES.includes(code)) return 'FIX-RISK-007';
   return APPLICATION_CODES.includes(code) ? 'FIX-RISK-002' : 'FIX-RISK-003';
 }
 
@@ -64,6 +72,7 @@ describe('trust and risk errors (FIX-RISK-001 D11, FIX-RISK-003 D3, FIX-RISK-002
       ...AUTHORING_CODES,
       ...ELIGIBILITY_CODES,
       ...OVERRIDE_CODES,
+      ...INCIDENT_CODES,
     ]);
     expect(Object.isFrozen(RISK_ERRORS)).toBe(true);
     for (const definition of RISK_ERRORS) {

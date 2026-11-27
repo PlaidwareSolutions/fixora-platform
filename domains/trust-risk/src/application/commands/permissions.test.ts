@@ -32,7 +32,7 @@ const REQUEST = {
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are seventeen declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are nineteen declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -51,6 +51,8 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.eligibility-block.read',
       'risk.manual-override.create',
       'risk.manual-override.read',
+      'risk.incident.open',
+      'risk.incident.read',
     ]);
     for (const row of PERMISSION_TABLE) {
       expect(isPermissionDefinition(row.permission)).toBe(true);
@@ -70,9 +72,11 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.eligibility-block.read',
       'risk.manual-override.create',
       'risk.manual-override.read',
+      'risk.incident.open',
+      'risk.incident.read',
     ]);
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(17);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(19);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -94,6 +98,8 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.eligibility-block.read',
       'risk.manual-override.create',
       'risk.manual-override.read',
+      'risk.incident.open',
+      'risk.incident.read',
     ]);
   });
 

@@ -124,6 +124,16 @@ export {
   deletionVetoWindowPolicy,
 } from '../policies/deletion-veto-window.js';
 
+/**
+ * The incident reason list policy (FIX-RISK-007 D-2; OD-W5-14), declared in code like every policy:
+ * the codes are a version's value only.
+ */
+export {
+  INCIDENT_REASONS_POLICY_NAME,
+  contextSchema as incidentReasonsContextSchema,
+  incidentReasonsPolicy,
+} from '../policies/incident-reasons.js';
+
 export {
   createDeclaredPolicies,
   isDeclaredPolicies,

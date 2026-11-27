@@ -90,6 +90,7 @@ import {
 } from '@fixora/platform-observability';
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
+import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
@@ -133,6 +134,7 @@ import {
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
+import { createServiceExecutionFacade } from '@fixora/domain-service-execution';
 import {
   type ServiceApplicationDeps,
   composeServiceApplication,
@@ -423,6 +425,14 @@ export interface IdentityApi {
   readonly overrideScope: {
     readonly reads: number;
     failMemberships(error: Error | undefined): void;
+  };
+  /**
+   * FIX-RISK-007 D-7: the incident route's work order read, the real composition over Service
+   * Execution's facade on the decision pool; it counts reads and can be made to fail.
+   */
+  readonly incidentWorkOrder: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
   };
   /**
    * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
@@ -738,6 +748,25 @@ export async function startIdentityApi(
       membershipFailure = error;
     },
   };
+  // FIX-RISK-007 D-7: the real work order read on the decision pool, counted; it can be made to fail
+  const realIncidentWorkOrder = createIncidentWorkOrderReader(
+    createServiceExecutionFacade({ database: decision }),
+  );
+  let incidentWorkOrderFailure: Error | undefined;
+  let incidentWorkOrderReads = 0;
+  const incidentWorkOrderReader = (workOrderId: string) => {
+    incidentWorkOrderReads += 1;
+    if (incidentWorkOrderFailure !== undefined) return Promise.reject(incidentWorkOrderFailure);
+    return realIncidentWorkOrder(workOrderId);
+  };
+  const incidentWorkOrder = {
+    get reads() {
+      return incidentWorkOrderReads;
+    },
+    fail(error: Error | undefined) {
+      incidentWorkOrderFailure = error;
+    },
+  };
   // D3: the real geography query on the decision pool, counted and replaceable
   const homeFacade = createHomeIntelligenceFacade({ database: decision });
   let geographyFailure: Error | undefined;
@@ -1024,6 +1053,7 @@ export async function startIdentityApi(
           geography: lookup,
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
+          incidentWorkOrder: incidentWorkOrderReader,
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -1104,6 +1134,7 @@ export async function startIdentityApi(
     geography,
     soleHolder,
     overrideScope,
+    incidentWorkOrder,
     organizations,
     authorizer,
     provider,

@@ -125,6 +125,7 @@ describe('the PE-25 policy-context schema contract', () => {
       'supply.onboarding.sandbox.staff-attestation.schema.json',
       'supply.onboarding.training.staff-attestation.schema.json',
       'trust-risk.deletion-veto-window.schema.json',
+      'trust-risk.incident-reasons.schema.json',
       'trust-risk.technician-compliance.schema.json',
     ]);
   });

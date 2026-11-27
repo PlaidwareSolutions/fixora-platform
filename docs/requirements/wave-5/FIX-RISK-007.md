@@ -1,6 +1,6 @@
 # FIX-RISK-007 - Trust & Risk: incidents
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 14 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Needs FIX-SVC-004; may run beside the technician lane. Creates the `Incident` entity: no table exists yet (W5-C5).
 **Priority:** P1
@@ -47,6 +47,8 @@ Evaluated through the existing policy engine where the plan finds a policy appli
 
 Staff-only under the fail-closed placeholder; roles named by the plan against the existing vocabulary.
 
+Set by the plan (`docs/implementation/FIX-RISK-007-plan.md` D-10): `risk.incident.open` (OpenIncident) and `risk.incident.read` (GetIncident, ListIncidents), owner `trust-risk`, no resource type, held by `platform_admin` only (migration `0069`). The routes are staff routes (two factors, the staff session); opening is not a power action.
+
 ## API Contracts
 
 Routes set by the plan; `contracts/api/openapi.yaml` updated.
@@ -89,7 +91,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W5-14.
+OD-W5-14 (decided, option A; the reason list itself is still the founder and counsel's, and every open is refused until a list is approved). Raised by the plan: OD-RISK-007-01 (retention and erasure) and OD-RISK-007-02 (what follows an open incident).
 
 Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is invented.
 

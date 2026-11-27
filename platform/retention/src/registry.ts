@@ -534,6 +534,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     sourceText: 'stored HTTP idempotency keys 30 days',
     operation: 'ENGAGEMENT_AGGREGATE_OPERATION_RETENTION',
   }),
+  // FIX-RISK-007 (plan D-12): incidents are kept, deferred, until the founder and counsel name a period
+  Object.freeze({
+    id: 'risk-incident',
+    owner: '@fixora/domain-trust-risk',
+    table: 'risk.incidents',
+    classification: 'CONFIDENTIAL',
+    description:
+      'Incidents opened by staff (OD-W5-14): references to a work order and its service request, the approved reason code and its list version, instants and the opener; no free text and no party id.',
+    status: 'deferred',
+    reason:
+      "How long an incident record is kept is OD-RISK-007-01 (founder with counsel; Trust & Risk invariant 5: risk evidence is preserved according to retention and legal policy). Until then every incident is kept, never purged automatically, nothing is deleted by a retention job and the schema refuses DELETE. Account erasure removes nothing here: an incident holds no personal content beyond the opener's internal user id, which erasure keeps anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.",
+    blockedBy: 'OD-RISK-007-01 period (founder with counsel)',
+  }),
   // FIX-COM-006 (plan D-12; ADR-0019 PC-10): the provider-call record is a financial record, deferred
   // like the Commerce records it backs until OD-W6-14 names a period
   ...(

@@ -1439,7 +1439,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/incident_opened.v1.schema.json",
+      "examples": "trust-risk/incident_opened.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "COMPLAINT_OPENED",
