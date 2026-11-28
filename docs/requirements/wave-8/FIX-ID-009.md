@@ -1,6 +1,6 @@
 # FIX-ID-009 - Customer & Identity: staff administration reads and the Wave 8 staff roles
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) before sequence 17 of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Needed by FIX-OPSW-003 and FIX-MGMT-012.
 **Priority:** P0
