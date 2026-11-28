@@ -2,7 +2,7 @@
   "name": "@fixora/auth-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Client-side sign-in port, session controller and deep-link store of the Fixora web clients (FIX-HO-001), with one adapter per entry (fixture for development and tests). Browser-safe and vendor-free at its root.",
+  "description": "Client-side sign-in port, session controller and deep-link store of the Fixora web clients (FIX-HO-001), with one adapter per entry (fixture for development and tests). Browser-safe and vendor-free at its root. The server-session entry (FIX-SEC-005) is the browser half of a staff app backend-for-frontend.",
   "type": "module",
   "exports": {
     ".": {

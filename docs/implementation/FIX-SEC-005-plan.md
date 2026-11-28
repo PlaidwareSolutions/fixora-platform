@@ -183,11 +183,11 @@ deployable, environment or spend.
 
 | AC | Evidence |
 | --- | --- |
-| AC-11 (`operations-web`) | browser `e2e/specs/session-transport.spec.ts` "AC-11": after sign-in and the second factor, `document.cookie` is empty, the only cookie is `__Host-fixora-ops` with `httpOnly`, `secure`, `sameSite: Strict`; no browser request goes to the provider stub or the API stub origin; no browser request carries `authorization`; the API stub received `Bearer <JWT the provider stub issued>` on every staff call. Unit: `staff-session/handler.test.ts` (bearer added server side, browser `authorization` and `cookie` never forwarded) |
-| AC-12 (`operations-web`) | browser "AC-12": a `POST` to `/session/sign-out` and to the forwarder with a foreign `Origin` is 403 and nothing reaches the stubs (request counts); sign-out removes the cookie and revokes at the provider; `AUTH_SESSION_TOO_OLD` removes the cookie and the server session (the next `GET /session` is signed out). Unit: `origin.test.ts`, `cookie.test.ts`, `store.test.ts`, `handler.test.ts` |
+| AC-11 (`operations-web`) | browser `e2e/specs/session-transport.spec.ts` "AC-11": after sign-in and the second factor, `document.cookie` is empty, the only cookie is `__Host-fixora-ops` with `httpOnly`, `secure`, `sameSite: Strict`; no browser request goes to the provider stub or the API stub origin; no browser request carries `authorization`; the API stub received `Bearer <JWT the provider stub issued>` on every staff call. Unit: `platform/auth/src/staff-session/layer.test.ts` (bearer added server side, browser `authorization` and `cookie` never forwarded) |
+| AC-12 (`operations-web`) | browser "AC-12": a `POST` to `/session/sign-out` and to the forwarder with a foreign `Origin` is 403 and nothing reaches the stubs (request counts); sign-out removes the cookie and revokes at the provider; `AUTH_SESSION_TOO_OLD` removes the cookie and the server session (the next `GET /session` is signed out). Unit: `origin.test.ts`, `cookie.test.ts`, `store.test.ts`, `layer.test.ts` |
 | Check | Section 2 |
 | AC-14 | Not verified (Part 3) |
-| FIX-SEC-004 AC-15 kept | `handler.test.ts` capture test; browser "AC-15" kept (URLs, storage, `document.cookie`, console) |
+| FIX-SEC-004 AC-15 kept | `layer.test.ts` capture test; browser "AC-15" kept (URLs, storage, `document.cookie`, console) |
 
 ## 6. Open decisions, gaps and placeholders
 
