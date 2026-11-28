@@ -210,3 +210,25 @@ Nothing else of the queue is stored: no photo, signed link, brief, address, name
 ### 10.5 Out of scope
 
 Parts 3 and 4; the Sync Center; any server or contract change; the actions registered under G-TECH-016-4.
+
+### 10.6 Implementation record (Part 2)
+
+**Built as planned.** New: `apps/technician/src/lib/offline-taps.ts` (`routeAppointmentTap`, `routeOfferResponse`) and `lib/offline-taps.test.ts`; `tests/e2e/src/specs/tech-016-appointment-taps.spec.ts` (unmocked). Changed: `lib/action-intents.ts` (the `offline` and `sent` fields, `markSent` and `begin`'s offline argument removed; `isQueuedTap`, `dropQueuedTap`; `readAll` skips a Wave 4 queued tap, so every write deletes it), `components/appointment-detail.tsx` (the `queued` phase, `queuedAt`, the review and time notes, `queuedRef`, the self-send at load and the `online` listener removed; the `refused_offline` phase and the `dropped` notice added), `components/job-offer-detail.tsx` (the offline refusal of Accept), their component tests, `lib/action-intents.test.ts`, three test fixtures that carried the removed fields, `lib/source-scan.test.ts` (a Part 2 block), `tech-005-enroute.spec.ts` (the Wave 4 queue tests replaced), `tech-003-accept-decline.spec.ts` (one mocked test), the register (G-TECH-016-3 built, G-TECH-016-4 new), the technician app specification amendment, the requirement's Parts section, a dated note on FIX-TECH-005 D5. No server, contract, generated file, manifest, migration, event or permission changed.
+
+| Check | Result |
+| --- | --- |
+| `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 errors; the one pre-existing homeowner warning), `pnpm format:check`, `pnpm test:architecture` (34 passed), `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs.mjs` (177 files) | all exit 0 |
+| `pnpm test` (and `turbo run test --continue`) | exit 1: 81 of 82 tasks; the one failure is `@fixora/domain-marketplace-fulfillment#test`, the property test `visit-allowance.test.ts` timing out at 5 s under the shared machine's load (the same flake as Part 1); that package alone passes 333 of 333. Technician app: 59 files, 1114 passed, 1 todo |
+| `pnpm test:integration --concurrency=1` (under the mutex, `fixora_test_tech016b`, Redis 13) | exit 0, 57 of 57 tasks |
+| Browser, technician project, `tech-003 tech-004 tech-005 tech-007 tech-016 tech-020 ful-008` (clean build, ports 5640 to 5646, `fixora_test_tech016b_e2e`) | 115 of 115 passed |
+
+**Break-by-hand** (committed tree first; each restored with `git checkout`; the tree was clean after each):
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 the taps refuse offline | `routeAppointmentTap` always `send` | `offline-taps.test.ts` (1) |
+| B2 a Wave 4 queued tap is never returned | `readAll` keeps `sent: false` entries | `action-intents.test.ts` (3) and the source scan (1) |
+| B3 a Wave 4 queued tap is deleted and said so | `dropQueuedTap` a no-op | `action-intents.test.ts` (1); browser `tech-005` and unmocked `tech-016-appointment-taps` Wave 4 tests (1 each) |
+| B4 the refusal comes before anything is stored or sent | the screen reads `true` for the device's word | source scan (1); browser `tech-005` both offline-tap tests and unmocked `tech-016-appointment-taps` first test |
+| B5 accepting an offer refuses offline | `routeOfferResponse` always `send` | `offline-taps.test.ts` (1); browser `tech-003` offline test (the unmocked offer test was skipped in that run because its serial describe stopped at B3's failure) |
+| B6 nothing is sent on reconnect | an `online` listener added to the screen | source scan (1) |
