@@ -484,7 +484,7 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Blocks.** FIX-ENG-006 (the requirement that switches email on).
 - **Options.** (A) Refuse a channel that is not switched on in `UpdateCommunicationPreference` (a change to FIX-ID-002's open vocabulary). (B) The requirement that switches a channel on (FIX-ENG-006) ignores or resets the rows stored before the switch-on.
 - **Engineering recommendation.** B, carried by FIX-ENG-006 (hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`).
-- **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on (`GetContactFacts` answers `UNDECIDED` for it, which Engagement reads as refused).
+- **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on: for a transactional topic `GetContactFacts` answers `UNDECIDED` on such a channel, which Engagement reads as refused; for `marketing` the basis is the marketing consent on any channel, and nothing marketing is in the notification catalogue, so nothing is sent either.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
