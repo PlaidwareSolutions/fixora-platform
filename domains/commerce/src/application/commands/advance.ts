@@ -192,9 +192,15 @@ export async function openReconciliation(
     itemId = item.id;
     // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction, and for a
     // capture the provider declined, PAYMENT_CAPTURE_FAILED (OD-COM-003-03: no state follows)
-    const facts: CommerceFact[] = [{ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id }];
+    const facts: CommerceFact[] = [
+      { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+    ];
     if (kind === 'PROVIDER_DECLINED' && intent.providerOperation === 'capture') {
-      facts.push({ kind: 'CAPTURE_DECLINED', paymentId: intent.paymentId, reconciliationItemId: item.id });
+      facts.push({
+        kind: 'CAPTURE_DECLINED',
+        paymentId: intent.paymentId,
+        reconciliationItemId: item.id,
+      });
     }
     await handOver(runtime, tx, intent.command, [], options.actor, facts);
   }
@@ -382,7 +388,11 @@ export async function applyFact(
       const saved = await runtime.payments.savePayment(tx, completed.change);
       await runtime.payments.completeRefund(tx, payment.id, saved.version, completed.completion);
       return changeOf(completed.transitions, [
-        { kind: 'REFUND_COMPLETED', paymentId: payment.id, refundId: completed.completion.refundId },
+        {
+          kind: 'REFUND_COMPLETED',
+          paymentId: payment.id,
+          refundId: completed.completion.refundId,
+        },
       ]);
     }
   }
@@ -710,17 +720,13 @@ export async function advancePaymentIntent(
   }
   const settled = outcome;
   try {
-    return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, run),
-    );
+    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }
   // the FIX-COM-003 hand-off: re-read and re-run the rule once, then hand the fact to a person
   try {
-    return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, run),
-    );
+    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }

@@ -144,10 +144,17 @@ export async function reconcilePaymentCommand(
     }
     const itemId = item.reconciliationItemId;
     if (itemId === null) throw new Error('ReconcilePayment: no reconciliation item to resolve');
-    const applied = await applyResult(runtime, tx, item, result, {
-      source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
-      confirmer: { kind: 'PERSON', userId: actor.userId },
-    }, { actor: personActor(actor) });
+    const applied = await applyResult(
+      runtime,
+      tx,
+      item,
+      result,
+      {
+        source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+        confirmer: { kind: 'PERSON', userId: actor.userId },
+      },
+      { actor: personActor(actor) },
+    );
     const after = await runtime.payments.loadPayment(tx, paymentId);
     if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
     await auditPayment(runtime, tx, {

@@ -287,6 +287,19 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
       authorizations: [{ sequence_number: 1, amount: usd(12550) }],
     });
     expect(JSON.stringify(read.body)).not.toMatch(/pi_1|pm_test_1|cus_fixture/);
+    // FIX-COM-004 Part 1 (D-3, D-4): the real outbox took each event, validated against its
+    // registered schema, in the transaction of its change: the payer's creation, then the hold
+    // applied after the commit by the registered provider-answer actor
+    const events = (await sql(
+      `SELECT event_type, actor_type, actor_id::text AS actor_id, payload
+         FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY recorded_at, event_type`,
+      [paymentId],
+    )) as { event_type: string; actor_type: string; actor_id: string; payload: unknown }[];
+    expect(events.map((e) => [e.event_type, e.actor_type, e.actor_id])).toEqual([
+      ['fixora.commerce.payment_created', 'user', owner.userId],
+      ['fixora.commerce.payment_authorized', 'system', 'b2a30da1-30d7-4ba0-bdf2-5978b6237203'],
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/pi_1|pm_test_1|cus_fixture/);
   });
 
   test('a household member, the technician, another company administrator and a stranger answer like the Authorizer deny on every payment route', async () => {

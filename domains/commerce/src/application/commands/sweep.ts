@@ -31,12 +31,7 @@ export const RECONCILE_PAYMENTS_SETTINGS = Object.freeze({
 });
 
 export type SweepOutcomeKey =
-  | 'applied'
-  | 'already_applied'
-  | 'waiting'
-  | 'resolved'
-  | 'failed'
-  | `item_${string}`;
+  'applied' | 'already_applied' | 'waiting' | 'resolved' | 'failed' | `item_${string}`;
 
 export interface SweepSummary {
   readonly examined: number;

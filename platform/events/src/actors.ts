@@ -656,7 +656,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-COM-004',
       since: 24,
       description:
-        "The Commerce consumer of CLAIM_OPENED (FIX-COM-004 D-9; OD-W6-16 placeholder): records the payout hold the claim places on its work order in commerce.payout_claim_holds and audits it (payout.claim-hold.place).",
+        'The Commerce consumer of CLAIM_OPENED (FIX-COM-004 D-9; OD-W6-16 placeholder): records the payout hold the claim places on its work order in commerce.payout_claim_holds and audits it (payout.claim-hold.place).',
     }),
     Object.freeze({
       key: 'commerce.claim-closed',

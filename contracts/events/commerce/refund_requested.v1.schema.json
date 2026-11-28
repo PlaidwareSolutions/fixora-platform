@@ -5,12 +5,7 @@
   "description": "A staff member asked for a refund of a captured payment (RefundPayment, OD-W6-06 placeholder: staff only, under an active refund policy version). Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "payment_id",
-    "work_order_id",
-    "refund_id",
-    "amount"
-  ],
+  "required": ["payment_id", "work_order_id", "refund_id", "amount"],
   "properties": {
     "payment_id": {
       "type": "string",
@@ -27,10 +22,7 @@
     "amount": {
       "type": "object",
       "description": "The amount asked (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
-      "required": [
-        "amount_minor",
-        "currency"
-      ],
+      "required": ["amount_minor", "currency"],
       "additionalProperties": false,
       "properties": {
         "amount_minor": {

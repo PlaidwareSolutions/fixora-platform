@@ -309,6 +309,14 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-intelligence.technician-finding-recorded',
         'home-intelligence.part-installed',
         'home-intelligence.service-outcome-recorded',
+        // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
+        'commerce.scope-confirmed',
+        'commerce.scope-change-approved',
+        'commerce.work-completed',
+        'commerce.customer-signed-off',
+        'commerce.claim-opened',
+        'commerce.claim-closed',
+        'commerce.eligibility-block-created',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -340,6 +348,8 @@ describe('fixora-worker bootstrap against real services', () => {
           // FIX-ENG-004 D-9, D-10: the two Engagement delivery jobs
           'engagement-send-notification',
           'engagement-retry-delivery',
+          // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
+          'commerce-reconcile-payments',
         ]) as string[],
       },
     );

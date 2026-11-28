@@ -15,6 +15,7 @@ import {
   type PaymentParties,
   type CommerceEventActor,
   type CommerceFact,
+  type CommerceOutbox,
   type TransitionSink,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -127,7 +128,11 @@ export function composeFor(
   database: Database,
   world: World,
   providers: RegisteredPaymentProviders | undefined,
-  options: { readonly insideTransaction?: () => boolean } = {},
+  options: {
+    readonly insideTransaction?: () => boolean;
+    /** FIX-COM-004: the real outbox writer over this outbox instead of the recording sink. */
+    readonly outbox?: CommerceOutbox;
+  } = {},
 ): CommerceApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -160,7 +165,9 @@ export function composeFor(
       },
     },
     policy: policyOf(world),
-    transitions: recordingSink(world),
+    ...(options.outbox === undefined
+      ? { transitions: recordingSink(world) }
+      : { outbox: options.outbox }),
     clock: () => new Date(world.now.getTime()),
   });
 }

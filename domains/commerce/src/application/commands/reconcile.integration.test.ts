@@ -410,10 +410,17 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
         if (intent === undefined || typeof itemId !== 'string' || result === undefined) {
           throw new Error('setup');
         }
-        return applyResult(runtime, tx, intent, result, {
-          source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
-          confirmer: { kind: 'PERSON', userId: job.payerUserId },
-        }, { actor: { type: 'user', id: job.payerUserId } });
+        return applyResult(
+          runtime,
+          tx,
+          intent,
+          result,
+          {
+            source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+            confirmer: { kind: 'PERSON', userId: job.payerUserId },
+          },
+          { actor: { type: 'user', id: job.payerUserId } },
+        );
       }),
     );
     expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');

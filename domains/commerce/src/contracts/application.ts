@@ -298,7 +298,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
   const sink = sinkOf(deps);
   // review MINOR-3 (G-COM-002-3): a provider may be composed only with a real transition writer;
   // with the pending sink every applied answer's move would go unpublished (FIX-COM-004)
-  if (deps.providers !== undefined && (sink === PENDING_TRANSITION_SINK || sink.kind === 'PENDING')) {
+  if (
+    deps.providers !== undefined &&
+    (sink === PENDING_TRANSITION_SINK || sink.kind === 'PENDING')
+  ) {
     throw new TypeError(
       'composeCommerceApplication: a payment provider needs a transition writer (FIX-COM-004); the pending sink publishes nothing',
     );

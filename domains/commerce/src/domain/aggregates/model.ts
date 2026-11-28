@@ -653,11 +653,7 @@ export interface ClaimHoldInput {
  * placement recorded, nothing held).
  */
 export type ClaimHoldChange =
-  | 'PLACED'
-  | 'PLACED_AFTER_RELEASE'
-  | 'RELEASED'
-  | 'RELEASED_UNSEEN'
-  | 'ALREADY';
+  'PLACED' | 'PLACED_AFTER_RELEASE' | 'RELEASED' | 'RELEASED_UNSEEN' | 'ALREADY';
 
 export const SERVICE_FACT_KINDS = Object.freeze(['WORK_COMPLETED', 'CUSTOMER_SIGNED_OFF'] as const);
 export type ServiceFactKind = (typeof SERVICE_FACT_KINDS)[number];

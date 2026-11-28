@@ -172,7 +172,13 @@ async function eventOfFact(
         payment_state: 'CREATED',
       };
       if (payment.state !== 'CREATED') throw missing('created payment');
-      return envelope(PAYMENT_CREATED, paymentAggregate(payment), actor, payment.createdAt, payload);
+      return envelope(
+        PAYMENT_CREATED,
+        paymentAggregate(payment),
+        actor,
+        payment.createdAt,
+        payload,
+      );
     }
     case 'AUTHORIZATION_CONFIRMED': {
       const hold = (await readers.payments.listAuthorizations(tx, payment.id)).find(
@@ -303,7 +309,9 @@ export async function eventsOfChange(
     const key = `${record.aggregate}:${record.operation}`;
     const entry = EVENT_OF_RECORD[key];
     if (entry === undefined) {
-      throw new TypeError(`the transition ${key} has no entry in the event table (FIX-COM-004 D-3)`);
+      throw new TypeError(
+        `the transition ${key} has no entry in the event table (FIX-COM-004 D-3)`,
+      );
     }
     if (entry === NO_EVENT) continue;
     if (entry === PART_2) {

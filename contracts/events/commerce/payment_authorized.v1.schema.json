@@ -38,10 +38,7 @@
     "amount": {
       "type": "object",
       "description": "The amount held (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
-      "required": [
-        "amount_minor",
-        "currency"
-      ],
+      "required": ["amount_minor", "currency"],
       "additionalProperties": false,
       "properties": {
         "amount_minor": {
@@ -57,9 +54,7 @@
     },
     "payment_state": {
       "type": "string",
-      "enum": [
-        "AUTHORIZED"
-      ]
+      "enum": ["AUTHORIZED"]
     }
   }
 }

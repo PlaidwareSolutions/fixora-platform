@@ -91,8 +91,7 @@ export interface CommercePolicyPort {
  * confirmation it is, or a registered Commerce system actor (FIX-COM-004 D-5).
  */
 export type CommerceEventActor =
-  | { readonly type: 'user'; readonly id: string }
-  | { readonly type: 'system'; readonly id: string };
+  { readonly type: 'user'; readonly id: string } | { readonly type: 'system'; readonly id: string };
 
 /**
  * The facts a call site holds that are not state moves (FIX-COM-004 D-3): a creation, a hold, a
