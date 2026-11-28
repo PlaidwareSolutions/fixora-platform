@@ -2,7 +2,7 @@
 
 **Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 09 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C5 in founder round 19.
+**Sequence:** 09 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C5 in founder round 19.
 **Priority:** P0
 **Owner:** home-intelligence
 **Participating domains:** Home Intelligence; Service Execution as event producer
