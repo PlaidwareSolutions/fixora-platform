@@ -558,3 +558,13 @@ Recorded as ADR-0018's consequence ("The Data Architecture Specification gains a
 - **Amount columns (ADR-0018 M-4 to M-6).** An amount is `bigint NOT NULL`, named `<meaning>_minor`, a whole number of the currency's minor units, bounded by a named CHECK to ±9,007,199,254,740,991; never `integer`, `numeric`, `real`, `double precision` or `money`. A row holding amounts carries one `currency text NOT NULL` column with a format CHECK (`^[A-Z]{3}$`) and a separately named `<table>_currency_supported` CHECK. A child record that must share its parent's currency references the parent by `(parent_id, currency)`. Amounts are non-negative magnitudes except where the record is itself a difference, and each signed column's comment states its meaning of positive.
 - **Reading amounts (M-8).** A repository reads an amount column as text (`amount_minor::text`) and builds the `Money` value of `@fixora/money`; it never relies on a driver-wide type parser.
 - **Enforcement.** The architecture rule `ARCH_MONEY_COLUMN_TYPE` checks every migration (FIX-COM-001). The first schema under these rules is `commerce` (migration `0055`).
+
+# Amendment 2026-11-28: the `ecosystem` columns (FIX-ECO-001)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (founder round 24, 2026-11-27); outline G-9 notes that this specification had no Ecosystem section although the Ecosystem specification defers its columns here. The text above is unchanged and reads together with this note.
+
+- **Where the contract is.** The columns, keys, indexes and classifications of the eleven `ecosystem` tables are those of migration `0094_ecosystem-foundation.sql` (number allotted by the lead at merge) and decisions D-4 to D-17 of `docs/implementation/FIX-ECO-001-plan.md`.
+- **Secrets (section 9).** No `ecosystem` column holds a credential, key or signing secret, and none is `bytea`, `json` or `jsonb`. A credential reference holds the name of a Railway variable in a fixed `INTEGRATION_SECRET_` format and is classified CONFIDENTIAL; the secret itself stays a runtime variable (OD-W10-06 A).
+- **Provider ids (section 5; Constitution section 14).** Partner-specific ids are metadata columns: an external id is unique only together with its partner and its source, and is never a primary or foreign key of an internal record.
+- **Cross-domain references (section 10).** The only ids of other domains are the granting and revoking staff users on an entitlement and the canonical event a delivery carries, as bare identifiers with no foreign key.
+- **Retention (section 25).** Every `ecosystem` table is a deferred class under OD-W10-07, never purged by a job and deleted only through the ADR-0017 erasure path.
