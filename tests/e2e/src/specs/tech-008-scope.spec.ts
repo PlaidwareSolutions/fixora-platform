@@ -36,9 +36,15 @@ interface WorkOrder {
   readonly state: string;
 }
 interface CurrentScope {
-  readonly current: { id: string; version_number: number; work_description: string } | null;
+  readonly current: {
+    id: string;
+    version_number: number;
+    work_description: string;
+    price: unknown;
+  } | null;
   readonly work_order_version: number;
   readonly can_confirm_scope: boolean;
+  readonly can_confirm_scope_with_price: boolean;
   readonly can_start_work: boolean;
 }
 interface ScopeHistory {
@@ -153,6 +159,20 @@ async function serverWorkOrder(job: Job): Promise<WorkOrder> {
 }
 
 const SCOPE_INTENTS = 'fixora.technician.scope-intents.v1';
+/** FIX-TECH-021: every confirmation carries a price (TEST DATA). */
+const PRICE = {
+  lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
+
+/** FIX-TECH-021 D-7: words and a labor amount, the review, then "Yes" (nothing is sent before it). */
+async function confirmOnScreen(page: Page, words: string, labor = '125.50'): Promise<void> {
+  await page.getByTestId('scope-input').fill(words);
+  await page.getByTestId('scope-labor').fill(labor);
+  await page.getByTestId('confirm-scope').click();
+  await expect(page.getByTestId('scope-confirm')).toBeVisible();
+  await page.getByTestId('scope-confirm-yes').click();
+}
 
 test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
   test.setTimeout(150_000);
@@ -190,7 +210,12 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     await expect(page.getByRole('heading', { name: 'Scope', level: 1 })).toBeVisible();
     // AC-2: the real server reports no valid scope: no start is offered, and the server refuses one
     const before = await serverScope(job);
-    expect(before).toMatchObject({ current: null, can_confirm_scope: true, can_start_work: false });
+    expect(before).toMatchObject({
+      current: null,
+      can_confirm_scope: false, // FIX-TECH-021 D-1: never without a price
+      can_confirm_scope_with_price: true,
+      can_start_work: false,
+    });
     await expect(page.getByTestId('scope-none')).toBeVisible();
     await expect(page.getByTestId('scope-form')).toBeVisible();
     await expect(page.getByTestId('start-work')).toHaveCount(0);
@@ -215,22 +240,46 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     await page.getByTestId('confirm-scope').click();
     await expect(page.getByTestId('scope-input')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByTestId('scope-input')).toBeFocused();
-    expect(sent.filter((p) => p.path.endsWith('/scope/confirm'))).toHaveLength(0);
+    expect(sent.filter((p) => p.path.endsWith('/scope/confirm/v2'))).toHaveLength(0);
 
     // AC-1: a double tap sends ONE confirmation with one key; the immutable version round-trips
     const words = `Clear the condensate line and flush the trap ${String(Date.now())}`;
     await page.getByTestId('scope-input').fill(words);
-    await page.getByTestId('confirm-scope').dblclick();
+    // FIX-TECH-021 AC-3: more decimals than the currency has is refused on the page, never rounded,
+    // and nothing is sent
+    await page.getByTestId('scope-labor').fill('10.505');
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-labor-problem')).toContainText('not rounded');
+    await expect(page.getByTestId('scope-confirm')).toHaveCount(0);
+    expect(sent.filter((p) => p.path.includes('/scope/confirm'))).toHaveLength(0);
+    // FIX-TECH-021 AC-1: labor and materials; the screen shows what Fixora will receive
+    await page.getByTestId('scope-labor').fill('100');
+    await page.getByTestId('scope-materials').fill('25.50');
+    await expect(page.getByTestId('scope-understood-price-total')).toContainText('$125.50');
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-confirm-price-total')).toContainText('$125.50');
+    // FIX-TECH-021 D-7: the confirm state sends nothing
+    await expect(page.getByTestId('scope-confirm')).toBeVisible();
+    expect(sent.filter((p) => p.path.endsWith('/scope/confirm/v2'))).toHaveLength(0);
+    await page.getByTestId('scope-confirm-yes').dblclick();
     const result = page.getByTestId('scope-result');
     await expect(result).toContainText('Scope confirmed. Fixora confirmed it.');
     await expect(result).toBeFocused();
-    const confirms = sent.filter((p) => p.path.endsWith('/scope/confirm'));
+    const confirms = sent.filter((p) => p.path.endsWith('/scope/confirm/v2'));
     expect(confirms).toHaveLength(1);
     expect(confirms[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     const after = await serverScope(job);
     expect(after.current).toMatchObject({ version_number: 1, work_description: words });
+    // FIX-TECH-021 AC-1: the stored price equals what the screen showed, to the minor unit
+    expect(after.current?.price).toEqual({
+      total: { amount_minor: 12550, currency: 'USD' },
+      lines: [
+        { kind: 'LABOR', amount: { amount_minor: 10000, currency: 'USD' } },
+        { kind: 'MATERIALS', amount: { amount_minor: 2550, currency: 'USD' } },
+      ],
+    });
     // the visit had arrived: the confirmation caught the work order up, and the server allows the start
-    expect([after.can_confirm_scope, after.can_start_work]).toEqual([false, true]);
+    expect([after.can_confirm_scope_with_price, after.can_start_work]).toEqual([false, true]);
     await expect(page.getByTestId('scope-current-number')).toHaveText('Current scope: version 1');
     await expect(page.getByTestId('scope-current').getByTestId('scope-version-text')).toHaveText(
       words,
@@ -241,8 +290,13 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     ]);
     await expect(page.getByTestId('scope-version-number')).toHaveText(['Version 1']);
     await expect(page.getByTestId('scope-form')).toHaveCount(0);
-    // no money word anywhere on the screen (OD-W5-04)
-    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD/i);
+    // FIX-TECH-021 D-9: the version shows the price Fixora holds, marked not for release
+    await expect(
+      page.getByTestId('scope-current').getByTestId('scope-version-price-total'),
+    ).toContainText('$125.50');
+    await expect(
+      page.getByTestId('scope-current').getByTestId('scope-version-price-not-for-release'),
+    ).toBeVisible();
     // nothing stays on the device once the server answered
     expect(await page.evaluate((key) => localStorage.getItem(key), SCOPE_INTENTS)).toBe(
       JSON.stringify({ version: 1, intents: [] }),
@@ -289,20 +343,23 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
       await api(
         job.technician,
         'POST',
-        `/technician/work-orders/${job.workOrder.id}/scope/confirm`,
+        `/technician/work-orders/${job.workOrder.id}/scope/confirm/v2`,
         {
           expected_version: accepted.version,
           work_description: theirs,
+          price: PRICE,
         },
       ),
       200,
-      'confirmScope',
+      'confirmScopeV2',
     );
 
     const refused = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().endsWith('/scope/confirm'),
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/scope/confirm/v2'),
     );
+    await page.getByTestId('scope-labor').fill('99');
     await page.getByTestId('confirm-scope').click();
+    await page.getByTestId('scope-confirm-yes').click();
     const answer = await refused;
     expect(answer.status()).toBe(409);
     const result = page.getByTestId('scope-result');
@@ -321,9 +378,9 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     );
     await expect(page.getByTestId('scope-form')).toHaveCount(0);
     // and the words were never resent by the app
-    expect(sent.filter((p) => p.path.endsWith('/scope/confirm'))).toHaveLength(1);
+    expect(sent.filter((p) => p.path.endsWith('/scope/confirm/v2'))).toHaveLength(1);
     await page.waitForTimeout(500);
-    expect(sent.filter((p) => p.path.endsWith('/scope/confirm'))).toHaveLength(1);
+    expect(sent.filter((p) => p.path.endsWith('/scope/confirm/v2'))).toHaveLength(1);
     await checkAccessibility();
   });
 
@@ -335,12 +392,11 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/scope`);
     const words = `Replace the float switch ${String(Date.now())}`;
-    await page.getByTestId('scope-input').fill(words);
-    await page.getByTestId('confirm-scope').click();
+    await confirmOnScreen(page, words);
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
     await expect(page.getByTestId('scope-current-number')).toHaveText('Current scope: version 1');
     const scope = await serverScope(job);
-    expect([scope.can_confirm_scope, scope.can_start_work]).toEqual([false, false]);
+    expect([scope.can_confirm_scope_with_price, scope.can_start_work]).toEqual([false, false]);
     await expect(page.getByTestId('start-work')).toHaveCount(0);
     await expect(page.getByTestId('start-closed')).toHaveText(
       'Fixora does not offer the start of work on this job right now.',
@@ -355,7 +411,10 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     const job = await scheduledJob();
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/scope`);
-    expect(await serverScope(job)).toMatchObject({ can_confirm_scope: false, current: null });
+    expect(await serverScope(job)).toMatchObject({
+      can_confirm_scope_with_price: false,
+      current: null,
+    });
     await expect(page.getByTestId('scope-closed')).toContainText(
       'Accepting the job and recording your findings are on the findings screen.',
     );

@@ -230,6 +230,14 @@ export interface CurrentScopeDto {
   readonly can_request_scope_change: boolean;
   readonly can_record_rejection_path: boolean;
   readonly rejection_path: RejectionPathChoiceDto | null;
+  /**
+   * FIX-TECH-021 D-4: what `ConfirmScope` and `RequestScopeChange` accept now WITH a valid price
+   * (the operations `confirmScopeV2` and `requestScopeChangeV2`), computed by the same steps with a
+   * would-be price. Since FIX-TECH-021 D-1 every version carries a price, so `can_confirm_scope`
+   * and `can_request_scope_change` (no price) are always false. Technician viewer only.
+   */
+  readonly can_confirm_scope_with_price: boolean;
+  readonly can_request_scope_change_with_price: boolean;
 }
 
 /** `GetScopeHistory`: every version and change, oldest first, and which version is current. */

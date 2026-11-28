@@ -39,6 +39,9 @@ const EXPECTED: Record<string, string> = {
   attachCompletionEvidence: 'technician.work-order.record',
   confirmScope: 'technician.work-order.scope',
   requestScopeChange: 'technician.work-order.scope',
+  // FIX-TECH-021 D-2: the priced successors (the two above are retired in place, D-3)
+  confirmScopeV2: 'technician.work-order.scope',
+  requestScopeChangeV2: 'technician.work-order.scope',
   // homeowner
   listWorkOrdersForServiceRequest: 'work-order.read',
   getWorkOrder: 'work-order.read',
@@ -67,12 +70,13 @@ const EXPECTED: Record<string, string> = {
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty-six operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the thirty-eight operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
     // OD-SVC-003-02: 34 -> 36 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
-    expect(ROUTES).toHaveLength(36);
+    // FIX-TECH-021 D-2: 36 -> 38 (confirmScopeV2, requestScopeChangeV2)
+    expect(ROUTES).toHaveLength(38);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -114,8 +118,8 @@ describe('serviceExecutionRoutes', () => {
         expect(route.access?.organization, route.operationId).toBeUndefined();
       }
     }
-    // FIX-TECH-011 D-3: 17 -> 18
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(18);
+    // FIX-TECH-011 D-3: 17 -> 18; FIX-TECH-021 D-2: 18 -> 20
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(20);
     // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8; OD-SVC-003-02: 8 -> 10
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(10);
   });
@@ -155,12 +159,15 @@ describe('serviceExecutionRoutes', () => {
     // it to the command, which parses it (ADR-0018 M-8): the route never reads a figure itself
     const lines = source.split('\n').filter((line) => /price/i.test(line));
     expect(lines.map((line) => line.trim())).toEqual([
-      "// FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)",
+      "// FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)",
       "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
       'price: body.price,',
-      "// FIX-SVC-006: the technician's optional price, checked by the command (D-3, D-4)",
+      "// FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)",
       "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
       'price: body.price,',
+      // FIX-TECH-021 D-2: the two priced successors share one handler (absent is null, refused by name)
+      "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
+      'price: body.price ?? null,',
     ]);
     expect(source).toMatch(/const actor = request\.actor/);
   });

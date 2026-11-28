@@ -35,6 +35,18 @@ function sources(dir: string): string[] {
   });
 }
 const files = sources(SRC);
+/** FIX-TECH-021 D-8: the files that may name the technician's price (OD-W6-04 option A). */
+const PRICE_FILES: readonly string[] = [
+  'lib/price-entry.ts',
+  'lib/confirm-state.ts',
+  'components/price-fields.tsx',
+  'lib/scope.ts',
+  'lib/scope-intents.ts',
+  'components/scope.tsx',
+  'lib/scope-change.ts',
+  'lib/scope-change-intents.ts',
+  'components/scope-change.tsx',
+];
 const code = (file: string): string =>
   readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -64,7 +76,8 @@ describe('FIX-TECH-001 source scans', () => {
   it('calls no operation outside the self-scoped reads, the invitation acceptance and its registration, and the declared writes', () => {
     const named = new Set<string>();
     for (const file of files) {
-      for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z]+)'/g))
+      // FIX-TECH-021: an operation id may end in its version digit (confirmScopeV2)
+      for (const match of code(file).matchAll(/\.call\(\s*'([A-Za-z0-9]+)'/g))
         named.add(match[1] ?? '');
     }
     // the only writes: accepting the person's own invitation and, only when the server says the
@@ -268,7 +281,13 @@ describe('FIX-TECH-001 source scans', () => {
           ? /RESCHEDULE_LIMIT_REACHED|lead[ _-]?time|\b14 \* 24/i
           : /RESCHEDULE_LIMIT_REACHED|TOO_SOON|TOO_FAR|lead[ _-]?time|\b14 \* 24/i,
       );
-      expect(text, name).not.toMatch(/latitude|longitude|\bprice|earning|distance|role_keys/i);
+      // FIX-TECH-021 D-8 narrows the price word DELIBERATELY for the price module and the scope
+      // files that enter, send, store and show the technician's price (OD-W6-04 option A)
+      expect(text, name).not.toMatch(
+        PRICE_FILES.includes(name)
+          ? /latitude|longitude|earning|distance|role_keys/i
+          : /latitude|longitude|\bprice|earning|distance|role_keys/i,
+      );
       // the request id is passed to one call and never put on the screen
       expect(text, name).not.toMatch(/\{[^}]*requestId[^}]*\}\s*</);
     }
@@ -572,17 +591,32 @@ describe('FIX-TECH-008 scope source scans', () => {
     }
   });
 
-  it('OD-W5-04 (D-10): no money field of the scope is read, shown, stored or sent', () => {
-    for (const name of [...scopeFiles, 'lib/job-intents.ts']) {
-      const text = code(join(SRC, name)).replace("'PRICE_REQUIRED'", "''");
-      expect(text, name).not.toMatch(/price|amount|total|currency|\$\{?\s*\d|money|lines/i);
+  it('FIX-TECH-021 D-6, D-8: money is parsed, added and formatted only in lib/price-entry.ts; no file sends a null price or calls a retired operation', () => {
+    for (const file of files) {
+      const name = relative(SRC, file);
+      const text = code(file);
+      if (name === 'lib/price-entry.ts') {
+        expect(text).toMatch(/from '@fixora\/money'/);
+        expect(text).toMatch(/parseDecimal\(text\.trim\(\), currency\)/);
+        continue;
+      }
+      expect(text, name).not.toMatch(/@fixora\/money/);
+      expect(text, name).not.toMatch(/parseDecimal|toDecimalString|amount_minor|amountMinor/);
+      // no binary-number arithmetic in a file that handles the price (file sizes elsewhere may round)
+      if (PRICE_FILES.includes(name)) {
+        expect(text, name).not.toMatch(/parseFloat|Number\(|toFixed\(|Math\.round|\+ ?=/);
+      }
+      expect(text, name).not.toMatch(/price: null/);
+      expect(text, name).not.toMatch(/\.call\(\s*'(confirmScope|requestScopeChange)'/);
     }
-    // the confirmation body is the version and the words, nothing else
+    // the job intent store holds no rule of its own about the price
+    expect(code(join(SRC, 'lib/job-intents.ts'))).not.toMatch(/price|amount|total|currency|money/i);
+    // the confirmation body is the version, the words and the stored price, nothing else
     const lib = code(join(SRC, 'lib/scope.ts'));
-    const confirm = /api\.call\('confirmScope', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const confirm = /api\.call\('confirmScopeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
     expect(confirm).not.toBe('');
     expect(confirm).toMatch(
-      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*\}/,
+      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
     );
   });
 
@@ -604,9 +638,8 @@ describe('FIX-TECH-008 scope source scans', () => {
       "begin('confirm', body)",
       "begin('start', body)",
     ]);
-    expect(screen).toMatch(
-      /const body: ConfirmBody = \{\s*expected_version: view\.version,\s*work_description: draft\.text,\s*\};/,
-    );
+    // FIX-TECH-021 D-7: the body is exactly what the confirm state named (version, words, price)
+    expect(screen).toMatch(/const body: ConfirmBody = confirmedBody\(named\);/);
     expect(screen).toMatch(/const body: StartBody = \{ expected_version: view\.version \};/);
     // D-7: the online check comes before every begin, so an offline tap stores and sends nothing
     for (const handler of ['confirm', 'start']) {
@@ -622,8 +655,8 @@ describe('FIX-TECH-008 scope source scans', () => {
   });
 
   it('review m2: both forms check the text by the server count before any send, and no text area counts UTF-16 units', () => {
+    // FIX-TECH-021 D-7: on the scope screen the check runs at the review, before the confirm state opens
     for (const [file, handler, max, send] of [
-      ['components/scope.tsx', 'confirm', 'MAX_WORK_DESCRIPTION', "begin('confirm'"],
       ['components/findings.tsx', 'save', 'MAX_DESCRIPTION', 'store.begin('],
     ] as const) {
       const screen = code(join(SRC, file));
@@ -635,6 +668,15 @@ describe('FIX-TECH-008 scope source scans', () => {
       expect(check, file).toBeGreaterThan(-1);
       expect(check, file).toBeLessThan(body.indexOf(send));
     }
+  });
+
+  it('re-review option: the scope screen reviews through the pure reviewDraft (the server count) before opening the confirm state', () => {
+    const screen = code(join(SRC, 'components/scope.tsx'));
+    expect(screen).not.toMatch(/maxLength=/);
+    const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const check = review.indexOf('reviewDraft(readNow(view), draft, MAX_WORK_DESCRIPTION)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(review.indexOf('setConfirming(next)'));
   });
 
   it("the sign-out clears the scope data of this device; every read is the owner's and through the latest-read gate", () => {
@@ -717,16 +759,12 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     expect(screen).toMatch(/if \(view\.scope\.workInProgress\) \{/);
   });
 
-  it('OD-W5-04 (D-10): no money field is read, shown, stored or sent; the request body is the version and the words', () => {
-    for (const name of changeFiles) {
-      const text = code(join(SRC, name)).replace("'PRICE_REQUIRED'", "''");
-      expect(text, name).not.toMatch(/price|amount|total|currency|\$\{?\s*\d|money|lines/i);
-    }
+  it('FIX-TECH-021 D-8: the request body is the version, the words and the stored price; the path body its choice', () => {
     const lib = code(join(SRC, 'lib/scope-change.ts'));
-    const request = /api\.call\('requestScopeChange', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
+    const request = /api\.call\('requestScopeChangeV2', \{[\s\S]*?\n {8}\}\);/.exec(lib)?.[0] ?? '';
     expect(request).not.toBe('');
     expect(request).toMatch(
-      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*\}/,
+      /body: \{\s*expected_version: body\.expected_version,\s*work_description: body\.work_description,\s*price: body\.price,\s*\}/,
     );
     const path =
       /api\.call\('recordRejectionPathChoice', \{[\s\S]*?\n {10}\}\);/.exec(lib)?.[0] ?? '';
@@ -734,6 +772,22 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     expect(path).toMatch(
       /body: \{ expected_version: body\.expected_version, choice: body\.choice \}/,
     );
+  });
+
+  it('FIX-TECH-021 D-7: the confirm states send only what they named, and close when a read changes it', () => {
+    for (const file of ['components/scope.tsx', 'components/scope-change.tsx']) {
+      const screen = code(join(SRC, file));
+      // opening the confirm state sends nothing: the review handler never begins a send
+      const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+      expect(review, file).not.toBe('');
+      expect(review, file).not.toMatch(/begin\(|run\(|api\.|isOnline/);
+      const cancel = /\n {4}cancel: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+      expect(cancel, file).not.toMatch(/begin\(|run\(|api\./);
+      // a read that no longer names it closes it, the render offers it only while named, and the
+      // send is refused unless named (review MINOR-2: the rules live in lib/confirm-state.ts)
+      expect(screen.match(/stillNamed\(/g)?.length ?? 0, file).toBeGreaterThanOrEqual(3);
+      expect(screen, file).toMatch(/setConfirmClosed\(true\)/);
+    }
   });
 
   it('only the shared job intent store touches device storage; the files log nothing', () => {
@@ -753,9 +807,8 @@ describe('FIX-TECH-009 scope-change source scans', () => {
       "begin('request', body)",
       "begin('path', body)",
     ]);
-    expect(screen).toMatch(
-      /const body: RequestBody = \{\s*expected_version: current\.scope\.version,\s*work_description: draft\.text,\s*\};/,
-    );
+    // FIX-TECH-021 D-7: the body is exactly what the confirm state named
+    expect(screen).toMatch(/const body: RequestBody = confirmedBody\(named\);/);
     expect(screen).toMatch(
       /const body: PathBody = \{ expected_version: current\.scope\.version, choice \};/,
     );
@@ -766,12 +819,12 @@ describe('FIX-TECH-009 scope-change source scans', () => {
       expect(body.indexOf('isOnline()'), handler).toBeGreaterThan(-1);
       expect(body.indexOf('isOnline()'), handler).toBeLessThan(body.indexOf('begin('));
     }
-    // the server's own count before any send; no text area counts UTF-16 units
+    // the server's own count before any send (at the review, FIX-TECH-021 D-7); no UTF-16 count
     expect(screen).not.toMatch(/maxLength=/);
-    const request = /\n {4}request: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
-    const check = request.indexOf('textProblem(draft.text, MAX_WORK_DESCRIPTION)');
+    const review = /\n {4}review: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    const check = review.indexOf('reviewDraft(readNow(current), draft, MAX_WORK_DESCRIPTION)');
     expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(request.indexOf("begin('request'"));
+    expect(check).toBeLessThan(review.indexOf('setConfirming(next)'));
     for (const span of callSpans(screen, 'reporter.report')) {
       expect(span).not.toMatch(/text|description|draft|body|choice/i);
     }

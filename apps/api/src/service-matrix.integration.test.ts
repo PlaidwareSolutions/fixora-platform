@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (34; FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (38; FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -68,6 +68,9 @@ const HOUSEHOLD: readonly Kind[] = ['owner', 'coOwner', 'member'];
 const PRICED_OPERATIONS: ReadonlySet<string> = new Set([
   'confirmScope',
   'requestScopeChange',
+  // FIX-TECH-021 D-2
+  'confirmScopeV2',
+  'requestScopeChangeV2',
   'getCurrentScopeAsTechnician',
   'getScopeHistoryAsTechnician',
   'getCurrentScope',
@@ -81,6 +84,9 @@ const PRICE_KEYS: ReadonlySet<string> = new Set([
   'base_price',
   'proposed_price',
   'price_change',
+  // FIX-TECH-021 D-4: the technician scope read's priced statements (booleans, no amount)
+  'can_confirm_scope_with_price',
+  'can_request_scope_change_with_price',
 ]);
 /** FIX-SVC-006: the price the scope cells send (ADR-0018 wire amounts). */
 const MATRIX_PRICE = {
@@ -165,7 +171,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14 actor kinds)', () => {
+describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -372,7 +378,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
     if (target === 'CREATED') return s;
     await step('acceptWorkOrder', '/accept');
     if (target === 'TECH_REVIEW') return s;
-    const confirmed = await step('confirmScope', '/scope/confirm', {
+    const confirmed = await step('confirmScopeV2', '/scope/confirm/v2', {
       work_description: 'Clear the line.',
       price: MATRIX_PRICE,
     });
@@ -399,7 +405,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       });
       return s;
     }
-    const requested = await step('requestScopeChange', '/scope-changes', {
+    const requested = await step('requestScopeChangeV2', '/scope-changes/v2', {
       work_description: 'Clear the line and replace the trap.',
       price: MATRIX_PRICE,
     });
@@ -554,6 +560,21 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       allow: TECH,
     },
     {
+      // FIX-TECH-021 D-2: the priced successor, the same command and the same cells
+      operationId: 'confirmScopeV2',
+      permission: 'technician.work-order.scope',
+      staff: false,
+      method: 'POST',
+      stage: 'TECH_REVIEW',
+      path: (s) => `${wo(s)}/scope/confirm/v2`,
+      body: (s) => ({
+        expected_version: s.version,
+        work_description: 'Clear the line.',
+        price: MATRIX_PRICE,
+      }),
+      allow: TECH,
+    },
+    {
       operationId: 'startWork',
       permission: 'technician.work-order.progress',
       staff: false,
@@ -570,6 +591,21 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       method: 'POST',
       stage: 'IN_PROGRESS',
       path: (s) => `${wo(s)}/scope-changes`,
+      body: (s) => ({
+        expected_version: s.version,
+        work_description: 'And the trap.',
+        price: MATRIX_PRICE,
+      }),
+      allow: { who: ['tech'], status: 201 },
+    },
+    {
+      // FIX-TECH-021 D-2: the priced successor, the same command and the same cells
+      operationId: 'requestScopeChangeV2',
+      permission: 'technician.work-order.scope',
+      staff: false,
+      method: 'POST',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${wo(s)}/scope-changes/v2`,
       body: (s) => ({
         expected_version: s.version,
         work_description: 'And the trap.',
@@ -805,7 +841,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 34 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 38 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -813,8 +849,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36
-    expect(ROWS).toHaveLength(36);
+    // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
+    expect(ROWS).toHaveLength(38);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
