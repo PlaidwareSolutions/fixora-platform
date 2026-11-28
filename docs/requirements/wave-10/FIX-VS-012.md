@@ -7,7 +7,7 @@
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform; Customer & Identity (staff sign-in); the domains of the homeowner journey replayed in Part 2 (unchanged)
 **Client applications:** Management (Part 2); Homeowner and Technician only to replay a journey already proven (FIX-VS-004)
-**Dependencies:** FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004
+**Dependencies:** Part 1: FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006 Part 1 (under OD-W10-03 A, Part 2 is dropped from FIX-ECO-006 and a real partner's adapter becomes a later new row, so FIX-ECO-006 is DONE after Part 1). Part 2: FIX-MGMT-009, FIX-VS-004; live: FIX-SEC-005 (Wave 8, approved round 23, PR #447: the staff backend-for-frontend that lifts rule R-1 for `management-web`). Before any Part 2 Staging run, the Wave 8 owner actions OD-W8-13 (hostnames, Cloudflare Access and allow-lists for the staff applications) must be done.
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`); revised roadmap section 17 (the Phase K exit gate); Management Console Specification section 7, journey 5; Day-4 target architecture section 33.1; Architecture Constitution section 23; FIX-VS-001 to FIX-VS-004 records (the slice pattern and the Staging run records); `docs/execution/wave-10/outline.md`; `docs/execution/wave-10/founder-decisions-needed.md`
 
 > Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-001`; proposed correction W10-C2). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -94,4 +94,4 @@ Register: `docs/execution/wave-10/founder-decisions-needed.md`. No value here is
 
 ## Definition of Done
 
-As the FIX-VS-001 to FIX-VS-004 slices: plan approved, Part 1 in CI, Part 2 on Staging with its run record, independent review at the tier the plan assigns, completion record. DONE only by the reconciliation after merge to `main`.
+As the FIX-VS-001 to FIX-VS-004 slices: plan written and recorded before it starts, Part 1 in CI, Part 2 on Staging with its run record, independent review at the tier the plan assigns, completion record. DONE only by the reconciliation after merge to `main`.

@@ -7,7 +7,7 @@
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform; Customer & Identity (authorization); Trust & Risk (policy)
 **Client applications:** -
-**Dependencies:** FIX-ECO-002, FIX-ECO-004, FIX-ECO-006, FIX-ID-005, FIX-RISK-002
+**Dependencies:** FIX-ECO-002, FIX-ECO-004, FIX-ECO-006 Part 1, FIX-ID-005, FIX-RISK-002
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 6, 14, 15, 17, 18, 20 and 22; Architecture Constitution sections 23 and 33; ADR-0012, ADR-0014, ADR-0015; the FIX-ENG-005 and FIX-ID-005 records (the matrix pattern); `docs/execution/wave-10/outline.md`; `docs/execution/wave-10/founder-decisions-needed.md`
 
 > Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002`; proposed correction W10-C1). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -95,4 +95,4 @@ Register: `docs/execution/wave-10/founder-decisions-needed.md`. No value here is
 
 ## Definition of Done
 
-As the Wave 3 to Wave 7 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the Wave 3 to Wave 7 domain requirement files: plan written and recorded before it starts, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.

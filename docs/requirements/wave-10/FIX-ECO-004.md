@@ -7,7 +7,7 @@
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform; any domain whose event a partner is entitled to (none under the OD-W10-04 placeholder)
 **Client applications:** -
-**Dependencies:** FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004
+**Dependencies:** FIX-ECO-002, FIX-ECO-006 Part 1, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 9, 10, 16 and 17; `domains/ecosystem/manifest.yaml` (`consumes: []`, `consumes_statement`); `contracts/events/registry.json` (the eight pending Ecosystem events, lines 1846 to 1905); Canonical Event Catalog section 23; API and Contract Specification section 23; the FIX-ENG-004 record (the pattern); `docs/execution/wave-10/outline.md` (A-3, A-4); `docs/execution/wave-10/founder-decisions-needed.md`
 
 > Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002, FIX-EVT-002`; proposed correction W10-C1). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -22,7 +22,7 @@ The system (worker); a partner receiving deliveries.
 
 ## Preconditions
 
-- Every dependency is DONE; OD-W10-04 is decided or its placeholder stands.
+- Every dependency is DONE; OD-W10-04 is decided or its placeholder stands; OD-W10-14 (the fallback a terminal delivery failure reaches) is decided or adopted, because this row's `WebhookDeliveryRetry` job is the first to produce `FAILED_FINAL`.
 
 ## Primary Flow
 
@@ -94,4 +94,4 @@ Register: `docs/execution/wave-10/founder-decisions-needed.md`. No value here is
 
 ## Definition of Done
 
-As the Wave 3 to Wave 7 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the Wave 3 to Wave 7 domain requirement files: plan written and recorded before it starts, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.

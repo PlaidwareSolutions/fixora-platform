@@ -18,31 +18,52 @@ Nothing else blocks FIX-ECO-001. OD-W10-06 (secrets) and OD-W10-07 (retention) s
 3. **OD-W10-09** and **OD-W10-10** (delivery mechanics both ways) before FIX-ECO-006 is planned for build.
 4. **OD-W10-06** (secrets) and **OD-W10-12** (entitlements) before FIX-ECO-002.
 5. **OD-W10-04** (what may leave) before FIX-ECO-004 exposes any event beyond the test event.
-6. **OD-W10-14** (fallback) before FIX-ECO-005; **OD-W10-13** before FIX-MGMT-009.
-7. **OD-W10-03** (a real partner) before FIX-ECO-006 Part 2; **OD-W10-05** before the conditional FIX-HOME-010; **OD-W10-07** (counsel) before any real data crosses an integration.
+6. **OD-W10-14** (fallback) before FIX-ECO-004 (its `WebhookDeliveryRetry` job is the first to produce `FAILED_FINAL`); **OD-W10-13** before FIX-MGMT-009.
+7. **OD-W10-03** (a real partner) before FIX-ECO-006 Part 2 (under A, Part 2 is dropped from the row and a real partner's adapter becomes a later new row, so FIX-ECO-006 can be DONE after Part 1 and blocks nothing); **OD-W10-05** before the conditional FIX-HOME-010; **OD-W10-07** (counsel) before any real data crosses an integration.
 
 **Everything else (OD-W10-08, 11, 15, 16) blocks no build.** Each has a fail-closed placeholder.
 
-### 1.1 The proposed question round: twelve plain-language questions, in order
+### 1.1 The proposed question round: four plain-language questions
 
-Asked as one short round (the founder-decision interview format), each with its options and the recommendation below. **Ask** marks a question the standing delegation reserves to the founder (spend, vendor, legal, money, privacy, governance or sequence approval). **Adopt** marks a sequencing, evidence, process or product-mechanics question: the lead adopts the recommended option and reports it, and the founder may overrule.
+Asked as one short round (the founder-decision interview format). Each option says what it costs. Everything else is adopted by the lead at the recommended option and reported (list below); the founder may overrule any of it.
 
-| # | Question (plain language) | Decision | Kind | Ask or adopt |
-|---:|---|---|---|---|
-| 1 | Approve the Wave 10 plan, including adding the connection-mechanics row and moving the partner admin screen from Wave 9 into Wave 10? | OD-W10-01 | Governance (catalog and sequence) | **Ask** |
-| 2 | May the partner foundation start now, in a free lane, with every earlier wave keeping priority, or wait until Wave 9 is finished? | OD-W10-02 | Sequence (reserved to the owner) | **Ask** |
-| 3 | Do we connect to a real partner in Wave 10, or build and prove everything against a pretend partner only? | OD-W10-03 | Commercial, vendor, legal | **Ask** |
-| 4 | May any homeowner or home information ever be sent to a partner, and if so what and with whose permission? | OD-W10-04 | Privacy | **Ask** |
-| 5 | May information from a partner (for example a manufacturer's equipment data) be added to a homeowner's home record? | OD-W10-05 | Legal (data licences), privacy | **Ask** |
-| 6 | Where do partner passwords and keys live: one hidden Railway setting per partner that you enter, or a paid secrets service? | OD-W10-06 | Vendor, spend | **Ask** |
-| 7 | Shall engineering draft a short counsel note on sharing data with partners, data-use licences and how long partner records are kept? | OD-W10-07 | Legal, privacy | **Ask** |
-| 8 | Do partners get their own way to pull data from Fixora in Wave 10, or only the signed messages in both directions? | OD-W10-08 | Product mechanics | Adopt (recommended A: messages only) |
-| 9 | How do we send and receive partner messages safely: signed, recorded once, never assumed delivered, only to addresses staff entered? | OD-W10-09, OD-W10-10 | Product mechanics, security | Adopt (recommended A for both) |
-| 10 | When does a partner connection count as "degraded", and who decides what a partner may receive? | OD-W10-11, OD-W10-12 | Product mechanics | Adopt (recommended A for both: no automatic degrade until a number is named; deny by default) |
-| 11 | Until the admin screen exists, may a named engineer manage partner connections through the audited script? | OD-W10-13 | Process | Adopt (recommended A) |
-| 12 | When a partner connection fails and needs a person, and before Operations exists, who is told and how; and do partner jobs run in the existing worker? | OD-W10-14, OD-W10-16 | Process, deployment | Adopt (recommended A for both; a new Railway service would be spend and is asked separately) |
+**Question 1. The plan (OD-W10-01).** Approve the Wave 10 plan, add the row that builds the connection plumbing (FIX-ECO-006), and move the partner admin screen (FIX-MGMT-009) from Wave 9 into Wave 10?
 
-OD-W10-15 (documents and manuals hand-off) rides on question 1 as correction W10-C7 and is otherwise adopted (option A).
+- **A (recommended): approve all.** The screen lands in the same wave as the system it controls. Cost: none in money; Wave 10 grows from 6 to 8 rows and Wave 9 shrinks by one.
+- **B: approve, but leave the screen in Wave 9.** Cost: the screen cannot be built until Wave 10's backend exists, so Wave 9 cannot finish on its own and the order crosses waves.
+- **C: don't approve.** Cost: the connection plumbing would have to sit inside the business code, which the engineering rules forbid; nothing in Wave 10 can start.
+
+**Question 2. Start (OD-W10-02).** May the partner foundation start now in a free lane, with every earlier wave keeping priority when both are ready?
+
+- **A (recommended): start now.** Cost: no money; it uses lane time only when an earlier wave has nothing ready. Risk: built before a real partner exists, so the first real partner may need adjustments.
+- **B: only the database and rules now** (FIX-ECO-001 and 003), the rest later. Cost: the connections, messages and safety tests wait, so the wave finishes later.
+- **C: wait for Wave 9 to finish.** Cost: Wave 10 starts and ends weeks later; nothing is saved, because the work has no input from Waves 5 to 9.
+
+**Question 3. A real partner (OD-W10-03).** Do we connect to a real outside company in Wave 10?
+
+- **A (recommended): a pretend partner only.** We build and prove everything against a partner we script ourselves. No agreement, no spend, no counsel work. The real-partner part is taken out of FIX-ECO-006 and becomes a later new row when a partner exists. Cost: nothing is proven against a real company's system yet.
+- **B: one real partner you name, test data only.** Cost: a signed agreement and a counsel note before any connection, possibly a fee to that partner, and the wave waits on their timetable.
+- **C: postpone the wave until a partner exists.** Cost: the rule that "a partner outage never stops a homeowner's job" stays unproven going into the paid pilot (Wave 11), and the partner system is unbuilt.
+
+**Question 4. Data (OD-W10-04, with OD-W10-05 folded in).** What information may cross a partner connection?
+
+- **A (recommended): nothing about homeowners, homes or jobs goes out, and nothing from partners goes into a home record.** Only connection-health messages and a test message travel. Cost: none; the connection carries no useful business data until you widen it later.
+- **B: home and equipment facts may go out, but only after a new homeowner permission and counsel review.** Cost: new permission wording (an FD-14 amendment), a counsel review, and a partner to send to (Question 3 B); personal details still never go out.
+- **C: partner equipment data may come in, labelled with its source and never shown as confirmed, once a data licence allows it.** Cost: a data licence with the partner, a counsel review, and one more row (FIX-HOME-010, W10-C5) that adds it to the home record.
+
+**Adopted by the lead and reported (the founder may overrule):**
+
+- OD-W10-06 **A**: one Railway variable per integration, set by the owner at the lead's cue; the database holds only its name. No spend, no vendor.
+- OD-W10-07 **B** (wait for a real partner), or **A** (engineering drafts the counsel annex now) if Question 3 or Question 4 is answered beyond A.
+- OD-W10-08 **A**: no partner pull API; signed messages both ways only.
+- OD-W10-09 **A** and OD-W10-10 **A**: signed, recorded once, never assumed delivered, only to addresses staff entered, behind the destination guard of the FIX-ECO-006 draft.
+- OD-W10-11 **A**: no automatic degrade until a value is named (the stricter reading of specification section 17, recorded under W10-C8).
+- OD-W10-12 **A**: deny by default, closed list of entitlement keys.
+- OD-W10-13 **A**: a named engineer uses the audited script until the screen exists, test data only.
+- OD-W10-14 **A**: a staff list of items needing a person, read through the audited script, each resolution a governed, audited command.
+- OD-W10-15 **A**: documents, manuals and partner warranty data are not Wave 10 (W10-C7).
+- OD-W10-16 **A**: integration jobs run in the existing `fixora-worker`; no new Railway service (the Staging test receiver adds none either).
+- OD-W10-05 is not asked separately: it is answered by Question 4 (A or B leaves it at A; C chooses its option B).
 
 Carried from earlier registers and relevant here (references only, section 3): OD-W7-05 (maintenance source), FD-13 (warranty language, decided at the rule level), FD-14 statement 1 and follow-up F-4, OD-SEC-002-01 and OD-SEC-002-02 (edge values of the `api-partner` surface), OD-0012-3 (management role), OD-W6-08 (audited staff script precedent), OD-W7-19 (fallback precedent), ADR-0019 PC criteria (call idempotency precedent).
 
@@ -61,7 +82,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W10-02 Start timing: may Wave 10 begin before Waves 5 to 9 finish (owner (sequence; precedent OD-W7-02, round 18 early start))
 
-- **Question.** Sequence 01 to 06 and FIX-VS-012 Part 1 depend only on Wave 0 and Wave 1 rows and accepted ADRs (outline section 5, group 1). May they start once this round approves the package, in a free lane, or does Wave 10 wait for the Wave 9 exit?
+- **Question.** Sequence 01 to 06 and FIX-VS-012 Part 1 depend only on rows of Waves 0 to 2, all DONE, and accepted ADRs (outline section 5, group 1). May they start once this round approves the package, in a free lane, or does Wave 10 wait for the Wave 9 exit?
 - **Why.** "A later wave may begin early only when dependencies are satisfied and architecture remains stable" (`docs/00-governance/claude-build-system-reference.md:388`). The Ecosystem foundation has no input from Waves 5 to 9; it touches only `domains/ecosystem`, a new platform package and the shared composition files.
 - **Blocks.** When FIX-ECO-001 may start.
 - **Options.** (A) Start group 1 when a lane is free, every earlier wave taking priority when both are ready. (B) Start only FIX-ECO-001 and 003 now (no routes, no adapter), the rest after Wave 8. (C) Wait for the Wave 9 exit.
@@ -73,7 +94,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Does Wave 10 connect to a real outside organisation (a builder, HOA, property manager, manufacturer, supply house, warranty organisation or data provider, Day-4 section 4.4), or prove everything against a scripted partner Fixora controls? If a real one, which, under what agreement, and is it live in the controlled paid pilot (Wave 11)?
 - **Why.** No partner, agreement or data licence exists in any record on `main` (outline G-4). The business plan places partnerships at Day 201-300, after the local operation is proven (`docs/01-business/master-business-plan.md`, section 14.5). A real partner brings an agreement, counsel review, a data-use licence (`holistic-business-capabilities.md`, capability 30) and possibly spend.
 - **Blocks.** FIX-ECO-006 Part 2; the partner named in FIX-VS-012; any real data.
-- **Options.** (A) Scripted partner only: every environment uses the fake and a Fixora-controlled test receiver; no agreement, no spend; Part 2 waits for a real partner in a later round. (B) One real partner the founder names, test data only in Development and Staging; agreement and counsel first. (C) Defer the whole wave until a real partner exists.
+- **Options.** (A) Scripted partner only: every environment uses the fake and a Fixora-controlled test receiver; no agreement, no spend, no counsel work; Part 2 is dropped from FIX-ECO-006 (a real partner's adapter becomes a later new row), so FIX-ECO-006 can be DONE after Part 1. (B) One real partner the founder names, test data only in Development and Staging; agreement and counsel first. (C) Defer the whole wave until a real partner exists.
 - **Engineering recommendation.** A. It proves the Phase K exit gate (the core survives a partner outage) without inventing a partner and without spend. C leaves the gate unproven and the domain unbuilt at Wave 11.
 - **Placeholder until decided (fails closed).** No real partner, endpoint, credential or data in any environment; only the scripted partner is composed, and only outside Production.
 
@@ -131,7 +152,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** How is a webhook to a partner signed, retried and judged delivered, and who may register a destination?
 - **Why.** Outbound deliveries must be signed, carry an idempotent delivery id (API spec section 23) and never treat ambiguity as success (Constitution section 23); a partner-supplied address is a forgery path to internal services (outline G-13).
 - **Blocks.** FIX-ECO-006 Part 1.
-- **Options.** (A) A signature over the body and a timestamp with a per-endpoint secret (OD-W10-06); a stable delivery id the receiver can deduplicate; `ACKNOWLEDGED` only on a 2xx answer within the timeout; a timeout or lost answer is `RETRYING`, never acknowledged; retry count, backoff and timeout are named engineering settings set by the FIX-ECO-006 plan and recorded under their own name, not a governed policy (precedent: the FIX-ENG-004 in-app delivery settings, `docs/requirements/wave-7/FIX-ENG-006.md`, acceptance note of 2026-11-25), because a system-to-system delivery is not a contact with a person; HTTPS only; destinations registered by staff only; the transport refuses private, loopback and link-local addresses after DNS resolution and follows no redirect. (B) As A, with partners registering their own endpoints (needs OD-W10-08 B or later). (C) Unsigned deliveries to an allow-listed host (not recommended).
+- **Options.** (A) A signature over the body and a timestamp with a per-endpoint secret (OD-W10-06); a stable delivery id the receiver can deduplicate; `ACKNOWLEDGED` only on a 2xx answer within the timeout; a timeout or lost answer is `RETRYING`, never acknowledged; retry count, backoff and timeout are named engineering settings set by the FIX-ECO-006 plan and recorded under their own name, not a governed policy (precedent: the FIX-ENG-004 in-app delivery settings, `docs/requirements/wave-7/FIX-ENG-006.md`, acceptance note of 2026-11-25), because a system-to-system delivery is not a contact with a person; HTTPS only; destinations registered by staff only; the transport refuses unsafe destinations (the destination guard of the FIX-ECO-006 draft: private, loopback, link-local, unique-local, carrier-grade NAT, unspecified, multicast, broadcast and reserved ranges, IPv4-mapped IPv6, `*.railway.internal` and internal names, any port but 443), connects only to the address it checked, validates at registration and at send, verifies TLS, caps the response body, ignores proxy variables and follows no redirect. Redelivery with the same delivery id is safe under retry (Constitution section 10, rule 4) and so departs, on purpose, from ADR-0019's never-repeat-blind rule, which covers payment-provider calls. (B) As A, with partners registering their own endpoints (needs OD-W10-08 B or later). (C) Unsigned deliveries to an allow-listed host (not recommended).
 - **Engineering recommendation.** A.
 - **Placeholder until decided (fails closed).** One attempt per delivery; any failure leaves it for a person (OD-W10-14); no automatic retry; no endpoint registered outside the audited script.
 
@@ -142,12 +163,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** FIX-ECO-006 Part 1; `RecordInboundWebhook` in FIX-ECO-002.
 - **Options.** (A) Verified by the partner adapter's verifier, deduplicated by the partner's event id, recorded by `RecordInboundWebhook` with its normalized content, and applied only to `ecosystem` state; other domains learn only through Ecosystem's events; an unverifiable or unknown delivery is refused before any statement. (B) As A, with direct effects in other domains through their public commands (not recommended: hidden cross-domain write paths, specification section 10).
 - **Engineering recommendation.** A.
-- **Placeholder until decided (fails closed).** No integrations route is composed: every delivery under `/webhooks/integrations/` is refused as not found, as the payments ingress does without a provider (`apps/api/src/routes/payments-webhook.ts:43-46`).
+- **Placeholder until decided (fails closed).** No integrations route is composed: every delivery under `/webhooks/integrations/` is refused as not found, as the payments ingress does without a provider (`apps/api/src/routes/payments-webhook.ts:37-52`).
 
 ### OD-W10-11 Integration health and automatic degrade (lead (product mechanics); the values are the owner's)
 
 - **Question.** When does an `ACTIVE` integration become `DEGRADED`, and does it recover by itself?
-- **Why.** The machine has `ACTIVE -> DEGRADED -> ACTIVE` (section 5) and a `PartnerHealthCheck` job (section 16), but no threshold; thresholds must not be ungoverned constants (section 14).
+- **Why.** The machine has `ACTIVE -> DEGRADED -> ACTIVE` (section 5) and a `PartnerHealthCheck` job (section 16), but no threshold; thresholds must not be ungoverned constants (section 14). Section 17 says "Provider outage degrades integration and retries" (`13-ecosystem.md` section 17), which read alone implies an automatic degrade. Option A is the stricter reading: an outage is recorded and deliveries retry, but the state changes automatically only under a named policy value. That reading is recorded as a specification amendment under W10-C8 (outline section 9).
 - **Blocks.** Nothing; FIX-ECO-004's job runs with the placeholder.
 - **Options.** (A) The health check records results; automatic degrade and recovery use a versioned policy value; until a value is named, only a staff command degrades, recovers or disables. (B) A fixed engineering default (not recommended: an invented threshold).
 - **Engineering recommendation.** A.
@@ -175,7 +196,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** When an integration fails in a way that needs a person (a delivery reaches `FAILED_FINAL`, an inbound delivery cannot be normalized, a reconciliation finds a difference), and the Operations domain (Wave 8) does not yet exist, who learns of it and how?
 - **Why.** Section 20 requires an `OpsCase`; Operations is Wave 8, not yet planned (outline H-10). The lead adopted an audited-script fallback for Engagement (`founder-round-19.md`, OD-W7-19).
-- **Blocks.** FIX-ECO-005; FIX-VS-012 Part 2.
+- **Blocks.** FIX-ECO-004 (its `WebhookDeliveryRetry` job is the first to produce `FAILED_FINAL`); FIX-ECO-005; FIX-VS-012 Part 2.
 - **Options.** (A) A staff list query of items needing a person, read through the audited script, with each resolution recorded through a governed command and audited; linked to an `OpsCase` once Operations exists. (B) Wait for Operations.
 - **Engineering recommendation.** A.
 - **Placeholder until decided (fails closed).** Failed items stay in their state, are never retried or resolved automatically, and are listed by a staff query.
@@ -196,7 +217,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Blocks.** Nothing.
 - **Options.** (A) In `fixora-worker`, in their own queues with per-integration concurrency and timeouts so a slow partner cannot starve core jobs. (B) A new `fixora-integrations-worker` service (spend; an ADR).
 - **Engineering recommendation.** A.
-- **Placeholder until decided (fails closed).** A: no new service is created.
+- **Placeholder until decided (fails closed).** A: no new service is created. The Staging test receiver (FIX-ECO-006) also adds no Railway service and is reached through its public HTTPS address with no exception in the destination guard; its plan names where it lives.
 
 ## 3. Carried from earlier registers (references only)
 
@@ -204,7 +225,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **FD-13** warranty and insurance language (decided at the rule level, round 19): partner warranty data would re-open it (OD-W10-05, OD-W10-15).
 - **FD-14 statement 1 and follow-up F-4**: no partner-sharing consent (OD-W10-04); retention of Ecosystem records (OD-W10-07).
 - **OD-SEC-002-01 and OD-SEC-002-02**: edge values of the `api-partner` surface; unused while OD-W10-08 is A.
-- **OD-0012-3** management role (`docs/adr/ADR-0012-role-vocabulary.md:144`): settled with FIX-MGMT-001; FIX-MGMT-009 follows it.
+- **OD-0012-3** management role (`docs/adr/ADR-0012-role-vocabulary.md:144`): answered in founder round 23 (2026-11-27, Wave 8 package PR #447, OD-W8-03): an operations-agent role beside admin, and no separate read-only management role yet; recorded by FIX-MGMT-001; FIX-MGMT-009 follows it.
+- **FIX-SEC-005** (Wave 8, approved round 23) and **OD-W8-13** (owner actions: hostnames, Cloudflare Access, allow-lists): live use of FIX-MGMT-009 and the FIX-VS-012 Part 2 Staging run wait for both.
 - **OD-W6-08** and **OD-W7-19**: precedents for OD-W10-13 and OD-W10-14.
-- **ADR-0019** (accepted 2026-11-25): the rule that a provider call is written down before it is sent and never repeated blind, for payments; the FIX-ECO-006 plan states whether outbound deliveries follow it as is or need their own record.
+- **ADR-0019** (accepted 2026-11-25): the rule that a provider call is written down before it is sent and never repeated blind, for payments; outbound webhook deliveries depart from it (redelivery with a stable delivery id is safe under retry, Constitution section 10, rule 4); the FIX-ECO-006 plan records the departure.
 - **The `webhook-receipt-marker` retention class** (`platform/retention/src/registry.ts:239-247`): activated by the requirement that binds the first webhook provider (W10-C9).
