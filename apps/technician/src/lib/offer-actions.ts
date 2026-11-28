@@ -245,23 +245,49 @@ export function resolvesIntent(settled: Settled): boolean {
   return settled.kind !== 'unconfirmed';
 }
 
-export type Reconciliation =
-  /** Resend with the stored key: the server returns the prior result or runs it once. */
-  | 'resend'
-  /** The decline is already the server's state: confirmed, nothing to send. */
-  | 'confirm_declined'
-  /** The stored intent no longer matters; show the server's state. */
-  | 'clear'
-  | 'none';
+/**
+ * What a stored offer response (its key, written before an earlier send) means against the offer as
+ * the server states it now. FIX-TECH-016 Part 2 review MAJOR-1: no offer response is ever sent
+ * without the person's tap, so neither step below sends on load.
+ */
+export type StoredStep =
+  /** No stored response: show the offer as the server holds it. */
+  | { readonly kind: 'none' }
+  /** The offer is still open: the stored response is "not confirmed"; only a tap may send it. */
+  | { readonly kind: 'unconfirmed' }
+  /** This technician's offer is ACCEPTED and an accept was stored: confirmed by the read, nothing sent. */
+  | { readonly kind: 'confirm_accepted' }
+  /** The offer is DECLINED and a decline was stored: confirmed, nothing sent. */
+  | { readonly kind: 'confirm_declined' }
+  /** The stored response no longer applies (the offer changed or is gone): drop it, show the server state. */
+  | { readonly kind: 'clear' };
 
-/** What a stored intent means against the offer's state as the server read it on load (D6.4). */
-export function reconcile(
+function settledStep(
+  intent: Pick<PendingIntent, 'action'>,
+  offerState: string,
+): StoredStep | undefined {
+  if (intent.action === 'accept' && offerState === 'ACCEPTED') return { kind: 'confirm_accepted' };
+  if (intent.action === 'decline' && offerState === 'DECLINED') return { kind: 'confirm_declined' };
+  return offerState === 'OFFERED' ? undefined : { kind: 'clear' };
+}
+
+/** On opening the offer: never a send (there is no send variant). */
+export function onLoadStep(
   intent: Pick<PendingIntent, 'action'> | undefined,
   offerState: string,
-): Reconciliation {
-  if (intent === undefined) return 'none';
-  if (offerState === 'OFFERED') return 'resend';
-  if (intent.action === 'accept' && offerState === 'ACCEPTED') return 'resend';
-  if (intent.action === 'decline' && offerState === 'DECLINED') return 'confirm_declined';
-  return 'clear';
+): StoredStep {
+  if (intent === undefined) return { kind: 'none' };
+  return settledStep(intent, offerState) ?? { kind: 'unconfirmed' };
+}
+
+export type CheckStep =
+  | Exclude<StoredStep, { readonly kind: 'none' } | { readonly kind: 'unconfirmed' }>
+  /** The person tapped "Check with Fixora" and the server, read just now, still offers it: send the SAME key. */
+  | { readonly kind: 'send' };
+
+/** On the person's "Check with Fixora", after reading the offer again. */
+export function onCheckStep(intent: Pick<PendingIntent, 'action'>, offerState: string): CheckStep {
+  const settled = settledStep(intent, offerState);
+  if (settled === undefined) return { kind: 'send' };
+  return settled as CheckStep;
 }
