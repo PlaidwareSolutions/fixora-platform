@@ -7,10 +7,11 @@ import {
   invalidPreferenceKey,
 } from '../commands/communication-preference.js';
 import { declareIdentityPermission } from '../commands/permission.js';
+import { ownAccountGrant } from './authorizer.js';
 import { SWITCHED_ON_CHANNELS } from './contact-facts.js';
 import { assertUserId } from './query-support.js';
 import { IDENTITY_USER_NOT_FOUND } from '../../domain/errors/identity-errors.js';
-import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
+import { authorizationRepository } from '../../infrastructure/repositories/authorization-repository.js';
 import { preferenceChangeRefusal } from '../../infrastructure/repositories/consent-transitions.js';
 import { userAccountRepository } from '../../infrastructure/repositories/user-account-repository.js';
 
@@ -24,7 +25,7 @@ import { userAccountRepository } from '../../infrastructure/repositories/user-ac
  * the command's vocabulary (`COMMUNICATION_TOPICS`), by channel then topic. `enabled` is the stored
  * value, `false` when none is stored (the OD-W7-12 placeholder). `can_enable` is whether
  * `UpdateCommunicationPreference` with `enabled: true` would be accepted now, by the command's own
- * steps in its order: the route's permission, the command's input rule, the erasure check, then the
+ * steps in its order: the route's permission (the Authorizer's own rule), the command's input rule, the erasure check, then the
  * runner's guards through the same `preferenceChangeRefusal` the runner calls. Read without the
  * user-row lock; the command decides again under it. Nothing here claims a topic cannot be switched
  * off (OD-ENG-002-02 placeholder A).
@@ -71,11 +72,17 @@ export async function getCommunicationPreferences(
         }),
       )
       .sort((a, b) => byCodePoint(a.channel, b.channel) || byCodePoint(a.topic, b.topic));
-    // step 1, the route's authorization: the Authorizer's own-user rule for a key with no resource
-    // type is an active platform-scope role linked to it (its status rules are narrower than step 4)
-    const permitted = (await applicationRepository.listEffectivePermissionKeys(tx, id)).includes(
+    // step 1, the route's authorization, by the Authorizer's own rule for a key with no resource
+    // type on the user's own id (`ownAccountGrant`: a platform-scope role only, never a household
+    // role); its account-status rules are narrower than step 4's
+    const permission = await authorizationRepository.findPermission(
+      tx,
       COMMUNICATION_PREFERENCE_UPDATE.permission.key,
     );
+    const permitted =
+      permission !== undefined &&
+      permission.resourceType === null &&
+      (await ownAccountGrant(tx, id, permission)) !== undefined;
     const user = account.user;
     const locked = Object.freeze([
       Object.freeze({

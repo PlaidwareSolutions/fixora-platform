@@ -9,6 +9,7 @@ import {
 } from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { decideInTransaction } from './authorizer.js';
 import { SWITCHED_ON_CHANNELS } from './contact-facts.js';
 import {
   type Harness,
@@ -18,9 +19,13 @@ import {
   userAt,
   valueOf,
 } from '../commands/application-integration.test-support.js';
-import { COMMUNICATION_TOPICS } from '../commands/communication-preference.js';
+import {
+  COMMUNICATION_PREFERENCE_UPDATE,
+  COMMUNICATION_TOPICS,
+} from '../commands/communication-preference.js';
 import { createCustomerIdentityFacade } from '../../contracts/public.js';
 import { connectTestDatabase } from '../../infrastructure/repositories/identity.test-support.js';
+import { userAccountRepository } from '../../infrastructure/repositories/user-account-repository.js';
 
 /**
  * FIX-HO-017 Part 2 against a real PostgreSQL (plan D-13 to D-16; G-HO-017-1 option A): the
@@ -243,6 +248,63 @@ describe('FIX-HO-017 Part 2: the communication-preference choices against a real
       false,
       false,
     ]);
+  });
+
+  test('review MINOR-1: a household-role link to the update key grants nothing, as the Authorizer says', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.createHousehold(tx, { actor: as(user.userId), body: {} }),
+      ),
+    );
+    const sql = (text: string, params: readonly string[]) =>
+      db().transaction((tx) => tx.query(text, [...params]));
+    // no migration links a household role to this key: seeded here only, and removed below
+    const link =
+      "INSERT INTO identity.household_role_permissions (household_role, permission_id) SELECT 'owner', id FROM identity.permissions WHERE key = $1 ON CONFLICT DO NOTHING";
+    const unlink =
+      "DELETE FROM identity.household_role_permissions WHERE household_role = 'owner' AND permission_id = (SELECT id FROM identity.permissions WHERE key = $1)";
+    const key = COMMUNICATION_PREFERENCE_UPDATE.permission.key;
+    await sql('UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1', [
+      user.userId,
+    ]);
+    await sql(link, [key]);
+    try {
+      const decision = await db().transaction((tx) =>
+        decideInTransaction(tx, {
+          principal: { kind: 'authenticated', identity: user.identity },
+          permission: COMMUNICATION_PREFERENCE_UPDATE.permission,
+          resource: { type: 'user', id: user.userId },
+        }),
+      );
+      expect(decision.kind).toBe('deny');
+      expect((await read(user.userId)).choices.map((c) => c.can_enable)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+    } finally {
+      await sql(unlink, [key]);
+    }
+  });
+
+  test('review MINOR-2: an erased account can switch nothing on, as the command says (IDENTITY_USER_ERASED)', async () => {
+    const user = await userAt(h(), 'ACTIVE');
+    // erased while ACTIVE and still holding its role: only the erasure step refuses
+    expect(
+      await db().transaction((tx) => userAccountRepository.erasePersonalData(tx, user.userId)),
+    ).toBe('erased');
+    const { choices } = await read(user.userId);
+    expect(choices.map((c) => [c.enabled, c.can_enable])).toEqual([
+      [false, false],
+      [false, false],
+      [false, false],
+    ]);
+    for (const choice of choices) {
+      expect(codeOf(await set(user.userId, choice.channel, choice.topic, true))).toBe(
+        'IDENTITY_USER_ERASED',
+      );
+    }
   });
 
   test('the read writes nothing', async () => {

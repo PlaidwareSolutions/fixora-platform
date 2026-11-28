@@ -12,6 +12,7 @@ import { getCommunicationPreferences } from './communication-preferences.js';
 import { getCurrentUserContext, resolveActor } from './current-user.js';
 import { findPropertyAccessGrantHolder } from './property-access.js';
 import { createCustomerIdentityFacade } from '../../contracts/public.js';
+import { SELECT_PERMISSION_FOR_AUTHORIZATION_SQL } from '../../infrastructure/repositories/authorization-repository.js';
 import {
   SELECT_EFFECTIVE_PERMISSION_KEYS_SQL,
   SELECT_ACTIVE_MEMBERSHIPS_OF_USER_SQL,
@@ -104,6 +105,8 @@ function userRows(status: string, erasedAt: Date | null = null): Rows {
       { household_id: HOUSEHOLD_ID, household_role: 'owner' },
     ],
     [SELECT_EFFECTIVE_PERMISSION_KEYS_SQL]: [{ key: 'consent.grant' }, { key: 'household.create' }],
+    // FIX-HO-017 Part 2 review MINOR-1: the update key is unknown here, so step 1 refuses
+    [SELECT_PERMISSION_FOR_AUTHORIZATION_SQL]: [],
   };
 }
 
