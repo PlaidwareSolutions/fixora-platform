@@ -195,6 +195,51 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
+  test('FIX-TECH-016 Part 2: Accept tapped offline is refused in place; nothing is sent or kept, and nothing is sent after reconnecting', async ({
+    page,
+    context,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let accepts = 0;
+    await mockDetail(page, {
+      accept: async (route) => {
+        accepts += 1;
+        await answer(route, 200, accepted());
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.getByTestId('accept').dblclick();
+    const refused = page.getByTestId('offline-refusal');
+    await expect(refused).toContainText('This device is offline, so the job was not accepted');
+    await expect(refused).toContainText('Nothing was sent and nothing is kept on this device.');
+    await expect(refused).toBeFocused();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    expect(posts).toEqual([]);
+    expect(await storedIntents(page)).toBeNull();
+    await checkAccessibility();
+    // back online, then reopened (where a kept intent was resent by itself): nothing is sent
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    await page.waitForTimeout(1_000); // a listener on the online event would have sent by now
+    await page.reload();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    expect(posts).toEqual([]);
+    expect(accepts).toBe(0);
+    expect(await storedIntents(page)).toBeNull();
+    // online, Accept is the ordinary send: one request
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="accepted"]')).toContainText(
+      'Accepted. Fixora confirmed it.',
+    );
+    expect(posts).toHaveLength(1);
+  });
+
   test('lost race: its own state, never merged, with a way back to the inbox', async ({
     page,
     signInAs,
