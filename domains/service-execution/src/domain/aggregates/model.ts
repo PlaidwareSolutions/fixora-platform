@@ -150,6 +150,11 @@ export interface InstalledPart {
   readonly manufacturer: string | null;
   readonly modelNumber: string | null;
   readonly serialNumber: string | null;
+  /**
+   * FIX-SVC-008 D-1: the Home Intelligence equipment item the part was fitted to, by reference
+   * (an equipment id of the work order's property, checked at record time), or `null` for none.
+   */
+  readonly equipmentId: string | null;
   readonly quantity: number;
   readonly installedByTechnicianId: string;
   readonly installedAt: Date;
@@ -163,6 +168,8 @@ export interface NewInstalledPart {
   readonly manufacturer?: string | null;
   readonly modelNumber?: string | null;
   readonly serialNumber?: string | null;
+  /** FIX-SVC-008 D-1: the equipment the part was fitted to, or `null`/omitted for none. */
+  readonly equipmentId?: string | null;
   readonly quantity: number;
   readonly installedByTechnicianId: string;
   readonly installedAt: Date;

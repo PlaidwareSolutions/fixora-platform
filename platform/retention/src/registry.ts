@@ -669,6 +669,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'home.service_history_outcomes',
         'The outcome of a work order, projected from SERVICE_OUTCOME_RECORDED: the closed code and its instant, never the summary (append only).',
       ],
+      // FIX-SVC-008 (plan D-15): the equipment-fact consumer's ledger, with the same reason
+      [
+        'home-part-equipment-fact-record',
+        'home.part_equipment_fact_records',
+        'The record of what the equipment-fact consumer did with one installed part (FIX-SVC-008): ids, the outcome and its closed reason, never a make, model or serial number (append only).',
+      ],
     ] as const
   ).map(([id, table, description]) =>
     Object.freeze({

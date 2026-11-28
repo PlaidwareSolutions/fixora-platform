@@ -271,8 +271,20 @@ export function workTaskCompletedEvent(context: EventContext, task: WorkTask): O
   );
 }
 
-/** Invariant 6's feed to Home Intelligence: references and a count; the equipment facts stay here (D-3). */
-export function partInstalledEvent(context: EventContext, part: InstalledPart): OutboxEventInput {
+/**
+ * Invariant 6's feed to Home Intelligence, version 2 (FIX-SVC-008 D-3; reverses FIX-SVC-004 D-3 for
+ * this version): references and a count, plus the work order's request, the equipment the part was
+ * fitted to and the make, model and serial number as stored (`CONFIDENTIAL`), so Home learns the
+ * technician-confirmed equipment facts from the payload (ADR-0011 R2). Built from the saved part
+ * and its work order; a part of another work order is refused.
+ */
+export function partInstalledEvent(
+  context: EventContext,
+  part: InstalledPart,
+  workOrder: WorkOrder,
+): OutboxEventInput {
+  if (workOrder.id !== part.workOrderId)
+    refuse(PART_INSTALLED, 'the part is not of this work order');
   return envelope(
     context,
     PART_INSTALLED,
@@ -286,6 +298,11 @@ export function partInstalledEvent(context: EventContext, part: InstalledPart): 
       technician_id: part.installedByTechnicianId,
       installed_at: iso(part.installedAt),
       supersedes_installed_part_id: part.supersedesInstalledPartId,
+      service_request_id: workOrder.serviceRequestId,
+      equipment_id: part.equipmentId,
+      manufacturer: part.manufacturer,
+      model_number: part.modelNumber,
+      serial_number: part.serialNumber,
     },
   );
 }

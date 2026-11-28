@@ -1,0 +1,138 @@
+import type { PropertyAggregate } from '../aggregates/property.js';
+import {
+  type FactSubject,
+  type IdentifierType,
+  identifierAttribute,
+  isFactValueFor,
+  isIdentifierValue,
+} from '../value-objects/fact.js';
+import { confirmationRank } from '../value-objects/provenance.js';
+import { currentFact } from './operation-support.js';
+
+/**
+ * The supersession rule of a technician-confirmed equipment fact (FIX-SVC-008 plan D-7, D-8;
+ * OD-W7-22 option A: "a technician-confirmed fact supersedes reported, template and inferred facts,
+ * never another technician-confirmed fact without a person"). Pure and synchronous: it reads a
+ * loaded aggregate and says, per attribute, what the consumer does; it writes nothing, computes
+ * nothing from the values (OD-W7-08) and compares them exactly as stored. A value never reaches an
+ * error or the returned reason.
+ */
+
+/** The fact attribute of the part's make (D-7): a plain fact; model and serial are identifiers. */
+export const MANUFACTURER_ATTRIBUTE = 'manufacturer';
+
+/** The three attributes a part can confirm, in the order the consumer writes them. */
+export const TECHNICIAN_ATTRIBUTES = Object.freeze([
+  MANUFACTURER_ATTRIBUTE,
+  identifierAttribute('model'),
+  identifierAttribute('serial'),
+] as const);
+
+export type TechnicianAttribute = (typeof TECHNICIAN_ATTRIBUTES)[number];
+
+/** The identifier type of an identifier attribute, `undefined` for the make. */
+export function technicianIdentifierType(
+  attribute: TechnicianAttribute,
+): IdentifierType | undefined {
+  if (attribute === 'identifier.model') return 'model';
+  if (attribute === 'identifier.serial') return 'serial';
+  return undefined;
+}
+
+/** What a part states, as recorded by Service Execution; `null` for a field it left empty. */
+export interface TechnicianStatedValues {
+  readonly manufacturer: string | null;
+  readonly modelNumber: string | null;
+  readonly serialNumber: string | null;
+}
+
+/** A person-path reason of one attribute (D-10). */
+export type AttributePersonReason = 'CONFIRMED_FACT_DIFFERS' | 'VALUE_NOT_STORABLE';
+
+export type AttributeAction =
+  /** No current fact: a new `TECHNICIAN_CONFIRMED` fact. */
+  | { readonly kind: 'create'; readonly attribute: TechnicianAttribute; readonly value: string }
+  /** A current fact the technician supersedes with a confirmation (`confirmFact`). */
+  | {
+      readonly kind: 'confirm';
+      readonly attribute: TechnicianAttribute;
+      readonly factId: string;
+      readonly value: string;
+    }
+  /** Already confirmed with this value: nothing to write. */
+  | { readonly kind: 'unchanged'; readonly attribute: TechnicianAttribute }
+  /** A person must act; nothing is written for this attribute. */
+  | {
+      readonly kind: 'person';
+      readonly attribute: TechnicianAttribute;
+      readonly reason: AttributePersonReason;
+    };
+
+function stated(values: TechnicianStatedValues, attribute: TechnicianAttribute): string | null {
+  if (attribute === 'identifier.model') return values.modelNumber;
+  if (attribute === 'identifier.serial') return values.serialNumber;
+  return values.manufacturer;
+}
+
+function storable(attribute: TechnicianAttribute, value: string): boolean {
+  return technicianIdentifierType(attribute) === undefined
+    ? isFactValueFor(attribute, value) && /\S/.test(value)
+    : isIdentifierValue(value);
+}
+
+/**
+ * Per attribute the part states, in `TECHNICIAN_ATTRIBUTES` order (an attribute the part left
+ * empty is not listed):
+ *
+ * - a value Home cannot store (an identifier over 128 characters or not plain text) is a person's;
+ * - no current fact: `create`;
+ * - a current fact asserted at rank 0 (`REPORTED`, `INFERRED`, `EXPECTED_TEMPLATE`, also while
+ *   `DISPUTED`): `confirm`, with the stated value (a correction when it differs);
+ * - a current fact asserted `HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED`: the same value is
+ *   `unchanged`; another value is a person's (`CONFIRMED_FACT_DIFFERS`), except when the current
+ *   fact is one this part's predecessor wrote (`predecessorFactIds`: the producer's own correction,
+ *   Service Execution invariant 6), which the part supersedes.
+ *
+ * `equipmentId` must be an item of the aggregate (the caller checked; otherwise a `TypeError`).
+ */
+export function planTechnicianConfirmation(
+  aggregate: PropertyAggregate,
+  equipmentId: string,
+  values: TechnicianStatedValues,
+  predecessorFactIds: ReadonlySet<string>,
+): readonly AttributeAction[] {
+  if (!aggregate.equipment.some((item) => item.id === equipmentId)) {
+    throw new TypeError('planTechnicianConfirmation: the equipment is not an item of the property');
+  }
+  const subject: FactSubject = { type: 'equipment', equipmentId };
+  const actions: AttributeAction[] = [];
+  for (const attribute of TECHNICIAN_ATTRIBUTES) {
+    const value = stated(values, attribute);
+    if (value === null) continue;
+    if (!storable(attribute, value)) {
+      actions.push({ kind: 'person', attribute, reason: 'VALUE_NOT_STORABLE' });
+      continue;
+    }
+    const current = currentFact(aggregate, subject, attribute);
+    if (current === undefined) {
+      actions.push({ kind: 'create', attribute, value });
+      continue;
+    }
+    if (confirmationRank(current.provenance.status) === 0) {
+      actions.push({ kind: 'confirm', attribute, factId: current.id, value });
+      continue;
+    }
+    const currentValue =
+      technicianIdentifierType(attribute) === undefined
+        ? current.value
+        : aggregate.identifiers.find((item) => item.factId === current.id)?.value;
+    if (currentValue === value) {
+      actions.push({ kind: 'unchanged', attribute });
+    } else if (predecessorFactIds.has(current.id)) {
+      actions.push({ kind: 'confirm', attribute, factId: current.id, value });
+    } else {
+      actions.push({ kind: 'person', attribute, reason: 'CONFIRMED_FACT_DIFFERS' });
+    }
+  }
+  return Object.freeze(actions.map((action) => Object.freeze(action)));
+}

@@ -437,6 +437,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred (OD-W7-14 period)
+        'home-part-equipment-fact-record',
         // FIX-HOME-009 D-16: the homeowner's records, deferred (OD-W7-14 period)
         'home-warranty',
         'home-maintenance-record',

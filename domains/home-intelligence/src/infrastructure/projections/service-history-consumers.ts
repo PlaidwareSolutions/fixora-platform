@@ -156,6 +156,8 @@ const effect = (written: ProjectionWrite) => (written === 'inserted' ? 'applied'
 interface ConsumerSpec {
   readonly name: string;
   readonly eventType: string;
+  /** The payload versions consumed; `[1]` unless named (FIX-SVC-008 D-5). */
+  readonly versions?: readonly number[];
   readonly apply: (
     tx: Transaction,
     read: PayloadReader,
@@ -214,8 +216,11 @@ const SPECS: readonly ConsumerSpec[] = Object.freeze([
     },
   },
   {
+    // FIX-SVC-008 D-5: version 2 is version 1 plus the request, the equipment and the identifiers;
+    // the projection reads the version 1 fields of either and stores no identifier (D-2)
     name: PART_INSTALLED_CONSUMER,
     eventType: PART_INSTALLED_EVENT_TYPE,
+    versions: [1, 2],
     apply: (tx, read, provenance) =>
       serviceHistoryProjection.recordInstalledPart(tx, {
         ...provenance,
@@ -262,7 +267,7 @@ export function createServiceHistoryConsumers(
       return defineEventConsumer({
         name: spec.name,
         eventType: spec.eventType,
-        versions: [1],
+        versions: [...(spec.versions ?? [1])],
         async handle(tx, event: EventEnvelope) {
           const read = new PayloadReader(event, spec.name);
           const provenance = provenanceOf(event, spec.name, recordedBy, registry);

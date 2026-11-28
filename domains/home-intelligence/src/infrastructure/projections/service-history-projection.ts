@@ -355,3 +355,20 @@ export async function listChildren(
   );
   return { findings: findings.rows, parts: parts.rows, outcomes: outcomes.rows };
 }
+
+/**
+ * FIX-SVC-008 D-6: the property a request is linked to, or `undefined` when the link has not
+ * arrived. Read by the equipment-fact consumer as a cross-check that can only refuse a fact (the
+ * subject is Home's own equipment row); never by a command (`ARCH_PROJECTION_IMPORT`).
+ */
+export async function linkedPropertyOf(
+  tx: Transaction,
+  serviceRequestId: string,
+): Promise<string | undefined> {
+  assertTransaction(tx, 'linkedPropertyOf');
+  const { rows } = await tx.query<{ property_id: string }>(
+    'SELECT property_id FROM home.service_request_links WHERE service_request_id = $1',
+    [serviceRequestId],
+  );
+  return rows[0]?.property_id;
+}

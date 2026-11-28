@@ -97,6 +97,10 @@ const NEEDLE_PRICE = (() => {
 const NEEDLE_TOTAL = { amount_minor: 7_777_777, currency: 'USD' };
 /** The payloads allowed to carry the approved price total (W6-C4), and nothing else may. */
 const PRICED_EVENTS = ['SCOPE_CONFIRMED', 'SCOPE_CHANGE_APPROVED'];
+/** FIX-SVC-008 D-3: `PART_INSTALLED` version 2 carries the equipment and the part's identifiers. */
+const IDENTIFIER_EVENTS = ['PART_INSTALLED'];
+const IDENTIFIER_FIELDS = ['manufacturer', 'model_number', 'serial_number'];
+const VERSION_2_EVENTS = [...PRICED_EVENTS, ...IDENTIFIER_EVENTS];
 const version: ScopeVersion = {
   id: id(50),
   workOrderId: id(30),
@@ -156,6 +160,7 @@ const part: InstalledPart = {
   manufacturer: 'NEEDLE maker',
   modelNumber: 'NEEDLE-MODEL',
   serialNumber: 'SN-NEEDLE-0042',
+  equipmentId: id(90),
   quantity: 2,
   installedByTechnicianId: id(7),
   installedAt: T,
@@ -227,7 +232,7 @@ const BUILT: readonly (readonly [string, OutboxEventInput])[] = [
   ['SCOPE_CHANGE_REJECTED', scopeChangeDecidedEvent(context, change('REJECTED'))],
   ['WORK_STARTED', workStartedEvent(context, workOrder('IN_PROGRESS'))],
   ['WORK_TASK_COMPLETED', workTaskCompletedEvent(context, task)],
-  ['PART_INSTALLED', partInstalledEvent(context, part)],
+  ['PART_INSTALLED', partInstalledEvent(context, part, workOrder('IN_PROGRESS'))],
   ['COMPLETION_EVIDENCE_ATTACHED', completionEvidenceAttachedEvent(context, evidence)],
   [
     'WORK_COMPLETED',
@@ -262,10 +267,12 @@ const envelopeOf = (input: OutboxEventInput, payload: Record<string, unknown> = 
 /**
  * D-3 and Catalog section 17: the three events naming a homeowner by reference are CONFIDENTIAL;
  * FIX-SVC-006: version 2 of `SCOPE_CONFIRMED` carries a price total and is CONFIDENTIAL too.
+ * FIX-SVC-008: version 2 of `PART_INSTALLED` carries serial numbers and is CONFIDENTIAL.
  */
 const CONFIDENTIAL = ['SCOPE_CHANGE_APPROVED', 'SCOPE_CHANGE_REJECTED', 'CUSTOMER_SIGNED_OFF'];
 const classificationOf = (constant: string, version: number) =>
-  CONFIDENTIAL.includes(constant) || (constant === 'SCOPE_CONFIRMED' && version === 2)
+  CONFIDENTIAL.includes(constant) ||
+  (['SCOPE_CONFIRMED', 'PART_INSTALLED'].includes(constant) && version === 2)
     ? 'CONFIDENTIAL'
     : 'INTERNAL';
 
@@ -288,9 +295,9 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     expect(registered.map(key).sort()).toEqual(
       [...SERVICE_EVENTS, ...RETIRED_SERVICE_EVENTS].map(key).sort(),
     );
-    expect(registered).toHaveLength(17);
+    expect(registered).toHaveLength(18);
     expect(SERVICE_EVENTS.filter((e) => e.version === 2).map((e) => e.constant)).toEqual(
-      PRICED_EVENTS,
+      VERSION_2_EVENTS,
     );
     for (const event of registered) {
       expect(event.status, event.constant).toBe('registered');
@@ -311,7 +318,7 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
     '%s: the builder output is a valid envelope of the registered contract',
     (name, input) => {
       expect(input.event_type).toBe(`fixora.service_execution.${name.toLowerCase()}`);
-      expect(input.event_version, name).toBe(PRICED_EVENTS.includes(name) ? 2 : 1);
+      expect(input.event_version, name).toBe(VERSION_2_EVENTS.includes(name) ? 2 : 1);
       expect(input.producer).toBe(SERVICE_PRODUCER);
       expect(input.market_id).toBeNull();
       expect(validateEvent(contracts, envelopeOf(input)).ok, name).toBe(true);
@@ -330,7 +337,24 @@ describe('FIX-SVC-004: the fifteen Service Execution events', () => {
   test('no payload carries free text, an equipment fact, a bucket, an object key, a price or an address', () => {
     const FORBIDDEN =
       /(^|_)(address|zip|postal|name|phone|email|description|summary|text|notes?|manufacturer|model|serial|bucket|object|key|price|amount|cost)(_|$)/i;
-    for (const [name, input] of BUILT) {
+    for (const [name, built] of BUILT) {
+      // FIX-SVC-008 D-3: the identifiers are on PART_INSTALLED version 2 only, exactly as stored
+      const identifiers = IDENTIFIER_EVENTS.includes(name);
+      const payload = Object.fromEntries(
+        Object.entries(built.payload).filter(
+          ([key]) => !identifiers || !IDENTIFIER_FIELDS.includes(key),
+        ),
+      );
+      if (identifiers) {
+        expect(
+          IDENTIFIER_FIELDS.map((key) => built.payload[key]),
+          name,
+        ).toEqual([part.manufacturer, part.modelNumber, part.serialNumber]);
+      } else {
+        for (const key of IDENTIFIER_FIELDS)
+          expect(key in built.payload, `${name}.${key}`).toBe(false);
+      }
+      const input = { ...built, payload };
       const serialized = JSON.stringify(input.payload);
       expect(serialized, name).not.toContain('NEEDLE');
       // FIX-SVC-006 (W6-C4): the price lines never leave; the total only on the two v2 payloads

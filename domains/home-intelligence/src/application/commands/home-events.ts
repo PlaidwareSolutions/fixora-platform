@@ -19,11 +19,13 @@ import {
   type HomeIntelligenceEventIdentity,
   PROPERTY_AGGREGATE,
   PROPERTY_CREATED,
+  PROPERTY_FACT_CONFIRMED,
   PROPERTY_FACT_DISPUTED,
   PROPERTY_FACT_SUPERSEDED,
   PROPERTY_SYSTEM_ADDED,
   PROPERTY_UPDATED,
   type PropertyCreatedPayloadV1,
+  type PropertyFactConfirmedPayloadV1,
   type PropertyFactDisputedPayloadV1,
   type PropertyFactSupersededPayloadV1,
   type PropertySystemAddedPayloadV1,
@@ -271,4 +273,41 @@ export function propertyFactSupersededEvent(source: HomeEventSource): OutboxEven
     attribute: superseded.attribute,
   };
   return envelope(source, PROPERTY_FACT_SUPERSEDED, { ...payload });
+}
+
+/**
+ * FIX-SVC-008 D-13: a confirmed fact was recorded, by `recordFact` or `identifyEquipment` with a
+ * confirming source and no current fact, or by `confirmFact` superseding the current one. The new
+ * fact's status and source, its subject and attribute key, the superseded fact and its status
+ * before; never a value or an identifier.
+ */
+export function propertyFactConfirmedEvent(source: HomeEventSource): OutboxEventInput {
+  checkSource(source, PROPERTY_FACT_CONFIRMED, ['recordFact', 'identifyEquipment', 'confirmFact']);
+  const created = createdFact(source.transition, PROPERTY_FACT_CONFIRMED.constant);
+  const sourceType = sourceTypeOf(source.transition, PROPERTY_FACT_CONFIRMED.constant);
+  if (
+    (sourceType !== 'HUMAN_REVIEWED' && sourceType !== 'TECHNICIAN_CONFIRMED') ||
+    created.to !== sourceType
+  ) {
+    throw new TypeError('PROPERTY_FACT_CONFIRMED: the created fact is not a confirmed fact');
+  }
+  const moved = movedFact(source.transition);
+  if (moved !== undefined && (moved.from === null || moved.to !== 'SUPERSEDED')) {
+    throw new TypeError(
+      'PROPERTY_FACT_CONFIRMED: the moved fact must go from a stored status to SUPERSEDED',
+    );
+  }
+  const fact = storedFact(source.saved, created.factId, PROPERTY_FACT_CONFIRMED.constant);
+  const payload: PropertyFactConfirmedPayloadV1 = {
+    property_id: source.saved.property.id,
+    property_version: source.saved.property.version,
+    fact_id: fact.id,
+    fact_status: sourceType,
+    source_type: sourceType,
+    subject: subjectOf(fact),
+    attribute: fact.attribute,
+    superseded_fact_id: moved?.factId ?? null,
+    previous_status: moved?.from ?? null,
+  };
+  return envelope(source, PROPERTY_FACT_CONFIRMED, { ...payload });
 }
