@@ -59,6 +59,7 @@ const CANONICAL_PACKAGES = [
   'platform/events',
   'platform/feature-flags',
   'platform/idempotency',
+  'platform/notifications',
   'platform/observability',
   'platform/outbox',
   'platform/payments',
