@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
+import { recordScreensShown } from '../lib/records/release';
+import { RECORD_WORDS } from '../lib/records/words';
 import { ROUTES } from '../lib/routes';
 import { NotificationsLink } from './notifications/notifications-link';
 import { PwaNotices } from './pwa/pwa-notices';
@@ -15,7 +17,7 @@ import { PwaNotices } from './pwa/pwa-notices';
  */
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const status = useSessionStatus();
-  const { session } = useServices();
+  const { session, settings } = useServices();
   const router = useRouter();
   const signedIn = status === 'signed_in' || status === 'session_expired';
   return (
@@ -37,6 +39,12 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             {signedIn ? (
               <li>
                 <Link href={ROUTES.property}>Property</Link>
+              </li>
+            ) : null}
+            {signedIn && recordScreensShown(settings.appEnv) ? (
+              // FIX-HO-016 D-17: not in a production build (D-2)
+              <li>
+                <Link href={ROUTES.maintenance}>{RECORD_WORDS.navLabel}</Link>
               </li>
             ) : null}
             {signedIn ? (

@@ -2,8 +2,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-/** AC-10 (no warranty or document claim) and AC-05 (no zone literal) as source scans. */
-const TOKENS = ['warranty', 'coverage', 'document', 'manual', 'photo'] as const;
+import { PROPERTY_ROOTS, violations } from '../records/wording-scan.test-support';
+
+/**
+ * AC-10 (no warranty or document claim) and AC-05 (no zone literal) as source scans. FIX-HO-016
+ * plan D-3 replaced the raw-text AC-10 scan by the scan against the approved wording list
+ * (`wording-scan.test-support.ts`), never removed: these roots still show no coverage, claim,
+ * insurance, document, manual or photo wording, and "warranty" only through the approved list.
+ */
 const ZONE =
   /\b(?:America|Europe|Asia|Africa|Australia|Pacific|Atlantic|Indian|Antarctica|Arctic|Etc|US)\/[A-Z][A-Za-z_+-]+/;
 const roots = [
@@ -32,16 +38,12 @@ describe('source scans', () => {
     expect(files.length).toBeGreaterThan(5);
   });
 
-  it('shows no warranty, coverage, document, manual or photo wording (AC-10)', () => {
-    for (const file of files) {
-      // the contract's enumerated source type DOCUMENT_EXTRACTED is a key, not wording shown to the person
-      const text = readFileSync(file, 'utf8')
-        .replaceAll('DOCUMENT_EXTRACTED', '')
-        // the browser global (`document.addEventListener`) is code, not wording
-        .replace(/\bdocument\.(?=[a-z])/g, '')
-        .toLowerCase();
-      for (const token of TOKENS) expect(text.includes(token), `${file}: ${token}`).toBe(false);
-    }
+  it('scans the FIX-HO-003 roots, every one of them', () => {
+    expect(roots).toEqual(PROPERTY_ROOTS);
+  });
+
+  it('shows no coverage, document, manual or photo wording, and warranty only through the approved list (AC-10, FIX-HO-016 D-3)', () => {
+    expect(violations(files, false)).toEqual([]);
   });
 
   it('holds no time zone literal (AC-05)', () => {
