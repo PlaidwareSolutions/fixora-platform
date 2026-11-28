@@ -33,7 +33,8 @@ export type PreferenceNotice =
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
   | { readonly kind: 'unreadable_answer' }
-  | { readonly kind: 'confirm_closed' }
+  /** Review MINOR-3: the confirm state for this choice closed because a read changed it. */
+  | { readonly kind: 'confirm_closed'; readonly key: string }
   | undefined;
 
 export function preferenceNoticeWords(notice: PreferenceNotice): string {

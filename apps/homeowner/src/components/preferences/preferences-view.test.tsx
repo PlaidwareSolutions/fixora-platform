@@ -144,7 +144,9 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
     expect(html).toContain('aria-live="polite"');
     expect(html).not.toContain('role="status"');
     expect(html).toContain('Fixora recorded Service updates as off.');
-    expect(preferenceNoticeWords({ kind: 'confirm_closed' })).toContain('nothing was sent');
+    expect(preferenceNoticeWords({ kind: 'confirm_closed', key: 'in_app:marketing' })).toContain(
+      'nothing was sent',
+    );
     expect(preferenceNoticeWords(undefined)).toBe('');
   });
 });
