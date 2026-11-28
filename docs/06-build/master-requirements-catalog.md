@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 243  
+**Total catalog items:** 249  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -43,6 +43,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-PLAT-006` | Policy engine foundation | Platform | 0 | platform | - | - | P0 |
 | `FIX-PLAT-007` | Feature flag foundation | Platform | 0 | platform | - | - | P0 |
 | `FIX-PLAT-008` | Provider adapter conventions | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-009` | Staff reads of platform records: audit events and job failures (W8-C4) | Platform | 8 | platform | - | FIX-SEC-003, FIX-EVT-003, FIX-ID-005 | P1 |
 | `FIX-DATA-001` | Provision PostgreSQL and logical schemas | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-002` | Migration framework and validation | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-003` | Repository transaction foundation | Data | 0 | platform | - | - | P0 |
@@ -68,6 +69,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-SEC-002` | WAF/rate-limit/Turnstile baseline | Security | 0 | platform | - | - | P0 |
 | `FIX-SEC-003` | Audit event foundation | Security | 0 | platform | - | - | P0 |
 | `FIX-SEC-004` | Staff sign-in hardening: multi-factor, session age and backend-for-frontend | Security | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002,FIX-OPSW-001,FIX-OPSW-005 | P0 |
+| `FIX-SEC-005` | Staff session backend-for-frontend and edge access for both staff applications (W8-C3) | Security | 8 | platform | Operations/Management | FIX-SEC-004, FIX-OPSW-001, FIX-OPSW-005 | P0 |
 | `FIX-DEP-001` | Create Railway Development project and ten resources | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-002` | Create Railway Staging project and ten resources | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-003` | Create Railway Production project and ten resources | Deployment | 11 | platform | - | - | P0 |
@@ -84,6 +86,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ID-006` | Customer & Identity: homeowner privacy controls and data export | Domain | 2 | customer-identity | Homeowner | FIX-ID-004,FIX-ID-005,FIX-HOME-005,FIX-HO-001,FIX-DIAG-004,FIX-DIAG-008,FIX-DATA-007,FIX-RISK-002 | P0 |
 | `FIX-ID-007` | Customer & Identity: organization membership, partner roles and invitations (W3-C1) | Domain | 3 | customer-identity | - | FIX-ID-002,FIX-ID-003,FIX-ID-004,FIX-ID-005,FIX-SUP-001 | P0 |
 | `FIX-ID-008` | Customer & Identity: contact addresses for delivery | Domain | 7 | customer-identity | - | FIX-ID-002, FIX-ID-004, FIX-ID-005, FIX-ID-006 | P1 |
+| `FIX-ID-009` | Customer & Identity: staff administration reads and the Wave 8 staff roles (W8-C5) | Domain | 8 | customer-identity | - | FIX-ID-002, FIX-ID-005, FIX-SEC-004 | P0 |
 | `FIX-HOME-001` | Home Intelligence: schema, aggregate and repository foundation | Domain | 1 | home-intelligence | - | - | P0 |
 | `FIX-HOME-002` | Home Intelligence: command/query application layer | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
 | `FIX-HOME-003` | Home Intelligence: state-machine and invariant enforcement | Domain | 1 | home-intelligence | - | FIX-HOME-001 | P0 |
@@ -109,6 +112,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-SUP-004` | Marketplace Supply: canonical events and consumers | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-ID-004, FIX-RISK-004, FIX-DATA-007, FIX-EVT-001, FIX-EVT-002, FIX-EVT-004 | P0 |
 | `FIX-SUP-005` | Marketplace Supply: authorization, policy, audit and failure tests | Domain | 3 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-ID-005, FIX-RISK-010, FIX-RISK-013 | P0 |
 | `FIX-SUP-006` | Marketplace Supply: operability for dispatch (trades and skills, staff skill change, the technician's own availability) | Domain | 4 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-ID-005, FIX-TECH-004 | P0 |
+| `FIX-SUP-007` | Marketplace Supply: reviewer reads and trade and skill retirement (W8-C6) | Domain | 8 | marketplace-supply | - | FIX-SUP-002, FIX-SUP-004, FIX-SUP-006, FIX-DIAG-010 | P0 |
 | `FIX-FUL-001` | Marketplace Fulfillment: schema, aggregate and repository foundation | Domain | 4 | marketplace-fulfillment | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012, FIX-SUP-001, FIX-SUP-002, FIX-SUP-003, FIX-SUP-004, FIX-SUP-005 | P0 |
 | `FIX-FUL-002` | Marketplace Fulfillment: command/query application layer | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001, FIX-FUL-003, FIX-SUP-005, FIX-RISK-002, FIX-RISK-010, FIX-HOME-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012 | P0 |
 | `FIX-FUL-003` | Marketplace Fulfillment: state-machine and invariant enforcement | Domain | 4 | marketplace-fulfillment | - | FIX-FUL-001 | P0 |
@@ -124,6 +128,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-SVC-004` | Service Execution: canonical events and consumers | Domain | 5 | service-execution | - | FIX-SVC-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-FUL-004 | P0 |
 | `FIX-SVC-005` | Service Execution: authorization, policy, audit and failure tests | Domain | 5 | service-execution | - | FIX-SVC-002, FIX-SVC-004, FIX-ID-005, FIX-RISK-002 | P0 |
 | `FIX-SVC-006` | Service Execution: price on the technician-confirmed scope version (W6-C4) | Domain | 6 | service-execution | - | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005 | P0 |
+| `FIX-SVC-007` | Service Execution: staff reads of needs-person records and of refused completions (W8-C8) | Domain | 8 | service-execution | - | FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-FUL-008 | P1 |
 | `FIX-COM-001` | Commerce: schema, aggregate and repository foundation | Domain | 6 | commerce | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 | P0 |
 | `FIX-COM-002` | Commerce: command/query application layer | Domain | 6 | commerce | - | FIX-COM-001, FIX-COM-003, FIX-COM-006, FIX-SVC-006, FIX-SVC-002, FIX-RISK-002, FIX-ID-005, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014 | P0 |
 | `FIX-COM-003` | Commerce: state-machine and invariant enforcement | Domain | 6 | commerce | - | FIX-COM-001 | P0 |
@@ -143,6 +148,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-RISK-011` | Trust & Risk: fraud signals | Domain | 6 | trust-risk | - | FIX-RISK-002, FIX-RISK-004, FIX-COM-004 | P1 |
 | `FIX-RISK-012` | Trust & Risk: manual overrides | Domain | 3 | trust-risk | - | FIX-RISK-010, FIX-RISK-013, ADR-0014 | P1 |
 | `FIX-RISK-013` | Trust & Risk: compliance decisions | Domain | 3 | trust-risk | - | FIX-RISK-002, FIX-RISK-010, FIX-SUP-004 | P0 |
+| `FIX-RISK-014` | Trust & Risk: staff routes for eligibility blocks, override history, policy version lists and the policy preview (W8-C7) | Domain | 8 | trust-risk | - | FIX-RISK-005, FIX-RISK-010, FIX-RISK-012, FIX-ID-005 | P0 |
 | `FIX-ENG-001` | Engagement: schema, aggregate and repository foundation | Domain | 7 | engagement | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 | P0 |
 | `FIX-ENG-002` | Engagement: command/query application layer | Domain | 7 | engagement | - | FIX-ENG-001, FIX-ENG-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012 | P0 |
 | `FIX-ENG-003` | Engagement: state-machine and invariant enforcement | Domain | 7 | engagement | - | FIX-ENG-001 | P0 |
@@ -154,11 +160,11 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
 | `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | Domain | 9 | growth | - | FIX-GROW-002,FIX-EVT-002 | P0 |
 | `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | Domain | 9 | growth | - | FIX-GROW-002 | P0 |
-| `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | Domain | 8 | operations | - | - | P0 |
-| `FIX-OPS-002` | Operations: command/query application layer | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
+| `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | Domain | 8 | operations | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001 | P0 |
+| `FIX-OPS-002` | Operations: command/query application layer | Domain | 8 | operations | - | FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008 | P0 |
 | `FIX-OPS-003` | Operations: state-machine and invariant enforcement | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
-| `FIX-OPS-004` | Operations: canonical events and consumers | Domain | 8 | operations | - | FIX-OPS-002,FIX-EVT-002 | P0 |
-| `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | Domain | 8 | operations | - | FIX-OPS-002 | P0 |
+| `FIX-OPS-004` | Operations: canonical events and consumers | Domain | 8 | operations | - | FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004, FIX-COM-004, FIX-RISK-009 | P0 |
+| `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | Domain | 8 | operations | - | FIX-OPS-002, FIX-OPS-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-004 | P0 |
 | `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | Domain | 9 | intelligence | - | - | P0 |
 | `FIX-INT-002` | Intelligence Platform: command/query application layer | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
 | `FIX-INT-003` | Intelligence Platform: state-machine and invariant enforcement | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
@@ -178,7 +184,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-006` | Scope change approval end-to-end | Vertical Slice | 5 | service-execution | Homeowner/Technician/Ops | FIX-VS-005, FIX-TECH-009, FIX-HO-012 | P0 |
 | `FIX-VS-007` | Payment + payout foundation end-to-end | Vertical Slice | 6 | commerce | Homeowner/Technician/Ops | FIX-COM-001, FIX-COM-002, FIX-COM-003, FIX-COM-004, FIX-COM-005, FIX-COM-006, FIX-SVC-006, FIX-RISK-009, FIX-HO-013, FIX-TECH-013, FIX-TECH-021, FIX-CON-010, FIX-VS-006 | P0 |
 | `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015 | P0 |
-| `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001 | P0 |
+| `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005 | P0 |
 | `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
 | `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001,FIX-ENG-005 | P0 |
 | `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004 | P0 |
@@ -225,20 +231,20 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-TECH-020` | Technician: my jobs and setting the visit time | Client | 4 | platform | Technician | FIX-FUL-007, FIX-TECH-003, FIX-TECH-004 | P0 |
 | `FIX-TECH-021` | Technician: price entry on the confirmed scope and on a scope change | Client | 6 | platform | Technician | FIX-TECH-008, FIX-TECH-009, FIX-SVC-006 | P0 |
 | `FIX-OPSW-001` | Authentication/role-gated shell | Client | 2 | platform | Operations | FIX-HO-001,FIX-ID-005,FIX-SEC-002 | P0 |
-| `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | - | P0 |
-| `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | - | P0 |
-| `FIX-OPSW-004` | Customer/property/service timeline | Client | 8 | platform | Operations | - | P0 |
+| `FIX-OPSW-002` | Queue dashboard | Client | 8 | platform | Operations | FIX-OPSW-001, FIX-OPS-002, FIX-OPS-004, FIX-OPS-005 | P0 |
+| `FIX-OPSW-003` | Unified operational search | Client | 8 | platform | Operations | FIX-OPS-002, FIX-OPS-005, FIX-ID-009 | P0 |
+| `FIX-OPSW-004` | Customer/property/service timeline | Client | 8 | platform | Operations | FIX-OPS-004, FIX-OPS-005, FIX-OPSW-010 | P0 |
 | `FIX-OPSW-005` | AI review queue/workbench | Client | 2 | platform | Operations | FIX-OPSW-001,FIX-DIAG-002,FIX-DIAG-004,FIX-DIAG-005 | P0 |
-| `FIX-OPSW-006` | Dispatch exception workbench | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-007` | Credential review workbench | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-008` | Payment/payout exception workbench | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-009` | Complaint/claim workbench | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-010` | Ops case notes/assignment/escalation | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-011` | Authorized manual actions | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-012` | Audit history UX | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-013` | SLA-at-risk visibility | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-014` | Realtime queue refresh | Client | 8 | platform | Operations | - | P1 |
-| `FIX-OPSW-015` | Accessibility/security baseline | Client | 8 | platform | Operations | - | P1 |
+| `FIX-OPSW-006` | Dispatch exception workbench | Client | 8 | platform | Operations | FIX-OPSW-001, FIX-FUL-002, FIX-FUL-005, FIX-FUL-007, FIX-FUL-008, FIX-SEC-004, FIX-OPS-002 | P1 |
+| `FIX-OPSW-007` | Credential review workbench | Client | 8 | platform | Operations | FIX-OPSW-001, FIX-SUP-002, FIX-SUP-005, FIX-RISK-012, FIX-SEC-004, FIX-SUP-007, FIX-RISK-014 | P1 |
+| `FIX-OPSW-008` | Payment/payout exception workbench | Client | 8 | platform | Operations | FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-OPS-004, FIX-OPSW-011 | P1 |
+| `FIX-OPSW-009` | Complaint/claim workbench | Client | 8 | platform | Operations | FIX-RISK-007, FIX-RISK-008, FIX-RISK-009, FIX-OPS-004, FIX-OPSW-010 | P1 |
+| `FIX-OPSW-010` | Ops case notes/assignment/escalation | Client | 8 | platform | Operations | FIX-OPS-002, FIX-OPS-003, FIX-OPS-005, FIX-OPSW-002 | P1 |
+| `FIX-OPSW-011` | Authorized manual actions | Client | 8 | platform | Operations | FIX-OPS-002, FIX-OPS-005, FIX-OPSW-010, FIX-FUL-008, FIX-SVC-007 | P1 |
+| `FIX-OPSW-012` | Audit history UX | Client | 8 | platform | Operations | FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011 | P1 |
+| `FIX-OPSW-013` | SLA-at-risk visibility | Client | 8 | platform | Operations | FIX-OPS-004, FIX-OPSW-002 | P1 |
+| `FIX-OPSW-014` | Realtime queue refresh | Client | 8 | platform | Operations | FIX-API-006, FIX-OPS-004, FIX-OPSW-002 | P1 |
+| `FIX-OPSW-015` | Accessibility/security baseline | Client | 8 | platform | Operations | FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005, FIX-OBS-002 | P1 |
 | `FIX-CON-001` | Contractor authentication/org context | Client | 3 | platform | Contractor | FIX-HO-001, FIX-SUP-002, FIX-ID-005, FIX-ID-007, ADR-0013 | P0 |
 | `FIX-CON-002` | Company profile/onboarding | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002 | P0 |
 | `FIX-CON-003` | Technician roster | Client | 3 | platform | Contractor | FIX-CON-001, FIX-SUP-002 | P0 |
@@ -251,21 +257,21 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-CON-010` | Earnings/payout reporting | Client | 6 | platform | Contractor | FIX-CON-001, FIX-CON-003, FIX-CON-009, FIX-COM-002, FIX-COM-004, FIX-COM-005 | P1 |
 | `FIX-CON-011` | Contractor user/role management | Client | 3 | platform | Contractor | FIX-CON-001, FIX-ID-005, FIX-ID-007 | P1 |
 | `FIX-CON-012` | Responsive/accessibility baseline | Client | 3 | platform | Contractor | all FIX-CON screens | P1 |
-| `FIX-MGMT-001` | Privileged authentication/session shell | Client | 8 | platform | Management | - | P0 |
-| `FIX-MGMT-002` | Market/service-region management | Client | 8 | platform | Management | - | P0 |
-| `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | - | P0 |
-| `FIX-MGMT-004` | Policy version management | Client | 8 | platform | Management | - | P0 |
-| `FIX-MGMT-005` | Policy validate/activate/retire | Client | 8 | platform | Management | - | P0 |
+| `FIX-MGMT-001` | Privileged authentication/session shell | Client | 8 | platform | Management | FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005 | P0 |
+| `FIX-MGMT-002` | Market/service-region management | Client | 8 | platform | Management | FIX-MGMT-001, FIX-HOME-006 | P0 |
+| `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | FIX-MGMT-001, FIX-SUP-006, FIX-SUP-007 | P0 |
+| `FIX-MGMT-004` | Policy version management | Client | 8 | platform | Management | FIX-MGMT-001, FIX-RISK-005, FIX-RISK-014 | P0 |
+| `FIX-MGMT-005` | Policy validate/activate/retire | Client | 8 | platform | Management | FIX-MGMT-004, FIX-RISK-005, FIX-RISK-014 | P0 |
 | `FIX-MGMT-006` | Feature flag management | Client | 9 | platform | Management | - | P1 |
 | `FIX-MGMT-007` | AI/model rollout management | Client | 9 | platform | Management | - | P1 |
 | `FIX-MGMT-008` | Pricing/configuration administration | Client | 9 | platform | Management | - | P1 |
 | `FIX-MGMT-009` | Partner/integration administration | Client | 10 | platform | Management | FIX-ECO-002, FIX-ECO-005, FIX-MGMT-001, FIX-SEC-004, ADR-0014, ADR-0015 | P1 |
-| `FIX-MGMT-010` | Campaign/growth configuration | Client | 8 | platform | Management | - | P1 |
-| `FIX-MGMT-011` | Analytics/marketplace-health dashboards | Client | 8 | platform | Management | - | P1 |
-| `FIX-MGMT-012` | Access/role administration | Client | 8 | platform | Management | - | P1 |
-| `FIX-MGMT-013` | Audit/change history | Client | 8 | platform | Management | - | P1 |
-| `FIX-MGMT-014` | Rollback/confirmation UX | Client | 8 | platform | Management | - | P1 |
-| `FIX-MGMT-015` | Privileged security baseline | Client | 8 | platform | Management | - | P1 |
+| `FIX-MGMT-010` | Campaign/growth configuration | Client | 9 | platform | Management | FIX-MGMT-001, FIX-GROW-002, FIX-GROW-005 | P1 |
+| `FIX-MGMT-011` | Analytics/marketplace-health dashboards | Client | 9 | platform | Management | FIX-MGMT-001, FIX-INT-002, FIX-INT-005, FIX-OBS-003 | P1 |
+| `FIX-MGMT-012` | Access/role administration | Client | 8 | platform | Management | FIX-MGMT-001, FIX-ID-009 | P1 |
+| `FIX-MGMT-013` | Audit/change history | Client | 8 | platform | Management | FIX-MGMT-001, FIX-PLAT-009 | P1 |
+| `FIX-MGMT-014` | Rollback/confirmation UX | Client | 8 | platform | Management | FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-005, FIX-MGMT-012 | P1 |
+| `FIX-MGMT-015` | Privileged security baseline | Client | 8 | platform | Management | FIX-MGMT-001, FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-012, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-OBS-002 | P1 |
 | `FIX-PROD-001` | Production backup restore drill | Production Hardening | 11 | platform | - | - | P0 |
 | `FIX-PROD-002` | Security threat-model review and remediation | Production Hardening | 11 | platform | - | - | P0 |
 | `FIX-PROD-003` | Load/performance baseline for critical journeys | Production Hardening | 11 | platform | - | - | P0 |
@@ -289,6 +295,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-24 (owner-approved, founder round 20, D-1 of `docs/execution/wave-4/exit-readiness-plan.md`): 8 Wave 4 rows added to close the Wave 4 exit through the real screens (FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020; 233 to 241, Wave 4 from 14 to 22); FIX-VS-004's dependency column gains the eight rows and its Part 2a (the local two-browser journey) is recorded in its requirement file. No ID was reused or renumbered.
 - 2026-11-26 (owner-approved by the merge of this change, founder round 21, gap G-TECH-008-1): 1 Wave 6 row added (FIX-TECH-021, the technician's price entry on the confirmed scope and on a scope change; 241 to 242, Wave 6 from 14 to 15); FIX-VS-007's dependency column gains it. No ID was reused or renumbered.
 - 2026-11-27 (owner-approved, founder round 24, OD-W10-01): 1 Wave 10 row added (FIX-ECO-006, the integrations partner port, scripted fake partner, webhook ingress and signed outbound transport, W10-C3; 242 to 243); FIX-MGMT-009 moved from Wave 9 to Wave 10 (W10-C4; Wave 10 from 6 to 8, Wave 9 from 15 to 14); the Wave 10 dependency columns and FIX-MGMT-009's now carry the real dependencies (W10-C1, W10-C2). W10-C5 does not apply (OD-W10-05 A): no FIX-HOME-010. No ID was reused or renumbered.
+- 2026-11-27 (owner-approved, founder round 23, OD-W8-01): 6 Wave 8 rows added (FIX-SEC-005, the staff session backend-for-frontend and edge access, W8-C3, taking FIX-SEC-004 Part 4 with AC-11, AC-12 and AC-14; FIX-PLAT-009, W8-C4; FIX-ID-009, W8-C5; FIX-SUP-007, W8-C6; FIX-RISK-014, W8-C7; FIX-SVC-007, W8-C8; 242 to 248); FIX-MGMT-010 and FIX-MGMT-011 moved from Wave 8 to Wave 9 (W8-C9, W8-C10; Wave 8 from 30 to 34, Wave 9 from 15 to 17); the Wave 8 dependency columns now carry the real dependencies as FIX identifiers (W8-C1; ADRs, decisions and `live:` gates stay in the sequence). No ID was reused or renumbered.
 
 # 5. Implementation Order
 
