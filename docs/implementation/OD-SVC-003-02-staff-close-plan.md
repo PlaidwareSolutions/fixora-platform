@@ -157,6 +157,16 @@ OD-SVC-003-01 option N says "no general cancel" and "a work order in `IN_PROGRES
 
 No new state, event, table, job, retention class, permission or route; no migration. No ADR (no Constitution section 31 trigger: the Identity read is a declared synchronous dependency of section 11 through a facade, ADR-0011 S2).
 
+### WorkOrder staff close in work (OD-SVC-003-05 option A)
+
+The rows `plan-table.test.ts` holds equal to the code, beside the FIX-SVC-003 plan's sixteen and the FIX-SVC-002 plan's seven.
+
+| From | Operation | To | Source |
+| --- | --- | --- | --- |
+| `IN_PROGRESS` | `cancelAfterAssignmentEnded` | `CANCELLED` | OD-SVC-003-05 option A |
+| `SCOPE_CHANGE_PENDING` | `cancelAfterAssignmentEnded` | `CANCELLED` | OD-SVC-003-05 option A |
+| `CUSTOMER_APPROVED` | `cancelAfterAssignmentEnded` | `CANCELLED` | OD-SVC-003-05 option A |
+
 ### 8.4 Tests (each must be able to fail)
 
 | What | Test |

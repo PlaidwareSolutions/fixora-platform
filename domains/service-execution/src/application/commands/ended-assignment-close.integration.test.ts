@@ -12,7 +12,12 @@ import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { LIST_LIMIT, type ServiceApplication } from '../../contracts/application.js';
+import {
+  LIST_LIMIT,
+  PROVISIONAL_CLOSE_REASONS,
+  type ServiceApplication,
+} from '../../contracts/application.js';
+import { STAFF_CLOSABLE_STATES } from '../../domain/state-machines/transitions.js';
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import {
   CLOSE_REASONS,
@@ -35,7 +40,8 @@ import {
 } from './proving.test-support.js';
 
 /**
- * OD-SVC-003-02 (founder round 21; plan D-2 to D-9) over real PostgreSQL, the REAL commands and the
+ * OD-SVC-003-02 (founder round 21; plan D-2 to D-9), widened by founder round 25 (plan section 8:
+ * every state before completion, the household refusal, the provisional reasons) over real PostgreSQL, the REAL commands and the
  * REAL outbox: a work order stranded in `CUSTOMER_REJECTED` after Fulfillment ended its assignment
  * appears on the staff list and is closed by a person independent of the job with a governed reason;
  * every other case is not listed and refused with nothing written; the list is audited, ordered,
@@ -172,11 +178,14 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       'recorded_path',
       'rejected_at',
       'service_request_id',
+      'state',
+      'state_changed_at',
       'status',
       'work_order_id',
       'work_order_version',
     ]);
     expect(row).toMatchObject({
+      state: 'CUSTOMER_REJECTED',
       service_request_id: s.party.requestId,
       recorded_path: null,
       assignment_end_reason: 'REQUEST_CANCELLED',
@@ -204,7 +213,7 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       after_summary: {
         state: 'CANCELLED',
         reason_list_name: 'service.ended-assignment-close-reasons',
-        reason_list_version: 1,
+        reason_list_version: 'test-1',
         assignment_end_reason: 'REQUEST_CANCELLED',
         rejection_path_choice_id: null,
       },
@@ -238,17 +247,19 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
     ).toEqual([]);
   });
 
-  test('not stranded, not listed, refused with nothing written: a CANCEL awaiting its confirmation, a live assignment, another state', async () => {
+  test('not stranded, not listed, refused with nothing written: a CANCEL awaiting its confirmation, a live assignment (rejected or in progress), a completed work order', async () => {
     fresh();
     const cancel = await stranded('CANCEL');
     const live = await stranded(undefined, false);
-    const working = await stage(party(), 'IN_PROGRESS');
-    endAssignment(world, working.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
-    expect(mine(await listed(), [cancel, live, working])).toEqual([]);
+    const liveWork = await stage(party(), 'IN_PROGRESS');
+    const completed = await stage(party(), 'COMPLETED');
+    endAssignment(world, completed.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
+    expect(mine(await listed(), [cancel, live, liveWork, completed])).toEqual([]);
     for (const [s, code, precondition] of [
       [cancel, 'SERVICE_PRECONDITION_NOT_MET', 'REJECTION_PATH_AWAITING_CONFIRMATION'],
       [live, 'SERVICE_PRECONDITION_NOT_MET', 'ASSIGNMENT_NOT_ENDED'],
-      [working, 'SERVICE_INVALID_STATE_TRANSITION', undefined],
+      [liveWork, 'SERVICE_PRECONDITION_NOT_MET', 'ASSIGNMENT_NOT_ENDED'],
+      [completed, 'SERVICE_INVALID_STATE_TRANSITION', undefined],
     ] as const) {
       const before = await print(s);
       const refused = (await close(s).catch((error: unknown) => error)) as {
@@ -268,6 +279,126 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       }),
     );
     expect(await state(cancel)).toBe('CANCELLED');
+  });
+
+  test('OD-SVC-003-05 option A: a work order whose assignment ended in progress, with a change pending, at the door or before the visit is listed with its state and closed; nothing it recorded is deleted; the pending change leaves the pending list but stays PENDING', async () => {
+    fresh();
+    const staged = {
+      IN_PROGRESS: await stage(party(), 'IN_PROGRESS'),
+      SCOPE_CHANGE_PENDING: await stage(party(), 'SCOPE_CHANGE_PENDING'),
+      ARRIVED: await stage(party(), 'ARRIVED'),
+      CREATED: await stage(party(), 'CREATED'),
+    };
+    for (const s of Object.values(staged)) {
+      endAssignment(world, s.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
+    }
+    const all = Object.values(staged);
+    const rows = mine(await listed(), all);
+    expect(rows.map((r) => [r.work_order_id, r.state, r.status, r.recorded_path])).toEqual(
+      Object.entries(staged).map(([st, s]) => [s.workOrderId, st, 'CLOSABLE', null]),
+    );
+    for (const r of rows) expect(r.rejected_at).toBe(r.state_changed_at);
+    const pendingId = staged.SCOPE_CHANGE_PENDING.change?.id ?? '';
+    const pendingListed = async () => {
+      let n = 0;
+      let after: string | undefined;
+      for (;;) {
+        const got = await app.queries.listPendingScopeChanges(after);
+        n += got.pending.filter((p) => p.scope_change.id === pendingId).length;
+        if (got.next_after === null) return n;
+        after = got.next_after;
+      }
+    };
+    expect(await pendingListed()).toBe(1);
+    const children = async (id: string) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ n: string }>(
+            `SELECT (
+               (SELECT count(*) FROM service.scope_versions WHERE work_order_id = $1)
+             + (SELECT count(*) FROM service.scope_changes WHERE work_order_id = $1)
+             + (SELECT count(*) FROM service.scope_confirmations WHERE work_order_id = $1)
+             )::text AS n`,
+            [id],
+          ),
+        )
+      ).rows[0]?.n;
+    const kept = new Map<string, string | undefined>();
+    for (const s of all) kept.set(s.workOrderId, await children(s.workOrderId));
+    for (const [from, s] of Object.entries(staged)) {
+      const outboxBefore = (await readOutboxEvents(db(), { aggregateId: s.workOrderId })).length;
+      const row = rows.find((r) => r.work_order_id === s.workOrderId);
+      await close(s, { expectedVersion: row?.work_order_version });
+      expect(await state(s), from).toBe('CANCELLED');
+      expect(await readOutboxEvents(db(), { aggregateId: s.workOrderId }), from).toHaveLength(
+        outboxBefore,
+      );
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (r) => r.resource_id === s.workOrderId && r.action === 'work-order.ended-assignment.close',
+      );
+      expect(audit.map((r) => r.before_summary), from).toEqual([
+        { state: from, version: row?.work_order_version },
+      ]);
+      expect(await children(s.workOrderId), from).toBe(kept.get(s.workOrderId));
+    }
+    expect(mine(await listed(), all)).toEqual([]);
+    const pending = await db().transaction((tx) =>
+      tx.query<{ status: string }>('SELECT status FROM service.scope_changes WHERE id = $1', [
+        pendingId,
+      ]),
+    );
+    expect(pending.rows.map((r) => r.status)).toEqual(['PENDING']);
+    expect(await pendingListed()).toBe(0);
+  });
+
+  test('OD-SVC-003-03 option D: the provisional list the production composition passes is stated and accepted; its name and version label are audited', async () => {
+    fresh();
+    world.closeReasons = await PROVISIONAL_CLOSE_REASONS.current();
+    const s = await stranded();
+    expect((await page(app, STAFF)).reason_codes).toEqual([
+      'HOMEOWNER_CANCELLED_MID_VISIT',
+      'TECHNICIAN_COULD_NOT_CONTINUE',
+      'DUPLICATE_WORK_ORDER',
+      'OPENED_IN_ERROR',
+      'OTHER',
+    ]);
+    const before = await print(s);
+    expect(await codeOf(close(s, { reasonCode: 'TEST_REASON_A' }))).toBe(
+      'SERVICE_CLOSE_REASONS_UNCONFIGURED',
+    );
+    expect(await print(s)).toBe(before);
+    await close(s, { reasonCode: 'HOMEOWNER_CANCELLED_MID_VISIT' });
+    const audit = (await readAuditEvents(db(), { actorId: STAFF })).find(
+      (r) => r.resource_id === s.workOrderId && r.action === 'work-order.ended-assignment.close',
+    );
+    expect(audit).toMatchObject({
+      reason: 'HOMEOWNER_CANCELLED_MID_VISIT',
+      after_summary: {
+        reason_list_name: 'service.work-order-close-reasons',
+        reason_list_version: 'provisional-2026-11-28',
+      },
+    });
+  });
+
+  test("OD-SVC-003-04 option D: an owner or member of the request's household is refused like a stranger and nothing is written; an unreadable household is unavailable", async () => {
+    fresh();
+    const s = await stranded();
+    const member = randomUUID();
+    world.propertyAccess.set(member, [randomUUID(), s.party.propertyId]);
+    const before = await print(s, [member]);
+    expect(await codeOf(close(s, { actor: user(member) }))).toBe('SERVICE_ACTOR_NOT_PERMITTED');
+    world.failPropertyAccess = true;
+    try {
+      expect(await codeOf(close(s))).toBe('SERVICE_PORT_UNAVAILABLE');
+    } finally {
+      world.failPropertyAccess = false;
+    }
+    expect(await print(s, [member])).toBe(before);
+    // a member of ANOTHER household is independent of this job
+    const neighbour = randomUUID();
+    world.propertyAccess.set(neighbour, [randomUUID()]);
+    await close(s, { actor: user(neighbour) });
+    expect(await state(s)).toBe('CANCELLED');
   });
 
   test('independence of the job: the technician, the request creator and a same-contractor technician of EVERY status are refused like strangers, nothing written', async () => {
@@ -425,13 +556,14 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       return { page: got, n: counter.n };
     };
     const staged: Staged[] = [await stranded()];
-    // every CUSTOMER_REJECTED work order of the database is a candidate (shown or not)
+    // every work order of the database in a state the close may leave is a candidate (shown or not)
     const candidates = async () =>
       Number(
         (
           await db().transaction((tx) =>
             tx.query<{ n: string }>(
-              "SELECT count(*)::text AS n FROM service.work_orders WHERE state = 'CUSTOMER_REJECTED'",
+              'SELECT count(*)::text AS n FROM service.work_orders WHERE state = ANY($1::text[])',
+              [[...STAFF_CLOSABLE_STATES]],
             ),
           )
         ).rows[0]?.n,
