@@ -74,12 +74,15 @@ const unitOfWork = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
   runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
     db().transaction(work),
   );
-const deliver = (event: EventEnvelope) =>
-  unitOfWork((tx) =>
+/** One delivery through the platform marker: the handler's effect, or `skipped` for a duplicate. */
+const deliver = async (event: EventEnvelope) => {
+  const outcome = await unitOfWork((tx) =>
     consumeOnce(tx, { consumer: factConsumer.name, event }, (handlerTx) =>
       factConsumer.handle(handlerTx, event),
     ),
   );
+  return outcome.outcome === 'duplicate' ? 'skipped' : outcome.result;
+};
 /** The handler alone, as a delivery whose platform marker is gone reaches it. */
 const markerless = (event: EventEnvelope) => unitOfWork((tx) => factConsumer.handle(tx, event));
 
@@ -616,7 +619,7 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     const changed = {
       ...event,
       payload: {
-        ...(event.payload),
+        ...event.payload,
         equipment_id: home.otherEquipmentId,
       },
     } as EventEnvelope;
