@@ -24,31 +24,31 @@ export type ErrorEnvelope = {
 /** The identity the API root answers. */
 export type ApiIdentityResponse = {
   readonly service_name: string;
-  readonly api_version: "v1";
+  readonly api_version: 'v1';
 };
 
 /** Liveness. */
 export type HealthLiveResponse = {
-  readonly status: "alive";
+  readonly status: 'alive';
 };
 
 /** One readiness check and its outcome; a failure names its stable code only. */
 export type HealthCheckResult = {
   readonly name: string;
-  readonly status: "pass" | "fail" | "timeout";
+  readonly status: 'pass' | 'fail' | 'timeout';
   readonly error_code?: string;
 };
 
 /** Readiness, with every check passed. */
 export type HealthReadyResponse = {
-  readonly status: "ready";
+  readonly status: 'ready';
   readonly checks: readonly HealthCheckResult[];
 };
 
 /** A user account: internal id, status and version. */
 export type UserAccountResponse = {
   readonly user_id: string;
-  readonly account_status: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED";
+  readonly account_status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
   readonly version: number;
 };
 
@@ -60,7 +60,7 @@ export type RecentSignInResponse = {
 /** A closed account and what the closure did to its households (ADR-0012 R20) and to its organization memberships (FIX-ID-007, the roles and memberships end in the same transaction). */
 export type ClosedAccountResponse = {
   readonly user_id: string;
-  readonly account_status: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED";
+  readonly account_status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
   readonly version: number;
   readonly ended_memberships: ReadonlyArray<{
     readonly household_id: string;
@@ -81,7 +81,7 @@ export type ClosedAccountResponse = {
 export type CurrentUserContextResponse = {
   readonly registered: boolean;
   readonly user_id?: string;
-  readonly account_status?: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED";
+  readonly account_status?: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
   readonly version?: number;
   readonly households?: ReadonlyArray<{
     readonly household_id: string;
@@ -111,7 +111,7 @@ export type EffectiveConsentResponse = {
   readonly consents: ReadonlyArray<{
     readonly consent_type: string;
     readonly scope: string;
-    readonly status: "GRANTED" | "WITHDRAWN" | "NOT_GRANTED";
+    readonly status: 'GRANTED' | 'WITHDRAWN' | 'NOT_GRANTED';
   }>;
 };
 
@@ -120,7 +120,7 @@ export type ConsentHistoryResponse = {
   readonly history: ReadonlyArray<{
     readonly consent_type: string;
     readonly scope: string;
-    readonly status: "GRANTED" | "WITHDRAWN";
+    readonly status: 'GRANTED' | 'WITHDRAWN';
     readonly policy_or_terms_version: string | null;
     readonly effective_at: string;
     readonly recorded_at: string;
@@ -130,7 +130,7 @@ export type ConsentHistoryResponse = {
 /** A deletion request of the acting user. HELD is never shown; it reads as DUE. */
 export type DeletionRequestResponse = {
   readonly deletion_request_id: string;
-  readonly state: "REQUESTED" | "CANCELLED" | "DUE" | "COMPLETED";
+  readonly state: 'REQUESTED' | 'CANCELLED' | 'DUE' | 'COMPLETED';
   readonly requested_at: string;
   readonly version: number;
 };
@@ -139,7 +139,7 @@ export type DeletionRequestResponse = {
 export type AccountDeletionStatusResponse = {
   readonly request: {
     readonly deletion_request_id: string;
-    readonly state: "REQUESTED" | "CANCELLED" | "DUE" | "COMPLETED";
+    readonly state: 'REQUESTED' | 'CANCELLED' | 'DUE' | 'COMPLETED';
     readonly requested_at: string;
     readonly version: number;
   } | null;
@@ -148,7 +148,7 @@ export type AccountDeletionStatusResponse = {
 /** A data export request of the acting user. REQUESTED and PREPARING both mean the bundle is not ready. */
 export type ExportRequestResponse = {
   readonly export_id: string;
-  readonly state: "REQUESTED" | "PREPARING" | "READY" | "FAILED" | "EXPIRED";
+  readonly state: 'REQUESTED' | 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
   readonly requested_at: string;
   readonly ready_at: string | null;
 };
@@ -157,7 +157,7 @@ export type ExportRequestResponse = {
 export type PrivacyExportStatusResponse = {
   readonly request: {
     readonly export_id: string;
-    readonly state: "REQUESTED" | "PREPARING" | "READY" | "FAILED" | "EXPIRED";
+    readonly state: 'REQUESTED' | 'PREPARING' | 'READY' | 'FAILED' | 'EXPIRED';
     readonly requested_at: string;
     readonly ready_at: string | null;
   } | null;
@@ -179,7 +179,7 @@ export type ConsentRequest = {
 export type ConsentStateResponse = {
   readonly consent_type: string;
   readonly scope: string;
-  readonly status: "GRANTED" | "WITHDRAWN";
+  readonly status: 'GRANTED' | 'WITHDRAWN';
 };
 
 /** A terms acceptance. */
@@ -234,7 +234,7 @@ export type SetContactAddressRequest = {
 /** The state of one contact address, without the address itself (FIX-ID-008 D-6). */
 export type ContactAddressStateResponse = {
   readonly channel: string;
-  readonly state: "UNVERIFIED" | "VERIFIED";
+  readonly state: 'UNVERIFIED' | 'VERIFIED';
   readonly verified_at: string | null;
   readonly version: number;
   readonly updated_at: string;
@@ -245,7 +245,7 @@ export type ContactAddressesResponse = {
   readonly contact_addresses: ReadonlyArray<{
     readonly channel: string;
     readonly address: string;
-    readonly state: "UNVERIFIED" | "VERIFIED";
+    readonly state: 'UNVERIFIED' | 'VERIFIED';
     readonly verified_at: string | null;
     readonly version: number;
     readonly updated_at: string;
@@ -329,7 +329,7 @@ export type RemoveOrganizationMemberRequest = {
 export type RemovedOrganizationMemberResponse = {
   readonly organization_membership_id: string;
   readonly organization_id: string;
-  readonly state: "ended";
+  readonly state: 'ended';
   readonly revoked_role_keys: readonly string[];
 };
 
@@ -344,7 +344,7 @@ export type AcceptedOrganizationInvitationResponse = {
   readonly organization_id: string;
   readonly organization_membership_id: string;
   readonly role_keys: readonly string[];
-  readonly status: "ACCEPTED";
+  readonly status: 'ACCEPTED';
 };
 
 /** The acting user's active organization memberships. */
@@ -371,21 +371,21 @@ export type HouseholdMembersResponse = {
 
 /** An invitation to a household. */
 export type InviteHouseholdMemberRequest = {
-  readonly household_role: "owner" | "member";
+  readonly household_role: 'owner' | 'member';
 };
 
 /** A household invitation. */
 export type HouseholdInvitationResponse = {
   readonly household_invitation_id: string;
   readonly household_id: string;
-  readonly household_role: "owner" | "member";
+  readonly household_role: 'owner' | 'member';
   readonly status: string;
 };
 
 /** A privileged property access grant. */
 export type GrantPropertyAccessRequest = {
   readonly property_id: string;
-  readonly grantee_type: "household";
+  readonly grantee_type: 'household';
   readonly grantee_id: string;
 };
 
@@ -393,7 +393,7 @@ export type GrantPropertyAccessRequest = {
 export type PropertyAccessGrantResponse = {
   readonly property_access_grant_id: string;
   readonly property_id: string;
-  readonly grantee_type: "household" | "user";
+  readonly grantee_type: 'household' | 'user';
   readonly grantee_id: string;
 };
 
@@ -401,7 +401,7 @@ export type PropertyAccessGrantResponse = {
 export type RevokedPropertyAccessGrantResponse = {
   readonly property_access_grant_id: string;
   readonly property_id: string;
-  readonly state: "revoked";
+  readonly state: 'revoked';
 };
 
 /** A role assignment, with a reason. */
@@ -433,7 +433,7 @@ export type RevokeRoleRequest = {
 /** A revoked role assignment. */
 export type RevokedRoleAssignmentResponse = {
   readonly role_assignment_id: string;
-  readonly state: "revoked";
+  readonly state: 'revoked';
 };
 
 /** A property address (FIX-HOME-001 D3). A refusal names the field, never its value. */
@@ -466,20 +466,51 @@ export type PropertyVersionRequest = {
 /** A new system of the property, at the version the client read; recorded as the homeowner's statement (USER_PROVIDED). */
 export type AddPropertySystemRequest = {
   readonly expected_version: number;
-  readonly category_key: "heating_cooling" | "water_heating" | "plumbing" | "electrical" | "appliances" | "roofing" | "other";
+  readonly category_key:
+    | 'heating_cooling'
+    | 'water_heating'
+    | 'plumbing'
+    | 'electrical'
+    | 'appliances'
+    | 'roofing'
+    | 'other';
 };
 
 /** A new equipment item of one of the property's systems, at the version the client read; its category belongs to the system's category, or is other. */
 export type AddEquipmentRequest = {
   readonly expected_version: number;
   readonly system_id: string;
-  readonly category_key: "furnace" | "air_conditioner" | "heat_pump" | "air_handler" | "mini_split" | "thermostat" | "tank_water_heater" | "tankless_water_heater" | "heat_pump_water_heater" | "water_softener" | "water_filter" | "sump_pump" | "garbage_disposal" | "electrical_panel" | "generator" | "refrigerator" | "dishwasher" | "range" | "wall_oven" | "cooktop" | "microwave" | "clothes_washer" | "clothes_dryer" | "other";
+  readonly category_key:
+    | 'furnace'
+    | 'air_conditioner'
+    | 'heat_pump'
+    | 'air_handler'
+    | 'mini_split'
+    | 'thermostat'
+    | 'tank_water_heater'
+    | 'tankless_water_heater'
+    | 'heat_pump_water_heater'
+    | 'water_softener'
+    | 'water_filter'
+    | 'sump_pump'
+    | 'garbage_disposal'
+    | 'electrical_panel'
+    | 'generator'
+    | 'refrigerator'
+    | 'dishwasher'
+    | 'range'
+    | 'wall_oven'
+    | 'cooktop'
+    | 'microwave'
+    | 'clothes_washer'
+    | 'clothes_dryer'
+    | 'other';
 };
 
 /** A model or serial number of the item, at the version the client read. Never echoed in a response, an error or a log. */
 export type IdentifyEquipmentRequest = {
   readonly expected_version: number;
-  readonly identifier_type: "model" | "serial";
+  readonly identifier_type: 'model' | 'serial';
   readonly value: string;
 };
 
@@ -503,7 +534,7 @@ export type PropertyGeographyResponse = {
 /** The ZIP-first serviceability answer (FIX-HOME-006; FD-01 statement 6). */
 export type ServiceabilityResponse = {
   readonly postal_code: string;
-  readonly result: "serviceable" | "out_of_area";
+  readonly result: 'serviceable' | 'out_of_area';
   readonly serviceable: boolean;
   readonly waitlist_offered: boolean;
   readonly market: {
@@ -514,7 +545,7 @@ export type ServiceabilityResponse = {
   readonly service_region: {
     readonly service_region_id: string;
     readonly display_name: string;
-    readonly status: "OPEN" | "CLOSED";
+    readonly status: 'OPEN' | 'CLOSED';
   } | null;
 };
 
@@ -556,7 +587,7 @@ export type MarketResponse = {
   readonly country_code: string;
   readonly jurisdiction_code: string;
   readonly time_zone: string;
-  readonly status: "ACTIVE" | "INACTIVE";
+  readonly status: 'ACTIVE' | 'INACTIVE';
   readonly version: number;
   readonly updated_at: string;
 };
@@ -566,7 +597,7 @@ export type ServiceRegionResponse = {
   readonly service_region_id: string;
   readonly market_id: string;
   readonly display_name: string;
-  readonly status: "OPEN" | "CLOSED";
+  readonly status: 'OPEN' | 'CLOSED';
   readonly coverage_version: number;
   readonly postal_codes: readonly string[];
   readonly version: number;
@@ -595,7 +626,7 @@ export type MarketListItem = {
   readonly country_code: string;
   readonly jurisdiction_code: string;
   readonly time_zone: string;
-  readonly status: "ACTIVE" | "INACTIVE";
+  readonly status: 'ACTIVE' | 'INACTIVE';
   readonly version: number;
   readonly updated_at: string;
   readonly service_regions: readonly ServiceRegionListItem[];
@@ -606,7 +637,7 @@ export type ServiceRegionListItem = {
   readonly service_region_id: string;
   readonly market_id: string;
   readonly display_name: string;
-  readonly status: "OPEN" | "CLOSED";
+  readonly status: 'OPEN' | 'CLOSED';
   readonly coverage_version: number;
   readonly postal_codes: readonly string[];
   readonly version: number;
@@ -655,7 +686,7 @@ export type UpdateServiceRegionCoverageRequest = {
 export type PropertyResponse = {
   readonly property_id: string;
   readonly household_id: string | null;
-  readonly status: "DRAFT" | "ACTIVE" | "ARCHIVED";
+  readonly status: 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
   readonly version: number;
   readonly address: {
     readonly line1: string;
@@ -678,13 +709,13 @@ export type PropertyListResponse = {
 
 /** An ADR-0012 actor: user with an internal user id, or system with a registered system actor id. */
 export type ActorReference = {
-  readonly type: "user" | "system";
+  readonly type: 'user' | 'system';
   readonly id: string;
 };
 
 /** What a warranty entry or maintenance record is about: the property itself (type property, id null), or one of its systems or equipment items (type system or equipment, id the item). Any other pairing is refused with HOME_REQUEST_INVALID. */
 export type RecordSubject = {
-  readonly type: "property" | "system" | "equipment";
+  readonly type: 'property' | 'system' | 'equipment';
   readonly id: string | null;
 };
 
@@ -711,8 +742,8 @@ export type WarrantyResponse = {
   readonly provider_name: string;
   readonly start_date: string | null;
   readonly end_date: string | null;
-  readonly source_type: "USER_PROVIDED";
-  readonly status: "REPORTED" | "SUPERSEDED";
+  readonly source_type: 'USER_PROVIDED';
+  readonly status: 'REPORTED' | 'SUPERSEDED';
   readonly supersedes_warranty_id: string | null;
   readonly superseded_by_warranty_id: string | null;
   readonly recorded_at: string;
@@ -732,8 +763,8 @@ export type MaintenanceRecordResponse = {
   readonly subject: RecordSubject;
   readonly performed_on: string;
   readonly description: string;
-  readonly source_type: "USER_PROVIDED";
-  readonly status: "REPORTED" | "SUPERSEDED";
+  readonly source_type: 'USER_PROVIDED';
+  readonly status: 'REPORTED' | 'SUPERSEDED';
   readonly supersedes_maintenance_record_id: string | null;
   readonly superseded_by_maintenance_record_id: string | null;
   readonly recorded_at: string;
@@ -748,7 +779,7 @@ export type MaintenanceRecordListResponse = {
 
 /** What a fact is about: the property, one of its systems or one of its equipment items. */
 export type FactSubject = {
-  readonly type: "property" | "system" | "equipment";
+  readonly type: 'property' | 'system' | 'equipment';
   readonly system_id: string | null;
   readonly equipment_id: string | null;
 };
@@ -759,11 +790,28 @@ export type FactResponse = {
   readonly subject: FactSubject;
   readonly attribute: string;
   readonly value: string | number | boolean | null;
-  readonly status: "EXPECTED_TEMPLATE" | "INFERRED" | "REPORTED" | "HUMAN_REVIEWED" | "TECHNICIAN_CONFIRMED" | "DISPUTED" | "SUPERSEDED";
-  readonly category: "USER_PROVIDED" | "CONFIRMED" | "TEMPLATE_DERIVED" | "INFERRED";
+  readonly status:
+    | 'EXPECTED_TEMPLATE'
+    | 'INFERRED'
+    | 'REPORTED'
+    | 'HUMAN_REVIEWED'
+    | 'TECHNICIAN_CONFIRMED'
+    | 'DISPUTED'
+    | 'SUPERSEDED';
+  readonly category: 'USER_PROVIDED' | 'CONFIRMED' | 'TEMPLATE_DERIVED' | 'INFERRED';
   readonly provenance: {
-    readonly source_type: "USER_PROVIDED" | "DOCUMENT_EXTRACTED" | "BUILDER_TEMPLATE" | "MANUFACTURER_DATA" | "PARTNER_DATA" | "AI_INFERRED" | "HUMAN_REVIEWED" | "TECHNICIAN_CONFIRMED" | "SYSTEM_DERIVED";
-    readonly asserted_status: "EXPECTED_TEMPLATE" | "INFERRED" | "REPORTED" | "HUMAN_REVIEWED" | "TECHNICIAN_CONFIRMED";
+    readonly source_type:
+      | 'USER_PROVIDED'
+      | 'DOCUMENT_EXTRACTED'
+      | 'BUILDER_TEMPLATE'
+      | 'MANUFACTURER_DATA'
+      | 'PARTNER_DATA'
+      | 'AI_INFERRED'
+      | 'HUMAN_REVIEWED'
+      | 'TECHNICIAN_CONFIRMED'
+      | 'SYSTEM_DERIVED';
+    readonly asserted_status:
+      'EXPECTED_TEMPLATE' | 'INFERRED' | 'REPORTED' | 'HUMAN_REVIEWED' | 'TECHNICIAN_CONFIRMED';
     readonly observed_at: string;
     readonly recorded_at: string;
     readonly confidence: number | null;
@@ -909,7 +957,7 @@ export type PolicyVersionActivateRequest = {
 export type PlaceRetentionHoldRequest = {
   readonly subject_type: string;
   readonly subject_id: string;
-  readonly kind: "legal" | "claim";
+  readonly kind: 'legal' | 'claim';
   readonly reason: string;
 };
 
@@ -918,7 +966,7 @@ export type PolicyVersionResponse = {
   readonly policy_version_id: string;
   readonly policy_name: string;
   readonly policy_version: string;
-  readonly state: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVE" | "RETIRED";
+  readonly state: 'DRAFT' | 'VALIDATED' | 'APPROVED' | 'ACTIVE' | 'RETIRED';
   readonly version: number;
   readonly effective_from: string | null;
   readonly effective_to: string | null;
@@ -929,11 +977,11 @@ export type RetiredPolicyVersionResponse = {
   readonly policy_version_id: string;
   readonly policy_name: string;
   readonly policy_version: string;
-  readonly state: "RETIRED";
+  readonly state: 'RETIRED';
   readonly version: number;
   readonly effective_from: string | null;
   readonly effective_to: string | null;
-  readonly operation: "retire" | "abandon";
+  readonly operation: 'retire' | 'abandon';
 };
 
 /** A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. */
@@ -951,7 +999,7 @@ export type PolicyVersionDetailResponse = {
   readonly policy_version_id: string;
   readonly policy_name: string;
   readonly policy_version: string;
-  readonly state: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVE" | "RETIRED";
+  readonly state: 'DRAFT' | 'VALIDATED' | 'APPROVED' | 'ACTIVE' | 'RETIRED';
   readonly version: number;
   readonly effective_from: string | null;
   readonly effective_to: string | null;
@@ -992,7 +1040,7 @@ export type PolicyDecisionResponse = {
     readonly scope: Readonly<Record<string, unknown>>;
     readonly context: unknown;
   };
-  readonly outcome: "allow" | "deny" | "review";
+  readonly outcome: 'allow' | 'deny' | 'review';
   readonly reason_codes: readonly string[];
   readonly evaluated_at: string;
   readonly service_version: string;
@@ -1000,7 +1048,7 @@ export type PolicyDecisionResponse = {
   readonly correlation_id: string;
   readonly causation_id: string | null;
   readonly actor: {
-    readonly type: "user" | "system";
+    readonly type: 'user' | 'system';
     readonly id: string;
   };
   readonly recorded_at: string;
@@ -1008,17 +1056,18 @@ export type PolicyDecisionResponse = {
 
 /** The clear reason (a renewal clears only a credential block) and the staff member's own reason (1 to 1,000 characters, no control character), which is recorded and audited and never returned. */
 export type OverrideEligibilityBlockRequest = {
-  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR";
+  readonly clear_reason_code: 'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR';
   readonly reason: string;
 };
 
 /** A manual override as the route answers: ids, closed codes and instants only, never the reason, the actor or the operation. */
 export type ManualOverrideResponse = {
   readonly manual_override_id: string;
-  readonly kind: "ELIGIBILITY_BLOCK_CLEAR" | "TECHNICIAN_REINSTATEMENT";
+  readonly kind: 'ELIGIBILITY_BLOCK_CLEAR' | 'TECHNICIAN_REINSTATEMENT';
   readonly subject: EligibilityBlockSubject;
   readonly eligibility_block_id: string | null;
-  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR" | null;
+  readonly clear_reason_code:
+    'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR' | null;
   readonly policy_name: string;
   readonly policy_version: string | null;
   readonly created_at: string;
@@ -1032,7 +1081,7 @@ export type OverrideEligibilityBlockResponse = {
 
 /** Whom an eligibility block names: a technician or a contractor of Marketplace Supply. */
 export type EligibilityBlockSubject = {
-  readonly type: "technician" | "contractor";
+  readonly type: 'technician' | 'contractor';
   readonly id: string;
 };
 
@@ -1040,9 +1089,10 @@ export type EligibilityBlockSubject = {
 export type EligibilityBlockResponse = {
   readonly eligibility_block_id: string;
   readonly subject: EligibilityBlockSubject;
-  readonly reason_code: "CREDENTIAL_EXPIRED" | "INSURANCE_EXPIRED" | "MANUAL_STAFF_BLOCK";
-  readonly status: "ACTIVE" | "CLEARED" | "EXPIRED";
-  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR" | null;
+  readonly reason_code: 'CREDENTIAL_EXPIRED' | 'INSURANCE_EXPIRED' | 'MANUAL_STAFF_BLOCK';
+  readonly status: 'ACTIVE' | 'CLEARED' | 'EXPIRED';
+  readonly clear_reason_code:
+    'CREDENTIAL_RENEWED' | 'ISSUED_IN_ERROR' | 'MANUAL_STAFF_CLEAR' | null;
   readonly cleared_at: string | null;
   readonly version: number;
   readonly created_at: string;
@@ -1051,8 +1101,8 @@ export type EligibilityBlockResponse = {
 /** A retention hold as a command returns it: no subject, reason or actor. */
 export type RetentionHoldResponse = {
   readonly hold_id: string;
-  readonly kind: "legal" | "claim";
-  readonly state: "ACTIVE" | "RELEASED";
+  readonly kind: 'legal' | 'claim';
+  readonly state: 'ACTIVE' | 'RELEASED';
   readonly version: number;
   readonly placed_at: string;
 };
@@ -1062,7 +1112,7 @@ export type RetentionHoldListResponse = {
   readonly held: boolean;
   readonly holds: ReadonlyArray<{
     readonly hold_id: string;
-    readonly kind: "legal" | "claim";
+    readonly kind: 'legal' | 'claim';
     readonly placed_at: string;
     readonly version: number;
   }>;
@@ -1076,7 +1126,7 @@ export type OpenClaimRequest = {
 
 /** One evidence reference (FIX-RISK-009): a work order or an incident by id, never a copy. */
 export type ClaimEvidenceRequest = {
-  readonly kind: "WORK_ORDER" | "INCIDENT";
+  readonly kind: 'WORK_ORDER' | 'INCIDENT';
   readonly reference_id: string;
 };
 
@@ -1097,7 +1147,7 @@ export type ClaimResponse = {
   readonly work_order_id: string;
   readonly service_request_id: string;
   readonly incident_id: string | null;
-  readonly status: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
+  readonly status: 'OPEN' | 'EVIDENCE_GATHERING' | 'REVIEW' | 'DECISION' | 'REMEDIATION' | 'CLOSED';
   readonly outcome_code: string | null;
   readonly outcome_policy_version: string | null;
   readonly version: number;
@@ -1108,7 +1158,7 @@ export type ClaimResponse = {
 /** One evidence reference of a claim (FIX-RISK-009): its kind, the referenced id and when it was recorded. Never the recorder. */
 export type ClaimEvidenceResponse = {
   readonly evidence_id: string;
-  readonly kind: "WORK_ORDER" | "INCIDENT";
+  readonly kind: 'WORK_ORDER' | 'INCIDENT';
   readonly reference_id: string;
   readonly recorded_at: string;
 };
@@ -1121,8 +1171,8 @@ export type RecordedClaimEvidenceResponse = {
 
 /** One step of a claim after OPEN (FIX-RISK-009): from, to and when. Never the actor. */
 export type ClaimStepResponse = {
-  readonly from: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
-  readonly to: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
+  readonly from: 'OPEN' | 'EVIDENCE_GATHERING' | 'REVIEW' | 'DECISION' | 'REMEDIATION' | 'CLOSED';
+  readonly to: 'OPEN' | 'EVIDENCE_GATHERING' | 'REVIEW' | 'DECISION' | 'REMEDIATION' | 'CLOSED';
   readonly at: string;
 };
 
@@ -1154,7 +1204,7 @@ export type IncidentResponse = {
   readonly reason_code: string;
   readonly policy_version: string;
   readonly occurred_at: string;
-  readonly status: "OPEN";
+  readonly status: 'OPEN';
   readonly version: number;
   readonly opened_at: string;
 };
@@ -1168,7 +1218,7 @@ export type IncidentListResponse = {
 /** The work order, what the complaint is about (the job, the technician on it or the contractor on it) and a category code of the approved list in force (an upper-case token; whether it is listed is checked by the command). No free text and no party id are taken (FIX-RISK-008). */
 export type OpenComplaintRequest = {
   readonly work_order_id: string;
-  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly subject_kind: 'WORK_ORDER' | 'TECHNICIAN' | 'CONTRACTOR';
   readonly category_code: string;
 };
 
@@ -1182,10 +1232,11 @@ export type ComplaintResponse = {
   readonly complaint_id: string;
   readonly work_order_id: string;
   readonly service_request_id: string;
-  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly subject_kind: 'WORK_ORDER' | 'TECHNICIAN' | 'CONTRACTOR';
   readonly category_code: string;
   readonly policy_version: string;
-  readonly status: "OPEN" | "TRIAGED" | "INVESTIGATING" | "RESOLUTION_PENDING" | "RESOLVED" | "CLOSED";
+  readonly status:
+    'OPEN' | 'TRIAGED' | 'INVESTIGATING' | 'RESOLUTION_PENDING' | 'RESOLVED' | 'CLOSED';
   readonly version: number;
   readonly opened_at: string;
   readonly updated_at: string;
@@ -1205,10 +1256,10 @@ export type RiskQueueResponse = {
       readonly type: string;
       readonly id: string;
     };
-    readonly kind: "SAFETY_ESCALATION";
+    readonly kind: 'SAFETY_ESCALATION';
     readonly severity: string;
     readonly policy_version_id: string | null;
-    readonly status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
+    readonly status: 'OPEN' | 'ACKNOWLEDGED' | 'CLOSED';
     readonly source_event_id: string | null;
     readonly version: number;
     readonly created_at: string;
@@ -1251,7 +1302,12 @@ export type ConcludeHeldCaseRequest = {
 /** The outcome of a human review, at the case version the reviewer read. */
 export type CompleteHumanReviewRequest = {
   readonly expected_version: number;
-  readonly outcome: "RESULT_READY" | "MORE_EVIDENCE_REQUIRED" | "HUMAN_REVIEW_REQUIRED" | "SAFETY_ESCALATION" | "UNSUPPORTED";
+  readonly outcome:
+    | 'RESULT_READY'
+    | 'MORE_EVIDENCE_REQUIRED'
+    | 'HUMAN_REVIEW_REQUIRED'
+    | 'SAFETY_ESCALATION'
+    | 'UNSUPPORTED';
   readonly notes?: string;
 };
 
@@ -1259,7 +1315,7 @@ export type CompleteHumanReviewRequest = {
 export type RequestMediaUploadRequest = {
   readonly content_type: string;
   readonly size_bytes: number;
-  readonly purpose: "diagnostic_original" | "diagnostic_audio";
+  readonly purpose: 'diagnostic_original' | 'diagnostic_audio';
   readonly checksum?: string;
 };
 
@@ -1289,7 +1345,7 @@ export type RecordIntakeAnswerRequest = {
 export type CaptureRequirementsResponse = {
   readonly wording_set_id: string;
   readonly version: number;
-  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
   readonly media_limits: {
     readonly allowed_content_types: readonly string[];
     readonly max_size_bytes: number;
@@ -1297,7 +1353,7 @@ export type CaptureRequirementsResponse = {
     readonly max_duration_seconds: number | null;
   } | null;
   readonly consents: ReadonlyArray<{
-    readonly consent_type: "media_capture" | "audio_narration";
+    readonly consent_type: 'media_capture' | 'audio_narration';
     readonly purpose_text: string;
   }>;
   readonly people_in_frame: {
@@ -1316,16 +1372,16 @@ export type CaptureRequirementsResponse = {
 export type IntakeQuestionSetResponse = {
   readonly question_set_id: string;
   readonly version: number;
-  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
   readonly questions: ReadonlyArray<{
     readonly question_key: string;
-    readonly section: "intake" | "safety";
+    readonly section: 'intake' | 'safety';
     readonly prompt: string;
-    readonly answer_type: "text" | "yes_no";
+    readonly answer_type: 'text' | 'yes_no';
     readonly required: boolean;
   }>;
   readonly outcome_notices: ReadonlyArray<{
-    readonly outcome: "allow" | "review" | "deny";
+    readonly outcome: 'allow' | 'review' | 'deny';
     readonly text: string;
   }>;
 };
@@ -1337,7 +1393,7 @@ export type MediaAssetResponse = {
   readonly size_bytes: number;
   readonly processing_status: string;
   readonly verified: boolean;
-  readonly rejection?: "DIAGNOSIS_MEDIA_MISMATCH";
+  readonly rejection?: 'DIAGNOSIS_MEDIA_MISMATCH';
   readonly mismatch_fields?: readonly string[];
 };
 
@@ -1364,12 +1420,23 @@ export type AnalysisStatusResponse = {
   readonly version: number;
   readonly latest_analysis_outcome: string | null;
   readonly review_status: string | null;
-  readonly step: "NOT_SENT" | "MORE_EVIDENCE" | "RECEIVED" | "PROCESSING" | "ANALYSING" | "WAITING_FOR_PERSON" | "WITH_A_PERSON" | "PREPARING_RESULT" | "READY" | "STOPPED" | "CANCELLED";
+  readonly step:
+    | 'NOT_SENT'
+    | 'MORE_EVIDENCE'
+    | 'RECEIVED'
+    | 'PROCESSING'
+    | 'ANALYSING'
+    | 'WAITING_FOR_PERSON'
+    | 'WITH_A_PERSON'
+    | 'PREPARING_RESULT'
+    | 'READY'
+    | 'STOPPED'
+    | 'CANCELLED';
   readonly stuck: boolean;
   readonly safety_notice: string | null;
   readonly wording_set_id: string;
   readonly wording_version: number;
-  readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+  readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
   readonly notice: {
     readonly title: string;
     readonly text: string;
@@ -1390,7 +1457,7 @@ export type OpenCasesResponse = {
 
 /** The submit-time safety check: allow, deny or review; review with no policy when none was active. */
 export type SafetyCheckResponse = {
-  readonly outcome: "allow" | "deny" | "review";
+  readonly outcome: 'allow' | 'deny' | 'review';
   readonly allows_result: boolean;
   readonly reason_codes: readonly string[];
 };
@@ -1408,14 +1475,14 @@ export type SubmittedDiagnosticCaseResponse = {
 export type UploadRequestResponse = {
   readonly asset_id: string;
   readonly upload_url: string;
-  readonly method: "PUT";
+  readonly method: 'PUT';
   readonly expires_at: string;
   readonly required_headers: Readonly<Record<string, unknown>>;
 };
 
 /** A preliminary result: not technician-confirmed, no figure (OD-W2-06). */
 export type PreliminaryResultResponse = {
-  readonly label: "PRELIMINARY";
+  readonly label: 'PRELIMINARY';
   readonly technician_confirmed: false;
   readonly diagnostic_case_id: string;
   readonly status: string;
@@ -1430,7 +1497,7 @@ export type PreliminaryResultResponse = {
   readonly presentation: {
     readonly wording_set_id: string;
     readonly wording_version: number;
-    readonly release_status: "NOT_FOR_RELEASE" | "GOVERNED";
+    readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';
     readonly preliminary_label: string;
     readonly confidence_notice: string;
     readonly limitations_notice: string;
@@ -1474,7 +1541,12 @@ export type HumanReviewQueueEntry = {
   readonly version: number;
   readonly case_version: number;
   readonly requested_at: string;
-  readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+  readonly hold_reasons: ReadonlyArray<
+    | 'SAFETY_CHECK_REFUSED'
+    | 'NO_ACTIVE_SAFETY_POLICY'
+    | 'SAFETY_POLICY_REVIEW_REQUIRED'
+    | 'MEDIA_FAILED'
+  >;
   readonly usable_media_count: number;
   readonly uploads_in_progress_count: number;
   readonly reviewer_user_id: string | null;
@@ -1488,7 +1560,12 @@ export type HeldCasesResponse = {
     readonly diagnostic_case_id: string;
     readonly version: number;
     readonly status: string;
-    readonly hold_reasons: ReadonlyArray<"SAFETY_CHECK_REFUSED" | "NO_ACTIVE_SAFETY_POLICY" | "SAFETY_POLICY_REVIEW_REQUIRED" | "MEDIA_FAILED">;
+    readonly hold_reasons: ReadonlyArray<
+      | 'SAFETY_CHECK_REFUSED'
+      | 'NO_ACTIVE_SAFETY_POLICY'
+      | 'SAFETY_POLICY_REVIEW_REQUIRED'
+      | 'MEDIA_FAILED'
+    >;
     readonly usable_media_count: number;
     readonly uploads_in_progress_count: number;
     readonly updated_at: string;
@@ -1548,7 +1625,7 @@ export type AcceptContractorAgreementRequest = {
 /** The agreement status of a contractor company. Versions are named by label; no agreement wording is part of the answer (OD-W3-01). */
 export type ContractorAgreementResponse = {
   readonly contractor_id: string;
-  readonly status: "NOT_AVAILABLE" | "PENDING" | "ACCEPTED";
+  readonly status: 'NOT_AVAILABLE' | 'PENDING' | 'ACCEPTED';
   readonly active_version_label: string | null;
   readonly acceptance: {
     readonly version_label: string;
@@ -1612,7 +1689,7 @@ export type SetServiceZonesRequest = {
 /** A licence or another credential to submit. A licence carries its detail; the holder is the path, never a field. */
 export type SubmitCredentialRequest = {
   readonly credential_code: string;
-  readonly kind: "LICENSE" | "OTHER";
+  readonly kind: 'LICENSE' | 'OTHER';
   readonly issued_at?: string | null;
   readonly expires_at?: string | null;
   readonly license?: {
@@ -1691,7 +1768,20 @@ export type ContractorResponse = {
 export type TechnicianResponse = {
   readonly id: string;
   readonly contractor_id: string;
-  readonly status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
+  readonly status:
+    | 'INVITED'
+    | 'PROFILE_STARTED'
+    | 'IDENTITY_PENDING'
+    | 'DOCUMENTS_PENDING'
+    | 'PAYMENT_PENDING'
+    | 'TRAINING_PENDING'
+    | 'SANDBOX_TEST'
+    | 'REVIEW'
+    | 'APPROVED'
+    | 'ACTIVE'
+    | 'REJECTED'
+    | 'SUSPENDED'
+    | 'INACTIVE';
   readonly status_changed_at: string;
   readonly version: number;
   readonly service_profile_approved: boolean;
@@ -1725,7 +1815,7 @@ export type ServiceZoneOptionsResponse = {
   readonly regions: ReadonlyArray<{
     readonly id: string;
     readonly display_name: string;
-    readonly status: "OPEN" | "CLOSED";
+    readonly status: 'OPEN' | 'CLOSED';
     readonly postal_codes: readonly string[];
   }>;
   readonly trades: ReadonlyArray<{
@@ -1787,9 +1877,9 @@ export type SupplyCredentialResponse = {
   readonly id: string;
   readonly contractor_id: string;
   readonly technician_id: string | null;
-  readonly kind: "LICENSE" | "INSURANCE" | "OTHER";
+  readonly kind: 'LICENSE' | 'INSURANCE' | 'OTHER';
   readonly credential_code: string;
-  readonly status: "SUBMITTED" | "VERIFYING" | "VERIFIED" | "REJECTED" | "EXPIRING" | "EXPIRED";
+  readonly status: 'SUBMITTED' | 'VERIFYING' | 'VERIFIED' | 'REJECTED' | 'EXPIRING' | 'EXPIRED';
   readonly expires_at: string | null;
   readonly decision_reason_code: string | null;
   readonly version: number;
@@ -1819,7 +1909,20 @@ export type TechnicianEligibilityResponse = {
 /** The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only. */
 export type TechnicianCredentialStatusResponse = {
   readonly technician_id: string;
-  readonly technician_status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
+  readonly technician_status:
+    | 'INVITED'
+    | 'PROFILE_STARTED'
+    | 'IDENTITY_PENDING'
+    | 'DOCUMENTS_PENDING'
+    | 'PAYMENT_PENDING'
+    | 'TRAINING_PENDING'
+    | 'SANDBOX_TEST'
+    | 'REVIEW'
+    | 'APPROVED'
+    | 'ACTIVE'
+    | 'REJECTED'
+    | 'SUSPENDED'
+    | 'INACTIVE';
   readonly credentials: readonly SupplyCredentialResponse[];
   readonly eligibility: TechnicianEligibilityResponse;
 };
@@ -1829,7 +1932,7 @@ export type CredentialEvidenceUploadResponse = {
   readonly evidence_id: string;
   readonly credential_id: string;
   readonly upload_url: string;
-  readonly method: "PUT";
+  readonly method: 'PUT';
   readonly expires_at: string;
   readonly required_headers: Readonly<Record<string, unknown>>;
 };
@@ -1854,7 +1957,7 @@ export type BookingOfferResponse = {
   readonly booking_offer: {
     readonly property_id: string;
     readonly trade_code: string;
-    readonly urgency: "STANDARD";
+    readonly urgency: 'STANDARD';
     readonly max_windows: number;
     readonly time_zone: string;
     readonly allowed_windows: readonly OfferedBookingWindow[];
@@ -1866,7 +1969,7 @@ export type BookingOfferResponse = {
 export type OfferedBookingWindow = {
   readonly starts_at: string;
   readonly ends_at: string;
-  readonly part_of_day: "MORNING" | "AFTERNOON";
+  readonly part_of_day: 'MORNING' | 'AFTERNOON';
 };
 
 /** FIX-FUL-006: the caller's own requests booked from one case, newest first (at most 50). The request shape every command returns; nothing more. */
@@ -2022,7 +2125,9 @@ export type TechnicianAppointmentResponse = {
 };
 
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
-export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
+export type TechnicianAppointmentActions = ReadonlyArray<
+  'RESCHEDULE' | 'CANCEL' | 'MARK_EN_ROUTE' | 'MARK_ARRIVED'
+>;
 
 /** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
 export type AppointmentListResponse = {
@@ -2071,8 +2176,8 @@ export type JobOfferListResponse = {
 
 /** The technician diagnostic brief (FIX-TECH-006): governed words, equipment, area and allowlisted property context. The server decides state; no price, address, household, requester, case id, property id or raw code. media.assets is empty unless state is AVAILABLE; links are signed, short-lived and never stored. */
 export type TechnicianDiagnosticBriefResponse = {
-  readonly state: "READY" | "STOPPED";
-  readonly label: "PRELIMINARY";
+  readonly state: 'READY' | 'STOPPED';
+  readonly label: 'PRELIMINARY';
   readonly technician_confirmed: false;
   readonly request_id: string;
   readonly safety: {
@@ -2107,14 +2212,14 @@ export type TechnicianDiagnosticBriefResponse = {
       readonly category_key: string;
     }>;
     readonly facts: ReadonlyArray<{
-      readonly subject: "property" | "system" | "equipment";
+      readonly subject: 'property' | 'system' | 'equipment';
       readonly attribute: string;
       readonly value: string | number | boolean | null;
       readonly status: string;
     }>;
   };
   readonly media: {
-    readonly state: "AVAILABLE" | "NOT_RELEASED";
+    readonly state: 'AVAILABLE' | 'NOT_RELEASED';
     readonly assets: ReadonlyArray<{
       readonly asset_id: string;
       readonly content_type: string;
@@ -2184,7 +2289,7 @@ export type StaffAssignmentResponse = {
   readonly service_request_id: string;
   readonly assigned_at: string;
   readonly ended_at: string | null;
-  readonly end_reason: "REQUEST_CANCELLED" | "STAFF_TAKEOVER" | "UNRECORDED" | null;
+  readonly end_reason: 'REQUEST_CANCELLED' | 'STAFF_TAKEOVER' | 'UNRECORDED' | null;
   readonly version: number;
 };
 
@@ -2270,7 +2375,7 @@ export type RefundPaymentRequest = {
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
-  readonly action: "READ" | "CONFIRM";
+  readonly action: 'READ' | 'CONFIRM';
   readonly reason: string;
 };
 
@@ -2286,9 +2391,9 @@ export type PaymentAuthorization = {
 /** A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person. */
 export type PaymentRequestStatus = {
   readonly operation_id: string;
-  readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+  readonly command: 'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment' | 'RefundPayment';
   readonly asked_at: string;
-  readonly status: "WAITING" | "RESOLVED";
+  readonly status: 'WAITING' | 'RESOLVED';
 };
 
 /** One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED. */
@@ -2296,7 +2401,7 @@ export type RefundResponse = {
   readonly id: string;
   readonly payment_id: string;
   readonly amount: PositiveMoney;
-  readonly status: "REQUESTED" | "COMPLETED";
+  readonly status: 'REQUESTED' | 'COMPLETED';
   readonly requested_at: string;
   readonly completed_at: string | null;
 };
@@ -2305,7 +2410,16 @@ export type RefundResponse = {
 export type PaymentResponse = {
   readonly id: string;
   readonly work_order_id: string;
-  readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+  readonly state:
+    | 'CREATED'
+    | 'AUTHORIZATION_PENDING'
+    | 'AUTHORIZED'
+    | 'AUTH_FAILED'
+    | 'CAPTURE_PENDING'
+    | 'CAPTURED'
+    | 'PARTIALLY_REFUNDED'
+    | 'REFUNDED'
+    | 'DISPUTED';
   readonly version: number;
   readonly currency: string;
   readonly state_changed_at: string;
@@ -2325,10 +2439,10 @@ export type PaymentCommandResponse = {
   readonly payment: PaymentResponse;
   readonly request?: {
     readonly operation_id: string;
-    readonly status: "WAITING";
+    readonly status: 'WAITING';
   };
   readonly refund_id?: string;
-  readonly result?: "APPLIED" | "ALREADY_APPLIED" | "RECONCILIATION" | "RESOLVED" | "WAITING";
+  readonly result?: 'APPLIED' | 'ALREADY_APPLIED' | 'RECONCILIATION' | 'RESOLVED' | 'WAITING';
 };
 
 /** The newest payment of a work order the caller's request created, or null. */
@@ -2336,7 +2450,16 @@ export type PaymentStatusResponse = {
   readonly work_order_id: string;
   readonly payment: {
     readonly id: string;
-    readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+    readonly state:
+      | 'CREATED'
+      | 'AUTHORIZATION_PENDING'
+      | 'AUTHORIZED'
+      | 'AUTH_FAILED'
+      | 'CAPTURE_PENDING'
+      | 'CAPTURED'
+      | 'PARTIALLY_REFUNDED'
+      | 'REFUNDED'
+      | 'DISPUTED';
     readonly version: number;
     readonly state_changed_at: string;
   } | null;
@@ -2346,7 +2469,16 @@ export type PaymentStatusResponse = {
 export type StaffPaymentResponse = {
   readonly id: string;
   readonly work_order_id: string;
-  readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
+  readonly state:
+    | 'CREATED'
+    | 'AUTHORIZATION_PENDING'
+    | 'AUTHORIZED'
+    | 'AUTH_FAILED'
+    | 'CAPTURE_PENDING'
+    | 'CAPTURED'
+    | 'PARTIALLY_REFUNDED'
+    | 'REFUNDED'
+    | 'DISPUTED';
   readonly version: number;
   readonly currency: string;
   readonly state_changed_at: string;
@@ -2373,18 +2505,19 @@ export type StaffPaymentResponse = {
   }>;
   readonly intents: ReadonlyArray<{
     readonly operation_id: string;
-    readonly command: "AuthorizePayment" | "AdjustAuthorization" | "CapturePayment" | "RefundPayment";
+    readonly command:
+      'AuthorizePayment' | 'AdjustAuthorization' | 'CapturePayment' | 'RefundPayment';
     readonly amount: PositiveMoney;
     readonly asked_by_user_id: string;
     readonly asked_at: string;
-    readonly resolution: "APPLIED" | "RECONCILIATION" | null;
+    readonly resolution: 'APPLIED' | 'RECONCILIATION' | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
     readonly id: string;
     readonly kind: string;
-    readonly status: "OPEN" | "RESOLVED";
+    readonly status: 'OPEN' | 'RESOLVED';
     readonly difference: SignedMoney;
     readonly detected_at: string;
     readonly resolved_by_user_id: string | null;
@@ -2395,7 +2528,7 @@ export type StaffPaymentResponse = {
 
 /** One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind. */
 export type ScopePriceLine = {
-  readonly kind: "LABOR" | "MATERIALS";
+  readonly kind: 'LABOR' | 'MATERIALS';
   readonly amount: PositiveMoney;
 };
 
@@ -2442,7 +2575,7 @@ export type InstalledPartRequest = {
 
 /** The object a technician is about to upload: its kind, media type and exact size (checked against the configured limits, OD-SVC-001-01). */
 export type EvidenceUploadRequest = {
-  readonly evidence_kind: "BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION";
+  readonly evidence_kind: 'BEFORE' | 'AFTER' | 'SCOPE_CHANGE' | 'COMPLETION';
   readonly content_type: string;
   readonly size_bytes: number;
 };
@@ -2468,7 +2601,7 @@ export type CustomerSignoffRequest = {
 /** The path after a rejected scope change the technician records (OD-W5-06): continue under the last authorised scope, or stop. */
 export type RejectionPathRequest = {
   readonly expected_version: number;
-  readonly choice: "RESUME" | "CANCEL";
+  readonly choice: 'RESUME' | 'CANCEL';
 };
 
 /** The path recorded after a rejected scope change and whether a person confirmed it. */
@@ -2487,10 +2620,10 @@ export type UnconfirmedRejectionPathListResponse = {
     readonly work_order_id: string;
     readonly service_request_id: string;
     readonly scope_change_id: string;
-    readonly choice: "RESUME" | "CANCEL";
+    readonly choice: 'RESUME' | 'CANCEL';
     readonly chosen_at: string;
     readonly work_order_version: number;
-    readonly liveness: "AWAITING_PERSON" | "FROZEN_ASSIGNMENT_ENDED" | "UNKNOWN";
+    readonly liveness: 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
   }>;
   readonly next_after: string | null;
 };
@@ -2508,10 +2641,10 @@ export type EndedAssignmentWorkOrderListResponse = {
     readonly service_request_id: string;
     readonly work_order_version: number;
     readonly rejected_at: string;
-    readonly recorded_path: "RESUME" | null;
+    readonly recorded_path: 'RESUME' | null;
     readonly assignment_ended_at: string | null;
     readonly assignment_end_reason: string | null;
-    readonly status: "CLOSABLE" | "UNKNOWN";
+    readonly status: 'CLOSABLE' | 'UNKNOWN';
   }>;
   readonly reason_codes: readonly string[] | null;
   readonly next_after: string | null;
@@ -2550,7 +2683,8 @@ export type PendingScopeChangeListResponse = {
   readonly pending: ReadonlyArray<{
     readonly work_order: WorkOrderResponse;
     readonly scope_change: ScopeChangeResponse;
-    readonly liveness: "AWAITING_HOMEOWNER" | "FROZEN_ASSIGNMENT_ENDED" | "FROZEN_CREATOR_IS_TECHNICIAN" | "UNKNOWN";
+    readonly liveness:
+      'AWAITING_HOMEOWNER' | 'FROZEN_ASSIGNMENT_ENDED' | 'FROZEN_CREATOR_IS_TECHNICIAN' | 'UNKNOWN';
   }>;
   readonly next_after: string | null;
 };
@@ -2559,7 +2693,7 @@ export type PendingScopeChangeListResponse = {
 export type TechnicianFindingResponse = {
   readonly id: string;
   readonly work_order_id: string;
-  readonly source_type: "TECHNICIAN_CONFIRMED";
+  readonly source_type: 'TECHNICIAN_CONFIRMED';
   readonly description: string;
   readonly observed_at: string;
   readonly supersedes_finding_id: string | null;
@@ -2629,7 +2763,7 @@ export type CompletionEvidenceResponse = {
 
 /** A short-lived signed upload link; the client sends the headers unchanged. */
 export type EvidenceUploadLinkResponse = {
-  readonly method: "PUT";
+  readonly method: 'PUT';
   readonly upload_url: string;
   readonly expires_at: string;
   readonly required_headers: Readonly<Record<string, unknown>>;
@@ -2741,10 +2875,11 @@ export type CompletionEvidenceListResponse = {
   readonly can_complete_work: boolean;
   readonly work_order_version: number;
   readonly completion_check: {
-    readonly status: "READY" | "NOT_NOW" | "CONDITIONS_UNCONFIGURED" | "CONDITIONS_NOT_MET" | "UNAVAILABLE";
-    readonly missing_kinds: ReadonlyArray<"BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION">;
+    readonly status:
+      'READY' | 'NOT_NOW' | 'CONDITIONS_UNCONFIGURED' | 'CONDITIONS_NOT_MET' | 'UNAVAILABLE';
+    readonly missing_kinds: ReadonlyArray<'BEFORE' | 'AFTER' | 'SCOPE_CHANGE' | 'COMPLETION'>;
     readonly required_evidence: ReadonlyArray<{
-      readonly evidence_kind: "BEFORE" | "AFTER" | "SCOPE_CHANGE" | "COMPLETION";
+      readonly evidence_kind: 'BEFORE' | 'AFTER' | 'SCOPE_CHANGE' | 'COMPLETION';
       readonly minimum: number;
       readonly verified_count: number;
     }>;
@@ -2843,7 +2978,7 @@ export type MarkNotificationReadResponse = {
 /** A new version of a catalogue template (OD-W7-18 option A): the notification type's template key and a channel its catalogue entry names, one-line subject, body. */
 export type CreateMessageTemplateVersionRequest = {
   readonly template_key: string;
-  readonly channel: "IN_APP" | "EMAIL";
+  readonly channel: 'IN_APP' | 'EMAIL';
   readonly subject?: string | null;
   readonly body: string;
   readonly expected_version?: number;
@@ -2853,7 +2988,7 @@ export type CreateMessageTemplateVersionRequest = {
 export type MessageTemplateVersionResponse = {
   readonly message_template_id: string;
   readonly template_key: string;
-  readonly channel: "IN_APP" | "EMAIL";
+  readonly channel: 'IN_APP' | 'EMAIL';
   readonly version: number;
   readonly template_version: {
     readonly id: string;
@@ -2867,14 +3002,14 @@ export type MessageTemplateVersionResponse = {
 /** A suppression of a person's channel: the user, the channel and an opaque upper-case reason code (no list is seeded). */
 export type CreateSuppressionRequest = {
   readonly user_id: string;
-  readonly channel: "IN_APP" | "EMAIL";
+  readonly channel: 'IN_APP' | 'EMAIL';
   readonly reason_code: string;
 };
 
 /** The suppression recorded (no user id is returned). */
 export type SuppressionResponse = {
   readonly id: string;
-  readonly channel: "IN_APP" | "EMAIL";
+  readonly channel: 'IN_APP' | 'EMAIL';
   readonly reason_code: string;
   readonly effective_at: string;
 };
@@ -2883,8 +3018,9 @@ export type SuppressionResponse = {
 export type NotificationDeliveryStatusResponse = {
   readonly notification_id: string;
   readonly notification_type: string;
-  readonly channel: "IN_APP" | "EMAIL";
-  readonly state: "CREATED" | "QUEUED" | "SENT" | "DELIVERED" | "FAILED" | "RETRYING" | "FAILED_FINAL";
+  readonly channel: 'IN_APP' | 'EMAIL';
+  readonly state:
+    'CREATED' | 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'RETRYING' | 'FAILED_FINAL';
   readonly state_changed_at: string;
   readonly version: number;
   readonly attempts: ReadonlyArray<{
@@ -2893,7 +3029,7 @@ export type NotificationDeliveryStatusResponse = {
     readonly outcome: string | null;
     readonly outcome_recorded_at: string | null;
   }>;
-  readonly awaiting: "AWAIT_ANSWER" | "NEEDS_PERSON" | null;
+  readonly awaiting: 'AWAIT_ANSWER' | 'NEEDS_PERSON' | null;
 };
 
 /** The path parameters, request body and success `data` type of every operation, by operation id. */
@@ -2905,146 +3041,146 @@ export interface OperationTypes {
     readonly data: ApiIdentityResponse;
   };
   readonly getAppointment: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: HomeownerAppointmentResponse;
   };
   readonly cancelAppointmentAsHomeowner: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: CancelServiceRequestRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly rescheduleAppointmentAsHomeowner: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly getBookingOffer: {
     readonly params: undefined;
-    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string };
     readonly body: undefined;
     readonly data: BookingOfferResponse;
   };
   readonly listCaseServiceRequests: {
     readonly params: undefined;
-    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string; };
+    readonly query: { readonly property_id: string; readonly diagnostic_case_id: string };
     readonly body: undefined;
     readonly data: CaseServiceRequestListResponse;
   };
   readonly getContractor: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorResponse;
   };
   readonly getContractorAgreement: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorAgreementResponse;
   };
   readonly acceptContractorAgreement: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: AcceptContractorAgreementRequest;
     readonly data: ContractorAgreementResponse;
   };
   readonly listContractorCredentials: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorCredentialsResponse;
   };
   readonly submitContractorCredential: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: SubmitCredentialRequest;
     readonly data: SupplyCredentialResponse;
   };
   readonly recordInsurance: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: RecordInsuranceRequest;
     readonly data: SupplyCredentialResponse;
   };
   readonly getContractorJobReport: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ContractorJobReportResponse;
   };
   readonly updateContractorProfile: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: UpdateContractorProfileRequest;
     readonly data: ContractorResponse;
   };
   readonly getServiceZoneOptions: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ServiceZoneOptionsResponse;
   };
   readonly getContractorServiceZones: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: SupplyServiceZonesResponse;
   };
   readonly setContractorServiceZones: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: SetServiceZonesRequest;
     readonly data: SupplyServiceZonesResponse;
   };
   readonly listTechnicians: {
-    readonly params: { readonly contractorId: string; };
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly params: { readonly contractorId: string };
+    readonly query: { readonly limit?: number; readonly after?: string };
     readonly body: undefined;
     readonly data: TechniciansResponse;
   };
   readonly inviteTechnician: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianResponse;
   };
   readonly listClaimableTechnicians: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ClaimableTechniciansResponse;
   };
   readonly getMyTechnician: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianResponse;
   };
   readonly getCredential: {
-    readonly params: { readonly credentialId: string; };
+    readonly params: { readonly credentialId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: SupplyCredentialResponse;
   };
   readonly requestCredentialEvidenceUpload: {
-    readonly params: { readonly credentialId: string; };
+    readonly params: { readonly credentialId: string };
     readonly query: undefined;
     readonly body: CredentialEvidenceUploadRequest;
     readonly data: CredentialEvidenceUploadResponse;
   };
   readonly confirmCredentialEvidenceUpload: {
-    readonly params: { readonly credentialId: string; readonly evidenceId: string; };
+    readonly params: { readonly credentialId: string; readonly evidenceId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CredentialEvidenceResponse;
   };
   readonly listDiagnosticCases: {
     readonly params: undefined;
-    readonly query: { readonly property_id: string; };
+    readonly query: { readonly property_id: string };
     readonly body: undefined;
     readonly data: OpenCasesResponse;
   };
@@ -3055,73 +3191,73 @@ export interface OperationTypes {
     readonly data: DiagnosticCaseResponse;
   };
   readonly getDiagnosticCase: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: DiagnosticCaseResponse;
   };
   readonly getAnalysisStatus: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: AnalysisStatusResponse;
   };
   readonly getCaptureRequirements: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CaptureRequirementsResponse;
   };
   readonly recordIntakeAnswer: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: RecordIntakeAnswerRequest;
     readonly data: DiagnosticCaseResponse;
   };
   readonly getIntakeQuestions: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: IntakeQuestionSetResponse;
   };
   readonly requestMediaUpload: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: RequestMediaUploadRequest;
     readonly data: UploadRequestResponse;
   };
   readonly abandonMediaUpload: {
-    readonly params: { readonly diagnosticId: string; readonly assetId: string; };
+    readonly params: { readonly diagnosticId: string; readonly assetId: string };
     readonly query: undefined;
     readonly body: AbandonMediaUploadRequest;
     readonly data: MediaAssetResponse;
   };
   readonly confirmMediaUpload: {
-    readonly params: { readonly diagnosticId: string; readonly assetId: string; };
+    readonly params: { readonly diagnosticId: string; readonly assetId: string };
     readonly query: undefined;
     readonly body: ConfirmMediaUploadRequest;
     readonly data: MediaAssetResponse;
   };
   readonly getPreliminaryResult: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PreliminaryResultResponse;
   };
   readonly checkCaseSafety: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: CheckCaseSafetyRequest;
     readonly data: CheckedSafetyResponse;
   };
   readonly submitDiagnosticCase: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: SubmitDiagnosticCaseRequest;
     readonly data: SubmittedDiagnosticCaseResponse;
   };
   readonly acceptHouseholdInvitation: {
-    readonly params: { readonly invitationId: string; };
+    readonly params: { readonly invitationId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: HouseholdInvitationResponse;
@@ -3133,26 +3269,30 @@ export interface OperationTypes {
     readonly data: CreatedHouseholdResponse;
   };
   readonly getHousehold: {
-    readonly params: { readonly householdId: string; };
+    readonly params: { readonly householdId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: HouseholdResponse;
   };
   readonly listHouseholdMembers: {
-    readonly params: { readonly householdId: string; };
+    readonly params: { readonly householdId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: HouseholdMembersResponse;
   };
   readonly inviteHouseholdMember: {
-    readonly params: { readonly householdId: string; };
+    readonly params: { readonly householdId: string };
     readonly query: undefined;
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
   };
   readonly listClaims: {
     readonly params: undefined;
-    readonly query: { readonly work_order_id?: string; readonly status?: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED"; };
+    readonly query: {
+      readonly work_order_id?: string;
+      readonly status?:
+        'OPEN' | 'EVIDENCE_GATHERING' | 'REVIEW' | 'DECISION' | 'REMEDIATION' | 'CLOSED';
+    };
     readonly body: undefined;
     readonly data: ClaimListResponse;
   };
@@ -3163,50 +3303,50 @@ export interface OperationTypes {
     readonly data: ClaimResponse;
   };
   readonly getClaim: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ClaimDetailResponse;
   };
   readonly closeClaim: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: ClaimStepRequest;
     readonly data: ClaimResponse;
   };
   readonly decideClaim: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: DecideClaimRequest;
     readonly data: ClaimResponse;
   };
   readonly recordClaimEvidence: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: ClaimEvidenceRequest;
     readonly data: RecordedClaimEvidenceResponse;
   };
   readonly startClaimRemediation: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: ClaimStepRequest;
     readonly data: ClaimResponse;
   };
   readonly submitClaimForReview: {
-    readonly params: { readonly claimId: string; };
+    readonly params: { readonly claimId: string };
     readonly query: undefined;
     readonly body: ClaimStepRequest;
     readonly data: ClaimResponse;
   };
   readonly renameCommunity: {
-    readonly params: { readonly communityId: string; };
+    readonly params: { readonly communityId: string };
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: CommunityResponse;
   };
   readonly listComplaints: {
     readonly params: undefined;
-    readonly query: { readonly work_order_id: string; };
+    readonly query: { readonly work_order_id: string };
     readonly body: undefined;
     readonly data: ComplaintListResponse;
   };
@@ -3217,37 +3357,37 @@ export interface OperationTypes {
     readonly data: ComplaintResponse;
   };
   readonly getComplaint: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ComplaintResponse;
   };
   readonly closeComplaint: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: ComplaintStepRequest;
     readonly data: ComplaintResponse;
   };
   readonly startComplaintInvestigation: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: ComplaintStepRequest;
     readonly data: ComplaintResponse;
   };
   readonly proposeComplaintResolution: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: ComplaintStepRequest;
     readonly data: ComplaintResponse;
   };
   readonly resolveComplaint: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: ComplaintStepRequest;
     readonly data: ComplaintResponse;
   };
   readonly triageComplaint: {
-    readonly params: { readonly complaintId: string; };
+    readonly params: { readonly complaintId: string };
     readonly query: undefined;
     readonly body: ComplaintStepRequest;
     readonly data: ComplaintResponse;
@@ -3259,19 +3399,19 @@ export interface OperationTypes {
     readonly data: ContractorResponse;
   };
   readonly rejectCredential: {
-    readonly params: { readonly credentialId: string; };
+    readonly params: { readonly credentialId: string };
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: SupplyCredentialResponse;
   };
   readonly startCredentialVerification: {
-    readonly params: { readonly credentialId: string; };
+    readonly params: { readonly credentialId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: SupplyCredentialResponse;
   };
   readonly verifyCredential: {
-    readonly params: { readonly credentialId: string; };
+    readonly params: { readonly credentialId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: SupplyCredentialResponse;
@@ -3283,25 +3423,25 @@ export interface OperationTypes {
     readonly data: HumanReviewQueueResponse;
   };
   readonly closeWithSafetyGuidance: {
-    readonly params: { readonly reviewId: string; };
+    readonly params: { readonly reviewId: string };
     readonly query: undefined;
     readonly body: CloseWithSafetyGuidanceRequest;
     readonly data: CaseTransitionResponse;
   };
   readonly completeHumanReview: {
-    readonly params: { readonly reviewId: string; };
+    readonly params: { readonly reviewId: string };
     readonly query: undefined;
     readonly body: CompleteHumanReviewRequest;
     readonly data: HumanReviewResponse;
   };
   readonly concludeHeldCaseWithResult: {
-    readonly params: { readonly reviewId: string; };
+    readonly params: { readonly reviewId: string };
     readonly query: undefined;
     readonly body: ConcludeHeldCaseRequest;
     readonly data: CaseTransitionResponse;
   };
   readonly startHumanReview: {
-    readonly params: { readonly reviewId: string; };
+    readonly params: { readonly reviewId: string };
     readonly query: undefined;
     readonly body: ReviewVersionRequest;
     readonly data: HumanReviewResponse;
@@ -3313,19 +3453,19 @@ export interface OperationTypes {
     readonly data: HeldCasesResponse;
   };
   readonly getDiagnosticEvidence: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: DiagnosticEvidenceResponse;
   };
   readonly routeHeldCaseToReview: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: ReviewVersionRequest;
     readonly data: CaseTransitionResponse;
   };
   readonly getAITrace: {
-    readonly params: { readonly diagnosticId: string; };
+    readonly params: { readonly diagnosticId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: AITraceResponse;
@@ -3337,20 +3477,20 @@ export interface OperationTypes {
     readonly data: DispatchExceptionsResponse;
   };
   readonly overrideEligibilityBlock: {
-    readonly params: { readonly blockId: string; };
+    readonly params: { readonly blockId: string };
     readonly query: undefined;
     readonly body: OverrideEligibilityBlockRequest;
     readonly data: OverrideEligibilityBlockResponse;
   };
   readonly listEndedAssignmentWorkOrders: {
     readonly params: undefined;
-    readonly query: { readonly after?: string; };
+    readonly query: { readonly after?: string };
     readonly body: undefined;
     readonly data: EndedAssignmentWorkOrderListResponse;
   };
   readonly listIncidents: {
     readonly params: undefined;
-    readonly query: { readonly work_order_id: string; };
+    readonly query: { readonly work_order_id: string };
     readonly body: undefined;
     readonly data: IncidentListResponse;
   };
@@ -3361,7 +3501,7 @@ export interface OperationTypes {
     readonly data: IncidentResponse;
   };
   readonly getIncident: {
-    readonly params: { readonly incidentId: string; };
+    readonly params: { readonly incidentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: IncidentResponse;
@@ -3373,7 +3513,7 @@ export interface OperationTypes {
     readonly data: MarketListResponse;
   };
   readonly updateMarket: {
-    readonly params: { readonly marketId: string; };
+    readonly params: { readonly marketId: string };
     readonly query: undefined;
     readonly body: UpdateMarketRequest;
     readonly data: MarketResponse;
@@ -3385,38 +3525,38 @@ export interface OperationTypes {
     readonly data: MessageTemplateVersionResponse;
   };
   readonly getNotificationDeliveryStatus: {
-    readonly params: { readonly notificationId: string; };
+    readonly params: { readonly notificationId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: NotificationDeliveryStatusResponse;
   };
   readonly getPaymentAsStaff: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: StaffPaymentResponse;
   };
   readonly capturePayment: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly reconcilePayment: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: ReconcilePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly refundPayment: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: RefundPaymentRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly listPendingScopeChanges: {
     readonly params: undefined;
-    readonly query: { readonly after?: string; };
+    readonly query: { readonly after?: string };
     readonly body: undefined;
     readonly data: PendingScopeChangeListResponse;
   };
@@ -3427,43 +3567,43 @@ export interface OperationTypes {
     readonly data: PolicyListResponse;
   };
   readonly createPolicyVersion: {
-    readonly params: { readonly policyName: string; };
+    readonly params: { readonly policyName: string };
     readonly query: undefined;
     readonly body: CreatePolicyVersionRequest;
     readonly data: PolicyVersionResponse;
   };
   readonly getPolicyDecision: {
-    readonly params: { readonly decisionId: string; };
+    readonly params: { readonly decisionId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PolicyDecisionResponse;
   };
   readonly getPolicyVersion: {
-    readonly params: { readonly versionId: string; };
+    readonly params: { readonly versionId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PolicyVersionDetailResponse;
   };
   readonly activatePolicyVersion: {
-    readonly params: { readonly versionId: string; };
+    readonly params: { readonly versionId: string };
     readonly query: undefined;
     readonly body: PolicyVersionActivateRequest;
     readonly data: PolicyVersionResponse;
   };
   readonly approvePolicyVersion: {
-    readonly params: { readonly versionId: string; };
+    readonly params: { readonly versionId: string };
     readonly query: undefined;
     readonly body: PolicyVersionReasonRequest;
     readonly data: PolicyVersionResponse;
   };
   readonly retirePolicyVersion: {
-    readonly params: { readonly versionId: string; };
+    readonly params: { readonly versionId: string };
     readonly query: undefined;
     readonly body: PolicyVersionReasonRequest;
     readonly data: RetiredPolicyVersionResponse;
   };
   readonly validatePolicyVersion: {
-    readonly params: { readonly versionId: string; };
+    readonly params: { readonly versionId: string };
     readonly query: undefined;
     readonly body: PolicyVersionValidateRequest;
     readonly data: PolicyVersionResponse;
@@ -3476,7 +3616,7 @@ export interface OperationTypes {
   };
   readonly getRetentionHolds: {
     readonly params: undefined;
-    readonly query: { readonly subject_type: string; readonly subject_id: string; };
+    readonly query: { readonly subject_type: string; readonly subject_id: string };
     readonly body: undefined;
     readonly data: RetentionHoldListResponse;
   };
@@ -3487,7 +3627,7 @@ export interface OperationTypes {
     readonly data: RetentionHoldResponse;
   };
   readonly releaseRetentionHold: {
-    readonly params: { readonly holdId: string; };
+    readonly params: { readonly holdId: string };
     readonly query: undefined;
     readonly body: PolicyVersionReasonRequest;
     readonly data: RetentionHoldResponse;
@@ -3499,79 +3639,79 @@ export interface OperationTypes {
     readonly data: RiskQueueResponse;
   };
   readonly revokeRole: {
-    readonly params: { readonly assignmentId: string; };
+    readonly params: { readonly assignmentId: string };
     readonly query: undefined;
     readonly body: RevokeRoleRequest;
     readonly data: RevokedRoleAssignmentResponse;
   };
   readonly renameServiceRegion: {
-    readonly params: { readonly serviceRegionId: string; };
+    readonly params: { readonly serviceRegionId: string };
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: ServiceRegionResponse;
   };
   readonly closeServiceRegion: {
-    readonly params: { readonly serviceRegionId: string; };
+    readonly params: { readonly serviceRegionId: string };
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
   };
   readonly updateServiceRegionCoverage: {
-    readonly params: { readonly serviceRegionId: string; };
+    readonly params: { readonly serviceRegionId: string };
     readonly query: undefined;
     readonly body: UpdateServiceRegionCoverageRequest;
     readonly data: ServiceRegionResponse;
   };
   readonly openServiceRegion: {
-    readonly params: { readonly serviceRegionId: string; };
+    readonly params: { readonly serviceRegionId: string };
     readonly query: undefined;
     readonly body: GeographyVersionRequest;
     readonly data: ServiceRegionResponse;
   };
   readonly assignTechnician: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: AssignTechnicianRequest;
     readonly data: AssignTechnicianResponse;
   };
   readonly getMatchCandidates: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
   readonly escalateManualDispatch: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: EscalateManualDispatchRequest;
     readonly data: ServiceRequestCommandResponse;
   };
   readonly generateMatchCandidates: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: MatchingResponse;
   };
   readonly offerJob: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: MatchingResponse;
   };
   readonly startMatching: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: ServiceRequestCommandResponse;
   };
   readonly takeOverServiceRequest: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: TakeOverServiceRequestRequest;
     readonly data: TakeOverServiceRequestResponse;
   };
   readonly listWorkOrdersForServiceRequestAsStaff: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderListResponse;
@@ -3583,55 +3723,55 @@ export interface OperationTypes {
     readonly data: SuppressionResponse;
   };
   readonly activateTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly approveTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly overrideTechnicianAvailability: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: SetAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly recordBackgroundCheck: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: RecordBackgroundCheckRequest;
     readonly data: BackgroundCheckResponse;
   };
   readonly confirmPaymentReadiness: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly rejectTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly reviseTechnicianSkills: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ReviseSkillsRequest;
     readonly data: TechnicianResponse;
   };
   readonly confirmOnboardingStep: {
-    readonly params: { readonly technicianId: string; readonly step: string; };
+    readonly params: { readonly technicianId: string; readonly step: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly suspendTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
@@ -3649,37 +3789,37 @@ export interface OperationTypes {
     readonly data: TradeResponse;
   };
   readonly createSkill: {
-    readonly params: { readonly tradeId: string; };
+    readonly params: { readonly tradeId: string };
     readonly query: undefined;
     readonly body: CreateSkillRequest;
     readonly data: SkillResponse;
   };
   readonly listUnconfirmedRejectionPaths: {
     readonly params: undefined;
-    readonly query: { readonly after?: string; };
+    readonly query: { readonly after?: string };
     readonly body: undefined;
     readonly data: UnconfirmedRejectionPathListResponse;
   };
   readonly closeUserAccount: {
-    readonly params: { readonly userId: string; };
+    readonly params: { readonly userId: string };
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: ClosedAccountResponse;
   };
   readonly reinstateUser: {
-    readonly params: { readonly userId: string; };
+    readonly params: { readonly userId: string };
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: UserAccountResponse;
   };
   readonly assignRole: {
-    readonly params: { readonly userId: string; };
+    readonly params: { readonly userId: string };
     readonly query: undefined;
     readonly body: AssignRoleRequest;
     readonly data: RoleAssignmentResponse;
   };
   readonly suspendUser: {
-    readonly params: { readonly userId: string; };
+    readonly params: { readonly userId: string };
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: UserAccountResponse;
@@ -3697,31 +3837,31 @@ export interface OperationTypes {
     readonly data: WorkOrderCommandResponse;
   };
   readonly getWorkOrderAsStaff: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderResponse;
   };
   readonly closeWorkOrderAfterAssignmentEnded: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: EndedAssignmentCloseRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly recordCustomerSignoff: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: CustomerSignoffRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getRejectionPath: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: RejectionPathViewResponse;
   };
   readonly confirmRejectionPath: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
@@ -3745,7 +3885,7 @@ export interface OperationTypes {
     readonly data: CommunicationPreferencesResponse;
   };
   readonly updateCommunicationPreference: {
-    readonly params: { readonly channel: string; readonly topic: string; };
+    readonly params: { readonly channel: string; readonly topic: string };
     readonly query: undefined;
     readonly body: UpdateCommunicationPreferenceRequest;
     readonly data: CommunicationPreferenceResponse;
@@ -3763,13 +3903,13 @@ export interface OperationTypes {
     readonly data: ConsentHistoryResponse;
   };
   readonly grantConsent: {
-    readonly params: { readonly consentType: string; };
+    readonly params: { readonly consentType: string };
     readonly query: undefined;
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
   };
   readonly withdrawConsent: {
-    readonly params: { readonly consentType: string; };
+    readonly params: { readonly consentType: string };
     readonly query: undefined;
     readonly body: ConsentRequest;
     readonly data: ConsentStateResponse;
@@ -3781,7 +3921,7 @@ export interface OperationTypes {
     readonly data: ContactAddressesResponse;
   };
   readonly setContactAddress: {
-    readonly params: { readonly channel: string; };
+    readonly params: { readonly channel: string };
     readonly query: undefined;
     readonly body: SetContactAddressRequest;
     readonly data: ContactAddressStateResponse;
@@ -3854,7 +3994,7 @@ export interface OperationTypes {
   };
   readonly listNotifications: {
     readonly params: undefined;
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly query: { readonly limit?: number; readonly after?: string };
     readonly body: undefined;
     readonly data: NotificationListResponse;
   };
@@ -3865,7 +4005,7 @@ export interface OperationTypes {
     readonly data: UnreadNotificationCountResponse;
   };
   readonly markNotificationRead: {
-    readonly params: { readonly notificationId: string; };
+    readonly params: { readonly notificationId: string };
     readonly query: undefined;
     readonly body: NotificationVersionRequest;
     readonly data: MarkNotificationReadResponse;
@@ -3877,55 +4017,55 @@ export interface OperationTypes {
     readonly data: AcceptedOrganizationInvitationResponse;
   };
   readonly inviteToOrganization: {
-    readonly params: { readonly organizationId: string; };
+    readonly params: { readonly organizationId: string };
     readonly query: undefined;
     readonly body: InviteToOrganizationRequest;
     readonly data: OrganizationInvitationResponse;
   };
   readonly revokeOrganizationInvitation: {
-    readonly params: { readonly organizationId: string; readonly invitationId: string; };
+    readonly params: { readonly organizationId: string; readonly invitationId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: OrganizationInvitationResponse;
   };
   readonly listOrganizationMembers: {
-    readonly params: { readonly organizationId: string; };
+    readonly params: { readonly organizationId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: OrganizationMembersResponse;
   };
   readonly removeOrganizationMember: {
-    readonly params: { readonly organizationId: string; readonly membershipId: string; };
+    readonly params: { readonly organizationId: string; readonly membershipId: string };
     readonly query: undefined;
     readonly body: RemoveOrganizationMemberRequest;
     readonly data: RemovedOrganizationMemberResponse;
   };
   readonly changeOrganizationMemberRoles: {
-    readonly params: { readonly organizationId: string; readonly membershipId: string; };
+    readonly params: { readonly organizationId: string; readonly membershipId: string };
     readonly query: undefined;
     readonly body: ChangeOrganizationMemberRolesRequest;
     readonly data: ChangedOrganizationMemberRolesResponse;
   };
   readonly getPayment: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PaymentResponse;
   };
   readonly adjustAuthorization: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: PaymentVersionRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly authorizePayment: {
-    readonly params: { readonly paymentId: string; };
+    readonly params: { readonly paymentId: string };
     readonly query: undefined;
     readonly body: AuthorizePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getRefund: {
-    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly params: { readonly paymentId: string; readonly refundId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: RefundResponse;
@@ -3943,121 +4083,121 @@ export interface OperationTypes {
     readonly data: PropertyResponse;
   };
   readonly getProperty: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PropertyResponse;
   };
   readonly activateProperty: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: PropertyVersionRequest;
     readonly data: PropertyResponse;
   };
   readonly updatePropertyAddress: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: UpdatePropertyAddressRequest;
     readonly data: PropertyResponse;
   };
   readonly archiveProperty: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: PropertyVersionRequest;
     readonly data: PropertyResponse;
   };
   readonly listEquipment: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: EquipmentListResponse;
   };
   readonly addEquipment: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: AddEquipmentRequest;
     readonly data: EquipmentAddedResponse;
   };
   readonly getEquipment: {
-    readonly params: { readonly propertyId: string; readonly equipmentId: string; };
+    readonly params: { readonly propertyId: string; readonly equipmentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: EquipmentDetailResponse;
   };
   readonly identifyEquipment: {
-    readonly params: { readonly propertyId: string; readonly equipmentId: string; };
+    readonly params: { readonly propertyId: string; readonly equipmentId: string };
     readonly query: undefined;
     readonly body: IdentifyEquipmentRequest;
     readonly data: EquipmentIdentifiedResponse;
   };
   readonly disputePropertyFact: {
-    readonly params: { readonly propertyId: string; readonly factId: string; };
+    readonly params: { readonly propertyId: string; readonly factId: string };
     readonly query: undefined;
     readonly body: PropertyVersionRequest;
     readonly data: FactDisputedResponse;
   };
   readonly getProvenanceHistory: {
-    readonly params: { readonly propertyId: string; readonly factId: string; };
+    readonly params: { readonly propertyId: string; readonly factId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ProvenanceHistoryResponse;
   };
   readonly supersedePropertyFact: {
-    readonly params: { readonly propertyId: string; readonly factId: string; };
+    readonly params: { readonly propertyId: string; readonly factId: string };
     readonly query: undefined;
     readonly body: SupersedePropertyFactRequest;
     readonly data: FactSupersededResponse;
   };
   readonly listMaintenanceRecords: {
-    readonly params: { readonly propertyId: string; };
-    readonly query: { readonly after?: string; };
+    readonly params: { readonly propertyId: string };
+    readonly query: { readonly after?: string };
     readonly body: undefined;
     readonly data: MaintenanceRecordListResponse;
   };
   readonly recordMaintenanceCompletion: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: RecordMaintenanceRequest;
     readonly data: MaintenanceRecordResponse;
   };
   readonly correctMaintenanceRecord: {
-    readonly params: { readonly propertyId: string; readonly maintenanceRecordId: string; };
+    readonly params: { readonly propertyId: string; readonly maintenanceRecordId: string };
     readonly query: undefined;
     readonly body: RecordMaintenanceRequest;
     readonly data: MaintenanceRecordResponse;
   };
   readonly addPropertySystem: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: AddPropertySystemRequest;
     readonly data: PropertySystemAddedResponse;
   };
   readonly getPropertyTwin: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PropertyTwinResponse;
   };
   readonly listWarranties: {
-    readonly params: { readonly propertyId: string; };
-    readonly query: { readonly after?: string; };
+    readonly params: { readonly propertyId: string };
+    readonly query: { readonly after?: string };
     readonly body: undefined;
     readonly data: WarrantyListResponse;
   };
   readonly recordWarranty: {
-    readonly params: { readonly propertyId: string; };
+    readonly params: { readonly propertyId: string };
     readonly query: undefined;
     readonly body: RecordWarrantyRequest;
     readonly data: WarrantyResponse;
   };
   readonly correctWarranty: {
-    readonly params: { readonly propertyId: string; readonly warrantyId: string; };
+    readonly params: { readonly propertyId: string; readonly warrantyId: string };
     readonly query: undefined;
     readonly body: RecordWarrantyRequest;
     readonly data: WarrantyResponse;
   };
   readonly revokePropertyAccess: {
-    readonly params: { readonly grantId: string; };
+    readonly params: { readonly grantId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: RevokedPropertyAccessGrantResponse;
@@ -4075,32 +4215,32 @@ export interface OperationTypes {
     readonly data: ServiceRequestCommandResponse;
   };
   readonly getServiceRequest: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: HomeownerServiceRequestResponse;
   };
   readonly cancelServiceRequest: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: CancelServiceRequestRequest;
     readonly data: ServiceRequestCommandResponse;
   };
   readonly getTechnicianEta: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianEtaResponse;
   };
   readonly listWorkOrdersForServiceRequest: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderListResponse;
   };
   readonly checkServiceability: {
     readonly params: undefined;
-    readonly query: { readonly postal_code: string; };
+    readonly query: { readonly postal_code: string };
     readonly body: undefined;
     readonly data: ServiceabilityResponse;
   };
@@ -4111,43 +4251,43 @@ export interface OperationTypes {
     readonly data: AppointmentListResponse;
   };
   readonly getTechnicianAppointment: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianAppointmentResponse;
   };
   readonly markTechnicianArrived: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly cancelAppointmentAsTechnician: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: CancelServiceRequestRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly markTechnicianEnRoute: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly rescheduleAppointmentAsTechnician: {
-    readonly params: { readonly appointmentId: string; };
+    readonly params: { readonly appointmentId: string };
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly listMyAssignments: {
     readonly params: undefined;
-    readonly query: { readonly limit?: number; readonly after?: string; };
+    readonly query: { readonly limit?: number; readonly after?: string };
     readonly body: undefined;
     readonly data: TechnicianAssignmentListResponse;
   };
   readonly listMyWorkOrders: {
-    readonly params: { readonly contractorId: string; };
+    readonly params: { readonly contractorId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderListResponse;
@@ -4159,19 +4299,19 @@ export interface OperationTypes {
     readonly data: JobOfferListResponse;
   };
   readonly getJobOffer: {
-    readonly params: { readonly offerId: string; };
+    readonly params: { readonly offerId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianOfferResponse;
   };
   readonly acceptJobOffer: {
-    readonly params: { readonly offerId: string; };
+    readonly params: { readonly offerId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: AcceptJobOfferResponse;
   };
   readonly declineJobOffer: {
-    readonly params: { readonly offerId: string; };
+    readonly params: { readonly offerId: string };
     readonly query: undefined;
     readonly body: DispatchCommandRequest;
     readonly data: TechnicianOfferCommandResponse;
@@ -4183,229 +4323,229 @@ export interface OperationTypes {
     readonly data: AppointmentCommandResponse;
   };
   readonly scheduleAppointment: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: AppointmentWindowRequest;
     readonly data: AppointmentCommandResponse;
   };
   readonly getAssignment: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianAssignmentResponse;
   };
   readonly getTechnicianDiagnosticBrief: {
-    readonly params: { readonly requestId: string; };
+    readonly params: { readonly requestId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianDiagnosticBriefResponse;
   };
   readonly getWorkOrderAsTechnician: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderResponse;
   };
   readonly acceptWorkOrder: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly completeWork: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getCompletionEvidence: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CompletionEvidenceListResponse;
   };
   readonly requestCompletionEvidenceUpload: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: EvidenceUploadRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly attachCompletionEvidence: {
-    readonly params: { readonly workOrderId: string; readonly evidenceId: string; };
+    readonly params: { readonly workOrderId: string; readonly evidenceId: string };
     readonly query: undefined;
     readonly body: EmptyServiceCommandRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getTechnicianFindings: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianFindingsResponse;
   };
   readonly recordTechnicianFinding: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: TechnicianFindingRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getInstalledPartsAsTechnician: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: InstalledPartsResponse;
   };
   readonly recordInstalledPart: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: InstalledPartRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly recordRejectionPathChoice: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: RejectionPathRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getCurrentScopeAsTechnician: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CurrentScopeResponse;
   };
   readonly requestScopeChange: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: ScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly requestScopeChangeV2: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: PricedScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getScopeHistoryAsTechnician: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ScopeHistoryResponse;
   };
   readonly confirmScope: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: ScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly confirmScopeV2: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: PricedScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly startWork: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: WorkOrderVersionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly recordWorkTask: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: WorkTaskRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianResponse;
   };
   readonly getTechnicianAvailability: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianAvailabilityResponse;
   };
   readonly setTechnicianAvailability: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: SetAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly listTechnicianCredentials: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianCredentialsResponse;
   };
   readonly submitTechnicianCredential: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: SubmitCredentialRequest;
     readonly data: SupplyCredentialResponse;
   };
   readonly deactivateTechnician: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ReasonedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly getTechnicianEligibility: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianEligibilityResponse;
   };
   readonly getMyAvailability: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianAvailabilityResponse;
   };
   readonly setMyAvailability: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: SetAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly getMyCredentialStatus: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianCredentialStatusResponse;
   };
   readonly createTechnicianProfile: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly submitTechnicianProfile: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: TechnicianResponse;
   };
   readonly getTechnicianServiceZones: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: SupplyServiceZonesResponse;
   };
   readonly setTechnicianServiceZones: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: SetServiceZonesRequest;
     readonly data: SupplyServiceZonesResponse;
   };
   readonly getTechnicianSkills: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianSkillsResponse;
   };
   readonly assignTechnicianSkills: {
-    readonly params: { readonly technicianId: string; };
+    readonly params: { readonly technicianId: string };
     readonly query: undefined;
     readonly body: AssignSkillsRequest;
     readonly data: TechnicianResponse;
@@ -4423,61 +4563,61 @@ export interface OperationTypes {
     readonly data: WaitlistJoinedResponse;
   };
   readonly leaveWaitlist: {
-    readonly params: { readonly entryId: string; };
+    readonly params: { readonly entryId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WaitlistEntryLeftResponse;
   };
   readonly getWorkOrder: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderResponse;
   };
   readonly getCustomerApprovalStatus: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CustomerApprovalStatusResponse;
   };
   readonly getServiceOutcome: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ServiceOutcomeViewResponse;
   };
   readonly getPaymentStatus: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PaymentStatusResponse;
   };
   readonly createPayment: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: CreatePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getCurrentScope: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CurrentScopeResponse;
   };
   readonly approveScopeChange: {
-    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string; };
+    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string };
     readonly query: undefined;
     readonly body: ScopeDecisionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly rejectScopeChange: {
-    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string; };
+    readonly params: { readonly workOrderId: string; readonly scopeChangeId: string };
     readonly query: undefined;
     readonly body: ScopeDecisionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly getScopeHistory: {
-    readonly params: { readonly workOrderId: string; };
+    readonly params: { readonly workOrderId: string };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ScopeHistoryResponse;

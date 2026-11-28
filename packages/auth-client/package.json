@@ -16,6 +16,10 @@
     "./stytch": {
       "types": "./dist/stytch.d.ts",
       "default": "./dist/stytch.js"
+    },
+    "./server-session": {
+      "types": "./dist/server-session.d.ts",
+      "default": "./dist/server-session.js"
     }
   },
   "files": [
