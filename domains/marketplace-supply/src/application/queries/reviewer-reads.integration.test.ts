@@ -189,7 +189,9 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     // the restricted view only: no number, no decider, no key or bucket outside the link itself
     const text = JSON.stringify({
       ...answer,
-      evidence: answer.evidence.map(({ read_url: _url, ...rest }) => rest),
+      evidence: answer.evidence.map((item) =>
+        Object.fromEntries(Object.entries(item).filter(([field]) => field !== 'read_url')),
+      ),
     });
     expect(text).not.toMatch(
       /object_key|bucket|license_number|decided_by|memory-bucket|technicians\//,
@@ -213,10 +215,8 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     const credential = await credentialOf({ technicianId: technician.id });
     await evidence(credential.id, true);
     const short = createMemoryObjectStore({ now: () => NOW, ttlSeconds: 60 });
-    const shortRig = buildRig(db(), {
-      ...store,
-      signRead: (input) => short.signRead(input),
-    } as TestStore);
+    const shorter: TestStore = { ...store, signRead: (input) => short.signRead(input) };
+    const shortRig = buildRig(db(), shorter);
     const answer = await readEvidence(credential.id, shortRig.app);
     expect(new Date(answer.evidence[0]?.expires_at ?? 0).getTime() - NOW.getTime()).toBe(60_000);
   });
