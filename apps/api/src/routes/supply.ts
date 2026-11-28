@@ -33,6 +33,7 @@ import {
   TECHNICIAN_REJECT,
   TECHNICIAN_SELF_AVAILABILITY_READ,
   TECHNICIAN_SELF_AVAILABILITY_SET,
+  TECHNICIAN_SELF_CREDENTIALS_READ,
   TECHNICIAN_SELF_PROFILE_CREATE,
   TECHNICIAN_SELF_PROFILE_SUBMIT,
   TECHNICIAN_SELF_READ,
@@ -232,6 +233,17 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
     const actor = request.actor;
     if (actor?.kind !== 'user') return Promise.resolve(undefined);
     return queries.contractorOfOwnTechnician(technicianId, actor.id);
+  };
+  /**
+   * FIX-TECH-014 D-2: as `ofOwnTechnician`, but for the caller's own record in any status, so a
+   * suspended, rejected or inactive technician still reads their credential status; every record
+   * that is not the caller's resolves to nothing (the one `AUTH_FORBIDDEN`).
+   */
+  const ofOwnTechnicianRecord = (request: ApiRequest): Promise<string | undefined> => {
+    const technicianId = pathId(request, 'technicianId', 'technician_id');
+    const actor = request.actor;
+    if (actor?.kind !== 'user') return Promise.resolve(undefined);
+    return queries.contractorOfOwnTechnicianRecord(technicianId, actor.id);
   };
 
   function route(spec: RouteSpec): RouteDefinition {
@@ -834,6 +846,24 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       handle: async (request) =>
         respond(
           await commands.setMyAvailability(transactionOf(request), technicianCommand(request)),
+        ),
+    }),
+
+    route({
+      // FIX-TECH-014 D-2: the technician reads their own credential status, eligibility and account
+      // status in one READ COMMITTED transaction (server-held states only; no window is computed for the client)
+      method: 'GET',
+      path: '/technicians/:technicianId/my-credential-status',
+      operationId: 'getMyCredentialStatus',
+      permission: TECHNICIAN_SELF_CREDENTIALS_READ,
+      organization: ofOwnTechnicianRecord,
+      errors: [REQUEST_INVALID, NOT_FOUND.technician],
+      handle: async (request) =>
+        ok(
+          await queries.getMyCredentialStatus(
+            pathId(request, 'technicianId', 'technician_id'),
+            actingUser(request).userId,
+          ),
         ),
     }),
 
