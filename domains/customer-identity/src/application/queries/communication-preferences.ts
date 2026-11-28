@@ -80,8 +80,7 @@ export async function getCommunicationPreferences(
       COMMUNICATION_PREFERENCE_UPDATE.permission.key,
     );
     const permitted =
-      permission !== undefined &&
-      permission.resourceType === null &&
+      permission?.resourceType === null &&
       (await ownAccountGrant(tx, id, permission)) !== undefined;
     const user = account.user;
     const locked = Object.freeze([
