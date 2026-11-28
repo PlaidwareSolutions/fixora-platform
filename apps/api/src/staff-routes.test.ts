@@ -97,6 +97,8 @@ const TECHNICIAN_SELF_ROUTES = [
   'createTechnicianProfile',
   // FIX-SUP-006: the technician's own availability (technician.self.availability.*)
   'getMyAvailability',
+  // FIX-TECH-014: the technician's own credential status (technician.self.credentials.read)
+  'getMyCredentialStatus',
   'getMyTechnician',
   'listClaimableTechnicians',
   'setMyAvailability',
