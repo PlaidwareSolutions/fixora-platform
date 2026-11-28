@@ -58,3 +58,25 @@ Domain (`domains/trust-risk`): `create-eligibility-block.ts` (reason), `eligibil
 ## 6. Out of scope
 
 The screens (FIX-OPSW-007, FIX-MGMT-004, FIX-MGMT-005); a rollback command (OD-W8-22 A); `ops_agent` and its grants (FIX-ID-009); any change to the claim code (a sibling lane).
+
+## 7. As built
+
+### 7.1 Deltas from the plan
+
+- **D-7.** `listPolicyVersions` answers `POLICY_NOT_DECLARED` (404) for a name that is neither declared in code nor registered, in the application entry (`options.declared.has`); a declared policy with no version yet still answers an empty list. Reason: the contract rule of FIX-RISK-005 (reading R-2, `api.contract.test.ts`) asks every Trust & Risk operation whose path names a resource to declare a 404, and an empty answer for a misspelt name would hide the mistake from the Management screen. The domain query is unchanged.
+- **D-8.** The platform policy refusals the preview answers (`POLICY_UNRESOLVED`, 403; `POLICY_SOURCE_UNAVAILABLE`, 503) are re-exported from the Trust & Risk application entry, so `apps/api` gains no runtime dependency; the API contract test's composed catalog adds `POLICY_ERRORS` (a test-only import).
+- **D-4.** The subject reader passes Supply's contractor answer on as given; the route refuses any non-boolean answer as a failed read (lint asked for the redundant comparison to go; the route already held the check).
+- Every existing caller that creates a manual block as a person (domain, API and worker integration suites; the browser e2e harness `apps/api/src/test-support/e2e-server.ts`) passes a reason; no production caller other than the new route creates a person's block.
+
+### 7.2 Files
+
+Domain: `create-eligibility-block.ts` (reason), `eligibility-block-repository.ts` (`sameBlock` compares the actor), `permissions.ts` (`POLICY_PREVIEW`), `preview-policy.ts` (descriptor permission), `request-bodies.ts` (four readers), `responses.ts` (three mappers), `risk-errors.ts` (`ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN`), `contracts/application.ts`; tests `create-eligibility-block.test.ts` (new), `staff-route-requests.test.ts` (new), `eligibility-block-commands.integration.test.ts`, the error, permission and test-support updates; README. API: `routes/trust-risk.ts`, `composition/block-subject.ts` (new) and its test, `bootstrap.ts`, the test-support compositions, `risk-staff-routes.integration.test.ts` (new), the route, staff-route, contract, composition and authorization-matrix pins. `platform/database/migrations/0100_identity-policy-preview-permission.sql`; the Customer & Identity seed pin. `contracts/api/openapi.yaml` and the regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`. Docs: this record, the specification amendment of 2026-11-28, G-RISK-014-1 in the Wave 8 register, the requirement status.
+
+## 8. Hand-offs
+
+| # | What | To |
+| --- | --- | --- |
+| H-1 | `ops_agent` grants within OD-W8-03 B: the lead's reading is `risk.eligibility-block.read` and `risk.manual-override.read` (credential review), not `policy.preview` or `policy-version.read` (policy); whether it creates or overrides blocks is FIX-ID-009's to set | FIX-ID-009 |
+| H-2 | The preview evaluates the version in force only (G-RISK-014-1); a draft simulation needs a new query | FIX-MGMT-005, lead |
+| H-3 | The founder is told that `createEligibilityBlock` joined the ADR-0014 power-action list under OD-W8-24 A | lead (completion report) |
+| H-4 | The staff script runbook says "no API operation places a staff block"; once this merges the leg can move to the route (OD-W8-27 A moves it only when a screen is live) | FIX-OPSW-007, runbook owner |
