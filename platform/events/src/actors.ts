@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 23,
+  version: 24,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -630,6 +630,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 23,
       description:
         'The Home Intelligence consumer of SERVICE_OUTCOME_RECORDED (FIX-HOME-008 D-2): records the outcome code and its instant in home.service_history_outcomes, never the summary; the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'engagement.email-delivery-webhook',
+      actor_id: 'c2ef8874-2671-4e43-8367-170987711b23',
+      kind: 'webhook',
+      owner: 'FIX-ENG-006',
+      since: 24,
+      description:
+        "The Engagement handler of the email provider's delivery webhook (FIX-ENG-006 plan D-8, D-11; ProcessProviderDeliveryWebhook): in the receipt's transaction, records an open email attempt's DELIVERED or FAILED_PERMANENT outcome once and suppresses the recipient on EMAIL after a bounce or complaint; composed only when the email channel is switched on.",
     }),
   ]),
 });

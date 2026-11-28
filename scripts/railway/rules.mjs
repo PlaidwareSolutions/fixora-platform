@@ -223,6 +223,8 @@ export const SECTION_SOURCES = Object.freeze({
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
+  // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
+  emailProviderSection: 'platform/notifications/src/resend/config.ts',
 });
 
 /**
@@ -241,6 +243,13 @@ export const SEALED_SELECTORS = Object.freeze([
     key: 'DIAGNOSIS_AI_PROVIDER',
     value: 'anthropic',
     names: Object.freeze(['DIAGNOSIS_ANTHROPIC_API_KEY']),
+  }),
+  // FIX-ENG-006 (plan D-14): with EMAIL_PROVIDER=resend the API's webhook secret and the worker's
+  // API key must be sealed live (each service seals only its own); with none they may be absent
+  Object.freeze({
+    key: 'EMAIL_PROVIDER',
+    value: 'resend',
+    names: Object.freeze(['EMAIL_PROVIDER_SECRET', 'EMAIL_PROVIDER_WEBHOOK_SECRET']),
   }),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two

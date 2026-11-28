@@ -1,8 +1,10 @@
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import {
+  type EmailChannel,
   type EngagementWorker,
   type NoticeRecipientsPort,
   createContactFactsAdapter,
+  createDeliveryAddressAdapter,
   createEngagementWorker,
   validateDeliverySettings,
 } from '@fixora/domain-engagement/application';
@@ -69,15 +71,19 @@ export function composeEngagementWorker(options: {
   readonly telemetry: Telemetry;
   readonly outbox: Outbox;
   readonly lookups: EngagementLookups;
+  /** FIX-ENG-006 D-4: absent (the default everywhere), the email channel is off. */
+  readonly emailChannel?: EmailChannel;
 }): EngagementWorker {
+  const identity = createCustomerIdentityFacade({ database: options.decisionDatabase });
   return createEngagementWorker({
     database: options.database,
     logger: options.logger,
     telemetry: options.telemetry,
     outbox: options.outbox,
-    contactFacts: createContactFactsAdapter(
-      createCustomerIdentityFacade({ database: options.decisionDatabase }),
-    ),
+    contactFacts: createContactFactsAdapter(identity),
+    // FIX-ENG-006 D-10: the verified address at the hand-off, on the decision pool, never kept
+    deliveryAddress: createDeliveryAddressAdapter(identity),
+    ...(options.emailChannel === undefined ? {} : { emailChannel: options.emailChannel }),
     recipients: createNoticeRecipients(options.lookups),
     jobs: ENGAGEMENT_DELIVERY_SETTINGS.jobs,
     retry: ENGAGEMENT_DELIVERY_SETTINGS.retry,

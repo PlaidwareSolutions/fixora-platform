@@ -81,6 +81,7 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from './composition/engagement.js';
+import { composeEmailWebhook, emailProviderSection } from './composition/email-webhook.js';
 import {
   composeDiagnosis,
   createMediaConsentAdapter,
@@ -203,6 +204,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       stytchSection,
       optionalStorageSection,
       privacyExportSection,
+      emailProviderSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
@@ -510,6 +512,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       contactFacts: createEngagementContactFactsAdapter(identityFacade),
     });
+    // FIX-ENG-006 D-4, D-8: the email delivery webhook, only when the channel is switched on
+    const emailWebhook = composeEmailWebhook(config.emailProvider, engagement);
     const router = createRouter(
       apiRoutes(
         identity,
@@ -555,6 +559,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             telemetry,
           },
           engagement: { application: engagement },
+          ...(emailWebhook === undefined ? {} : { emailWebhook }),
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
           commerce: { application: commerce },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the

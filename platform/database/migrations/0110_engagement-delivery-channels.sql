@@ -16,7 +16,7 @@
 
 CREATE TABLE engagement.email_send_claims (
   idempotency_key text PRIMARY KEY CONSTRAINT email_send_claims_idempotency_key_check
-    CHECK (idempotency_key ~ '^[\x21-\x7e]{1,256}$'),
+    CHECK (char_length(idempotency_key) BETWEEN 1 AND 256 AND idempotency_key ~ '^[\x21-\x7e]+$'),
   claimed_at timestamptz NOT NULL CONSTRAINT email_send_claims_claimed_at_check
     CHECK (isfinite(claimed_at))
 );
