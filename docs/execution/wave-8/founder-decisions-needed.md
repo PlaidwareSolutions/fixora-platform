@@ -371,6 +371,29 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### G-MGMT-001-1 No permission key means "may use Management" (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-03, OD-0012-3)
+
+- **Question.** The Management gate admits a person whose effective permissions hold an entry key (ADR-0012 R19: navigation from permissions, never role names). No Management key exists. Should one be seeded?
+- **Why.** OD-0012-3 was answered "not now" and the gate admits `platform_admin` only. FIX-MGMT-001 uses `policy-version.read`, which only `platform_admin` holds (migration 0020) and which OD-W8-03 B keeps from `ops_agent` (no policy action); a contract test in `apps/management` fails if the seed widens it.
+- **Blocks.** Nothing now. A role other than `platform_admin` entering Management (a later answer to OD-0012-3).
+- **Options.** (A) As built: `policy-version.read`. (B) A `management.access` key seeded to `platform_admin` with FIX-ID-009's staff roles (a migration), then a one-line change in `apps/management/src/lib/access.ts`.
+- **Engineering recommendation.** A until OD-0012-3 is asked again; B with that answer.
+- **Placeholder until decided (fails closed).** A: only `platform_admin` is admitted.
+
+### G-MGMT-001-2 The Management shell is a copy of the Operations shell (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-28)
+
+- **Question.** OD-W8-28 A extracts the FIX-OPSW-001 gate, settings and draft store into one shared package. FIX-MGMT-001 was built on the placeholder (B, a copy) because the extraction is FIX-SEC-005's primary flow step 2, built in parallel, and rewrites `apps/operations`.
+- **Blocks.** Nothing. FIX-SEC-005 folds both copies into the shared package; the differences are listed in `docs/implementation/FIX-MGMT-001-plan.md` section 3.2.
+- **Placeholder until done.** Two copies, each tested.
+
+### G-MGMT-001-3 One desktop browser in the staff browser suites (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-26)
+
+- **Question.** OD-W8-26 A asks for Chromium plus one other desktop browser. The staff suites run Chromium only: the CI job installs Chromium, and a second browser adds Actions minutes and an install step.
+- **Blocks.** FIX-MGMT-015 and FIX-OPSW-015 (the baselines that gate it).
+- **Options.** (A) A second Playwright project (WebKit or Firefox) in both staff suites, installed in CI, at the baseline rows. (B) Earlier, with each screen row.
+- **Engineering recommendation.** A.
+- **Placeholder until decided.** Chromium only.
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.

@@ -97,3 +97,26 @@ Commit before each break and restore after.
 ### 3.7 Out of scope
 
 Every Management screen beyond the empty home, the backend-for-frontend and edge access (FIX-SEC-005), hostnames and Access policies (OD-W8-13), a step-up use by a power action (the first power-action row), analytics beyond the reporter, a second desktop browser.
+
+## 4. Phase 2 record
+
+### 4.1 Built
+
+- **`apps/management`** (all new but `README.md`, `.env.example`, `next.config.ts`, `package.json`, `tsconfig.json`, `src/app/layout.tsx`, `src/app/health/route.ts`; the skeleton's `src/app/page.tsx` is removed). Copied from `apps/operations` with the changes of section 3.2: `src/proxy.ts`; `src/app/{layout,error,global-error}.tsx`, `globals.css` (the review-screen rules dropped), `health/route.ts`, `manage/page.tsx` (new, no data); `src/components/{access-gate,second-factor,session-notice,shell-frame,sign-in-form,sign-out-button,state-view}.tsx`; `src/lib/{access,gate,load-access,use-access,app-context,shell-context,drafts,person-guard,notices,reporting,security-headers,session-limit,settings,server-settings,public-config,sign-in-provider,test-services}`; new `src/lib/recent-sign-in.ts`. `e2e/playwright.config.ts` (ports 5850 and 5851), `e2e/fixtures.ts` (the provider and API stubs, plus `axe`), `e2e/specs/{shell,second-factor,storage}.spec.ts`.
+- **Tests:** 21 unit, component and contract files (227 tests) in `apps/management/src` (the Operations ones adapted, plus `recent-sign-in.test.ts`, `shell-frame.test.tsx`, `session-notice.test.tsx`); 21 browser tests; `apps/api/src/mgmt-admission.integration.test.ts` (6 tests over the real pipeline, PostgreSQL and `Authorizer`).
+- **Shared files (additive):** `tests/architecture/src/lib/rules/vendor-sdk.ts` (three `apps/management` modules may name the adapter), `turbo.json` (`test:e2e` depends on `@fixora/management-web#build`), `pnpm-lock.yaml` (the app's new workspace and catalog dependencies, all already in the store), `docs/execution/wave-8/founder-decisions-needed.md` (G-MGMT-001-1 to 3), `docs/03-apps/management-app-specification.md` (dated amendment M-1 to M-4).
+- **Not touched:** `apps/operations`, `apps/api` routes and composition, `platform/auth`, `platform/security/edge/baseline.json`, the manifests, `contracts/` (no contract change), `platform/database/migrations` (no migration), `docs/progress/`.
+
+### 4.2 Findings made while building
+
+- `confirmRecentSignIn` answers `AUTH_RECENT_SIGN_IN_REQUIRED` with status 401, which the shared `classifyFailure` reads as `session_expired`; the session controller's renewal would therefore restore the session and resend once. Renewing does not make a sign-in recent, so `recent-sign-in.ts` excludes that code from the renewal (test "no renewal and no resend"). The shared mapping is not changed (FIX-OPSW-001 M-3).
+- A missing second factor and a session past 8 hours are also `session_expired` in the shared mapping; the recent sign-in helper returns them as failures, not a step-up, because signing in again over the same session cures neither.
+- The recent sign-in notice is dismissed when the person is signed in or out again (`app-context.tsx`), so it never shows on a later, unrelated ended session.
+- Going offline while the shell is shown makes the browser log a failed request (provider or prefetch); the offline browser test declares that console error.
+
+### 4.3 Gaps stated plainly
+
+- Live was not verified: no hostname, no provider configuration, no backend-for-frontend (rule R-1, OD-W8-13, FIX-SEC-005).
+- AC-3 is proven for Fixora code. The provider's SDK keeps its own `stytch_sdk_state_` entry and session cookies script-readable until FIX-SEC-005 (H-3); the storage test names them and fails on anything else.
+- No screen uses the recent sign-in helper yet; it is proven by unit tests with the real client and session controller and, at the server end, by the API suite.
+- Chromium only (G-MGMT-001-3).
