@@ -932,6 +932,24 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             ? { ...cors.headers, 'idempotency-replayed': 'true' }
             : cors.headers,
         );
+        // FIX-COM-002 review M1: a route that opted in re-runs its own idempotent follow-up after a
+        // REPLAYED key (the first attempt may have committed past its deadline, or stopped, before
+        // its after-commit hooks ran). Opt-in only; logged and inert on failure, as the hooks are.
+        if (outcome.outcome === 'replayed' && route.afterReplay !== undefined) {
+          try {
+            await route.afterReplay(
+              Object.freeze({ ...apiRequest }),
+              (stored as { readonly data?: JsonValue }).data ?? null,
+            );
+          } catch (error) {
+            logger.warn('api after-replay step failed', {
+              request_id: context.request_id,
+              correlation_id: context.correlation_id,
+              operation_id: operationId,
+              ...describeError(error),
+            });
+          }
+        }
         // The hooks run after the response, only for an applied (committed) result; a replay ran no
         // handler. Each failure is logged under the request's identifiers and changes nothing.
         if (outcome.outcome === 'applied') {

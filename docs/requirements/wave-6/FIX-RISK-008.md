@@ -1,6 +1,6 @@
 # FIX-RISK-008 - Trust & Risk: complaints
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 06 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Needs no Commerce fact; may run beside lane A once Wave 5's FIX-SVC-004 is DONE.
 **Priority:** P1
@@ -46,7 +46,7 @@ Evaluated through the existing policy engine where the plan finds a policy appli
 
 ## Authorization
 
-Staff only under the placeholder; roles named by the plan against ADR-0012; permission keys in an identity migration.
+Staff only under the placeholder; roles named by the plan against ADR-0012; permission keys in an identity migration. Plan (`docs/implementation/FIX-RISK-008-plan.md` D-13): `risk.complaint.open`, `risk.complaint.advance` and `risk.complaint.read`, `platform_admin` only.
 
 ## API Contracts
 

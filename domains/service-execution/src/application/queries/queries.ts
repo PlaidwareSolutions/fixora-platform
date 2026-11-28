@@ -1,6 +1,6 @@
 import { toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
   type CompletionEvidenceListDto,
@@ -11,6 +11,7 @@ import {
   type PendingScopeChangeListDto,
   type RejectionPathLiveness,
   type ScopeHistoryDto,
+  type ScopeVersionDto,
   type UnconfirmedRejectionPathListDto,
   type ServiceOutcomeViewDto,
   type TechnicianFindingsDto,
@@ -28,13 +29,18 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type {
   PendingScopeChange,
+  RejectionPathChoice,
   ScopeVersion,
   UnconfirmedRejectionPath,
   WorkOrder,
 } from '../../domain/aggregates/model.js';
 import { priceChange, scopePriceToWire } from '../../domain/value-objects/price.js';
 import { SERVICE_WORK_ORDER_NOT_FOUND } from '../../domain/errors/service-errors.js';
+import { SERVICE_ACTOR_NOT_PERMITTED } from '../../domain/errors/service-rule-errors.js';
 import {
+  type ScopeChangeOptions,
+  type ScopeCommandOptions,
+  type ScopeDecisionOptions,
   evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
@@ -42,18 +48,26 @@ import {
   rejectionPathAwaitingConfirmation,
   scopeChangeOptions,
   scopeCommandOptions,
+  scopeDecisionOptions,
 } from '../../domain/state-machines/child-writes.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
-import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
+import {
+  type ScopeHistory,
+  authorisedScopeVersion,
+  pendingScopeChange,
+} from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { scopeHistoryOf } from '../commands/context.js';
 import { issuableEvidenceLimits } from '../commands/evidence-commands.js';
+import { completionReadiness } from '../commands/technician-commands.js';
 import {
   type ServiceRuntime,
   isLiveAssignmentOf,
   notParticipant,
   portUnavailable,
   requestInvalid,
+  requestParties,
+  requireIndependentOf,
   requireLiveAssignment,
   technicianActorFor,
 } from '../commands/runtime.js';
@@ -109,34 +123,119 @@ export async function getWorkOrder(
   return toWorkOrderDto(await visibleWorkOrder(runtime, tx, viewer, workOrderId));
 }
 
+/**
+ * A household read as read inside its transaction, before the price visibility step (FIX-TECH-021
+ * review MAJOR-1; OD-SVC-006-03 option C): `withPriceVisibility` completes it after it closed.
+ */
+export interface PricedRead<T> {
+  readonly dto: T;
+  readonly viewer: WorkOrderViewer;
+  readonly workOrder: WorkOrder;
+}
+
+/**
+ * OD-SVC-006-03 option C (founder round 21): only the request's creator in the household sees the
+ * price; household owners and members who did not create the request read the scope words without
+ * it. The creator is the fact the decision commands use (`requestParties`, the Fulfillment port, the
+ * FIX-HO-012 `withDecisionRights` precedent), asked AFTER the read's transaction closed (lesson 8).
+ * A port failure withholds the price, never shows it. The work order's technician (who enters the
+ * price, OD-W6-04 option A) and staff are not household viewers and are unchanged; no staff route
+ * reads a scope.
+ */
+export async function householdSeesPrice(
+  runtime: ServiceRuntime,
+  viewer: WorkOrderViewer,
+  workOrder: WorkOrder,
+): Promise<boolean> {
+  if (viewer.kind !== 'HOMEOWNER') return true;
+  try {
+    const parties = await requestParties(runtime, workOrder.serviceRequestId);
+    return parties !== null && parties.requesterUserId === viewer.userId;
+  } catch {
+    return false;
+  }
+}
+
+const unpricedVersion = (version: ScopeVersionDto): ScopeVersionDto =>
+  Object.freeze({ ...version, price: null });
+
+/** The current scope with every price withheld (the contract's "no price"). */
+export function withoutPricesCurrent(dto: CurrentScopeDto): CurrentScopeDto {
+  return Object.freeze({
+    ...dto,
+    current: dto.current === null ? null : unpricedVersion(dto.current),
+  });
+}
+
+/** The history with every version's price withheld. */
+export function withoutPricesHistory(dto: ScopeHistoryDto): ScopeHistoryDto {
+  return Object.freeze({ ...dto, versions: Object.freeze(dto.versions.map(unpricedVersion)) });
+}
+
+/** Completes a household read: the prices stay only for a viewer who may see them. */
+export async function withPriceVisibility<T>(
+  runtime: ServiceRuntime,
+  read: PricedRead<T>,
+  strip: (dto: T) => T,
+): Promise<T> {
+  return (await householdSeesPrice(runtime, read.viewer, read.workOrder))
+    ? read.dto
+    : strip(read.dto);
+}
+
+/**
+ * FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: what the scope commands accept now, by
+ * their own steps, for the technician the read has just admitted; every other viewer (a household
+ * reader, staff) is offered nothing.
+ */
+export function viewerScopeOptions(
+  viewerKind: WorkOrderViewer['kind'],
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+  recordedPath: RejectionPathChoice | undefined,
+): { readonly options: ScopeCommandOptions; readonly changeOptions: ScopeChangeOptions } {
+  if (viewerKind !== 'TECHNICIAN') {
+    return Object.freeze({
+      options: Object.freeze({ canConfirm: false, canConfirmWithPrice: false, canStart: false }),
+      changeOptions: Object.freeze({
+        canRequestChange: false,
+        canRequestChangeWithPrice: false,
+        canRecordRejectionPath: false,
+      }),
+    });
+  }
+  return Object.freeze({
+    options: scopeCommandOptions(workOrder, scope),
+    changeOptions: scopeChangeOptions(workOrder, scope, recordedPath),
+  });
+}
+
 /** `GetCurrentScope`: the authorised version, and the proposal waiting for the homeowner. */
 export async function getCurrentScope(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<CurrentScopeDto> {
+): Promise<PricedRead<CurrentScopeDto>> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const current = authorisedScopeVersion(scope);
   const pending = pendingScopeChange(scope);
   const technicianViewer = viewer.kind === 'TECHNICIAN';
-  // FIX-TECH-008 D-3: the commands' own steps, for the technician the read has just admitted
-  const options = technicianViewer
-    ? scopeCommandOptions(workOrder, scope)
-    : { canConfirm: false, canStart: false };
   // FIX-TECH-009 D-3: the path recorded after the latest rejection, loaded exactly as
-  // `RecordRejectionPathChoice` loads it (same transaction, same domain; no call elsewhere), and
-  // what that command and `RequestScopeChange` accept now, by their own steps. Technician only.
+  // `RecordRejectionPathChoice` loads it (same transaction, same domain; no call elsewhere). Technician only.
   const rejected = technicianViewer ? rejectedChange(scope) : undefined;
   const recordedPath =
     rejected === undefined
       ? undefined
       : await runtime.workOrders.loadRejectionPathChoice(tx, rejected.id);
-  const changeOptions = technicianViewer
-    ? scopeChangeOptions(workOrder, scope, recordedPath)
-    : { canRequestChange: false, canRecordRejectionPath: false };
-  return Object.freeze({
+  const { options, changeOptions } = viewerScopeOptions(
+    viewer.kind,
+    workOrder,
+    scope,
+    recordedPath,
+  );
+  const dto: CurrentScopeDto = Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
     current: current === undefined ? null : toScopeVersionDto(current),
@@ -147,7 +246,11 @@ export async function getCurrentScope(
     can_request_scope_change: changeOptions.canRequestChange,
     can_record_rejection_path: changeOptions.canRecordRejectionPath,
     rejection_path: recordedPath === undefined ? null : toRejectionPathChoiceDto(recordedPath),
+    // FIX-TECH-021 D-4: what the priced operations (confirmScopeV2, requestScopeChangeV2) accept now
+    can_confirm_scope_with_price: options.canConfirmWithPrice,
+    can_request_scope_change_with_price: changeOptions.canRequestChangeWithPrice,
   });
+  return Object.freeze({ dto, viewer, workOrder });
 }
 
 /** `GetScopeHistory`: every version and change, oldest first. */
@@ -156,15 +259,16 @@ export async function getScopeHistory(
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<ScopeHistoryDto> {
+): Promise<PricedRead<ScopeHistoryDto>> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
-  return Object.freeze({
+  const dto: ScopeHistoryDto = Object.freeze({
     work_order_id: workOrder.id,
     current_scope_version_id: authorisedScopeVersion(scope)?.id ?? null,
     versions: Object.freeze(scope.versions.map(toScopeVersionDto)),
     changes: Object.freeze(scope.changes.map(toScopeChangeDto)),
   });
+  return Object.freeze({ dto, viewer, workOrder });
 }
 
 /** `GetTechnicianFindings`: the technician's own record (invariant 1); superseded rows included. */
@@ -229,7 +333,8 @@ export async function getInstalledParts(
 
 /**
  * `GetCompletionEvidence`: metadata only, never the key or the bucket (RESTRICTED objects), and
- * (FIX-TECH-010 D-3) whether the evidence commands accept a photo now, with the configured limits.
+ * (FIX-TECH-010 D-3) whether the evidence commands accept a photo now, with the configured limits,
+ * and (FIX-TECH-012 D-3) whether `CompleteWork` accepts a completion now and what it needs.
  */
 export async function getCompletionEvidence(
   runtime: ServiceRuntime,
@@ -244,6 +349,11 @@ export async function getCompletionEvidence(
   const canAdd = viewer.kind === 'TECHNICIAN' && evidenceWriteOptions(workOrder).canAdd;
   // review m1: the limits the upload request would check, null without limits or without a store
   const limits = issuableEvidenceLimits(runtime);
+  // FIX-TECH-012 D-3: CompleteWork's own steps, the policy previewed (nothing recorded); technician only
+  const completion =
+    viewer.kind === 'TECHNICIAN'
+      ? await completionReadiness(runtime, workOrder, evidence)
+      : NOT_NOW_FOR_OTHERS;
   return Object.freeze({
     work_order_id: workOrder.id,
     evidence: Object.freeze(evidence.map(toCompletionEvidenceDto)),
@@ -255,8 +365,21 @@ export async function getCompletionEvidence(
             allowed_content_types: Object.freeze([...limits.allowedContentTypes]),
             max_size_bytes: limits.maxSizeBytes,
           }),
+    can_complete_work: completion.canComplete,
+    work_order_version: workOrder.version,
+    completion_check: completion.check,
   });
 }
+
+/** FIX-TECH-012 D-3: only the work order's own technician completes; any other viewer is told not now. */
+const NOT_NOW_FOR_OTHERS = Object.freeze({
+  canComplete: false,
+  check: Object.freeze({
+    status: 'NOT_NOW' as const,
+    missing_kinds: Object.freeze([]),
+    required_evidence: Object.freeze([]),
+  }),
+});
 
 /** `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. */
 export async function getServiceOutcome(
@@ -288,16 +411,29 @@ function approvalPrices(base: ScopeVersion, proposed: ScopeVersion) {
   };
 }
 
+/** The approval status as read inside the transaction, before the actor steps (FIX-HO-012 D-2). */
+export interface CustomerApprovalStatusRead {
+  readonly status: Omit<
+    CustomerApprovalStatusDto,
+    'can_approve_scope_change' | 'can_reject_scope_change'
+  >;
+  readonly viewer: WorkOrderViewer;
+  readonly workOrder: WorkOrder;
+  /** What the commands' pure steps accept now; the actor steps are asked after the transaction. */
+  readonly options: ScopeDecisionOptions;
+}
+
 /**
  * `GetCustomerApprovalStatus`: what the homeowner is asked to decide, with the version to send back
- * (invariant 4), or the latest decision, with the technician-confirmed prices (FIX-SVC-006).
+ * (invariant 4), or the latest decision, with the technician-confirmed prices (FIX-SVC-006). This
+ * is the part inside the read's transaction; `withDecisionRights` completes it after it closed.
  */
 export async function getCustomerApprovalStatus(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<CustomerApprovalStatusDto> {
+): Promise<CustomerApprovalStatusRead> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const scope = await scopeHistoryOf(runtime, tx, workOrder.id);
   const pending = pendingScopeChange(scope);
@@ -321,7 +457,7 @@ export async function getCustomerApprovalStatus(
     });
   };
   const decided = scope.changes.filter((c) => c.decidedAt !== null).at(-1);
-  return Object.freeze({
+  const status = Object.freeze({
     work_order_id: workOrder.id,
     work_order_state: workOrder.state,
     pending: pending === undefined ? null : pendingView(pending),
@@ -333,6 +469,65 @@ export async function getCustomerApprovalStatus(
             status: decided.status,
             decided_at: decided.decidedAt.toISOString(),
           }),
+  });
+  // FIX-HO-012 D-2: the commands' pure steps, for a household viewer only, in this transaction
+  const options =
+    viewer.kind === 'HOMEOWNER'
+      ? scopeDecisionOptions(workOrder, scope, runtime.clock())
+      : NO_DECISION;
+  return Object.freeze({ status, viewer, workOrder, options });
+}
+
+const NO_DECISION: ScopeDecisionOptions = Object.freeze({ canApprove: false, canReject: false });
+
+/**
+ * FIX-HO-012 D-2: completes `GetCustomerApprovalStatus` AFTER its transaction closed (lesson 8: no
+ * read transaction is held across another domain's call; the `withLiveness` pattern). Only when the
+ * pure steps accept a decision, the command's own actor steps are asked through the ports, in the
+ * command's order: the request's creator (OD-W5-05), independent of the work order's technician
+ * (OD-SVC-005-01, fail closed), a live assignment (review M1). A non-participant answer is false; a
+ * failed port read propagates as the retryable port error, never a pass and never a false refusal
+ * (S6). The recent sign-in is the route's check and is not stated here.
+ */
+export async function withDecisionRights(
+  runtime: ServiceRuntime,
+  read: CustomerApprovalStatusRead,
+): Promise<CustomerApprovalStatusDto> {
+  const { viewer, workOrder, options } = read;
+  let allowed = false;
+  // FIX-TECH-021 re-review MINOR-A: the creator fact is read ONCE and serves both the decision
+  // rights (OD-W5-05) and the price visibility (OD-SVC-006-03 option C), so the answer can never
+  // offer a decision with the prices withheld; a failed read is the retryable port error (S6)
+  // (asked only when the answer holds a price or a decision is possible: with neither, no port is
+  // asked, as FIX-HO-012 S6 holds)
+  const pending = read.status.pending;
+  let creator = viewer.kind !== 'HOMEOWNER';
+  if (
+    viewer.kind === 'HOMEOWNER' &&
+    (pending !== null || options.canApprove || options.canReject)
+  ) {
+    const parties = await requestParties(runtime, workOrder.serviceRequestId);
+    creator = parties !== null && parties.requesterUserId === viewer.userId;
+    if (creator && (options.canApprove || options.canReject)) {
+      try {
+        await requireIndependentOf(runtime, viewer.userId, workOrder);
+        await requireLiveAssignment(runtime, workOrder);
+        allowed = true;
+      } catch (failure) {
+        if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
+          throw failure;
+        }
+      }
+    }
+  }
+  return Object.freeze({
+    ...read.status,
+    pending:
+      creator || pending === null
+        ? pending
+        : Object.freeze({ ...pending, base_price: null, proposed_price: null, price_change: null }),
+    can_approve_scope_change: allowed && options.canApprove,
+    can_reject_scope_change: allowed && options.canReject,
   });
 }
 

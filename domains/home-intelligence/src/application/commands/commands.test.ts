@@ -772,6 +772,7 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'listMarkets',
       'listMyWaitlistEntries',
       'listPropertiesByIds',
+      'listServiceHistory', // FIX-HOME-008 D-10
     ]);
     expect(() =>
       createHomeIntelligenceApplication({

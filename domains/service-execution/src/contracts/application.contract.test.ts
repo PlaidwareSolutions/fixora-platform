@@ -42,14 +42,19 @@ const app = application.composeServiceApplication({ logger: LOGGER, outbox: OUTB
 describe('FIX-SVC-002 application entry', () => {
   test('every section 7 command, as amended, exists, plus the upload request step of AttachCompletionEvidence', () => {
     const commands = Object.keys(app.commands).sort();
-    expect(amended(7)).toEqual(['RecordRejectionPathChoice', 'ConfirmRejectionPath']);
+    // OD-SVC-003-02: + CloseWorkOrderAfterAssignmentEnded (the amendment of 2026-11-27)
+    expect(amended(7)).toEqual([
+      'RecordRejectionPathChoice',
+      'ConfirmRejectionPath',
+      'CloseWorkOrderAfterAssignmentEnded',
+    ]);
     const expected = [
       ...table(7).map(lower),
       ...amended(7).map(lower),
       'requestCompletionEvidenceUpload',
     ].sort();
     expect(commands).toEqual(expected);
-    expect(commands).toHaveLength(18);
+    expect(commands).toHaveLength(19);
   });
 
   test('every section 8 query exists, plus the two A-3 list queries, the rejection path and the pending list', () => {
@@ -65,6 +70,8 @@ describe('FIX-SVC-002 application entry', () => {
         'getInstalledParts',
         // G-TECH-009-1: the section 8 amendment of 2026-11-25 (ListUnconfirmedRejectionPaths)
         'listUnconfirmedRejectionPaths',
+        // OD-SVC-003-02: the section 8 amendment of 2026-11-27 (ListWorkOrdersWithEndedAssignment)
+        'listWorkOrdersWithEndedAssignment',
       ].sort(),
     );
   });
@@ -83,10 +90,11 @@ describe('FIX-SVC-002 application entry', () => {
       'FIX-SVC-002',
       'FIX-SVC-003',
     ]);
-    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(12);
+    // OD-SVC-003-02: + SERVICE_CLOSE_REASONS_UNCONFIGURED (12 -> 13)
+    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(13);
   });
 
-  test('the ten permission keys, their resource types and their owner', () => {
+  test('the eleven permission keys, their resource types and their owner', () => {
     expect(
       application.SERVICE_PERMISSIONS.map((p) => [p.permission.key, p.resourceType]).sort(),
     ).toEqual(
@@ -97,6 +105,8 @@ describe('FIX-SVC-002 application entry', () => {
         ['technician.work-order.record', 'organization'],
         ['technician.work-order.scope', 'organization'],
         ['work-order.create', null],
+        // OD-SVC-003-02 (migration 0077)
+        ['work-order.ended-assignment.close', null],
         ['work-order.homeowner-instruction', null],
         ['work-order.read', 'property'],
         ['work-order.rejection-path.confirm', null],

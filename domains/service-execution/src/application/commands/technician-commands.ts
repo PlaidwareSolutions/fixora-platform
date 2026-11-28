@@ -3,6 +3,8 @@ import { AppError, isAppError } from '@fixora/platform-errors';
 import { isNoActiveVersion } from '@fixora/platform-policy';
 
 import {
+  type CompletionCheckDto,
+  type CompletionCheckStatus,
   toInstalledPartDto,
   toRejectionPathChoiceDto,
   toScopeChangeDto,
@@ -15,10 +17,12 @@ import type { ScopePrice } from '../../domain/value-objects/price.js';
 import {
   SERVICE_COMPLETION_CONDITIONS_NOT_MET,
   SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED,
+  SERVICE_INVALID_STATE_TRANSITION,
 } from '../../domain/errors/service-rule-errors.js';
 import {
   type CompletionConditions,
   countsAsEvidence,
+  requireCompletionConditions,
 } from '../../domain/state-machines/completion.js';
 import { type TransitionRecord, moveTarget } from '../../domain/state-machines/common.js';
 import { WORK_ORDER_MACHINE } from '../../domain/state-machines/transitions.js';
@@ -527,6 +531,43 @@ const MINIMUM_PARAMETERS: readonly (readonly [EvidenceKind, string])[] = Object.
 const unconfigured = (): AppError =>
   new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, { details: { ops_review: true } });
 
+/** The verified evidence per kind, as the policy's context and the domain rule count it. */
+function verifiedCounts(evidence: readonly CompletionEvidence[]): Map<EvidenceKind, number> {
+  const counts = new Map<EvidenceKind, number>();
+  for (const e of evidence) {
+    if (countsAsEvidence(e)) counts.set(e.evidenceKind, (counts.get(e.evidenceKind) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The policy's context: the work order id and the four verified counts (PE-25 schema). */
+const completionContext = (workOrderId: string, counts: ReadonlyMap<EvidenceKind, number>) => ({
+  work_order_id: workOrderId,
+  before_count: counts.get('BEFORE') ?? 0,
+  after_count: counts.get('AFTER') ?? 0,
+  scope_change_count: counts.get('SCOPE_CHANGE') ?? 0,
+  completion_count: counts.get('COMPLETION') ?? 0,
+});
+
+/** The positive minimums of a decided version, in the vocabulary's order. */
+const requiredEvidenceOf = (values: Readonly<Record<string, unknown>>) =>
+  MINIMUM_PARAMETERS.flatMap(([kind, parameter]) => {
+    const minimum = values[parameter];
+    return typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum > 0
+      ? [{ kind, minimum }]
+      : [];
+  });
+
+/** The `v<n>` label of Trust & Risk as a number, or undefined. */
+const versionNumberOf = (label: string): number | undefined => {
+  const version = /^v([1-9][0-9]*)$/.exec(label)?.[1];
+  return version === undefined ? undefined : Number(version);
+};
+
+/** The kinds a deny names short, in the vocabulary's order. */
+const shortKindsOf = (reasonCodes: readonly string[]): EvidenceKind[] =>
+  EVIDENCE_KINDS.filter((kind) => reasonCodes.some((reason) => SHORT_REASONS[reason] === kind));
+
 /**
  * The completion gate (review M4; ADR-0010 PE-22; OD-W5-08): `service.completion-evidence` is
  * evaluated through Trust & Risk with the verified evidence counts as context; the decision is
@@ -542,23 +583,14 @@ async function completionGate(
   evidence: readonly CompletionEvidence[],
 ): Promise<{ readonly conditions: CompletionConditions; readonly decisionId: string }> {
   if (runtime.policy === undefined) throw unconfigured();
-  const counts = new Map<EvidenceKind, number>();
-  for (const e of evidence) {
-    if (countsAsEvidence(e)) counts.set(e.evidenceKind, (counts.get(e.evidenceKind) ?? 0) + 1);
-  }
+  const counts = verifiedCounts(evidence);
   let decision;
   try {
     decision = await runtime.policy.evaluate({
       policyName: COMPLETION_EVIDENCE_POLICY_NAME,
       subject: { type: 'work_order', id: context.workOrderId },
       scope: { geography: {} },
-      context: {
-        work_order_id: context.workOrderId,
-        before_count: counts.get('BEFORE') ?? 0,
-        after_count: counts.get('AFTER') ?? 0,
-        scope_change_count: counts.get('SCOPE_CHANGE') ?? 0,
-        completion_count: counts.get('COMPLETION') ?? 0,
-      },
+      context: completionContext(context.workOrderId, counts),
       operationId: runtime.newId(),
       actor: { type: 'user', id: context.actorUserId },
     });
@@ -585,9 +617,7 @@ async function completionGate(
     throw portUnavailable();
   }
   if (decision.outcome === 'deny') {
-    const missing = EVIDENCE_KINDS.filter((kind) =>
-      decision.reasonCodes.some((reason) => SHORT_REASONS[reason] === kind),
-    );
+    const missing = shortKindsOf(decision.reasonCodes);
     if (missing.length > 0) {
       throw new AppError(SERVICE_COMPLETION_CONDITIONS_NOT_MET, {
         details: { missing_kinds: missing },
@@ -602,22 +632,130 @@ async function completionGate(
   } catch {
     throw portUnavailable();
   }
-  const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
+  const version = versionNumberOf(decision.policyVersion);
   if (version === undefined) throw portUnavailable();
-  const requiredEvidence = MINIMUM_PARAMETERS.flatMap(([kind, parameter]) => {
-    const minimum = values[parameter];
-    return typeof minimum === 'number' && Number.isSafeInteger(minimum) && minimum > 0
-      ? [{ kind, minimum }]
-      : [];
-  });
   return {
     conditions: {
       policyName: decision.policyName,
-      policyVersion: Number(version),
-      requiredEvidence,
+      policyVersion: version,
+      requiredEvidence: requiredEvidenceOf(values),
     },
     decisionId: decision.decisionId,
   };
+}
+
+/** FIX-TECH-012 D-3: what `GetCompletionEvidence` states about completion. */
+export interface CompletionReadiness {
+  readonly canComplete: boolean;
+  readonly check: CompletionCheckDto;
+}
+
+/**
+ * FIX-TECH-012 D-3: what `CompleteWork` would answer now, by the command's own steps in its order,
+ * for the work order's technician the read has already admitted (the read's `visibleWorkOrder` runs
+ * the command's technician and assignment checks; the version check passes by construction for the
+ * version the read states). The state rule first, then the port, the policy (PREVIEWED: no decision
+ * or audit row is recorded, ADR-0010 PE-22), the decided values and the domain rule over the same
+ * evidence. Each refusal maps to the status of the command's answer; nothing here allows by default:
+ * a port that cannot answer, or no preview, is `UNAVAILABLE`. The command evaluates again and its
+ * answer is final.
+ */
+export async function completionReadiness(
+  runtime: ServiceRuntime,
+  workOrder: WorkOrder,
+  evidence: readonly CompletionEvidence[],
+): Promise<CompletionReadiness> {
+  const counts = verifiedCounts(evidence);
+  const statement = (
+    status: CompletionCheckStatus,
+    required: readonly { readonly kind: EvidenceKind; readonly minimum: number }[] = [],
+    missing: readonly EvidenceKind[] = [],
+  ): CompletionReadiness =>
+    Object.freeze({
+      canComplete: status === 'READY',
+      check: Object.freeze({
+        status,
+        missing_kinds: Object.freeze([...missing]),
+        required_evidence: Object.freeze(
+          required.map((r) =>
+            Object.freeze({
+              evidence_kind: r.kind,
+              minimum: r.minimum,
+              verified_count: counts.get(r.kind) ?? 0,
+            }),
+          ),
+        ),
+      }),
+    });
+  try {
+    moveTarget(WORK_ORDER_MACHINE, workOrder.state, 'completeWork');
+  } catch (error) {
+    if (isAppError(error) && error.code === SERVICE_INVALID_STATE_TRANSITION.code) {
+      return statement('NOT_NOW');
+    }
+    throw error;
+  }
+  const port = runtime.policy;
+  if (port === undefined) return statement('CONDITIONS_UNCONFIGURED');
+  if (port.preview === undefined) return statement('UNAVAILABLE');
+  let preview;
+  try {
+    preview = await port.preview({
+      policyName: COMPLETION_EVIDENCE_POLICY_NAME,
+      subject: { type: 'work_order', id: workOrder.id },
+      scope: { geography: {} },
+      context: completionContext(workOrder.id, counts),
+    });
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return statement('CONDITIONS_UNCONFIGURED');
+    }
+    return statement('UNAVAILABLE');
+  }
+  if (preview.policyName !== COMPLETION_EVIDENCE_POLICY_NAME) return statement('UNAVAILABLE');
+  if (preview.outcome !== 'allow' && preview.outcome !== 'deny') {
+    return statement('CONDITIONS_UNCONFIGURED');
+  }
+  const version = versionNumberOf(preview.policyVersion);
+  let values: Readonly<Record<string, unknown>> | undefined;
+  try {
+    values = await port.valuesOf(preview);
+  } catch {
+    values = undefined;
+  }
+  if (preview.outcome === 'deny') {
+    const missing = shortKindsOf(preview.reasonCodes);
+    if (missing.length === 0) return statement('CONDITIONS_UNCONFIGURED');
+    // the minimums are stated when they can be read; the refusal stands either way
+    return statement(
+      'CONDITIONS_NOT_MET',
+      values === undefined ? [] : requiredEvidenceOf(values),
+      missing,
+    );
+  }
+  if (values === undefined || version === undefined) return statement('UNAVAILABLE');
+  const required = requiredEvidenceOf(values);
+  try {
+    requireCompletionConditions(
+      { policyName: preview.policyName, policyVersion: version, requiredEvidence: required },
+      evidence,
+      workOrder.id,
+      'CompleteWork',
+    );
+  } catch (error) {
+    if (isAppError(error) && error.code === SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED.code) {
+      return statement('CONDITIONS_UNCONFIGURED', required);
+    }
+    if (isAppError(error) && error.code === SERVICE_COMPLETION_CONDITIONS_NOT_MET.code) {
+      const listed = (error.details as { missing_kinds?: unknown } | undefined)?.missing_kinds;
+      const missing = Array.isArray(listed)
+        ? EVIDENCE_KINDS.filter((k) => (listed as unknown[]).includes(k))
+        : [];
+      return statement('CONDITIONS_NOT_MET', required, missing);
+    }
+    throw error;
+  }
+  return statement('READY', required);
 }
 
 /**

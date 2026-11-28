@@ -47,6 +47,8 @@ operations:
     # Amendment 2026-11-24 (FIX-SVC-002 review M3; OD-W5-06 option A)
     - RecordRejectionPathChoice
     - ConfirmRejectionPath
+    # Amendment 2026-11-27 (OD-SVC-003-02, founder round 21): the staff close of a stranded work order
+    - CloseWorkOrderAfterAssignmentEnded
   # Section 8
   queries:
     - GetWorkOrder
@@ -62,6 +64,8 @@ operations:
     - GetInstalledParts
     # Amendment 2026-11-25 (G-TECH-009-1): the staff list of rejection paths awaiting a person
     - ListUnconfirmedRejectionPaths
+    # Amendment 2026-11-27 (OD-SVC-003-02): the staff list of work orders stranded after their assignment ended
+    - ListWorkOrdersWithEndedAssignment
   # Section 16
   jobs:
     - CompletionEvidenceValidation

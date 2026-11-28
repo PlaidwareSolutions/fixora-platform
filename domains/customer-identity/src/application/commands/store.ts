@@ -1,3 +1,5 @@
+import { forgetHttpRecordsOf } from '@fixora/platform-idempotency';
+
 import {
   runAssignRole,
   runGrantPropertyAccess,
@@ -10,6 +12,10 @@ import {
   runSuspendUser,
   runVerifyUser,
 } from '../../infrastructure/repositories/account-transitions.js';
+import {
+  runSetContactAddress,
+  runVerifyContactAddress,
+} from '../../infrastructure/repositories/contact-address-repository.js';
 import { exportRequestRepository } from '../../infrastructure/repositories/export-request-repository.js';
 import { deletionRequestRepository } from '../../infrastructure/repositories/deletion-request-repository.js';
 import { applicationRepository } from '../../infrastructure/repositories/application-repository.js';
@@ -56,6 +62,8 @@ export interface IdentityStore {
   readonly runWithdrawConsent: typeof runWithdrawConsent;
   readonly runAcceptTerms: typeof runAcceptTerms;
   readonly runSetCommunicationPreference: typeof runSetCommunicationPreference;
+  readonly runSetContactAddress: typeof runSetContactAddress;
+  readonly runVerifyContactAddress: typeof runVerifyContactAddress;
   readonly runAssignRole: typeof runAssignRole;
   readonly runRevokeRole: typeof runRevokeRole;
   readonly runCreateOrganizationInvitation: typeof runCreateOrganizationInvitation;
@@ -77,6 +85,8 @@ export interface IdentityStore {
   readonly findActiveGrant: typeof propertyAccessRepository.findActiveGrant;
   readonly loadAssignmentFacts: typeof roleCatalogRepository.loadAssignmentFacts;
   readonly erasePersonalData: typeof userAccountRepository.erasePersonalData;
+  /** FIX-ID-008 (G-ID-008-1): the platform's own deletion of the erased person's HTTP records. */
+  readonly forgetHttpRecordsOf: typeof forgetHttpRecordsOf;
   readonly listClosedUnerasedUsers: typeof userAccountRepository.listClosedUnerasedUsers;
   readonly recordDeletionRequest: typeof deletionRequestRepository.record;
   readonly findOpenDeletionRequest: typeof deletionRequestRepository.findOpen;
@@ -103,6 +113,8 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
   runWithdrawConsent,
   runAcceptTerms,
   runSetCommunicationPreference,
+  runSetContactAddress,
+  runVerifyContactAddress,
   runAssignRole,
   runRevokeRole,
   runCreateOrganizationInvitation,
@@ -136,6 +148,8 @@ export const IDENTITY_STORE: IdentityStore = Object.freeze({
     roleCatalogRepository.loadAssignmentFacts(...args),
   erasePersonalData: (...args: Parameters<typeof userAccountRepository.erasePersonalData>) =>
     userAccountRepository.erasePersonalData(...args),
+  forgetHttpRecordsOf: (...args: Parameters<typeof forgetHttpRecordsOf>) =>
+    forgetHttpRecordsOf(...args),
   listClosedUnerasedUsers: (
     ...args: Parameters<typeof userAccountRepository.listClosedUnerasedUsers>
   ) => userAccountRepository.listClosedUnerasedUsers(...args),

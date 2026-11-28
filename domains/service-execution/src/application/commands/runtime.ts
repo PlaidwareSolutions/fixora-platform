@@ -27,7 +27,10 @@ import type {
   RequestParties,
   ServiceFulfillmentPort,
 } from '../ports/fulfillment.js';
-import type { ServiceOutcomeCodesPort } from '../ports/governed-configuration.js';
+import type {
+  ServiceCloseReasonsPort,
+  ServiceOutcomeCodesPort,
+} from '../ports/governed-configuration.js';
 import type { ServicePolicyPort } from '../ports/policy.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
@@ -77,6 +80,8 @@ export interface ServiceRuntime {
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
   readonly policy: ServicePolicyPort | undefined;
   readonly outcomeCodes: ServiceOutcomeCodesPort;
+  /** OD-SVC-003-03: the reasons of the staff close; `null` (production today) refuses every close. */
+  readonly closeReasons: ServiceCloseReasonsPort;
   readonly store: EvidenceStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;
   readonly transitions: TransitionSink;
@@ -206,7 +211,7 @@ export async function requireIndependentOf(
   runtime: ServiceRuntime,
   userId: string,
   workOrder: WorkOrder,
-): Promise<void> {
+): Promise<{ readonly userId: string | null; readonly contractorId: string }> {
   if (runtime.technicians === undefined) throw portUnavailable();
   let owner;
   try {
@@ -215,6 +220,8 @@ export async function requireIndependentOf(
     throw portUnavailable();
   }
   if (owner === null || owner.userId === userId) throw notParticipant();
+  // OD-SVC-003-02 D-5: the staff close also reads the row's contractor
+  return owner;
 }
 
 /**

@@ -95,8 +95,9 @@ const isDate = (value: unknown): value is Date =>
 
 /**
  * Identity's own section (plan C10): the requester's account facts, consent and terms history, their
- * own household references (household id and role: no other member, no name) and the states of their
- * own deletion and export requests. Ids, states and instants only.
+ * own household references (household id and role: no other member, no name), the states of their
+ * own deletion and export requests and (FIX-ID-008) their own contact addresses. Ids, states, instants
+ * and the requester's own addresses only.
  */
 export async function buildIdentitySection(
   runtime: CommandRuntime,
@@ -146,6 +147,14 @@ export async function buildIdentitySection(
       topic: preference.topic,
       enabled: preference.enabled,
       updated_at: preference.updated_at.toISOString(),
+    })),
+    // FIX-ID-008 (plan D-9): the person's own contact addresses, the address included
+    contact_addresses: own.contactAddresses.map((contact) => ({
+      channel: contact.channel,
+      address: contact.address,
+      state: contact.state,
+      verified_at: contact.verified_at === null ? null : contact.verified_at.toISOString(),
+      updated_at: contact.updated_at.toISOString(),
     })),
     auth_identity_references: own.references.map((reference) => ({
       reference_id: reference.id,

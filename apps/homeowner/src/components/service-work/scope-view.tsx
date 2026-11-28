@@ -14,7 +14,7 @@ import { WorkStatusCard } from './work-status';
 /**
  * The scope screen's views (FIX-HO-011 D-5). The technician-confirmed scope is labelled as such and
  * set apart from the preliminary result of the diagnosis (AC-1). No amount, no approval control, no
- * evidence and no sign-off exist here (D-6). Every word of a version is the server's, read by the
+ * evidence and no sign-off exist here (D-6); a pending change links to its own page (FIX-HO-012). Every word of a version is the server's, read by the
  * server's own count and shown without control or format characters (D-9).
  */
 
@@ -59,14 +59,22 @@ export function ScopeDetails({
   view,
   stale,
   onRetry,
+  changeHref,
 }: {
   readonly view: ScopeView;
   readonly stale: boolean;
   readonly onRetry: () => void;
+  /** FIX-HO-012 D-1: the change page; linked from the card and from a proposed version. */
+  readonly changeHref?: string;
 }) {
   return (
     <>
-      <WorkStatusCard outcome={view.outcome} stale={stale} onRetry={onRetry} />
+      <WorkStatusCard
+        outcome={view.outcome}
+        stale={stale}
+        onRetry={onRetry}
+        {...(changeHref === undefined ? {} : { changeHref })}
+      />
       <section data-testid="scope-current-section" aria-labelledby="scope-current-heading">
         <h2 id="scope-current-heading">Technician-confirmed scope</h2>
         {view.current === null ? (
@@ -97,6 +105,13 @@ export function ScopeDetails({
                   </h3>
                   <Words version={version} testId="scope-version-text" />
                   <Recorded at={version.recordedAt} />
+                  {label === 'proposed' && changeHref !== undefined ? (
+                    <p>
+                      <Link href={changeHref} data-testid="scope-version-change-link">
+                        See the change
+                      </Link>
+                    </p>
+                  ) : null}
                 </li>
               );
             })}

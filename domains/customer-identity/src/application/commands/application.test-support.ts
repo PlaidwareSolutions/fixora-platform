@@ -67,6 +67,8 @@ export const TEST_SYSTEM_ACTORS: SystemActorsOverride = Object.freeze({
   keys: Object.freeze({
     VerifyUser: Object.freeze(['fixture-identity-system']),
     GrantPropertyAccess: Object.freeze(['fixture-identity-system']),
+    // FIX-ID-008: no production verifier exists (OD-ID-008-01); the suites verify as the fixture
+    VerifyContactAddress: Object.freeze(['fixture-identity-system']),
   }),
 });
 
@@ -130,6 +132,8 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'runWithdrawConsent',
     'runAcceptTerms',
     'runSetCommunicationPreference',
+    'runSetContactAddress',
+    'runVerifyContactAddress',
     'runAssignRole',
     'runRevokeRole',
     'runCreateOrganizationInvitation',
@@ -151,6 +155,7 @@ export function fakeStore(provided: Partial<Record<StoreMember, (...args: never[
     'findActiveGrant',
     'loadAssignmentFacts',
     'erasePersonalData',
+    'forgetHttpRecordsOf',
     'listClosedUnerasedUsers',
     'recordDeletionRequest',
     'findOpenDeletionRequest',

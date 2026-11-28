@@ -1,0 +1,317 @@
+import { type Money, isMoney } from '@fixora/money';
+import type { AuditEventInput } from '@fixora/platform-audit';
+import { VERSION_CONFLICT, type Database, type Transaction } from '@fixora/platform-database';
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
+import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+
+import type {
+  CustomerPaymentProfileRepository,
+  IntentRepository,
+  OperationRepository,
+  Payment,
+  PaymentRepository,
+  ReconciliationRepository,
+} from '../../domain/aggregates/model.js';
+import {
+  COMMERCE_APPROVED_PRICE_UNAVAILABLE,
+  COMMERCE_IDEMPOTENCY_MISMATCH,
+  COMMERCE_PORT_UNAVAILABLE,
+  COMMERCE_PROVIDER_NOT_CONFIGURED,
+  COMMERCE_REQUEST_INVALID,
+} from '../../domain/errors/commerce-application-errors.js';
+import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
+import type { ApprovedPrice, TransitionRecord } from '../../domain/state-machines/common.js';
+import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import type {
+  ApprovedScopePort,
+  ApprovedScopeView,
+  CommercePolicyPort,
+  OrganizationMembershipPort,
+  PaymentPartiesPort,
+  TransitionSink,
+} from '../ports/ports.js';
+
+/**
+ * What every Commerce command shares (FIX-COM-002 plan sections 3 and 4; the FIX-SVC-002 and
+ * FIX-FUL-002 shape). A command never opens or commits the request transaction and never authorises
+ * a permission (the route's `access` declaration did, ADR-0011 S5); it takes its actor from the
+ * authenticated context, never from a body, re-checks who the actor is against the payment, reads
+ * every other domain's fact through a port before its first write, lets every refusal propagate so
+ * the caller's unit of work rolls back, and writes one audit row inside the same transaction. A
+ * provider is never called here: a command that needs one records its intent and names it as the
+ * follow-up the route runs after the commit (plan D-2).
+ */
+export const DOMAIN = 'commerce';
+
+export const COMMERCE_COMMANDS_COUNTER = defineCounter({
+  name: 'commerce.commands',
+  unit: '1',
+  description: 'Commerce command outcomes by operation, result and error code.',
+  labels: ['operation', 'result', 'error_code'],
+});
+
+/** The authenticated user a route passes in; never a body field. */
+export interface UserActor {
+  readonly type: 'user';
+  readonly userId: string;
+}
+
+export interface CommerceRuntime {
+  readonly payments: PaymentRepository;
+  readonly operations: OperationRepository;
+  readonly intents: IntentRepository;
+  readonly reconciliation: ReconciliationRepository;
+  readonly profiles: CustomerPaymentProfileRepository;
+  /** The request pool, on which the advance and the queries open their own transactions. */
+  readonly database: Database | undefined;
+  /** Absent in every deployable until a provider is chosen (OD-W6-17): provider commands refuse. */
+  readonly providers: RegisteredPaymentProviders | undefined;
+  readonly approvedScope: ApprovedScopePort | undefined;
+  readonly parties: PaymentPartiesPort | undefined;
+  readonly memberships: OrganizationMembershipPort | undefined;
+  readonly policy: CommercePolicyPort | undefined;
+  readonly transitions: TransitionSink;
+  readonly logger: Logger;
+  readonly counter: Counter;
+  readonly audit: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  readonly clock: () => Date;
+  readonly newId: () => string;
+}
+
+/** The provider call the route runs once the command's transaction committed (plan D-2). */
+export interface FollowUp {
+  readonly operationId: string;
+  /** `ReconcilePayment` `READ`: an open call may be settled from a bound read (plan D-6). */
+  readonly read: boolean;
+  /**
+   * `AuthorizePayment` only: the provider's method reference the call sends, carried in memory to
+   * the call and never stored (no payment method is kept, FIX-COM-001 D-15; OD-W6-18 option A).
+   */
+  readonly paymentMethodReference?: string;
+}
+
+export interface CommandResult<D> {
+  readonly outcome: 'created' | 'changed' | 'unchanged';
+  readonly aggregateId: string;
+  readonly data: D;
+  readonly followUp?: FollowUp;
+}
+
+export function requestInvalid(fields: readonly string[]): AppError {
+  return new AppError(COMMERCE_REQUEST_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+export function readId(value: unknown, field: string): string {
+  if (!isUuid(value)) throw requestInvalid([field]);
+  return value;
+}
+
+export function userActor(value: unknown, operation: string): UserActor {
+  if (isRecord(value) && value.type === 'user' && isUuid(value.userId)) {
+    return Object.freeze({ type: 'user', userId: value.userId });
+  }
+  throw new TypeError(`${operation}: actor must be { type: 'user', userId } with a uuid`);
+}
+
+/** The person as FIX-COM-003's rules take one (a relationship discriminator, D-14). */
+export const personOf = (actor: UserActor): { readonly kind: 'PERSON'; readonly userId: string } =>
+  Object.freeze({ kind: 'PERSON', userId: actor.userId });
+
+/**
+ * The one non-participant answer (plan D-14): an unknown payment, a homeowner who is not the payer
+ * and a rule's actor refusal all answer this; the route answers it as the Authorizer's deny.
+ */
+export const notParticipant = (): AppError => new AppError(COMMERCE_ACTOR_NOT_PERMITTED);
+
+export const portUnavailable = (): AppError => new AppError(COMMERCE_PORT_UNAVAILABLE);
+
+export function requireProviders(runtime: CommerceRuntime): RegisteredPaymentProviders {
+  if (runtime.providers === undefined) throw new AppError(COMMERCE_PROVIDER_NOT_CONFIGURED);
+  return runtime.providers;
+}
+
+export function requireDatabase(runtime: CommerceRuntime): Database {
+  if (runtime.database === undefined) {
+    throw new TypeError('commerce: the composition has no database for its own transactions');
+  }
+  return runtime.database;
+}
+
+/** A stale `expected_version` (FIX-API-004): `VERSION_CONFLICT` naming the current version. */
+export function requireExpectedVersion(current: number, expected: unknown): void {
+  if (expected === undefined) return;
+  if (typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 1) {
+    throw requestInvalid(['expected_version']);
+  }
+  if (expected !== current) {
+    throw new AppError(VERSION_CONFLICT, { details: { current_version: current } });
+  }
+}
+
+/** The payment of a command, or the non-participant answer (an unknown id reveals nothing). */
+export async function loadPayment(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  id: string,
+): Promise<Payment> {
+  const found = await runtime.payments.loadPayment(tx, id);
+  if (found === undefined) throw notParticipant();
+  return found;
+}
+
+// ports: every failure is unavailable, never a pass (ADR-0011 S6) -------------------------------
+
+export async function approvedScopeOf(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<ApprovedScopeView | undefined> {
+  if (runtime.approvedScope === undefined) throw portUnavailable();
+  try {
+    return await runtime.approvedScope.approvedScope(workOrderId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+const priceUnavailable = (reason: string): AppError =>
+  new AppError(COMMERCE_APPROVED_PRICE_UNAVAILABLE, { details: { reason } });
+
+/**
+ * The FIX-SVC-006 hand-off (plan D-7): the approved price of the current authorised scope version,
+ * `{ scopeVersionId, amount: total }` with the `Money` as returned. Refused, never read as zero, for
+ * an unknown work order, a scope not confirmed, a version without a price and a pending change.
+ */
+export function approvedPriceFrom(
+  view: ApprovedScopeView | undefined,
+  currency?: string,
+): ApprovedPrice {
+  if (view === undefined) throw priceUnavailable('WORK_ORDER_UNKNOWN');
+  if (view.current === null) throw priceUnavailable('SCOPE_NOT_CONFIRMED');
+  const total: Money | null = view.current.total;
+  if (total === null || !isMoney(total)) throw priceUnavailable('PRICE_NOT_RECORDED');
+  if (view.changePending) throw priceUnavailable('CHANGE_PENDING');
+  if (currency !== undefined && total.currency !== currency) {
+    throw priceUnavailable('CURRENCY_MISMATCH');
+  }
+  return Object.freeze({ scopeVersionId: view.current.scopeVersionId, amount: total });
+}
+
+export async function approvedPriceOf(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+  currency?: string,
+): Promise<ApprovedPrice> {
+  return approvedPriceFrom(await approvedScopeOf(runtime, workOrderId), currency);
+}
+
+export async function organizationsOf(
+  runtime: CommerceRuntime,
+  userId: string,
+): Promise<readonly string[]> {
+  if (runtime.memberships === undefined) throw portUnavailable();
+  try {
+    return await runtime.memberships.organizationsOf(userId);
+  } catch {
+    throw portUnavailable();
+  }
+}
+
+// idempotency, sink, audit, telemetry ------------------------------------------------------------
+
+/**
+ * Records `(Payment, operationId)` once (FIX-COM-001 D-16). `false` means this operation id already
+ * ran this command; the same id for another command is `COMMERCE_IDEMPOTENCY_MISMATCH`.
+ */
+export async function claimOperation(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  operationId: string,
+  command: string,
+): Promise<boolean> {
+  const aggregate = { type: 'Payment' as const, id: paymentId };
+  const { recorded } = await runtime.operations.recordOperation(
+    tx,
+    aggregate,
+    operationId,
+    command,
+  );
+  if (recorded) return true;
+  const earlier = await runtime.operations.commandOf(tx, aggregate, operationId);
+  if (earlier !== command) throw new AppError(COMMERCE_IDEMPOTENCY_MISMATCH);
+  return false;
+}
+
+/** Hands the records to the sink in the caller's transaction (every committed move). */
+export async function handOver(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operation: string,
+  records: readonly TransitionRecord[],
+): Promise<void> {
+  if (records.length > 0) await runtime.transitions.record(tx, records, { operation });
+}
+
+/**
+ * The audit row of a person's money command (plan D-18): actor, action, the payment, its state and
+ * version before and after, and closed codes and ids. No amount, provider reference or token.
+ */
+export async function auditPayment(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly action: string;
+    readonly before: Pick<Payment, 'id' | 'state' | 'version'>;
+    readonly after: Pick<Payment, 'state' | 'version'>;
+    readonly extra?: Readonly<Record<string, string | number | boolean | null>>;
+    readonly reason?: string;
+  },
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: 'user', id: input.actor.userId },
+    action: input.action,
+    resource: { type: 'payment', id: input.before.id },
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+    before: { state: input.before.state, version: input.before.version },
+    after: { state: input.after.state, version: input.after.version, ...(input.extra ?? {}) },
+  });
+}
+
+/** Counts and logs the outcome of a command; telemetry never fails the work. */
+export async function observed<T>(
+  runtime: CommerceRuntime,
+  operation: string,
+  aggregateId: string | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    const result = await work();
+    try {
+      runtime.counter.add(1, { operation, result: 'ok' });
+      runtime.logger.info('commerce command', {
+        operation,
+        result: 'ok',
+        aggregate_type: 'Payment',
+        ...(aggregateId === undefined || !isUuid(aggregateId) ? {} : { aggregate_id: aggregateId }),
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    return result;
+  } catch (error) {
+    try {
+      runtime.counter.add(1, {
+        operation,
+        result: 'refused',
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    } catch {
+      // never fails the work it observes
+    }
+    throw error;
+  }
+}

@@ -212,6 +212,12 @@ export interface TechnicianRepository {
     skillIds: readonly string[],
     limit: number,
   ): Promise<readonly string[]>;
+  /**
+   * FIX-CON-009 (plan D-2): the ids of EVERY technician row of the contractor, in any status (a row
+   * that ended or was rejected may still hold past jobs), in id order. Ids only, no page: the job
+   * report counts over all of them.
+   */
+  listTechnicianIdsOfContractor(tx: Transaction, contractorId: string): Promise<readonly string[]>;
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
   isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
   /**

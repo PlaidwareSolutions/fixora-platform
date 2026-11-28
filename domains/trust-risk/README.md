@@ -413,6 +413,87 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
 - **Events** `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED` v1, `INTERNAL` (plan D-12).
 
+### Incidents (FIX-RISK-007)
+
+- **What an incident is.** `risk.incidents` (migration `0068_risk-incidents.sql`): a safety or loss event
+  during service, opened by a staff member (OD-W5-14): the work order and its service request as plain
+  references (Service Execution ids, no foreign key), a reason code, the `trust-risk.incident-reasons`
+  version that listed it, the time it occurred, the status `OPEN`, the opener and the operation id. No
+  free text, no severity, no party id, no media or evidence. Born `OPEN`; never updated (no transition
+  exists, OD-RISK-007-02); never deleted. Retention class `risk-incident` is deferred (OD-RISK-007-01).
+- **The reason list** is the value of a version of the declared policy `trust-risk.incident-reasons`
+  (`policies/incident-reasons.ts`, one `string-list` parameter): the founder and counsel approve it, the
+  owner activates it. No code exists in code. With no ACTIVE version, a placeholder, an empty or malformed
+  list, every open is `INCIDENT_REASONS_NOT_APPROVED`: fail closed.
+- **Command** `OpenIncident` (`open-incident.ts`): a person only (any system actor is
+  `RISK_ACTOR_NOT_PERMITTED`), the reason on the list in force (`INCIDENT_REASON_NOT_LISTED`), not in the
+  future (`INCIDENT_OCCURRED_AT_INVALID`); audit `risk.incident.open` and `INCIDENT_OPENED` (v1,
+  `CONFIDENTIAL`) in the caller's transaction; idempotent by operation id. It calls no other command or
+  domain: no block, override, hold, finding or notification follows.
+- **Routes** `POST /api/v1/manage/incidents` (`openIncident`; the route reads the work order from Service
+  Execution's facade on the decision pool and passes the two ids as input), `GET /api/v1/manage/incidents/{incidentId}`
+  (`getIncident`) and `GET /api/v1/manage/incidents?work_order_id=` (`listIncidents`), both reads audited.
+  Permissions `risk.incident.open` and `risk.incident.read`, `platform_admin` only
+  (`0069_identity-incident-permissions.sql`).
+
+### Complaints (FIX-RISK-008)
+
+- **What a complaint is.** `risk.complaints` (migration `0075_risk-complaints.sql`): a complaint about a job, the technician on it or the contractor on it
+  (`subject_kind`), opened by a staff member (OD-W6-15 placeholder): the work order and its service
+  request as plain references, the category code and the `trust-risk.complaint-categories` version that
+  listed it, the status, the opener and the operation id. No free text, no severity, no party id, no
+  media or evidence. `risk.complaint_transitions` holds one append-only row per step (the actor and the
+  operation id). Content never changes; the status moves one step forward (database guard); nothing is
+  deleted. Retention classes `risk-complaint` and `risk-complaint-transition` are deferred (OD-RISK-008-03).
+- **The category list** is the value of a version of the declared policy `trust-risk.complaint-categories`
+  (`policies/complaint-categories.ts`, one `string-list` parameter), read by `readCategoryList`: the
+  founder and counsel approve it, the owner activates it. No code exists in code. With no approved list
+  every open is `COMPLAINT_CATEGORIES_NOT_APPROVED`: fail closed.
+- **State machine** (`domain/state-machines/complaint-state-machine.ts`, specification section 5):
+  `OPEN -> TRIAGED -> INVESTIGATING -> RESOLUTION_PENDING -> RESOLVED -> CLOSED`, one command per step
+  (`TriageComplaint`, `StartComplaintInvestigation`, `ProposeComplaintResolution`, `ResolveComplaint`,
+  `CloseComplaint`; `advance-complaint.ts`). A step carries no content (OD-RISK-008-02); it checks the
+  actor, the operation id (replay), the complaint (`COMPLAINT_NOT_FOUND`), the expected version
+  (`VERSION_CONFLICT`) and the state (`COMPLAINT_TRANSITION_INVALID`) before any write.
+- **Commands** `OpenComplaint` (`open-complaint.ts`) and the five steps: a person only, idempotent by
+  operation id, audited (`risk.complaint.open`, `risk.complaint.<step>`); `COMPLAINT_OPENED` with the
+  open and `COMPLAINT_RESOLVED` with the resolution (v1, `CONFIDENTIAL`) in the caller's transaction.
+  None calls another command or domain: no block, override, hold, finding, payout effect or notification
+  follows (FD-09).
+- **Routes** `POST /api/v1/manage/complaints` (`openComplaint`; the route reads the work order through the
+  incident route's Service Execution reader), `POST /api/v1/manage/complaints/{complaintId}/{triage,
+investigate, propose-resolution, resolve, close}` (version-checked), `GET
+/api/v1/manage/complaints/{complaintId}` and `GET /api/v1/manage/complaints?work_order_id=`, both reads
+  audited. Permissions `risk.complaint.open`, `risk.complaint.advance` and `risk.complaint.read`,
+  `platform_admin` only (`0076_identity-complaint-permissions.sql`).
+
+### Claims (FIX-RISK-009)
+
+- **What a claim is.** `risk.claims`, `risk.claim_evidence` and `risk.claim_transitions` (migration
+  `0078_risk-claims.sql`): a claim of damage, injury or defective work opened by a staff member on a work
+  order (plain references, no foreign key), optionally naming an incident of this schema; its evidence
+  references (a work order or an incident by id, never a copy) and its steps. No free text, category,
+  amount or party id (OD-W6-16). The machine of section 5, one step at a time, guarded by the schema;
+  never deleted. Retention classes `risk-claim`, `risk-claim-evidence`, `risk-claim-transition` are
+  deferred (OD-W6-14).
+- **The outcome list** is the value of a version of the declared policy `trust-risk.claim-outcomes`
+  (`policies/claim-outcomes.ts`, one `string-list` parameter): the founder, counsel and the broker approve
+  it, the owner activates it. Until then every decision is `CLAIM_OUTCOMES_NOT_APPROVED`, so no claim is
+  decided or closed and Commerce keeps the payout held: fail closed.
+- **Commands** (`claim-commands.ts`): `OpenClaim`, `RecordClaimEvidence` (the first reference starts the
+  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener, a placeholder under OD-RISK-009-03), `StartClaimRemediation`,
+  `CloseClaim`. A person only; the operation id is looked up first (replay or `RISK_WRITE_REJECTED`); the
+  four steps are version-checked under a row lock. Audit `risk.claim.open`, `.evidence`, `.review`,
+  `.decide`, `.remediation`, `.close`; events `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` (v1,
+  `CONFIDENTIAL`). No other command, consumer or domain is called: no block, override, hold or
+  notification follows.
+- **Reads** `GetClaim` (with evidence and steps) and `ListClaims` (one work order, or one state, oldest
+  first), audited. **Job** `ClaimSLAMonitor` (`claim-sla-monitor.ts`, composed by the worker): counts per
+  waiting state and the oldest age in one log line; no target, writes nothing.
+- **Routes** under `/api/v1/manage/claims` (eight, staff only). Permissions `risk.claim.open`,
+  `risk.claim.progress`, `risk.claim.decide`, `risk.claim.read`, `platform_admin` only
+  (`0079_identity-claim-permissions.sql`).
+
 ### Manual overrides (FIX-RISK-012)
 
 - **The record** `risk.manual_overrides` (migration `0036`): kind, subject and contractor concerned, the block

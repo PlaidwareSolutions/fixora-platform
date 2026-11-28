@@ -334,12 +334,53 @@ card on `/diagnose/request`. Record: `docs/implementation/FIX-HO-011-plan.md`.
   (`src/lib/service-work/work-status.ts`), held EQUAL to the server's vocabulary by a test; an unknown
   word is neutral. The arrived card stays on the request page until the server's state is past the
   start of work (OD-W5-10 A), and stays whenever that read is missing.
-- **Read only:** no approval, rejection, sign-off, evidence or price (OD-W5-04); the scope words are
+- **Read only:** no approval or rejection on this page (FIX-HO-012 has its own), no sign-off, evidence or price (OD-W5-04); the scope words are
   read by the server's own count (`src/lib/text-bound.ts`, code points) and shown as text.
-- **Not for release** to households with members until OD-HO-011-01 is answered.
+- Household members read the scope words (OD-HO-011-01, decided A).
 - **Tests:** `src/lib/service-work/*.test.ts`, `src/components/service-work/scope-view.test.tsx`,
   `tests/e2e/src/specs/ho-011-scope-live.spec.ts` (unmocked, technician project) and
   `ho-011-scope-states.spec.ts` (stubbed, contract-guarded).
+
+## Scope-change approval and rejection (FIX-HO-012)
+
+`/service/<request uuid>/scope-change`: the pending scope change of the current work order (the scope
+approved now and the scope proposed, both in full) and, when the server says so, the answer to it.
+Linked from the work-status card while a change waits and from the proposed version on the scope
+screen. Record: `docs/implementation/FIX-HO-012-plan.md`.
+
+- **Offered only from the server's statement:** "Approve the change" and "Decline the change" appear
+  only when `getCustomerApprovalStatus` states `can_approve_scope_change` / `can_reject_scope_change`
+  (the commands' own steps on the server; only the request's creator, OD-W5-05). Anyone else reads the
+  change and "This app does not offer you an answer to this change."
+- **Sent once** (`src/lib/service-work/decision.ts`, the only caller of the two commands): the change's
+  version and proposed version as rendered, one idempotency key per answer, both controls disabled
+  while a send is in flight. The outcome is shown from the server's answer; a 409 re-reads and says
+  nothing was recorded; a stale sign-in (ADR-0014, 15 minutes) shows "Sign in again to continue".
+- **No price** (OD-W5-04): no price field is read; the decision wording is marked not for release.
+- **Tests:** `src/lib/service-work/{decision,read,load,source-scan}.test.ts`,
+  `src/components/service-work/scope-change-view.test.tsx`,
+  `tests/e2e/src/specs/ho-012-scope-change-live.spec.ts` (unmocked, technician project) and
+  `ho-012-scope-change-states.spec.ts` (stubbed, contract-guarded).
+
+## Notifications inbox (FIX-HO-017 Part 1)
+
+`/notifications`: the caller's own in-app notices as Engagement delivered them, newest first, with
+"Mark as read" on each unread one and "Open" to the record a notice is about. The header's
+"Notifications" link carries the server's unread count. Record: `docs/implementation/FIX-HO-017-plan.md`.
+
+- **The server's list only:** `listNotifications` (page one with no `after`; "Show older notifications"
+  sends `next_after`); an item that cannot be read whole makes the page unreadable. Subject and body
+  are text nodes only (no markup, no markdown, no auto-linking).
+- **Marked read once** (`src/lib/notifications/mark-read.ts`, the only caller): the item's own version,
+  one idempotency key per notice and version, the button disabled while its send is in flight; a 409
+  re-reads and says nothing was recorded.
+- **Badge:** `getUnreadNotificationCount` on mount, route change, return to the tab, `online`, every
+  `POLL.ceilingMs` while visible and after a recorded read; a failed read shows no number.
+- **Not built (Part 2):** the preference screen, which waits for a server statement of the switched-on
+  channels and settable choices (G-HO-017-1). No channel or topic list is held here.
+- **Tests:** `src/lib/notifications/*.test.ts`, `src/components/notifications/inbox-view.test.tsx`,
+  `tests/e2e/src/specs/ho-017-inbox-live.spec.ts` (unmocked, chromium project) and
+  `ho-017-inbox-states.spec.ts` (stubbed, contract-guarded).
 
 ## FIX-HO-021 (password sign-up, reset and passkeys)
 

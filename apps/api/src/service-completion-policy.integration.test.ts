@@ -171,12 +171,37 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       return response;
     };
     await step('acceptWorkOrder', '/accept');
-    await step('confirmScope', '/scope/confirm', { work_description: 'Clear the line.' });
+    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+    await step('confirmScopeV2', '/scope/confirm/v2', {
+      work_description: 'Clear the line.',
+      price: {
+        lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+        total: { amount_minor: 12550, currency: 'USD' },
+      },
+    });
     await step('startWork', '/start');
     const complete = () =>
       call('completeWork', `/technician/work-orders/${id}/complete`, technician.principal, {
         expected_version: version,
       });
+    // FIX-TECH-012 D-3: the read states what completeWork answers, step by step, recording nothing
+    const check = async () => {
+      const read = await a().call({
+        operationId: 'getCompletionEvidence',
+        method: 'GET',
+        path: `/api/v1/technician/work-orders/${id}/evidence`,
+        principal: technician.principal,
+      });
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      const body = (read.body as { data: Record<string, unknown> }).data;
+      // the statement names the version completeWork compares, read in the same transaction
+      expect(body.work_order_version).toBe(version);
+      return { can: body.can_complete_work, check: body.completion_check };
+    };
+    expect(await check()).toEqual({
+      can: false,
+      check: { status: 'CONDITIONS_UNCONFIGURED', missing_kinds: [], required_evidence: [] },
+    });
     const refusedNone = await complete();
     expect([
       refusedNone.status,
@@ -187,6 +212,14 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       minimumAfterCount: 1,
       minimumScopeChangeCount: 0,
       minimumCompletionCount: 0,
+    });
+    expect(await check()).toEqual({
+      can: false,
+      check: {
+        status: 'CONDITIONS_NOT_MET',
+        missing_kinds: ['AFTER'],
+        required_evidence: [{ evidence_kind: 'AFTER', minimum: 1, verified_count: 0 }],
+      },
     });
     const short = await complete();
     expect(short.body).toMatchObject({
@@ -219,6 +252,21 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       `/technician/work-orders/${id}/evidence/${evidenceId}/attach`,
       technician.principal,
     );
+    expect(await check()).toEqual({
+      can: true,
+      check: {
+        status: 'READY',
+        missing_kinds: [],
+        required_evidence: [{ evidence_kind: 'AFTER', minimum: 1, verified_count: 1 }],
+      },
+    });
+    // the reads recorded no decision: only the refused command's deny is held
+    expect(
+      await world.sql(
+        "SELECT outcome FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1",
+        [id],
+      ),
+    ).toEqual([{ outcome: 'deny' }]);
     const done = await complete();
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(data(done).work_order?.state).toBe('COMPLETED');

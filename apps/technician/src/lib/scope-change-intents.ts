@@ -14,6 +14,7 @@ import {
   isPlainRecord,
   storedVersion,
 } from './job-intents';
+import { type PriceWire, priceToWire, readPrice } from './price-entry';
 
 /**
  * The unresolved send of requesting a scope change, or of recording the path after a rejected one
@@ -22,7 +23,8 @@ import {
  * engineering upper bound). Its own store, so neither scope screen can send the other's body. It is
  * NOT a queue (Technician App Specification section 11; OD-W5-12 option A): written only at the
  * person's tap while the device says it is online, sent at once, never resent by itself. It holds
- * free text (the technician's words of the proposed scope), never a price (OD-W5-04).
+ * free text (the technician's words of the proposed scope) and, since FIX-TECH-021 D-8, the
+ * proposal's price as wire objects (ADR-0018 M-17).
  */
 export const SCOPE_CHANGE_INTENTS_STORAGE_KEY = 'fixora.technician.scope-change-intents.v1';
 
@@ -35,10 +37,15 @@ export const PATH_CHOICES: readonly PathChoice[] = Object.freeze(['RESUME', 'CAN
 export const isPathChoice = (value: unknown): value is PathChoice =>
   value === 'RESUME' || value === 'CANCEL';
 
-/** The request body of `requestScopeChange`, exactly as sent: the words only, never a price. */
+/**
+ * The request body of `requestScopeChangeV2`, exactly as sent (FIX-TECH-021 D-8): the words and the price, always
+ * (never `null`; ADR-0018 M-17: the parsed amounts' wire objects, so a resend carries the same
+ * integers). A stored body without a valid price is unreadable and is never sent.
+ */
 export interface RequestBody {
   readonly expected_version: number;
   readonly work_description: string;
+  readonly price: PriceWire;
 }
 
 /** The request body of `recordRejectionPathChoice`, exactly as sent. */
@@ -63,7 +70,13 @@ function bodyOf(value: unknown, action: unknown): RequestBody | PathBody | undef
   if (action !== 'request') return undefined;
   const words = value.work_description;
   if (typeof words !== 'string') return undefined;
-  return Object.freeze({ expected_version: version, work_description: words });
+  const price = readPrice(value.price);
+  if (price === undefined) return undefined;
+  return Object.freeze({
+    expected_version: version,
+    work_description: words,
+    price: priceToWire(price),
+  });
 }
 
 const SCOPE_CHANGE_KIND: JobIntentKind<RequestBody | PathBody> = Object.freeze({

@@ -1,6 +1,6 @@
 # FIX-HOME-008 - Home Intelligence: completed-work learning consumers, service history and installed-part projections
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 09 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C5 in founder round 19.
 **Priority:** P0
@@ -95,6 +95,10 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 OD-W7-09 (who sees the history), OD-W7-14 (retention class).
 
 Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is invented.
+
+## Amendments
+
+**2026-11-27, A-1: two parts; the history route moves to FIX-HO-015.** Lead ruling on the independent review of PR #454, under delegated spec-amendment authority. **Part 1** (PR #454): the five consumers, the five `home` projections and the `ListServiceHistory` query with no route; the query returns only the entries whose linked request the requesting user created (OD-W7-09 placeholder C, enforced in the query). **Part 2**: technician-confirmed equipment facts (primary flow step 3) and `PROPERTY_FACT_CONFIRMED` (step 5's events), which wait on G-HOME-008-1; until then no equipment fact is written and OD-W7-08 option A's equipment-fact half is not delivered. Primary flow step 4 (the authorised history read route and its OpenAPI operation) moves to FIX-HO-015 (its amendment A-1). Person references in the projections on an account erasure, and the technician's export, are G-HOME-008-2. Plan: `docs/implementation/FIX-HOME-008-plan.md` sections 8 and 9. **Status by part:** merging Part 1 to `main` records "Part 1 DONE; Part 2 BLOCKED on G-HOME-008-1" at reconciliation; the requirement as a whole is DONE only when Part 2 merges. A dependent that needs only Part 1 says so in its own dependency line (FIX-HO-015, its amendment A-1); FIX-VS-008 proves the whole chain and depends on both parts.
 
 ## Definition of Done
 

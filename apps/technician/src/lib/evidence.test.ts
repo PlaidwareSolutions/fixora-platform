@@ -126,7 +126,16 @@ describe('the contract (FIX-TECH-010)', () => {
   it('D-3: the read the screen parses publishes can_add_evidence and evidence_limits', () => {
     const read = contract.components.schemas.CompletionEvidenceListResponse?.properties ?? {};
     expect(Object.keys(read).sort()).toEqual(
-      ['can_add_evidence', 'evidence', 'evidence_limits', 'work_order_id'].sort(),
+      [
+        'can_add_evidence',
+        'evidence',
+        'evidence_limits',
+        'work_order_id',
+        // FIX-TECH-012 D-3: the completion statement, read by the completion screen (lib/completion.ts)
+        'can_complete_work',
+        'work_order_version',
+        'completion_check',
+      ].sort(),
     );
   });
 });

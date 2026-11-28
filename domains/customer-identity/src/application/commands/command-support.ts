@@ -61,7 +61,12 @@ export interface SystemActor {
 }
 
 /** The operations a system actor may invoke, each with the registry keys it names (D10). */
-export type SystemOperation = 'VerifyUser' | 'GrantPropertyAccess' | 'EraseUser';
+export type SystemOperation =
+  | 'VerifyUser'
+  | 'GrantPropertyAccess'
+  | 'EraseUser'
+  // FIX-ID-008 (plan D-4): no production key until OD-ID-008-01 names a verifier
+  | 'VerifyContactAddress';
 
 /**
  * Test-only (D10): a registry and per-operation keys that replace the production ones, in the

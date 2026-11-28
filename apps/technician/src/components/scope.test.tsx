@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { ScopeView } from '../lib/scope';
 import type { ScopeIntent } from '../lib/scope-intents';
 import type { TextProblem } from '../lib/text-bound';
+import { readPrice } from '../lib/price-entry';
 import {
+  type Confirming,
   type Draft,
   type Outcome,
   SETTLED_TITLES,
@@ -20,6 +22,8 @@ const V1 = '11111111-1111-4111-8111-111111111111';
 const V2 = '22222222-2222-4222-8222-222222222222';
 const handlers = {
   edit: () => undefined,
+  review: () => undefined,
+  cancel: () => undefined,
   confirm: () => undefined,
   start: () => undefined,
   check: () => undefined,
@@ -31,12 +35,14 @@ const v1 = {
   number: 1,
   text: 'Clear the condensate line.',
   recordedAt: '2030-01-05T15:00:00Z',
+  price: null,
 };
 const v2 = {
   id: V2,
   number: 2,
   text: 'Also replace the trap.',
   recordedAt: '2030-01-05T16:00:00Z',
+  price: null,
 };
 const view = (over: Partial<ScopeView> = {}): ScopeView => ({
   workOrderId: WORK_ORDER,
@@ -49,7 +55,8 @@ const view = (over: Partial<ScopeView> = {}): ScopeView => ({
   history: [],
   ...over,
 });
-const EMPTY: Draft = { text: '' };
+const NO_PRICE = { labor: '', materials: '' };
+const EMPTY: Draft = { text: '', price: NO_PRICE };
 const ready = (over: Partial<ScopeView> = {}): Screen => ({ phase: 'ready', view: view(over) });
 const render = (
   screen: Screen,
@@ -57,6 +64,11 @@ const render = (
   outcome?: Outcome,
   problem?: TextProblem,
   refreshing = false,
+  extra: {
+    readonly confirming?: Confirming;
+    readonly confirmClosed?: boolean;
+    readonly priceShown?: boolean;
+  } = {},
 ) =>
   renderToStaticMarkup(
     <ScopeBody
@@ -67,6 +79,7 @@ const render = (
       requestId={REQUEST}
       problem={problem}
       refreshing={refreshing}
+      {...extra}
     />,
   );
 const intent = (action: 'confirm' | 'start'): ScopeIntent => ({
@@ -78,7 +91,14 @@ const intent = (action: 'confirm' | 'start'): ScopeIntent => ({
   correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
   body:
     action === 'confirm'
-      ? { expected_version: 6, work_description: 'Clear the condensate line.' }
+      ? {
+          expected_version: 6,
+          work_description: 'Clear the condensate line.',
+          price: {
+            lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+            total: { amount_minor: 12550, currency: 'USD' },
+          },
+        }
       : { expected_version: 6 },
   createdAt: 0,
 });
@@ -175,15 +195,49 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     );
   });
 
-  it('OD-W5-04: no money word is ever rendered', () => {
-    for (const screen of [
-      ready(),
-      ready({ canConfirm: false, canStart: true, current: v1, history: [v1] }),
-    ]) {
-      expect(render(screen)).not.toMatch(/price|amount|\$|USD|total|cost|labor/i);
-    }
+  it('FIX-TECH-021 D-6: the form takes a labor and a materials amount and shows what Fixora will receive, marked not for release', () => {
+    const empty = render(ready());
+    expect(empty).toContain('data-testid="scope-labor"');
+    expect(empty).toContain('data-testid="scope-materials"');
+    expect(empty).toContain('inputMode="decimal"');
+    expect(empty).toContain('Nothing yet: no amount is understood.');
+    expect(empty).toContain('Placeholder price wording, not for release (OD-W6-12).');
+    expect(empty).toContain('Review the scope and price');
+    const typed = render(ready(), { text: 'Words', price: { labor: '100', materials: '25.50' } });
+    expect(typed).toContain('data-testid="scope-understood-price-total"');
+    expect(typed).toContain('$125.50');
+    expect(typed).toContain('125.50 USD');
+    expect(typed).toContain('$100.00');
+    expect(typed).toContain('$25.50');
   });
 
+  it('FIX-TECH-021 D-6 (AC-3): a refused amount is described on its field once a review was asked, never rounded', () => {
+    const draft = { text: 'Words', price: { labor: '10.505', materials: '' } };
+    expect(render(ready(), draft)).not.toContain('data-testid="scope-labor-problem"');
+    const shown = render(ready(), draft, undefined, undefined, false, { priceShown: true });
+    expect(shown).toContain('data-testid="scope-labor-problem"');
+    expect(shown).toContain('aria-invalid="true"');
+    expect(shown).toContain('not rounded');
+    expect(shown).not.toContain('$10.51');
+    expect(shown).not.toContain('$10.50');
+    const none = render(ready(), { text: 'Words', price: NO_PRICE }, undefined, undefined, false, {
+      priceShown: true,
+    });
+    expect(none).toContain('data-testid="scope-price-empty"');
+  });
+
+  it('FIX-TECH-021 D-9: each version shows its price as Fixora holds it, or that none is recorded', () => {
+    const price = readPrice({
+      total: { amount_minor: 12550, currency: 'USD' },
+      lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+    });
+    const priced = { ...v2, price: price ?? null };
+    const html = render(ready({ canConfirm: false, current: priced, history: [v1, priced] }));
+    expect(html).toContain('data-testid="scope-version-price-total"');
+    expect(html).toContain('$125.50');
+    expect(html).toContain('data-testid="scope-version-price-none"');
+    expect(html).toContain('data-testid="scope-version-price-not-for-release"');
+  });
   it('no app-wide selector is reused for the always-present live region', () => {
     const html = render({ phase: 'loading' });
     expect(html).toContain('data-testid="scope-live"');
@@ -194,7 +248,7 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
 
 describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
   it('a stale version: what Fixora holds now beside the unsent words; the words stay in the form when it may still be confirmed', () => {
-    const draft = { text: 'My revised scope.' };
+    const draft = { price: NO_PRICE, text: 'My revised scope.' };
     const outcome: Outcome = {
       kind: 'settled',
       settled: { kind: 'confirm_conflict' },
@@ -216,25 +270,77 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(open).toContain('>My revised scope.</textarea>');
   });
 
-  it('PRICE_REQUIRED says plainly that this version cannot be confirmed from this screen, with no reason words', () => {
-    const html = render(
-      ready({ canConfirm: false }),
-      { text: 'Words' },
-      {
-        kind: 'settled',
-        settled: { kind: 'confirm_not_here' },
+  it('FIX-TECH-021 D-7: the confirm state shows exactly what will be sent and offers only Yes or Not now', () => {
+    const view = readPrice({
+      total: { amount_minor: 12550, currency: 'USD' },
+      lines: [
+        { kind: 'LABOR', amount: { amount_minor: 10000, currency: 'USD' } },
+        { kind: 'MATERIALS', amount: { amount_minor: 2550, currency: 'USD' } },
+      ],
+    });
+    if (view === undefined) throw new Error('fixture');
+    const confirming: Confirming = {
+      workOrderId: WORK_ORDER,
+      version: 6,
+      words: 'Clear the line.',
+      price: {
+        lines: [
+          { kind: 'LABOR', amount: { amount_minor: 10000, currency: 'USD' } },
+          { kind: 'MATERIALS', amount: { amount_minor: 2550, currency: 'USD' } },
+        ],
+        total: { amount_minor: 12550, currency: 'USD' },
       },
+      view,
+    };
+    const html = render(ready(), EMPTY, undefined, undefined, false, { confirming });
+    expect(html).toContain('data-testid="scope-confirm"');
+    expect(html).toContain('Confirm this scope and price');
+    expect(html).toContain('Clear the line.');
+    expect(html).toContain('$100.00');
+    expect(html).toContain('$25.50');
+    expect(html).toContain('$125.50');
+    expect(html).toContain('Nothing has been sent yet.');
+    expect(html).toContain('data-testid="scope-confirm-yes"');
+    expect(html).toContain('data-testid="scope-confirm-cancel"');
+    expect(html).toContain('data-testid="scope-confirm-not-for-release"');
+    expect(html).not.toContain('data-testid="scope-form"');
+    // review MINOR-2: a re-read naming another work-order version: no Yes is offered
+    expect(
+      render(ready({ version: 7 }), EMPTY, undefined, undefined, false, { confirming }),
+    ).not.toContain('data-testid="scope-confirm-yes"');
+    // the server no longer offers it: no confirm state, no form
+    const closed = render(ready({ canConfirm: false }), EMPTY, undefined, undefined, false, {
+      confirming,
+    });
+    expect(closed).not.toContain('data-testid="scope-confirm-yes"');
+    // while a send or a re-read is in flight: nothing offered
+    expect(render(ready(), EMPTY, undefined, undefined, true, { confirming })).not.toContain(
+      'data-testid="scope-confirm-yes"',
     );
-    expect(html).toContain('This scope cannot be confirmed from this screen');
-    expect(html).toContain('Nothing was saved.');
-    expect(html).not.toMatch(/price|amount|money|pay/i);
-    expect(html).toContain('data-testid="scope-unsaved-text"');
+    // closed by a read: the notice
+    expect(render(ready(), EMPTY, undefined, undefined, false, { confirmClosed: true })).toContain(
+      'data-testid="scope-confirm-closed"',
+    );
+  });
+
+  it('FIX-TECH-021 D-10: a refused price names its part in words and keeps the amounts', () => {
+    const html = render(
+      ready(),
+      { text: 'Words', price: { labor: '100', materials: '' } },
+      { kind: 'settled', settled: { kind: 'confirm_invalid', fields: ['price_total'] } },
+    );
+    // review MINOR-4: the price title, with the OD-W6-12 marker
+    expect(html).toContain('Fixora did not accept this price');
+    expect(html).toContain('data-testid="scope-refused-not-for-release"');
+    expect(html).toContain('the total of the price');
+    expect(html).toContain('Your amounts are kept below.');
+    expect(html).toContain('value="100"');
   });
 
   it('a refusal claims no reason', () => {
     const html = render(
       ready({ canConfirm: false }),
-      { text: 'Words' },
+      { price: NO_PRICE, text: 'Words' },
       {
         kind: 'settled',
         settled: { kind: 'confirm_forbidden' },
@@ -275,7 +381,7 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(unread).not.toContain('does not know whether');
     const refused = render(
       ready(),
-      { text: 'Words' },
+      { price: NO_PRICE, text: 'Words' },
       {
         kind: 'settled',
         settled: { kind: 'confirm_refused' },
@@ -293,7 +399,7 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
   it('offline: nothing was sent and nothing was kept to send later; the words stay in the form', () => {
     const html = render(
       ready(),
-      { text: 'Words' },
+      { price: NO_PRICE, text: 'Words' },
       {
         kind: 'settled',
         settled: { kind: 'confirm_offline' },
@@ -317,7 +423,7 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
 
   it('every closed phase says so and offers a re-read; the words are kept', () => {
     for (const phase of ['absent', 'refused', 'unreadable'] as const) {
-      const html = render({ phase }, { text: 'Words' });
+      const html = render({ phase }, { price: NO_PRICE, text: 'Words' });
       expect(html).toContain(`data-testid="scope-${phase}"`);
       expect(html).toContain('data-testid="scope-refresh"');
       expect(html).toContain('data-testid="scope-unsaved-text"');
@@ -403,5 +509,26 @@ describe('FIX-TECH-010 D-1: the scope screen links to the photos of the same job
       true,
     );
     expect(rereading).not.toContain('data-testid="scope-evidence-link"');
+  });
+
+  it('FIX-TECH-012 D-1: offers the completion link after the photos link, never while a send or a re-read is in flight', () => {
+    const html = render(ready({ current: v1, history: [v1] }));
+    expect(html).toContain(`href="/jobs/${REQUEST}/complete"`);
+    expect(html.indexOf('data-testid="scope-complete-link"')).toBeGreaterThan(
+      html.indexOf('data-testid="scope-evidence-link"'),
+    );
+    const sending = render(ready({ current: v1, history: [v1] }), EMPTY, {
+      kind: 'sending',
+      action: 'start',
+    });
+    expect(sending).not.toContain('data-testid="scope-complete-link"');
+    const rereading = render(
+      ready({ current: v1, history: [v1] }),
+      EMPTY,
+      undefined,
+      undefined,
+      true,
+    );
+    expect(rereading).not.toContain('data-testid="scope-complete-link"');
   });
 });

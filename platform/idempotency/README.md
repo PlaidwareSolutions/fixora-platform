@@ -7,14 +7,14 @@ first delivery, so a redelivered event creates no second effect. Nothing here di
 publishes (FIX-EVT-003); since **FIX-API-003** it also runs externally retried HTTP operations at most
 once per caller and key, inside the transaction that carries their effects (see "HTTP idempotency").
 
-| Item         | Value                                                                                                                                                                                                                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Directory    | `platform/idempotency` (Repository & Workspace Specification section 2; reserved for FIX-EVT-004 and FIX-API-003)                                                                                                                                                                           |
-| Entry point  | `@fixora/platform-idempotency` (`consumeOnce`, `consumerOperation`, `isConsumerName`, the name grammar and the table name; `runIdempotent` and the HTTP helpers; `receiveOnce`; `HTTP_IDEMPOTENCY_RETENTION`; the statements are internal)                                                  |
-| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                                                             |
-| Table        | `platform.idempotency_records`, created by migration `0004_idempotency-records.sql` of `@fixora/platform-database` (Data Architecture section 13)                                                                                                                                           |
-| Dependencies | `@fixora/platform-database` (`Transaction`), `@fixora/shared-types`, `@fixora/event-types` (the envelope type), `@fixora/platform-retention` (the HTTP window, FIX-DATA-007), `@fixora/platform-events` (the actor check of the expiry operation); no driver import, no external dependency |
-| Authority    | Architecture Constitution sections 6, 10, 22 and 23; Canonical Event Catalog sections 6, 8, 29 and 30; Data Architecture Specification sections 11 and 13; Initial Deployment Specification sections 4, 10 and 40; the FIX-EVT-004 implementation record                                    |
+| Item         | Value                                                                                                                                                                                                                                                                                                          |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory    | `platform/idempotency` (Repository & Workspace Specification section 2; reserved for FIX-EVT-004 and FIX-API-003)                                                                                                                                                                                              |
+| Entry point  | `@fixora/platform-idempotency` (`consumeOnce`, `consumerOperation`, `isConsumerName`, the name grammar and the table name; `runIdempotent` and the HTTP helpers; `receiveOnce`; `HTTP_IDEMPOTENCY_RETENTION`; `forgetHttpRecordsOf`; the statements are internal). `./testing`: `readHttpRecordsOf`, test-only |
+| Preset       | `@fixora/tsconfig/node.json`: server-only, so the architecture suite rejects any import from browser-bound code                                                                                                                                                                                                |
+| Table        | `platform.idempotency_records`, created by migration `0004_idempotency-records.sql` of `@fixora/platform-database` (Data Architecture section 13)                                                                                                                                                              |
+| Dependencies | `@fixora/platform-database` (`Transaction`), `@fixora/shared-types`, `@fixora/event-types` (the envelope type), `@fixora/platform-retention` (the HTTP window, FIX-DATA-007), `@fixora/platform-events` (the actor check of the expiry operation); no driver import, no external dependency                    |
+| Authority    | Architecture Constitution sections 6, 10, 22 and 23; Canonical Event Catalog sections 6, 8, 29 and 30; Data Architecture Specification sections 11 and 13; Initial Deployment Specification sections 4, 10 and 40; the FIX-EVT-004 implementation record                                                       |
 
 ## Usage
 
@@ -154,6 +154,27 @@ row became due. Both carry `operation LIKE 'http:%'`, so consumer (`event-consum
 `expires_at`: those classes are deferred in the registry and become active only through a reviewed
 registry change with their own operation. The cutoff passed as a `Date` is at most one millisecond
 earlier than the database's value, never later, so nothing is deleted early.
+
+## Erasure of a person's HTTP records (FIX-ID-008)
+
+An HTTP record keeps the caller as `actor_id` (`provider:subject`, as the claim stores it) and an
+unsalted SHA-256 fingerprint of the request, body included, for the 30-day window. A body can hold
+personal data (the contact-address PUT of FIX-ID-008 holds an email address), so the account
+erasure must not leave the records behind (G-ID-008-1). `forgetHttpRecordsOf(tx, actors)` deletes
+every `http:` record whose `actor_id` is one of the given verified identities, in the caller's
+transaction, and returns the count; an empty list sends no statement, a bad argument is a
+`TypeError` before any statement, and consumer and webhook markers are never touched. Customer &
+Identity's `EraseUserPersonalData` calls it with the person's identity references before it deletes
+them. It is the platform's own operation on its own table: the domain never names the table. A
+record that another transaction is still writing is not visible to the delete and survives it
+until it expires (up to 30 days): erasure runs only for a `CLOSED` account, but a `CLOSED` account
+may still request its data export (`POST /me/data-export`, idempotency required), so such a
+record, with an empty body and no address, can outlive the erasure. Keying the fingerprint with a sealed secret
+(HMAC) platform-wide remains possible later hardening.
+
+`@fixora/platform-idempotency/testing` holds `readHttpRecordsOf(database, actor)`, a test-only
+reader of one identity's HTTP records (operation and status only), for integration suites that may
+not name a `platform` table.
 
 ## Webhook receipts (FIX-API-005)
 
