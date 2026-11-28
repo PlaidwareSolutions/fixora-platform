@@ -393,7 +393,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006'
   priority: P0
   status: PLANNED
 - id: FIX-DEP-004
@@ -438,7 +438,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-007, FIX-DATA-002, FIX-OBS-001'
   priority: P0
   status: PLANNED
 - id: FIX-ID-001
@@ -2229,7 +2229,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-003, FIX-DEP-008, FIX-DATA-006'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-002
@@ -2238,7 +2238,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-003
@@ -2247,7 +2247,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-OBS-002, FIX-DEP-002, FIX-VS-002, FIX-VS-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-004
@@ -2256,7 +2256,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-PROD-006, FIX-PROD-001, FIX-DATA-006, FIX-EVT-003B, FIX-DEP-005, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-005
@@ -2265,7 +2265,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-ID-006, FIX-DIAG-008, FIX-HOME-005, FIX-ENG-004, FIX-PROD-001'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-006
@@ -2274,7 +2274,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006, FIX-DEP-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-007
@@ -2283,6 +2283,15 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-003, FIX-DEP-008, FIX-PROD-001, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005, FIX-PROD-006, FIX-PROD-008, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-008
+  title: 'Production activation: release gates, live providers and approved content, one switch at a time (W11-C5)'
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: 'FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-PROD-002'
   priority: P0
   status: PLANNED
