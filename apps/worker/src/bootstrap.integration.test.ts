@@ -442,6 +442,18 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-maintenance-record',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
+        // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
+        'ecosystem-partner',
+        'ecosystem-partner-organization',
+        'ecosystem-integration',
+        'ecosystem-integration-credential-ref',
+        'ecosystem-webhook-endpoint',
+        'ecosystem-webhook-delivery',
+        'ecosystem-partner-entitlement',
+        'ecosystem-external-identifier',
+        'ecosystem-external-catalog-ref',
+        'ecosystem-sync-checkpoint',
+        'ecosystem-aggregate-operation',
       ],
     });
     const finished = sink.records.find(

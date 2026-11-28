@@ -1,0 +1,56 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { BLOB_TYPE, SECRET_NAME } from './secret-scan.test-support.js';
+
+/**
+ * AC-3 of FIX-ECO-001 (invariant 5; OD-W10-06 A; decision D-16), the static half: the migration
+ * text declares no column named or typed to hold a secret value. The live half, over
+ * `information_schema` and the shape CHECKs, is `schema.integration.test.ts`.
+ */
+const migrations = fileURLToPath(
+  new URL('../../../../../platform/database/migrations/', import.meta.url),
+);
+const file = readdirSync(migrations).find((name) => name.endsWith('_ecosystem-foundation.sql'));
+const sql = readFileSync(`${migrations}${file ?? 'missing'}`, 'utf8');
+
+/** Every `CREATE TABLE ecosystem.<t> ( ... );` body, comments removed. */
+const bodies = [...sql.matchAll(/^CREATE TABLE (ecosystem\.[a-z_]+) \(\n([\s\S]*?)\n\);/gm)].map(
+  (m) => ({ table: m[1] ?? '', body: (m[2] ?? '').replace(/--.*$/gm, '') }),
+);
+/** The first word and type of each column line (constraint lines start with CONSTRAINT or PRIMARY). */
+const columns = bodies.flatMap(({ table, body }) =>
+  [...body.matchAll(/^ {2}([a-z_]+) ([a-z ]+?)(?: NOT NULL| PRIMARY| DEFAULT| CONSTRAINT|,|$)/gm)]
+    .filter((m) => m[1] !== undefined)
+    .map((m) => ({ table, name: m[1] ?? '', type: (m[2] ?? '').trim() })),
+);
+
+describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secret', () => {
+  test('the scan reads every column of the eleven tables', () => {
+    expect(bodies).toHaveLength(11);
+    expect(columns.length).toBeGreaterThanOrEqual(70);
+    expect(columns.some((c) => c.name === 'variable_name' && c.type === 'text')).toBe(true);
+    expect(columns.some((c) => c.name === 'url' && c.type === 'text')).toBe(true);
+  });
+
+  test('no column name says secret, password, token, credential, key material or signature', () => {
+    expect(columns.filter((c) => SECRET_NAME.test(c.name))).toEqual([]);
+  });
+
+  test('no column is bytea, json or jsonb', () => {
+    expect(columns.filter((c) => BLOB_TYPE.test(c.type))).toEqual([]);
+  });
+
+  test('the scan sees what it must: probes are reported', () => {
+    for (const probe of ['signing_secret', 'api_key', 'access_token', 'password_hash', 'hmac']) {
+      expect(SECRET_NAME.test(probe), probe).toBe(true);
+    }
+    for (const allowed of ['variable_name', 'partner_key', 'entitlement_key', 'adapter_key']) {
+      expect(SECRET_NAME.test(allowed), allowed).toBe(false);
+    }
+    expect(BLOB_TYPE.test('jsonb')).toBe(true);
+    expect(BLOB_TYPE.test('bytea')).toBe(true);
+  });
+});
