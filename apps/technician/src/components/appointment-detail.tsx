@@ -7,6 +7,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 import {
   type ActionIntentStore,
   type ActionKind,
+  type DroppedTap,
   deviceActionIntentStore,
 } from '../lib/action-intents';
 import {
@@ -30,8 +31,8 @@ import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
+import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
-import { whenUtc } from '../lib/time';
 import { zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
@@ -44,8 +45,9 @@ const isAppointmentAction = (action: ActionKind): action is Action =>
 type FormAction = 'reschedule' | 'cancel';
 type Form = 'none' | FormAction;
 
-/** The two progress taps (FIX-TECH-005): the only actions that queue offline. */
-const isProgress = (action: ActionKind): action is 'en_route' | 'arrived' =>
+/** The two progress taps (FIX-TECH-005); they need a live connection (FIX-TECH-016 Part 2). */
+type ProgressAction = 'en_route' | 'arrived';
+const isProgress = (action: ActionKind): action is ProgressAction =>
   action === 'en_route' || action === 'arrived';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
@@ -58,37 +60,37 @@ export type Detail =
       readonly form: Form;
       /** Another response for this appointment is still unresolved on this device. */
       readonly blocked?: boolean;
+      /**
+       * FIX-TECH-016 Part 2: a tap the Wave 4 build queued offline for this appointment was found
+       * on this device: never sent, and deleted unless the device refused the write.
+       */
+      readonly dropped?: DroppedTap;
     }
-  | {
-      readonly phase: 'sending';
-      readonly appointment: AppointmentView;
-      readonly action: Action;
-      /** A stored unsent tap sent by itself on load: no one acted, so it does not take focus. */
-      readonly initial?: boolean;
-    }
+  | { readonly phase: 'sending'; readonly appointment: AppointmentView; readonly action: Action }
   | {
       readonly phase: 'unconfirmed';
       readonly appointment: AppointmentView;
       readonly action: Action;
       /** Shown from a stored intent on first load: it does not take focus. */
       readonly initial?: boolean;
-      /** The device-clock time of a tap made offline, when this one was. */
-      readonly queuedAt?: number;
+      /** As on `ready` (review MINOR-3c: the notice is kept whichever state the load shows). */
+      readonly dropped?: DroppedTap;
     }
   | {
-      /** An offline tap held on this device: NOT sent, NOT confirmed (journey 7). */
-      readonly phase: 'queued';
+      /**
+       * FIX-TECH-016 Part 2 (G-TECH-016-3 option A): a progress tap made while the device said it
+       * was offline. Nothing was sent and nothing is kept; the buttons stay for a tap once online.
+       */
+      readonly phase: 'refused_offline';
       readonly appointment: AppointmentView;
-      readonly action: Action;
-      readonly queuedAt: number;
-      readonly initial?: boolean;
+      readonly action: ProgressAction;
+      /** The count of refusals on this screen: a repeated one moves focus and is announced again (review MINOR-2). */
+      readonly seq: number;
     }
   | {
       readonly phase: 'settled';
       readonly appointment: AppointmentView | undefined;
       readonly settled: Settled;
-      /** Set when the answer is for a tap that was made offline. */
-      readonly queuedAt?: number;
     };
 
 export interface DetailHandlers {
@@ -229,28 +231,18 @@ function SettledView({
   appointment,
   area,
   handlers,
-  queuedAt,
   focusRef,
 }: {
   readonly settled: Settled;
   readonly appointment: AppointmentView | undefined;
   readonly area: string | null | undefined;
   readonly handlers: DetailHandlers;
-  readonly queuedAt?: number | undefined;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   const { reload } = handlers;
   const title = Object.hasOwn(SETTLED_TITLES, settled.kind)
     ? (SETTLED_TITLES[settled.kind] ?? '')
     : '';
-  // a tap made offline that the server did not accept: shown for review, for every refusal kind
-  const refusedNote =
-    queuedAt === undefined ? null : (
-      <p data-testid="queued-refused-note">
-        This was your tap from {whenUtc(new Date(queuedAt).toISOString())} (this device's clock),
-        made while you were offline. It was not merged. Review the appointment below.
-      </p>
-    );
   switch (settled.kind) {
     case 'en_route':
     case 'arrived':
@@ -258,12 +250,6 @@ function SettledView({
         <>
           <Result kind={settled.kind} title={title} focusRef={focusRef}>
             <p>This is the appointment as Fixora now holds it.</p>
-            {queuedAt === undefined ? null : (
-              <p data-testid="queued-confirmed-note">
-                You tapped this while offline, at {whenUtc(new Date(queuedAt).toISOString())} by
-                this device's clock. Fixora recorded it when it received it, which may be later.
-              </p>
-            )}
           </Result>
           <AppointmentCard appointment={settled.appointment} area={area} />
           <ActionButtons appointment={settled.appointment} handlers={handlers} />
@@ -285,7 +271,6 @@ function SettledView({
                 ? 'Reload to see its current state.'
                 : 'Its current state is below.'}
             </p>
-            {refusedNote}
             <p>
               <button type="button" onClick={reload}>
                 Reload this appointment
@@ -320,7 +305,6 @@ function SettledView({
               The reschedule allowance is used up, so nothing was changed. A person at Fixora can
               help from here.
             </p>
-            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -330,7 +314,6 @@ function SettledView({
         <>
           <Result kind="overlap" title={title} focusRef={focusRef}>
             <p>That window overlaps another appointment of yours, so nothing was changed.</p>
-            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -343,7 +326,6 @@ function SettledView({
               The server did not accept that window, so nothing was changed. It does not say why
               here.
             </p>
-            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -353,7 +335,6 @@ function SettledView({
         <>
           <Result kind="invalid" title={title} focusRef={focusRef}>
             <p>Nothing was changed.</p>
-            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -363,7 +344,6 @@ function SettledView({
         <>
           <Result kind="forbidden" title={title} focusRef={focusRef}>
             <p>The server did not allow this. Nothing was changed.</p>
-            {refusedNote}
           </Result>
           {BACK}
         </>
@@ -382,7 +362,6 @@ function SettledView({
                 ? 'Reload to see its current state.'
                 : 'Its current state is below.'}
             </p>
-            {refusedNote}
             <p>
               <button type="button" onClick={reload}>
                 Reload this appointment
@@ -419,6 +398,18 @@ const VERBS: Readonly<Record<Action, string>> = Object.freeze({
 });
 const verb = (action: Action): string => VERBS[action];
 
+/** FIX-TECH-016 Part 2: the refusal of a progress tap made offline (the Part 1 "Accept" wording family). */
+const OFFLINE_TITLES: Readonly<Record<ProgressAction, string>> = Object.freeze({
+  en_route: 'This device is offline, so you were not marked on your way',
+  arrived: 'This device is offline, so you were not marked as arrived',
+});
+const OFFLINE_BODY =
+  'Nothing was sent and nothing is kept on this device. This needs a connection to Fixora: tap it again when you are back online.';
+const TAP_WORDS: Readonly<Record<ProgressAction, string>> = Object.freeze({
+  en_route: '"I\'m on my way"',
+  arrived: '"I\'ve arrived"',
+});
+
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
 export function announcementOf(detail: Detail): string {
   switch (detail.phase) {
@@ -426,8 +417,9 @@ export function announcementOf(detail: Detail): string {
       return `Sending your ${verb(detail.action)}. It is not confirmed yet.`;
     case 'unconfirmed':
       return `We could not confirm your ${verb(detail.action)}. It is not final.`;
-    case 'queued':
-      return `Your ${verb(detail.action)} is queued on this device. It is not sent and not confirmed.`;
+    case 'refused_offline':
+      // the same words twice are not announced again: every other refusal ends in a no-break space
+      return `${OFFLINE_TITLES[detail.action]}. Nothing was sent.${detail.seq % 2 === 0 ? '\u00a0' : ''}`;
     case 'settled':
       return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
@@ -443,12 +435,53 @@ export function announcementOf(detail: Detail): string {
   }
 }
 
+/** The key whose change moves focus to the new state; empty when the state takes none. */
+export function focusKeyOf(detail: Detail): string {
+  if (!takesFocus(detail)) return '';
+  return `${detail.phase}:${detail.phase === 'settled' ? detail.settled.kind : ''}:${
+    detail.phase === 'ready' ? detail.form : ''
+  }:${detail.phase === 'refused_offline' ? String(detail.seq) : ''}`;
+}
+
+/**
+ * FIX-TECH-016 Part 2: what the screen shows once the appointment is read. A tap the Wave 4 build
+ * queued offline is deleted first (never sent) and named on whichever state follows; a stored
+ * unresolved send is "not confirmed", checked only by the person's tap. Nothing here sends.
+ */
+export function loadedDetail(appointment: AppointmentView, store: ActionIntentStore): Detail {
+  const dropped = store.dropQueuedTap(appointment.id);
+  const extra = dropped === undefined ? {} : { dropped };
+  const stored = store.get(appointment.id);
+  if (stored !== undefined && isAppointmentAction(stored.action)) {
+    return { phase: 'unconfirmed', appointment, action: stored.action, initial: true, ...extra };
+  }
+  return { phase: 'ready', appointment, form: 'none', ...extra };
+}
+
+/**
+ * FIX-TECH-016 Part 2: a tap. Refused offline for the two progress taps BEFORE anything is stored;
+ * otherwise its intent is written (or the unresolved one reused) and it is sent by the caller.
+ */
+export function startTap(
+  store: ActionIntentStore,
+  subjectId: string,
+  action: Action,
+  payload: Readonly<Record<string, unknown>>,
+  online: boolean,
+): 'refused_offline' | 'blocked' | 'send' {
+  if (routeAppointmentTap(action, online) === 'refuse_offline') return 'refused_offline';
+  return store.begin(subjectId, action, payload).kind === 'blocked' ? 'blocked' : 'send';
+}
+
 /** Whether a state replaced the controls and so should take focus. */
 export function takesFocus(detail: Detail): boolean {
-  if (detail.phase === 'unconfirmed' || detail.phase === 'queued' || detail.phase === 'sending') {
-    return detail.initial !== true;
-  }
-  return detail.phase === 'settled' || (detail.phase === 'ready' && detail.form !== 'none');
+  if (detail.phase === 'unconfirmed') return detail.initial !== true;
+  return (
+    detail.phase === 'sending' ||
+    detail.phase === 'refused_offline' ||
+    detail.phase === 'settled' ||
+    (detail.phase === 'ready' && detail.form !== 'none')
+  );
 }
 
 const VISUALLY_HIDDEN = {
@@ -672,7 +705,6 @@ function DetailContent({
         appointment={detail.appointment}
         area={area}
         handlers={handlers}
-        queuedAt={detail.queuedAt}
         focusRef={focusRef}
       />
     );
@@ -696,31 +728,35 @@ function DetailContent({
           <p>It is not confirmed yet. Wait for Fixora to answer.</p>
         </section>
       ) : null}
-      {detail.phase === 'queued' ? (
-        <section className="state" data-state="queued" tabIndex={-1} ref={focusRef}>
-          <h2>Your {verb(detail.action)} is queued on this device</h2>
-          <p>
-            You tapped this at {whenUtc(new Date(detail.queuedAt).toISOString())} by this device's
-            clock, while offline. It has not been sent and it is not confirmed. It is sent when you
-            are back online with this screen open, or the next time you open it, and Fixora then
-            decides whether it still applies.
-          </p>
-          <p>
-            <button type="button" onClick={handlers.check} data-testid="send-queued">
-              Try sending now
-            </button>
-          </p>
-        </section>
+      {detail.phase === 'refused_offline' ? (
+        <>
+          <section
+            className="state"
+            data-state="refused_offline"
+            tabIndex={-1}
+            ref={focusRef}
+            data-testid="offline-refusal"
+          >
+            <h2>{OFFLINE_TITLES[detail.action]}</h2>
+            <p>{OFFLINE_BODY}</p>
+          </section>
+          <ActionButtons appointment={appointment} handlers={handlers} />
+        </>
+      ) : null}
+      {(detail.phase === 'ready' || detail.phase === 'unconfirmed') &&
+      detail.dropped !== undefined ? (
+        <p className="notice" data-testid="queued-tap-dropped">
+          An earlier version of this app kept your {TAP_WORDS[detail.dropped.action]} tap on this
+          device while it was offline. It was not sent to Fixora
+          {detail.dropped.removed
+            ? ' and is no longer kept.'
+            : '. This device would not let the app remove it, but the app will never send it.'}{' '}
+          If it still applies, tap it again.
+        </p>
       ) : null}
       {detail.phase === 'unconfirmed' ? (
         <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
           <h2>We could not confirm your {verb(detail.action)}</h2>
-          {detail.queuedAt === undefined ? null : (
-            <p>
-              You tapped this while offline, at {whenUtc(new Date(detail.queuedAt).toISOString())}{' '}
-              by this device's clock.
-            </p>
-          )}
           <p>
             It is not final. Fixora may or may not have received it. Check with Fixora to find out;
             this cannot make the change twice.
@@ -821,8 +857,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const live = useRef(true);
   const sendingRef = useRef(false);
   const appointmentRef = useRef<AppointmentView | undefined>(undefined);
-  /** The offline tap waiting for the device to come back online, if any. */
-  const queuedRef = useRef<{ appointment: AppointmentView; action: Action } | undefined>(undefined);
+  /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
+  const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/schedule/[appointmentId]';
@@ -833,20 +869,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
-    async (appointment: AppointmentView, action: Action, initialSend = false) => {
+    async (appointment: AppointmentView, action: Action) => {
       const intent = store.get(appointment.id);
       if (intent === undefined || sendingRef.current) return;
       sendingRef.current = true;
-      queuedRef.current = undefined;
-      // from here the tap is no longer queued: a reload shows it as not confirmed, never as unsent
-      store.markSent(appointment.id);
-      const queuedAt = intent.offline ? intent.createdAt : undefined;
-      show({
-        phase: 'sending',
-        appointment,
-        action,
-        ...(initialSend ? { initial: true } : {}),
-      });
+      show({ phase: 'sending', appointment, action });
       try {
         let settled: Settled;
         if (action === 'reschedule') {
@@ -899,19 +926,9 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           reporter.report({ kind: 'funnel', name: `appointment_${settled.kind}_confirmed`, route });
         }
         if (settled.kind === 'unconfirmed') {
-          show({
-            phase: 'unconfirmed',
-            appointment,
-            action,
-            ...(queuedAt === undefined ? {} : { queuedAt }),
-          });
+          show({ phase: 'unconfirmed', appointment, action });
         } else {
-          show({
-            phase: 'settled',
-            appointment: current,
-            settled,
-            ...(queuedAt === undefined ? {} : { queuedAt }),
-          });
+          show({ phase: 'settled', appointment: current, settled });
         }
       } finally {
         sendingRef.current = false;
@@ -944,33 +961,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const appointment = answer.data;
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
-      const stored = store.get(appointment.id);
-      if (stored !== undefined && isAppointmentAction(stored.action)) {
-        const action = stored.action;
-        if (!stored.sent) {
-          // an offline tap held on this device: shown as queued, and sent only once the device is online (journey 7)
-          queuedRef.current = { appointment, action };
-          if (isOnline()) void run(appointment, action, true);
-          else
-            show({
-              phase: 'queued',
-              appointment,
-              action,
-              queuedAt: stored.createdAt,
-              initial: true,
-            });
-        } else {
-          show({
-            phase: 'unconfirmed',
-            appointment,
-            action,
-            initial: true,
-            ...(stored.offline ? { queuedAt: stored.createdAt } : {}),
-          });
-        }
-      } else {
-        show({ phase: 'ready', appointment, form: 'none' });
-      }
+      // FIX-TECH-016 Part 2: a Wave 4 queued tap is deleted here, never sent; nothing is sent on load
+      show(loadedDetail(appointment, store));
       // the area is the one thing the appointment does not carry: the assignment read states it
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited
@@ -979,26 +971,10 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     return () => {
       live.current = false;
     };
-  }, [api, session, reporter, appointmentId, attempt, show, store, run]);
-
-  // the device came back online: an offline tap is now sent, and the server decides whether it still applies
-  useEffect(() => {
-    const onOnline = (): void => {
-      const queued = queuedRef.current;
-      if (queued !== undefined) void run(queued.appointment, queued.action);
-    };
-    window.addEventListener('online', onOnline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-    };
-  }, [run]);
+  }, [api, session, reporter, appointmentId, attempt, show, store]);
 
   // the controls that had focus are gone once a state replaces them: focus moves to the new state
-  const focusKey = takesFocus(detail)
-    ? `${detail.phase}:${detail.phase === 'settled' ? detail.settled.kind : ''}:${
-        detail.phase === 'ready' ? detail.form : ''
-      }`
-    : '';
+  const focusKey = focusKeyOf(detail);
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
@@ -1007,16 +983,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     (action: Action, payload: Readonly<Record<string, unknown>>) => {
       const appointment = appointmentRef.current;
       if (appointment === undefined || sendingRef.current) return;
-      // only the two progress taps queue; the device's word that it is offline is a hint, never proof
-      const offline = isProgress(action) && !isOnline();
-      const begun = store.begin(appointment.id, action, payload, offline);
-      if (begun.kind === 'blocked') {
-        show({ phase: 'ready', appointment, form: 'none', blocked: true });
+      // FIX-TECH-016 Part 2: a progress tap made while the device says it is offline is refused in
+      // place, before anything is stored or sent; nothing is queued (the device's word is a hint)
+      const step = startTap(store, appointment.id, action, payload, isOnline());
+      if (step === 'refused_offline' && isProgress(action)) {
+        refusalsRef.current += 1;
+        show({ phase: 'refused_offline', appointment, action, seq: refusalsRef.current });
         return;
       }
-      if (offline) {
-        queuedRef.current = { appointment, action };
-        show({ phase: 'queued', appointment, action, queuedAt: begun.intent.createdAt });
+      if (step === 'blocked') {
+        show({ phase: 'ready', appointment, form: 'none', blocked: true });
         return;
       }
       void run(appointment, action);

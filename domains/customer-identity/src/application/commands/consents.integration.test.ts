@@ -200,12 +200,11 @@ describe('FIX-ID-002 consent, terms and preference commands against a real Postg
     ]);
     t1();
     valueOf(await enable('email'));
-    expect(await h().app.queries.getCommunicationPreferences(user.userId)).toEqual({
-      preferences: [
-        { channel: 'email', topic: 'marketing', enabled: true },
-        { channel: 'sms', topic: 'marketing', enabled: true },
-      ],
-    });
+    // the stored rows (FIX-HO-017 Part 2 adds `choices`, proved in communication-choices.integration)
+    expect((await h().app.queries.getCommunicationPreferences(user.userId)).preferences).toEqual([
+      { channel: 'email', topic: 'marketing', enabled: true },
+      { channel: 'sms', topic: 'marketing', enabled: true },
+    ]);
     const withdrawn = await h().run((tx) =>
       h().app.commands.withdrawConsent(tx, { actor: as(user.userId), consentType: 'marketing' }),
     );

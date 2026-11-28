@@ -527,6 +527,12 @@ describe('FIX-ID-002 account and self-service commands through the API', () => {
     });
     expect(preferences.data).toEqual({
       preferences: [{ channel: 'email', topic: 'marketing', enabled: false }],
+      // FIX-HO-017 Part 2: the email row is no choice (email is off); marketing needs the consent
+      choices: [
+        { channel: 'in_app', topic: 'account_notices', enabled: false, can_enable: true },
+        { channel: 'in_app', topic: 'marketing', enabled: false, can_enable: false },
+        { channel: 'in_app', topic: 'service_updates', enabled: false, can_enable: true },
+      ],
     });
   });
 });

@@ -1,4 +1,4 @@
--- 0080_home-warranty-maintenance.sql (FIX-HOME-009; provisional number, renumbered by the lead at merge)
+-- 0081_home-warranty-maintenance.sql (FIX-HOME-009; numbered by the lead at merge, 2026-11-28)
 -- owner: home-intelligence
 --
 -- The homeowner's own warranty entries and maintenance records (FIX-HOME-009 plan decisions D-1 to

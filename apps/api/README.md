@@ -380,8 +380,10 @@ with no contract change.
 
 ## Marketplace Supply routes (FIX-SUP-002)
 
-`src/routes/supply.ts` mounts 48 routes of Marketplace Supply in total: 32 public-side routes under
-`/api/v1` and 16 staff routes under `/api/v1/manage`. FIX-SUP-006 added the technician's own
+`src/routes/supply.ts` mounts 49 routes of Marketplace Supply in total: 33 public-side routes under
+`/api/v1` and 16 staff routes under `/api/v1/manage`. FIX-TECH-014 added the technician's own credential
+status (`GET /technicians/{technicianId}/my-credential-status`, `technician.self.credentials.read`,
+resolved for the caller's own record in any status). FIX-SUP-006 added the technician's own
 availability (`GET` and `POST /technicians/{technicianId}/my-availability`, `technician.self.availability.*`,
 whose organization is resolved only when the record named is the caller's own, so every other record
 answers the same 403) and four staff routes: `GET` and `POST /manage/trades`,

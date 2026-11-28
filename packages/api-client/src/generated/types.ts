@@ -196,13 +196,22 @@ export type TermsAcceptanceResponse = {
   readonly accepted_at: string;
 };
 
-/** Communication preferences. */
+/** Communication preferences: the stored rows, and the choices the person may set (FIX-HO-017 Part 2; G-HO-017-1 option A). */
 export type CommunicationPreferencesResponse = {
   readonly preferences: ReadonlyArray<{
     readonly channel: string;
     readonly topic: string;
     readonly enabled: boolean;
   }>;
+  readonly choices: readonly CommunicationPreferenceChoice[];
+};
+
+/** One channel and topic the person may set. */
+export type CommunicationPreferenceChoice = {
+  readonly channel: string;
+  readonly topic: string;
+  readonly enabled: boolean;
+  readonly can_enable: boolean;
 };
 
 /** The absolute value of one preference. */
@@ -1805,6 +1814,14 @@ export type TechnicianEligibilityResponse = {
   readonly reason_codes: readonly string[];
   readonly policy_name: string | null;
   readonly policy_version: number | null;
+};
+
+/** The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only. */
+export type TechnicianCredentialStatusResponse = {
+  readonly technician_id: string;
+  readonly technician_status: "INVITED" | "PROFILE_STARTED" | "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED" | "ACTIVE" | "REJECTED" | "SUSPENDED" | "INACTIVE";
+  readonly credentials: readonly SupplyCredentialResponse[];
+  readonly eligibility: TechnicianEligibilityResponse;
 };
 
 /** A short-lived signed link to upload one private credential document. It is returned in this answer only. */
@@ -4350,6 +4367,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: SetAvailabilityRequest;
     readonly data: TechnicianResponse;
+  };
+  readonly getMyCredentialStatus: {
+    readonly params: { readonly technicianId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianCredentialStatusResponse;
   };
   readonly createTechnicianProfile: {
     readonly params: { readonly technicianId: string; };

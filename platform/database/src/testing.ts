@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0080_home-warranty-maintenance.sql (FIX-HOME-009), before the tables they reference
+  // 0081_home-warranty-maintenance.sql (FIX-HOME-009), before the tables they reference
   'home.maintenance_records',
   'home.warranties',
   // 0078_risk-claims.sql (FIX-RISK-009); the children before the claims, which reference incidents
