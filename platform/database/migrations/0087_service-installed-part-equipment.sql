@@ -14,4 +14,4 @@
 
 ALTER TABLE service.installed_parts ADD COLUMN equipment_id uuid;
 
-COMMENT ON COLUMN service.installed_parts.equipment_id IS 'CONFIDENTIAL: the Home Intelligence equipment item the part was fitted to (FIX-SVC-008 D-1), by reference; null for none.';
+COMMENT ON COLUMN service.installed_parts.equipment_id IS 'CONFIDENTIAL: the Home Intelligence equipment item the part was fitted to (FIX-SVC-008 D-1), by reference; null for none; never logged.';
