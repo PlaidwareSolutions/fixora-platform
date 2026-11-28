@@ -108,6 +108,7 @@ import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
+  createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
@@ -962,6 +963,8 @@ export async function startIdentityApi(
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
       fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
       technicians: createServiceTechnicianAdapter(serviceSupply),
+      // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
+      propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
         ? {}
         : { objectStore: options.serviceExecution.objectStore }),
