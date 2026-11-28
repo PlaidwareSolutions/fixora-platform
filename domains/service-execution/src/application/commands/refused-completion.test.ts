@@ -78,7 +78,7 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
       });
       const thrown = await refusalOf(() =>
         recordingRefusedCompletion(h.runtime, h.database, { attemptKey: 'k' }, () =>
-          Promise.reject(error),
+          Promise.reject(error as Error),
         ),
       );
       expect(thrown).toBe(error);
@@ -113,7 +113,7 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
     );
     await refusalOf(() =>
       recordingRefusedCompletion(h.runtime, h.database, { attemptKey: 'k' }, () =>
-        Promise.reject(error),
+        Promise.reject(error as Error),
       ),
     );
     expect(h.written).toEqual([
@@ -129,7 +129,9 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
         allowedDecisionId: null,
       });
       await refusalOf(() =>
-        recordingRefusedCompletion(h.runtime, h.database, input, () => Promise.reject(error)),
+        recordingRefusedCompletion(h.runtime, h.database, input, () =>
+          Promise.reject(error as Error),
+        ),
       );
       return h.written[0]?.id;
     };
@@ -156,7 +158,7 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
       expect(
         await refusalOf(() =>
           recordingRefusedCompletion(h.runtime, h.database, { attemptKey: 'k' }, () =>
-            Promise.reject(error),
+            Promise.reject(error as Error),
           ),
         ),
       ).toBe(error);
@@ -181,7 +183,7 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
       expect(
         await refusalOf(() =>
           recordingRefusedCompletion(h.runtime, database, { attemptKey: 'k' }, () =>
-            Promise.reject(error),
+            Promise.reject(error as Error),
           ),
         ),
       ).toBe(error);
@@ -189,7 +191,10 @@ describe('FIX-SVC-007: recording a completion refused for unconfigured condition
       expect(h.logged).toEqual([
         {
           message: 'service refused completion not recorded',
-          fields: expect.objectContaining({ aggregate_id: WORK_ORDER.id, ops_review: true }),
+          fields: expect.objectContaining({
+            aggregate_id: WORK_ORDER.id,
+            ops_review: true,
+          }) as unknown,
         },
       ]);
     }

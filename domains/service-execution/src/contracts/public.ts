@@ -72,4 +72,4 @@ export type {
   NeedsPersonKind,
   NeedsPersonRecordListDto,
   RefusedCompletionListDto,
-} from '../domain/aggregates/exception-records.js';
+} from '../domain/aggregates/exception-record-dto.js';
