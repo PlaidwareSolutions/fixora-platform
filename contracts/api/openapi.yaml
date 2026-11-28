@@ -12892,7 +12892,7 @@ paths:
     get:
       operationId: listTechnicianActivationReview
       summary: 'The technician activation review queue (staff)'
-      description: 'ListTechnicianActivationReview (FIX-SUP-007), the read model TechnicianActivationReviewProjection computed on each request: one page of the technicians a staff step is open for (IDENTITY_PENDING to SANDBOX_TEST, REVIEW, APPROVED), oldest record first, each with its own credentials (status and dates, no number, no decider, no document key) and evidence counts, and the count of its company''s own credentials under review. Identifiers, statuses, server timestamps and counts only; it decides nothing (no eligibility, no priority). Permission credential.review.read, a staff route.'
+      description: "ListTechnicianActivationReview (FIX-SUP-007), the read model TechnicianActivationReviewProjection computed on each request: one page of the technicians a staff step is open for (IDENTITY_PENDING to SANDBOX_TEST, REVIEW, APPROVED), oldest record first, each with its own credentials (status and dates, no number, no decider, no document key) and evidence counts, and the count of its company's own credentials under review. Identifiers, statuses, server timestamps and counts only; it decides nothing (no eligibility, no priority). Permission credential.review.read, a staff route."
       security:
         - bearerAuth: []
       parameters:
@@ -12917,7 +12917,16 @@ paths:
           description: 'Only the technicians in this queue status.'
           schema:
             type: string
-            enum: [IDENTITY_PENDING, DOCUMENTS_PENDING, PAYMENT_PENDING, TRAINING_PENDING, SANDBOX_TEST, REVIEW, APPROVED]
+            enum:
+              [
+                IDENTITY_PENDING,
+                DOCUMENTS_PENDING,
+                PAYMENT_PENDING,
+                TRAINING_PENDING,
+                SANDBOX_TEST,
+                REVIEW,
+                APPROVED,
+              ]
       responses:
         '200':
           description: 'Done.'
@@ -26198,7 +26207,16 @@ components:
                 format: uuid
               status:
                 type: string
-                enum: [IDENTITY_PENDING, DOCUMENTS_PENDING, PAYMENT_PENDING, TRAINING_PENDING, SANDBOX_TEST, REVIEW, APPROVED]
+                enum:
+                  [
+                    IDENTITY_PENDING,
+                    DOCUMENTS_PENDING,
+                    PAYMENT_PENDING,
+                    TRAINING_PENDING,
+                    SANDBOX_TEST,
+                    REVIEW,
+                    APPROVED,
+                  ]
               status_changed_at:
                 type: string
                 format: date-time
