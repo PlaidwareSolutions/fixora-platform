@@ -136,4 +136,4 @@ Built on `req/FIX-HO-016-maintenance-warranty-center` from `8350113b`, not pushe
 
 ### 8.4 Validation
 
-See the lane report for the commands and counts.
+See the lane report for the commands and counts. No integration suite was run: the change touches no package that has one (`apps/homeowner` and `tests/e2e` declare no `test:integration`), and under the lead's rule of 2026-11-28 CI on the pull request is the full integration gate.
