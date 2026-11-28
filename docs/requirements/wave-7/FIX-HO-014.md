@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 10 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
+**Sequence:** 10 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Service Execution through the API; Engagement for the review part

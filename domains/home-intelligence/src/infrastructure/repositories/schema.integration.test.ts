@@ -62,6 +62,9 @@ const GEOGRAPHY_TABLES: ReadonlySet<string> = new Set([
   'service_history_findings',
   'installed_part_projections',
   'service_history_outcomes',
+  // FIX-HOME-009's migration (covered by `commands/warranty-maintenance.integration.test.ts`)
+  'warranties',
+  'maintenance_records',
 ]);
 const GEOGRAPHY_PREFIXES = [...GEOGRAPHY_TABLES].map((table) => `${table}_`);
 const GEOGRAPHY_ON_PROPERTIES: ReadonlySet<string> = new Set([

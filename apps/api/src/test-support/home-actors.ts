@@ -27,7 +27,14 @@ import {
   WAITLIST_READ_DEMAND,
 } from '@fixora/domain-home-intelligence/application';
 
-import { MEMBER_KEYS, allowanceAuthorizer, grantHousehold, homeowner } from './home-api.js';
+import {
+  CUSTOMER_GRANT,
+  MEMBER_KEYS,
+  STAFF_GRANT,
+  allowanceAuthorizer,
+  grantHousehold,
+  homeowner,
+} from './home-api.js';
 import { type IdentityApi, type Principal, activeUser } from './identity-api.js';
 
 /** The actor kinds of the matrix, in the column order of the plan's section 1.2.1. */
@@ -73,6 +80,14 @@ export interface HomeActors {
     activeScopes(): Promise<readonly string[]>;
     withHomeowner(): Promise<{ readonly principal: Principal; readonly userId: string }>;
   };
+  /**
+   * Provider B only (FIX-HOME-009 review m-5): a new user holding the admin's platform staff
+   * assignment who is also a member of the owner's household, set up as data.
+   */
+  readonly staffHouseholdMember?: () => Promise<{
+    readonly principal: Principal;
+    readonly userId: string;
+  }>;
 }
 
 export interface HomeActorProvider {
@@ -128,11 +143,14 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
         principal: owner.principal,
         keys: [...keysOf(HOME_PERMISSIONS), ...SELF_SERVICE_HOME_KEYS],
         resources: ownerResources,
+        // review m-4: named as a household grant, as the real Authorizer names it
+        allowedBy: CUSTOMER_GRANT,
       },
       {
         principal: member.principal,
         keys: [...MEMBER_KEYS, ...SELF_SERVICE_HOME_KEYS],
         resources: memberResources,
+        allowedBy: CUSTOMER_GRANT,
       },
       {
         principal: stranger.principal,
@@ -141,7 +159,12 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
       },
       // every Home key on any resource through platform scope, as the real Authorizer decides
       // (ADR-0012 R17 (b); the interim withholding of 2026-11-07 retired by the note of 2026-11-09)
-      { principal: admin.principal, keys: ALL_HOME_KEYS },
+      // named as a staff grant, as the real Authorizer names it (FIX-HOME-009 review M-1)
+      {
+        principal: admin.principal,
+        keys: ALL_HOME_KEYS,
+        allowedBy: STAFF_GRANT,
+      },
     ]);
     const actor = (
       kind: ActorKind,

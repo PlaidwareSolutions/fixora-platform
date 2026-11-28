@@ -34,6 +34,6 @@ The lead put three items raised by the FIX-HOME-008 and FIX-ID-008 plans and rev
 
 ## What follows (engineering, no further decision)
 
-1. A `needs-owner` pull request proposing the new Wave 7 row for equipment facts from a finished job (drafted as FIX-SVC-007), its catalog entry and its place in the Wave 7 sequence.
+1. A `needs-owner` pull request proposing the new Wave 7 row for equipment facts from a finished job (drafted as FIX-SVC-007, renamed FIX-SVC-008 on 2026-11-28 because Wave 8 published FIX-SVC-007), its catalog entry and its place in the Wave 7 sequence.
 2. A `needs-owner` pull request proposing the ADR-0014 amendment for option A.
 3. A Customer & Identity follow-up for the address tombstone (G-ID-008-2 option B), scheduled by the lead.
