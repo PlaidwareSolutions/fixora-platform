@@ -216,3 +216,74 @@ owner before the cue. Never set `STAFF_PROVIDER_API_ORIGIN` on a deployed servic
 
 ADR-0014's rules and values; hostnames and Access policy values (OD-W8-13); a new deployable; the
 homeowner app's transport (OD-W2-10); a step-up screen; Parts 2 and 3.
+
+## 9. Implementation record (Part 1)
+
+### 9.1 Built
+
+- `@fixora/platform-auth/staff-session` (`platform/auth/src/staff-session/`): `port.ts`
+  (`ServerSignInProvider`), `cookie.ts`, `origin.ts`, `store.ts`, `layer.ts` (`createStaffSessionLayer`
+  with `session()` and `forward()`).
+- `createStytchServerSignInProvider` (`platform/auth-stytch/src/sign-in.ts`).
+- `@fixora/auth-client/server-session` (`packages/auth-client/src/adapters/server-session.ts`).
+- `@fixora/api-client`: the additive `credentials` option (default `omit`).
+- `apps/operations`: route handlers `src/app/session/[[...action]]/route.ts` and
+  `src/app/api/v1/[...path]/route.ts`; server modules `src/lib/server/` (composition, configuration
+  section, forwarded operations); `server-settings.ts` loads and checks the server half; settings, the
+  browser composition, the proxy's CSP and the app context switched to the same-origin transport;
+  `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` is no longer read; `.env.example` documents the new keys in
+  comments. No manifest change.
+- Browser suite: the provider and API stubs moved into HTTP servers in the Playwright worker
+  (`e2e/fixtures.ts`), ports from `OPERATIONS_E2E_PORT_BASE`; new `e2e/specs/session-transport.spec.ts`.
+- `ARCH_VENDOR_SDK_SINGLE_MODULE` admits the two operations server modules that name the vendor
+  (`lib/server-settings.ts`, `lib/server/staff-session.ts`); no browser module imports either.
+- Lockfile: the two new workspace links of `apps/operations` were written into `pnpm-lock.yaml` by hand
+  (`pnpm install --offline` cannot re-resolve under the pinned runtime without the registry); the
+  frozen offline install accepts the file.
+- No migration, no contract change, no event, no new deployable.
+
+### 9.2 Findings while building
+
+- F-1: the API rate-limits by the verified identity, not the client address, so routing every staff
+  call through the application server changes no limit.
+- F-2: the review notice in the operations screens (`components/review/not-for-real-data.tsx`) still says
+  the session transport is not decided; it is presentation copy and rule R-1 still applies, so it is
+  left for FIX-SEC-005 Part 3 to reword when R-1 is lifted.
+
+### 9.3 Break by hand (each after a commit, restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| B1 cookie without `HttpOnly` | unit 25 failed; browser "AC-11" failed |
+| B2 a missing `Origin` accepted | unit 2 failed; browser "AC-12: a state-changing call ..." failed |
+| B3 the browser's `authorization` forwarded | unit 1 failed |
+| B4 the age refusal keeps the session | unit 1 failed; browser "the server itself ends the session ..." failed |
+| B5 every `/api/v1` path forwarded | unit 1 failed |
+| B6 the renewal passes a session duration | adapter test 1 failed |
+| B7 no new key at sign-in | unit 17 failed |
+| B9 login-or-create instead of the login-only send | adapter test 4 failed |
+| B10 the provider host override allowed on staging | composition test 1 failed |
+| B11 the API origin sent to the browser | settings test 2 failed |
+| B12 sign-out leaves the store entry | unit 3 failed |
+| B13 the forwarded list drifts from the calls | source scan 1 failed |
+
+The first browser age test (sign-in, then the app's own sign-out) did not fail under B4, because the
+app signs out on the refusal anyway; the server-side test was added so the server's own removal is
+proven.
+
+### 9.4 Not done
+
+AC-11 and AC-12 for `management-web` (Part 2); AC-14 and the edge binding (Part 3); live not verified.
+Rule R-1 stands.
+
+### 9.5 Checks on the lane (2026-11-28)
+
+Full battery once (`build`, `lint`, `format:check`, `typecheck`, `bundles:check`, `events:validate`,
+`db:validate`, the planning check and the operations browser project, 60 of 60): all passed. Failed in
+that run and fixed or rerun: `test:architecture` (the vendor rule, fixed), `contracts:validate` and
+`test:contract` (generated client files reformatted by an earlier formatter run, restored), `test`
+(two load timeouts in Fulfillment and Trust & Risk unit tests, which pass on rerun); all four pass on
+the rerun. Integration: every package passed except `@fixora/api` and
+`@fixora/domain-service-execution`, both with 60-second timeouts under shared load; the `@fixora/api`
+rerun passed `vs-004` but timed out in `service-matrix` instead (6 of 826, one timeout and its
+cascade). No package this change touches has an integration suite; CI on the exact head is the gate.
