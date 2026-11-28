@@ -178,6 +178,12 @@ interface StoredRecordBase extends QueryRow {
   readonly supersedes_id: string | null;
   readonly source_type: string;
   readonly recorded_at: Date;
+  /**
+   * The record that supersedes this one, read in the same statement as the row (review n-1), so a
+   * page's statuses and successors are always one snapshot; `null` while it is current. Set only by
+   * `listRecords`; a freshly inserted record has none.
+   */
+  readonly successor_id?: string | null;
 }
 
 export interface StoredWarranty extends StoredRecordBase {
@@ -193,9 +199,9 @@ export interface StoredMaintenanceRecord extends StoredRecordBase {
 
 const SELECT: Readonly<Record<RecordKind, string>> = Object.freeze({
   warranty:
-    "SELECT r.id, r.subject_type, r.system_id, r.equipment_id, r.provider_name, to_char(r.start_date, 'YYYY-MM-DD') AS start_date, to_char(r.end_date, 'YYYY-MM-DD') AS end_date, r.supersedes_warranty_id AS supersedes_id, r.source_type, r.recorded_at FROM home.warranties r",
+    "SELECT r.id, r.subject_type, r.system_id, r.equipment_id, r.provider_name, to_char(r.start_date, 'YYYY-MM-DD') AS start_date, to_char(r.end_date, 'YYYY-MM-DD') AS end_date, r.supersedes_warranty_id AS supersedes_id, r.source_type, r.recorded_at, s.id AS successor_id FROM home.warranties r LEFT JOIN home.warranties s ON s.supersedes_warranty_id = r.id",
   maintenance_record:
-    "SELECT r.id, r.subject_type, r.system_id, r.equipment_id, to_char(r.performed_on, 'YYYY-MM-DD') AS performed_on, r.description, r.supersedes_maintenance_record_id AS supersedes_id, r.source_type, r.recorded_at FROM home.maintenance_records r",
+    "SELECT r.id, r.subject_type, r.system_id, r.equipment_id, to_char(r.performed_on, 'YYYY-MM-DD') AS performed_on, r.description, r.supersedes_maintenance_record_id AS supersedes_id, r.source_type, r.recorded_at, s.id AS successor_id FROM home.maintenance_records r LEFT JOIN home.maintenance_records s ON s.supersedes_maintenance_record_id = r.id",
 });
 
 /** True when `recordId` is a record of this kind of this property (a page cursor's check). */
@@ -214,7 +220,8 @@ export async function recordExists(
 }
 
 /**
- * One page of a property's records, newest first (`recorded_at DESC, id DESC`), after the record
+ * One page of a property's records with each record's successor, in **one statement** (review n-1:
+ * a `LEFT JOIN` on the unique supersession key, at most one successor per row), newest first (`recorded_at DESC, id DESC`), after the record
  * `after` when given (compared in SQL, at the database's precision), at most `limit` rows.
  */
 export async function listRecords<R extends StoredRecordBase>(
@@ -237,20 +244,4 @@ export async function listRecords<R extends StoredRecordBase>(
           [propertyId, after, limit],
         );
   return found.rows;
-}
-
-/** `successor of id` for the given records: the record whose supersession column names each. */
-export async function successorsOf(
-  tx: Transaction,
-  kind: RecordKind,
-  recordIds: readonly string[],
-): Promise<ReadonlyMap<string, string>> {
-  assertTransaction(tx, 'successorsOf');
-  if (recordIds.length === 0) return new Map();
-  const { table, supersedes } = TABLES[kind];
-  const found = await tx.query<{ id: string; supersedes_id: string }>(
-    `SELECT id, ${supersedes} AS supersedes_id FROM ${table} WHERE ${supersedes} = ANY($1::uuid[])`,
-    [[...recordIds]],
-  );
-  return new Map(found.rows.map((row) => [row.supersedes_id, row.id]));
 }

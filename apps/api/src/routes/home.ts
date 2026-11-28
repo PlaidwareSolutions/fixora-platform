@@ -3,6 +3,7 @@ import {
   type AuthorizationResource,
   type PermissionDefinition,
   authorize,
+  isStaffGrant,
 } from '@fixora/platform-auth';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
@@ -206,6 +207,35 @@ export async function visibleProperty(request: ApiRequest): Promise<Authorizatio
     }
     throw error;
   }
+  return resource;
+}
+
+/** The four record writes that `householdRecordProperty` guards (review M-1). */
+export const homeRecordWriteOperations: ReadonlySet<string> = new Set([
+  'recordWarranty',
+  'correctWarranty',
+  'recordMaintenanceCompletion',
+  'correctMaintenanceRecord',
+]);
+
+/**
+ * FIX-HOME-009 review M-1 (lead ruling; FD-13 statement 1): the resource of a warranty or
+ * maintenance write. The entries are the homeowner's own (`USER_PROVIDED`, shown as entered by the
+ * household), so they are written only through a household-role or grant path (ADR-0012 R17 (a)),
+ * never through a staff role (R17 (b)). After the D5 visibility check, `property.update` is decided
+ * once more on the property and the decision's allowing grant (`allowedBy`, ADR-0012 note of
+ * 2026-11-09: "a fact for the caller's rules") is read: an allow through a staff grant answers
+ * `AUTH_FORBIDDEN`, before any transaction, so nothing is written. The Customer & Identity
+ * Authorizer names the relationship first, so a staff member acting in their own household is
+ * allowed as a member. A deny or an outage passes unchanged.
+ */
+export async function householdRecordProperty(request: ApiRequest): Promise<AuthorizationResource> {
+  const resource = await visibleProperty(request);
+  const decided = await authorize(
+    { principal: request.principal, permission: PROPERTY_UPDATE.permission, resource },
+    { authorizer: request.authorizer },
+  );
+  if ('allowedBy' in decided && isStaffGrant(decided.allowedBy)) throw new AppError(AUTH_FORBIDDEN);
   return resource;
 }
 
@@ -466,7 +496,8 @@ function recordRoutes(
       operationId: input.operationId,
       body: 'json',
       idempotency: 'required',
-      access: access(PROPERTY_UPDATE, visibleProperty),
+      // review M-1: the household's own entries; a staff grant is refused (R17 (a) only)
+      access: access(PROPERTY_UPDATE, householdRecordProperty),
       errors: input.errors,
       handle: input.handle,
     });

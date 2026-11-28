@@ -440,8 +440,13 @@ function expectedCell(route: MatrixRoute, kind: ActorKind): Cell {
       return kind === 'owner' || kind === 'admin' ? allowed : FORBIDDEN;
     case 'read':
       return kind === 'stranger' || kind === 'marketOnly' ? HIDDEN : allowed;
-    case 'command':
     case 'record':
+      // FIX-HOME-009 review M-1 (FD-13 statement 1): the household's own entries are never
+      // written through a staff grant (ADR-0012 R17 (b)); only the household path (R17 (a))
+      if (kind === 'stranger' || kind === 'marketOnly') return HIDDEN;
+      if (kind === 'admin') return FORBIDDEN;
+      return allowed;
+    case 'command':
       if (kind === 'stranger' || kind === 'marketOnly') return HIDDEN;
       if (kind === 'member' && MEMBER_REFUSED.has(route.permission)) return FORBIDDEN;
       return allowed;

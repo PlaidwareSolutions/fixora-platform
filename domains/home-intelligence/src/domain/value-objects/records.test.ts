@@ -54,9 +54,16 @@ describe('FIX-HOME-009: record values', () => {
     expect(isProviderName('x'.repeat(201))).toBe(false);
     expect(isMaintenanceDescription('x'.repeat(4000))).toBe(true);
     expect(isMaintenanceDescription('x'.repeat(4001))).toBe(false);
-    for (const bad of ['', '   ', 'a\nb', 'a\u0007b', '\ud800', 7]) {
+    for (const bad of ['', '   ', 'a\u0007b', '\ud800', 'a\rb', 'a\r\nb', 7]) {
       expect(isProviderName(bad), JSON.stringify(bad)).toBe(false);
       expect(isMaintenanceDescription(bad), JSON.stringify(bad)).toBe(false);
+    }
+    // review m-3: a line feed only in a description; a provider name stays single-line
+    expect(isMaintenanceDescription('first line\nsecond line')).toBe(true);
+    expect(isMaintenanceDescription('\n\n')).toBe(false);
+    expect(isProviderName('a\nb')).toBe(false);
+    for (const control of ['a\tb', 'a\u000bb', 'a\u000cb', 'a\u0085b', 'a\u0000b']) {
+      expect(isMaintenanceDescription(control), JSON.stringify(control)).toBe(false);
     }
   });
 

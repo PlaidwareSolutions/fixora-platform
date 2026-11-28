@@ -14,7 +14,12 @@ import {
   defineRoute,
 } from '../http/router.js';
 import { stubApiDomains } from '../test-support/domains.js';
-import { homeRoutes, visibleProperty } from './home.js';
+import {
+  homeRecordWriteOperations,
+  householdRecordProperty,
+  homeRoutes,
+  visibleProperty,
+} from './home.js';
 
 /**
  * FIX-HOME-002 route table (decisions D2, D4 and D5; the plan's section 1.2.1): each Home route with
@@ -222,7 +227,12 @@ describe('FIX-HOME-002 routes', () => {
       expect(route.auth, route.operationId).toBe('authenticated');
       expect(route.access?.allowUnregistered, route.operationId).toBe(false);
       if (route.path.includes(':propertyId')) {
-        expect(route.access?.resource, route.operationId).toBe(visibleProperty);
+        // FIX-HOME-009 review M-1: the four record writes resolve through the household-only check
+        expect(route.access?.resource, route.operationId).toBe(
+          homeRecordWriteOperations.has(route.operationId)
+            ? householdRecordProperty
+            : visibleProperty,
+        );
         expect(
           route.errors.map((error) => error.code),
           route.operationId,
@@ -282,6 +292,49 @@ describe('FIX-HOME-002 routes', () => {
       'AUTH_AUTHORIZER_UNAVAILABLE',
       503,
     ]);
+  });
+
+  test('review M-1: the record writes are exactly the four, and a staff grant is refused AUTH_FORBIDDEN', async () => {
+    expect([...homeRecordWriteOperations].sort()).toEqual([
+      'correctMaintenanceRecord',
+      'correctWarranty',
+      'recordMaintenanceCompletion',
+      'recordWarranty',
+    ]);
+    const staff = authorizer(() =>
+      Promise.resolve({
+        kind: 'allow',
+        allowedBy: { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' },
+      }),
+    );
+    const refused: unknown = await householdRecordProperty(request(staff)).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(refused) && [refused.code, refused.status]).toEqual(['AUTH_FORBIDDEN', 403]);
+    expect(staff.asked).toEqual([
+      `property.read property:${PROPERTY}`,
+      `property.update property:${PROPERTY}`,
+    ]);
+    // a household grant (R17 (a)) and an allow that names no grant pass
+    for (const decision of [
+      {
+        kind: 'allow' as const,
+        allowedBy: { role: 'member', roleKind: 'customer' as const, scopeType: 'household' },
+      },
+      { kind: 'allow' as const },
+    ]) {
+      const allowing = authorizer(() => Promise.resolve(decision));
+      expect(await householdRecordProperty(request(allowing))).toEqual({
+        type: 'property',
+        id: PROPERTY,
+      });
+    }
+    // a caller who may not see the property still gets the property's 404
+    const denying = authorizer(() => Promise.resolve({ kind: 'deny' }));
+    const hidden: unknown = await householdRecordProperty(request(denying)).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(hidden) && hidden.code).toBe('HOME_PROPERTY_NOT_FOUND');
   });
 
   test('D5: a malformed property id is HOME_REQUEST_INVALID before the authoriser is asked', async () => {

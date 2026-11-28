@@ -10,7 +10,8 @@
 -- coverage, active, expiring or expired state, a claim or anything about insurance; nothing is
 -- computed from the dates. OD-W7-05 (open): no schedule, interval, next date or due state exists, so
 -- there is no MaintenanceSchedule table. provider_name and description are the homeowner's own
--- words (CONFIDENTIAL, user-provided), bounded and plain text.
+-- words (CONFIDENTIAL, user-provided), bounded and plain text; a description may hold line feeds
+-- (review m-3), never another control character.
 --
 -- A correction is a new row whose supersedes_*_id names its predecessor of the same property; a row
 -- has at most one successor (unique), and a record's status (REPORTED, or SUPERSEDED with its
@@ -64,7 +65,7 @@ CREATE TABLE home.maintenance_records (
   equipment_id uuid,
   performed_on date NOT NULL,
   description text NOT NULL CONSTRAINT maintenance_records_description_check
-    CHECK (length(description) <= 4000 AND description ~ '\S' AND description !~ '[\x01-\x1f\x7f-\x9f]'),
+    CHECK (length(description) <= 4000 AND description ~ '\S' AND description !~ '[\x01-\x09\x0b-\x1f\x7f-\x9f]'),
   supersedes_maintenance_record_id uuid,
   source_type text NOT NULL CONSTRAINT maintenance_records_source_type_check CHECK (source_type = 'USER_PROVIDED'),
   actor_type text NOT NULL CONSTRAINT maintenance_records_actor_type_check CHECK (actor_type = 'user'),

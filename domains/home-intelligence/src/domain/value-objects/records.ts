@@ -1,4 +1,4 @@
-import { isPlainText, isUuid } from './identifiers.js';
+import { isPlainText, isUuid, isWellFormedText } from './identifiers.js';
 
 /**
  * The value rules of the homeowner's warranty entries and maintenance records (FIX-HOME-009 plan
@@ -72,8 +72,23 @@ export function isProviderName(value: unknown): value is string {
   return isPlainText(value, MAX_PROVIDER_NAME_LENGTH);
 }
 
+/** A C0 or C1 control character other than a line feed (review m-3: `\r` is refused too). */
+const CONTROL_EXCEPT_LINE_FEED = /[^\P{Cc}\n]/u;
+
+/**
+ * A description: 1 to 4000 characters, not blank, well formed; line feeds are allowed (review m-3:
+ * a homeowner writes several lines), every other control character is refused, `\r` included. The
+ * provider name stays single-line plain text.
+ */
 export function isMaintenanceDescription(value: unknown): value is string {
-  return isPlainText(value, MAX_MAINTENANCE_DESCRIPTION_LENGTH);
+  return (
+    typeof value === 'string' &&
+    value.length >= 1 &&
+    value.length <= MAX_MAINTENANCE_DESCRIPTION_LENGTH &&
+    /\S/.test(value) &&
+    isWellFormedText(value) &&
+    !CONTROL_EXCEPT_LINE_FEED.test(value)
+  );
 }
 
 /**

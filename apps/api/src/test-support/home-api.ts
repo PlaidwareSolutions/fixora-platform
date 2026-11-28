@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type {
+  AllowingGrant,
   AuthorizationDecision,
   AuthorizationRequest,
   Authorizer,
@@ -61,6 +62,11 @@ export interface Allowance {
   readonly keys: readonly string[];
   /** Resource ids the keys apply to; a key with no resource type is allowed without one. */
   readonly resources?: readonly string[];
+  /**
+   * The grant the allow names (ADR-0012 note of 2026-11-09), as the real Authorizer reports it; for
+   * example a staff grant for an administrator through platform scope (FIX-HOME-009 review M-1).
+   */
+  readonly allowedBy?: AllowingGrant;
 }
 
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
@@ -76,7 +82,7 @@ export function allowanceAuthorizer(allowances: readonly Allowance[]): Authorize
     name: 'home-test-authorizer',
     decide(request: AuthorizationRequest): Promise<AuthorizationDecision> {
       const { subject } = request.principal.identity;
-      const allowed = allowances.some(
+      const allowed = allowances.find(
         (allowance) =>
           allowance.principal.subject === subject &&
           allowance.keys.includes(request.permission.key) &&
@@ -84,7 +90,12 @@ export function allowanceAuthorizer(allowances: readonly Allowance[]): Authorize
             allowance.resources === undefined ||
             allowance.resources.includes(request.resource.id)),
       );
-      return Promise.resolve(allowed ? ALLOW : DENY);
+      if (allowed === undefined) return Promise.resolve(DENY);
+      return Promise.resolve(
+        allowed.allowedBy === undefined
+          ? ALLOW
+          : Object.freeze({ kind: 'allow' as const, allowedBy: allowed.allowedBy }),
+      );
     },
   });
 }

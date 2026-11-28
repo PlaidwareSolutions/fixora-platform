@@ -11,7 +11,6 @@ import {
   listRecords,
   propertyStatus,
   recordExists,
-  successorsOf,
 } from '../../infrastructure/repositories/record-repository.js';
 import { readId, requestInvalid } from '../commands/command-support.js';
 
@@ -19,9 +18,10 @@ import { readId, requestInvalid } from '../commands/command-support.js';
  * `ListWarranties` and `ListMaintenanceRecords` (FIX-HOME-009 plan D-13; specification section 8 by
  * the amendment of 2026-11-27): one page of a property's warranty entries or maintenance records,
  * newest first, superseded records included with their successor (invariant 3). Each record is the
- * homeowner's own entry, returned exactly as entered, with its source (`USER_PROVIDED`, the "you
- * entered this" label of FD-13 statement 1) and its status (`REPORTED`, or `SUPERSEDED` once a
- * correction names it). **No read returns a coverage, active, expiring, expired or due state, or
+ * household's own entry, returned exactly as entered, with its source (`USER_PROVIDED`: the
+ * "entered by your household" label of FD-13 statement 1; review m-1: members share the records and
+ * the read names no actor (D-4), so the label never says which member entered it) and its status
+ * (`REPORTED`, or `SUPERSEDED` once a correction names it). **No read returns a coverage, active, expiring, expired or due state, or
  * anything computed from a date** (FD-13 statement 2; OD-W7-05, OD-W7-10), and no actor id.
  * Property access is the route's (`property.read`, ADR-0011 S5). An unknown property answers
  * `HOME_PROPERTY_NOT_FOUND`; an archived property's records are still read, as its twin is.
@@ -149,15 +149,11 @@ async function page<R extends StoredWarranty | StoredMaintenanceRecord, D>(
     // one row more than the page tells whether another page follows
     const rows = await read(tx, id, HOME_RECORD_PAGE_LIMIT + 1);
     const pageRows = rows.slice(0, HOME_RECORD_PAGE_LIMIT);
-    const next = await successorsOf(
-      tx,
-      kind,
-      pageRows.map((row) => row.id),
-    );
     const last = pageRows.at(-1);
     return {
       id,
-      items: Object.freeze(pageRows.map((row) => map(id, row, next.get(row.id)))),
+      // review n-1: the successor came with the row, in the same statement
+      items: Object.freeze(pageRows.map((row) => map(id, row, row.successor_id ?? undefined))),
       next: rows.length > HOME_RECORD_PAGE_LIMIT && last !== undefined ? last.id : null,
     };
   });

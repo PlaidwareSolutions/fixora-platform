@@ -106,6 +106,21 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     }
     return 'resolved';
   };
+  /** Every message on the refusal's cause chain (the trigger's own text is the pg error's). */
+  const refusalMessages = async (promise: Promise<unknown>): Promise<string> => {
+    try {
+      await promise;
+    } catch (error) {
+      const messages: string[] = [];
+      let current: unknown = error;
+      for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
+        messages.push(current.message);
+        current = current.cause;
+      }
+      return messages.join(' | ');
+    }
+    return 'resolved';
+  };
   const fieldsOf = async (promise: Promise<unknown>): Promise<unknown> => {
     try {
       await promise;
@@ -363,9 +378,22 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     expect(
       await fieldsOf(maintenance(h, { subject, performed_on: '2026-13-01', description: 'x' })),
     ).toEqual(['performed_on']);
-    expect(
-      await fieldsOf(maintenance(h, { subject, performed_on: START, description: 'a\nb' })),
-    ).toEqual(['description']);
+    // review m-3: a line feed is allowed in a description; every other control character is not
+    for (const control of ['a\rb', 'a\tb', 'a\u0007b', 'a\u0085b']) {
+      expect(
+        await fieldsOf(maintenance(h, { subject, performed_on: START, description: control })),
+        JSON.stringify(control),
+      ).toEqual(['description']);
+    }
+    expect(await fieldsOf(warranty(h, { subject, provider_name: 'line\nfeed' }))).toEqual([
+      'provider_name',
+    ]);
+    const multiline = await maintenance(h, {
+      subject,
+      performed_on: START,
+      description: 'Changed the filter\nChecked the drain line',
+    });
+    expect(multiline.data.description).toBe('Changed the filter\nChecked the drain line');
     expect(
       await fieldsOf(
         maintenance(h, { subject, performed_on: START, description: 'x'.repeat(4001) }),
@@ -380,7 +408,7 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     });
     await maintenance(h, { subject, performed_on: '2024-02-29', description: 'x'.repeat(4000) });
     const after = await written(h.propertyId);
-    expect([after[0] - before[0], after[1] - before[1]]).toEqual([1, 1]);
+    expect([after[0] - before[0], after[1] - before[1]]).toEqual([1, 2]);
   });
 
   test('a subject of another property is HOME_SUBJECT_NOT_FOUND and writes nothing', async () => {
@@ -496,14 +524,17 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
     await inserted.promise;
     // the second passes the predecessor check (the first is uncommitted) and waits on the unique key
     const loser = codeOf(maintenance(h, body, first.aggregateId));
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const waiting = await count(
+    let waiting = 0;
+    for (let attempt = 0; attempt < 250; attempt += 1) {
+      waiting = await count(
         "SELECT count(*)::text AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO home.maintenance_records%'",
         [],
       );
       if (waiting > 0) break;
       await delay(20);
     }
+    // review m-2: the race is exercised only when the second correction is seen waiting on the lock
+    expect(waiting).toBeGreaterThan(0);
     hold.resolve(undefined);
     expect((await winner).outcome).toBe('created');
     expect(await loser).toBe('HOME_RECORD_SUPERSEDED');
@@ -740,10 +771,16 @@ describe('FIX-HOME-009: warranty entries and maintenance records', () => {
       ["UPDATE home.maintenance_records SET description = 'changed' WHERE id = $1", m.aggregateId],
       ['DELETE FROM home.maintenance_records WHERE id = $1', m.aggregateId],
     ] as const) {
-      await expect(db().transaction((tx) => tx.query(sql, [id]))).rejects.toThrow();
+      // review n-2: refused by the append-only trigger itself, by its own message
+      expect(await refusalMessages(db().transaction((tx) => tx.query(sql, [id]))), sql).toMatch(
+        /home\.(warranties|maintenance_records) keeps recorded history: (UPDATE|DELETE) is not permitted/,
+      );
     }
     for (const table of ['home.warranties', 'home.maintenance_records']) {
-      await expect(db().transaction((tx) => tx.query(`TRUNCATE ${table}`))).rejects.toThrow();
+      expect(
+        await refusalMessages(db().transaction((tx) => tx.query(`TRUNCATE ${table}`))),
+        table,
+      ).toContain(`${table} keeps recorded history: TRUNCATE is not permitted`);
     }
     expect((await written(h.propertyId)).slice(0, 2)).toEqual([1, 1]);
   });

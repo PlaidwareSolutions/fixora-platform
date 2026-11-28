@@ -141,7 +141,12 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
       },
       // every Home key on any resource through platform scope, as the real Authorizer decides
       // (ADR-0012 R17 (b); the interim withholding of 2026-11-07 retired by the note of 2026-11-09)
-      { principal: admin.principal, keys: ALL_HOME_KEYS },
+      // named as a staff grant, as the real Authorizer names it (FIX-HOME-009 review M-1)
+      {
+        principal: admin.principal,
+        keys: ALL_HOME_KEYS,
+        allowedBy: { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' },
+      },
     ]);
     const actor = (
       kind: ActorKind,
