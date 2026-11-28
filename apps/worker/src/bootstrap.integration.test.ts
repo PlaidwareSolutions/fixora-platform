@@ -326,6 +326,13 @@ describe('fixora-worker bootstrap against real services', () => {
         sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
       ).filter((name) => /erasure|hard-delete/.test(name)),
     ).toEqual([]);
+    // FIX-HOME-009 AC-3 (D-7): no MaintenanceDueScan or WarrantyExpirationScan while OD-W7-05 and
+    // OD-W7-10 are open
+    expect(
+      (
+        sink.records.find((r) => r.message === 'fixora-worker scheduler running')?.jobs as string[]
+      ).filter((name) => /maintenance|warrant/i.test(name)),
+    ).toEqual([]);
     // FIX-SVC-004 D-11: no Service Execution job is scheduled in Wave 5
     expect(
       (
@@ -411,7 +418,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-payment-profile-reference',
         // FIX-COM-002 (migration 0071)
         'commerce-provider-call-intent',
-        // FIX-COM-004 Part 1 (migration 0081)
+        // FIX-COM-004 Part 1 (migration 0082)
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
         'commerce-aggregate-operation',
@@ -443,6 +450,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-HOME-009 D-16: the homeowner's records, deferred (OD-W7-14 period)
+        'home-warranty',
+        'home-maintenance-record',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
       ],

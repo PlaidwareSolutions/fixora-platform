@@ -1,4 +1,4 @@
--- 0081_commerce-consumed-facts.sql (FIX-COM-004)
+-- 0082_commerce-consumed-facts.sql (FIX-COM-004)
 -- owner: commerce
 --
 -- Part 1 of the Commerce events and consumers (FIX-COM-004 plan D-9 and D-10; Commerce specification

@@ -458,7 +458,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a Commerce command asked the payment provider for, recorded before the call under its operation id, and its resolution (no row deleted).',
   ),
-  // FIX-COM-004 Part 1 (plan D-9, D-10, D-14; migration 0081): Commerce's records of consumed facts
+  // FIX-COM-004 Part 1 (plan D-9, D-10, D-14; migration 0082): Commerce's records of consumed facts
   commerceRecord(
     'commerce-payout-claim-hold',
     'commerce.payout_claim_holds',
@@ -695,6 +695,34 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'The service history stays with the house (FD-14 statement 2) and no period is named for it (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activating a window needs a migration that relaxes the append-only triggers on this table (they refuse DELETE and TRUNCATE) as well as the reviewed registry change; a registry change alone cannot purge a row.',
       blockedBy:
         'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; named by the FIX-HOME-008 requirement)',
+    }),
+  ),
+  // FIX-HOME-009 (plan D-16): the homeowner's warranty entries and maintenance records, deferred
+  ...(
+    [
+      [
+        'home-warranty',
+        'home.warranties',
+        'A warranty as the homeowner entered it (FD-13): the user-provided provider name and dates as entered, its subject and provenance; no coverage state (append only).',
+      ],
+      [
+        'home-maintenance-record',
+        'home.maintenance_records',
+        'Maintenance as the homeowner recorded it: the user-provided description and date as entered, its subject and provenance; no schedule or due state (append only).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-home-intelligence',
+      table,
+      classification: 'CONFIDENTIAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'The records describe the house and stay with it (FD-14 statement 2), and no period is named for them (FD-14 follow-up F-4); until one is, every row is kept, nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. What happens to the entered text and the recording person on an account erasure is G-HOME-009-3. Activating a window needs a migration that relaxes the append-only triggers on this table as well as the reviewed registry change; a registry change alone cannot purge a row.',
+      blockedBy:
+        'OD-W7-14 period (founder with counsel; FD-14 follow-up F-4; named by the FIX-HOME-009 requirement)',
     }),
   ),
   // FIX-ID-008 (plan D-10): the contact address is kept while the account exists, deferred

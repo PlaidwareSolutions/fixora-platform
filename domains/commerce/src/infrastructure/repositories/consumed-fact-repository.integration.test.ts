@@ -5,7 +5,7 @@ import { constraintOf, newId, rejection, useTestDatabase } from './commerce.test
 import { consumedFactRepository } from './consumed-fact-repository.js';
 
 /**
- * FIX-COM-004 Part 1, migration 0081 (plan D-9, D-10): the schema guards of the two records of
+ * FIX-COM-004 Part 1, migration 0082 (plan D-9, D-10): the schema guards of the two records of
  * consumed facts, by raw statements as well as through the repository. The claim and its work order
  * never change; a placement and a release are written once; nothing is deleted or truncated; the
  * service facts are append only.

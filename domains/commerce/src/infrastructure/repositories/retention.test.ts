@@ -21,7 +21,7 @@ const files = readdirSync(migrations).filter(
   (name) =>
     name.endsWith('_commerce-foundation.sql') ||
     name.endsWith('_commerce-provider-call-intents.sql') ||
-    // FIX-COM-004 Part 1: the records of consumed facts (migration 0081)
+    // FIX-COM-004 Part 1: the records of consumed facts (migration 0082)
     name.endsWith('_commerce-consumed-facts.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');

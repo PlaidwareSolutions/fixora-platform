@@ -14,7 +14,7 @@ import { assertThat, isDate, isUuid } from '../../domain/value-objects/checks.js
 import { assertTransaction, write } from './sql.js';
 
 /**
- * COMMERCE-ONLY. The records of consumed facts (FIX-COM-004 plan D-9, D-10; migration 0081):
+ * COMMERCE-ONLY. The records of consumed facts (FIX-COM-004 plan D-9, D-10; migration 0082):
  * `commerce.payout_claim_holds` and `commerce.work_order_service_facts`. Every value is bound; only
  * `commerce.*` tables are named; nothing is logged.
  */

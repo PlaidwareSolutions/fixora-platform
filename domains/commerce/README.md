@@ -47,7 +47,7 @@ payout move is refused until Part 2 registers its event. `composeCommerceApplica
 outbox. Each provider answer applied without a person's confirmation is audited under a registered
 system actor (`commerce.provider-answer`, `commerce.reconcile-payments`). The seven consumers of
 section 10 (`application/commands/consumers.ts`) record claim holds and completion and sign-off facts
-(migration `0081`) or, by decision, nothing; `ReconcilePayments` part 1 (`sweep.ts`) hands every
+(migration `0082`) or, by decision, nothing; `ReconcilePayments` part 1 (`sweep.ts`) hands every
 stranded intent to a person, record-only. Commerce depends on no event, outbox, idempotency or
 scheduler package: it declares their shapes, and `fixora-worker` and `fixora-api` pass the real ones.
 

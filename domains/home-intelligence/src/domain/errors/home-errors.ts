@@ -319,6 +319,43 @@ export const HOME_GEOGRAPHY_ERRORS = Object.freeze([
   HOME_POSTAL_CODE_COVERED,
 ] as const);
 
+// The warranty and maintenance records (FIX-HOME-009 plan D-5, D-18) ----------------------------
+
+const RECORDS_OWNER = 'FIX-HOME-009';
+
+/**
+ * The warranty entry or maintenance record a correction names does not exist for this property (an
+ * unknown id, or a record of another property: the same answer, so an id reveals nothing). Neutral
+ * fixed text (OD-W7-13): no warranty or maintenance wording.
+ */
+export const HOME_RECORD_NOT_FOUND = defineError({
+  code: 'HOME_RECORD_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'The record was not found.',
+  owner: RECORDS_OWNER,
+});
+
+/**
+ * The record a correction names has already been corrected: a record has at most one successor
+ * (D-5), so the client re-reads the list and corrects the current record.
+ */
+export const HOME_RECORD_SUPERSEDED = defineError({
+  code: 'HOME_RECORD_SUPERSEDED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The record has already been corrected.',
+  owner: RECORDS_OWNER,
+});
+
+/** The FIX-HOME-009 definitions. */
+export const HOME_RECORD_ERRORS = Object.freeze([
+  HOME_RECORD_NOT_FOUND,
+  HOME_RECORD_SUPERSEDED,
+] as const);
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const HOME_ERRORS = Object.freeze([
   HOME_PROPERTY_NOT_FOUND,
@@ -326,4 +363,5 @@ export const HOME_ERRORS = Object.freeze([
   ...HOME_LIFECYCLE_ERRORS,
   HOME_REQUEST_INVALID,
   ...HOME_GEOGRAPHY_ERRORS,
+  ...HOME_RECORD_ERRORS,
 ] as const);
