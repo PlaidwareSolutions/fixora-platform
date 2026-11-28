@@ -46,15 +46,17 @@ export const realActorProvider: HomeActorProvider = Object.freeze({
       'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3) RETURNING id',
       [owner.householdId, member.userId, memberRole.household_role],
     );
-    await api.admin.rows(
-      `INSERT INTO identity.role_assignments (user_id, role_id, scope_type)
-       SELECT $1, r.id, 'platform' FROM identity.roles r
-         JOIN identity.role_permissions rp ON rp.role_id = r.id
-         JOIN identity.permissions p ON p.id = rp.permission_id
-        WHERE p.key = 'user.reinstate' AND r.kind = 'staff' AND r.scope_type = 'platform'
-       RETURNING id`,
-      [admin.userId],
-    );
+    const assignStaff = (userId: string) =>
+      api.admin.rows(
+        `INSERT INTO identity.role_assignments (user_id, role_id, scope_type)
+         SELECT $1, r.id, 'platform' FROM identity.roles r
+           JOIN identity.role_permissions rp ON rp.role_id = r.id
+           JOIN identity.permissions p ON p.id = rp.permission_id
+          WHERE p.key = 'user.reinstate' AND r.kind = 'staff' AND r.scope_type = 'platform'
+         RETURNING id`,
+        [userId],
+      );
+    await assignStaff(admin.userId);
     const [marketRole] = await api.admin.rows<{ id: string }>(
       `INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, 'staff', 'market') RETURNING id`,
       [`fixture_market_${randomUUID().slice(0, 8)}`],
@@ -100,6 +102,16 @@ export const realActorProvider: HomeActorProvider = Object.freeze({
         await grantHousehold(api, propertyId, owner.householdId);
       },
       apply,
+      // review m-5: the admin's staff assignment plus a membership of the owner's household
+      async staffHouseholdMember() {
+        const both = await activeUser(api);
+        await assignStaff(both.userId);
+        await api.admin.rows(
+          'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3) RETURNING id',
+          [owner.householdId, both.userId, memberRole.household_role],
+        );
+        return both;
+      },
       market: {
         async activeScopes() {
           const rows = await api.admin.rows<{ scope_type: string }>(

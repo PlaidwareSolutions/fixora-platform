@@ -3,6 +3,7 @@ import {
   type AuthorizationResource,
   type PermissionDefinition,
   authorize,
+  isStaffGrant,
 } from '@fixora/platform-auth';
 import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { AppError, type ErrorDefinition, isAppError } from '@fixora/platform-errors';
@@ -86,6 +87,9 @@ const SUBJECT_NOT_FOUND = homeError('HOME_SUBJECT_NOT_FOUND');
 const FACT_NOT_FOUND = homeError('HOME_FACT_NOT_FOUND');
 const FACT_TRANSITION_INVALID = homeError('HOME_FACT_TRANSITION_INVALID');
 const CATEGORY_MISMATCH = homeError('HOME_EQUIPMENT_CATEGORY_MISMATCH');
+// FIX-HOME-009 (plan D-5)
+const RECORD_NOT_FOUND = homeError('HOME_RECORD_NOT_FOUND');
+const RECORD_SUPERSEDED = homeError('HOME_RECORD_SUPERSEDED');
 // FIX-HOME-006 (decision D4)
 const CONSENT_REQUIRED = homeError('HOME_WAITLIST_CONSENT_REQUIRED');
 const CONSENT_UNAVAILABLE = homeError('HOME_WAITLIST_CONSENT_UNAVAILABLE');
@@ -116,6 +120,24 @@ const COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   VERSION_CONFLICT,
   PROPERTY_ARCHIVED,
   WRITE_REJECTED,
+]);
+
+/**
+ * What a FIX-HOME-009 record command can answer (D-1, D-5): its body, the property, the subject, the
+ * save; no version (the records are their own insert-only aggregates). A correction adds its
+ * predecessor's two refusals.
+ */
+const RECORD_COMMAND_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  REQUEST_INVALID,
+  PROPERTY_NOT_FOUND,
+  PROPERTY_ARCHIVED,
+  SUBJECT_NOT_FOUND,
+  WRITE_REJECTED,
+]);
+const RECORD_CORRECTION_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  ...RECORD_COMMAND_ERRORS,
+  RECORD_NOT_FOUND,
+  RECORD_SUPERSEDED,
 ]);
 
 /** A lower-case canonical UUID: the grammar of every Home Intelligence id (FIX-HOME-001 D11). */
@@ -184,6 +206,45 @@ export async function visibleProperty(request: ApiRequest): Promise<Authorizatio
       throw new AppError(PROPERTY_NOT_FOUND);
     }
     throw error;
+  }
+  return resource;
+}
+
+/** The grant kinds a record write is allowed through (review m-4): the household path only. */
+const HOUSEHOLD_PATH_KINDS: ReadonlySet<string> = new Set(['customer', 'partner']);
+
+/** The four record writes that `householdRecordProperty` guards (review M-1). */
+export const homeRecordWriteOperations: ReadonlySet<string> = new Set([
+  'recordWarranty',
+  'correctWarranty',
+  'recordMaintenanceCompletion',
+  'correctMaintenanceRecord',
+]);
+
+/**
+ * FIX-HOME-009 review M-1 (lead ruling; FD-13 statement 1): the resource of a warranty or
+ * maintenance write. The entries are the homeowner's own (`USER_PROVIDED`, shown as entered by the
+ * household), so they are written only through a household-role or grant path (ADR-0012 R17 (a)),
+ * never through a staff role (R17 (b)). After the D5 visibility check, `property.update` is decided
+ * once more on the property and the decision's allowing grant (`allowedBy`, ADR-0012 note of
+ * 2026-11-09: "a fact for the caller's rules") is read: an allow through a staff grant answers
+ * `AUTH_FORBIDDEN`, before any transaction, so nothing is written. The Customer & Identity
+ * Authorizer names the relationship first, so a staff member acting in their own household is
+ * allowed as a member. Fail closed (review m-4): an allow that names no grant is refused like a
+ * staff grant, so only a decision naming a `customer` or `partner` grant writes. A deny or an
+ * outage passes unchanged.
+ */
+export async function householdRecordProperty(request: ApiRequest): Promise<AuthorizationResource> {
+  const resource = await visibleProperty(request);
+  const decided = await authorize(
+    { principal: request.principal, permission: PROPERTY_UPDATE.permission, resource },
+    { authorizer: request.authorizer },
+  );
+  // review m-4, fail closed: only an allow that names a customer or partner grant writes; a staff
+  // grant and an allow naming no grant at all are refused alike
+  const grant = 'allowedBy' in decided ? decided.allowedBy : undefined;
+  if (grant === undefined || isStaffGrant(grant) || !HOUSEHOLD_PATH_KINDS.has(grant.roleKind)) {
+    throw new AppError(AUTH_FORBIDDEN);
   }
   return resource;
 }
@@ -410,7 +471,118 @@ export function homeRoutes(options: HomeRoutesOptions): RouteDefinition[] {
           ),
         ),
     }),
+    ...recordRoutes(application, onProperty, propertyId),
     ...geographyRoutes(application),
+  ];
+}
+
+/**
+ * The FIX-HOME-009 routes (plan D-8, D-13, D-14): the homeowner's warranty entries and maintenance
+ * records of a property. Writes need `property.update` and reads `property.read`, both on the
+ * property through `visibleProperty` (ADR-0011 S5; a caller who may not read the property gets its
+ * 404). Every `POST` is idempotent and carries no `expected_version`: the records are their own
+ * insert-only aggregates, and a correction's predecessor is named by the path (D-5). No route
+ * returns a coverage, expiry or due state (FD-13; OD-W7-05).
+ */
+function recordRoutes(
+  application: HomeIntelligenceApplication,
+  onProperty: (request: ApiRequest) => {
+    readonly actor: UserActor;
+    readonly propertyId: string;
+    readonly body: unknown;
+  },
+  propertyId: (request: ApiRequest) => string,
+): RouteDefinition[] {
+  const { commands, queries } = application;
+  const write = (input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly errors: readonly ErrorDefinition[];
+    readonly handle: RouteHandler;
+  }): RouteDefinition =>
+    route({
+      method: 'POST',
+      path: input.path,
+      operationId: input.operationId,
+      body: 'json',
+      idempotency: 'required',
+      // review M-1: the household's own entries; a staff grant is refused (R17 (a) only)
+      access: access(PROPERTY_UPDATE, householdRecordProperty),
+      errors: input.errors,
+      handle: input.handle,
+    });
+  const list = (input: {
+    readonly path: string;
+    readonly operationId: string;
+    readonly handle: RouteHandler;
+  }): RouteDefinition =>
+    route({
+      method: 'GET',
+      path: input.path,
+      operationId: input.operationId,
+      access: access(PROPERTY_READ, visibleProperty),
+      errors: READ_ERRORS,
+      handle: input.handle,
+    });
+  const after = (request: ApiRequest): string | undefined =>
+    request.query.get('after') ?? undefined;
+  return [
+    list({
+      path: '/properties/:propertyId/warranties',
+      operationId: 'listWarranties',
+      handle: async (request) =>
+        ok(await queries.listWarranties(propertyId(request), after(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/warranties',
+      operationId: 'recordWarranty',
+      errors: RECORD_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(await commands.recordWarranty(transactionOf(request), onProperty(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/warranties/:warrantyId/correction',
+      operationId: 'correctWarranty',
+      errors: RECORD_CORRECTION_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordWarranty(transactionOf(request), {
+            ...onProperty(request),
+            supersedesWarrantyId: pathId(request, 'warrantyId', 'warranty_id'),
+          }),
+        ),
+    }),
+    list({
+      path: '/properties/:propertyId/maintenance-records',
+      operationId: 'listMaintenanceRecords',
+      handle: async (request) =>
+        ok(await queries.listMaintenanceRecords(propertyId(request), after(request))),
+    }),
+    write({
+      path: '/properties/:propertyId/maintenance-records',
+      operationId: 'recordMaintenanceCompletion',
+      errors: RECORD_COMMAND_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordMaintenanceCompletion(transactionOf(request), onProperty(request)),
+        ),
+    }),
+    write({
+      path: '/properties/:propertyId/maintenance-records/:maintenanceRecordId/correction',
+      operationId: 'correctMaintenanceRecord',
+      errors: RECORD_CORRECTION_ERRORS,
+      handle: async (request) =>
+        answer(
+          await commands.recordMaintenanceCompletion(transactionOf(request), {
+            ...onProperty(request),
+            supersedesMaintenanceRecordId: pathId(
+              request,
+              'maintenanceRecordId',
+              'maintenance_record_id',
+            ),
+          }),
+        ),
+    }),
   ];
 }
 
