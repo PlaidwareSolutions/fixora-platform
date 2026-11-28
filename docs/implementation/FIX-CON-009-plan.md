@@ -126,3 +126,41 @@ Payout reports (Commerce, FIX-TECH-013 and later), any job list or job detail, a
 ## 12. Second merge of `origin/main` (FIX-RISK-007, #448, `bd597d20`)
 
 FIX-RISK-007 took migrations 0068 and 0069, so this migration is renumbered to its final number, **0070** (`0070_identity-contractor-job-report-permission.sql`; built as 0076). Both sides kept in the conflicts: published operations 220 + 3 (incidents) + 1 (job report) = 224 (`apps/api/src/api.contract.test.ts`); identity permission keys 139 + 2 + 1 = 142, links `contractor_admin` 19 and `platform_admin` 85 (`seeds.integration.test.ts`); started routes 226 + 1 = 227 (`apps/api/src/bootstrap.integration.test.ts`, a pin the first merge missed); the bootstrap and the E2E server import both Service Execution entries. Checks after the merge: `contracts:validate` OK (227 operations), `db:validate` OK (70 migrations, 0001..0070), typecheck, lint, format:check, `test:architecture` 33; unit `apps/api` 1,066 and `customer-identity` 206; under the mutex `seeds.integration` 5, and `bootstrap.integration`, `contractor-job-report.integration`, `supply-matrix` and `authorization-matrix` all passing (74 with the bootstrap fix).
+
+## Part 2. The screen (lane con009b)
+
+**Branch:** `req/FIX-CON-009-part2-screen`, worktree `/Users/nawaz/projects/fixora-wt-con009b`, from `origin/main` at `918770fd` (Part 1 merged). Review tier STANDARD: presentation over the Part 1 read; no server, contract, permission, migration or configuration change.
+
+### P2-1. Check before building
+
+| Source | Finding |
+| --- | --- |
+| The read | `getContractorJobReport` is in the generated client (`packages/api-client/src/generated/operations.ts`, `types.ts` `ContractorJobReportResponse`); the client does not validate a response body against the schema, so the screen checks the body it renders |
+| The E2E composition | `apps/api/src/test-support/e2e-server.ts` composes `contractorJobReport` with the real Supply, Fulfillment and Service Execution reads, so an unmocked journey reads the real route |
+| Contractor app | Routes are unprefixed (`/technicians`, `/availability`); the specification's `/contractor/jobs` is "illustrative" (section 5), so the route is **`/jobs`**. `NAV` and `offersSection` in `lib/org-context.ts`; `useLoad` in `lib/use-server.ts` (a retry shows loading until its own answer, so an earlier answer is never shown after a failed re-read); `StateView`; views are tested with `renderToStaticMarkup` (no DOM test library) |
+| Fixtures | `seedContractorAdmin` (an administrator of a fresh company over the real API); `seedVisit` makes a scheduled visit but in a company of its own (`seedOffers` creates one); the control endpoint `/fulfillment/offers` already takes any `contractor_id`. A work order is created by staff (`createWorkOrder`), as `tech-011-parts.spec.ts` does. `seedVisit` needs the scheduling fixture, which the `chromium` project's fail-closed specs need absent, so a live spec that uses it runs in the `technician` project (as `ho-011`/`ho-012` live specs do) |
+| Precedent | FIX-CON-003/008 screens (gate from the menu table, forbidden without a request), FIX-TECH-011 specs (mocked bodies held to the contract by `checkMockedAnswer`; the journey unmocked) |
+
+### P2-2. Decisions
+
+| ID | Topic | Adopted | Alternatives rejected |
+| --- | --- | --- | --- |
+| P2-D1 | Route and entry | `/jobs`, `ROUTES.jobs`, a `NAV` row `Jobs` for `contractor_admin` only; the screen's gate is `offersSection(role, ROUTES.jobs)`, so a technician-role person sees no entry and the forbidden state without a request | `/contractor/jobs` (no other contractor route has the prefix) |
+| P2-D2 | What is shown (OD-W5-15 A) | Two tables, organization level only: **Assignments** (live now; ended, one row per closed reason) and **Work orders by state** (one row per closed state), each row the label and the server's count, zero included, in the contract's order; and the time the counts were read (`as_of`, UTC, labelled). No total, sum, percentage, rate, comparison, ranking, chart, period, target or per-technician figure; no technician named; the copy says the counts are the company's as a whole, as Fixora holds them | A total row or a "completed share" (a rate, OD-W5-15); a chart (implies a performance reading) |
+| P2-D3 | Labels | Closed label tables keyed by the OpenAPI enums (`lib/job-report.ts`), pinned to `contracts/generated/api/openapi.json` by a unit test (the FIX-CON-003 precedent): every key present, nothing else, distinct non-empty labels; plain names of the state, no wording that judges anyone | Raw codes; labels with meaning beyond the name |
+| P2-D4 | A key from a newer server | A key outside the table with a valid count is a row of its own labelled "Unknown status" after the known rows (never dropped, never summed into another row, never shown raw) | Dropping it (hides a count); showing the raw key |
+| P2-D5 | An answer out of contract | `readJobReport` (pure) accepts the body only if `contractor_id` is the company the screen asked for, `as_of` is a real instant, `live` and every count are non-negative integers and every closed key is present; otherwise the screen shows the unexpected state with a retry and nothing of the body (never zeros for a missing key) | Treating a missing key as zero (invents a count) |
+| P2-D6 | States | `jobReportDisplay` (pure) maps the load to: loading; refused (a server 403: "The job report is not available", no hint of another company); failed (any other failure: the shared state view with its retry and support reference; this includes the 1,000-technician-row cap, which the server answers 500 like any out-of-contract owner answer, so the screen cannot tell it apart and shows the error, never zeros); unreadable (P2-D5); report. All zeros is a real answer: the tables are shown with their zeros and a status line says plainly the company has no assignments or work orders yet | A distinct cap message (needs a server code; not in the contract) |
+| P2-D7 | Re-reading | A "Count again" button re-reads through `useLoad`'s retry; while it reads and after a failed re-read the earlier counts are gone (loading, then the answer or the error) | Keeping the old counts on screen beside an error |
+| P2-D8 | Storage and reporting | Nothing cached or stored (component memory only; the source scan already forbids browser storage). Funnel name `job_report_viewed` (name only), pinned in `reporting.test.ts` | |
+| P2-D9 | Harness | `seedOffers`/`seedVisit` gain an optional `contractorId` (default unchanged: a company of their own); the live spec `con-009-jobs-live.spec.ts` runs in the `technician` project (P2-1); the states spec `con-009-jobs-states.spec.ts` in `chromium`; `con-001` and `con-012` gain the new entry and screen | A new control endpoint (not needed) |
+
+### P2-3. Acceptance criterion (Part 2) and tests
+
+| Criterion | Test |
+| --- | --- |
+| Exactly the server's counts and statuses, the time they were read | Unit: `lib/job-report.test.ts` (label tables pinned to the contract; every row in order with its count; unknown key kept as its own row; out-of-contract bodies refused; `as_of` in UTC). View: `components/job-report.test.tsx` (table semantics, zero rows, no total/percentage words). Browser, unmocked: `con-009-jobs-live.spec.ts` (an administrator's screen equals the real route's answer for a company with a live assignment and a work order; a second company shows its own zeros) |
+| Loading, empty, error, forbidden | Unit: `jobReportDisplay` cases. Browser, mocked and held to the contract: `con-009-jobs-states.spec.ts` (loading held open; all zeros with the empty line; 503 then retry; 500 (the cap) shows the error and no count; a failed "Count again" shows no earlier count; 403 "not available"; an unknown key from a newer server; an out-of-contract body), each with axe |
+| A technician-role person sees no entry and the forbidden state without a request | Unit: `org-context.test.ts` (`offersSection`, `navFor`). Browser: both specs count requests to the report path (zero), and the live spec shows the real server refusing that technician (403) |
+
+Break by hand (each committed first, restored after): a missing closed key read as zero; an unknown key dropped; the nav row offered to `technician`; the earlier counts kept after a failed re-read.
