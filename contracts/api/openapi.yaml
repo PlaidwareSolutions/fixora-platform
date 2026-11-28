@@ -16406,6 +16406,66 @@ paths:
         - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
         - INTERNAL_UNEXPECTED
+  /api/v1/technician/service-requests/{requestId}/equipment:
+    get:
+      operationId: listTechnicianPropertyEquipment
+      summary: 'The equipment a part of my request may be fitted to'
+      description: 'FIX-SVC-008 D-11: the equipment items of the request property, each its id and category key only, for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The request id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The equipment list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianPropertyEquipmentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
   /api/v1/technician/service-requests/{requestId}/appointment:
     post:
       operationId: scheduleAppointment
@@ -27250,6 +27310,22 @@ components:
         scope_version_id: { type: string, format: uuid }
         description: { type: string, minLength: 1, maxLength: 4000 }
         completed_at: { type: string, format: date-time }
+    TechnicianPropertyEquipmentResponse:
+      description: 'FIX-SVC-008 D-11: the equipment items of an assigned request property, id and category key only, in recording order (OD-W4-16; G-SVC-008-1).'
+      type: object
+      required: [request_id, equipment]
+      additionalProperties: false
+      properties:
+        request_id: { type: string, format: uuid }
+        equipment:
+          type: array
+          items:
+            type: object
+            required: [equipment_id, category_key]
+            additionalProperties: false
+            properties:
+              equipment_id: { type: string, format: uuid }
+              category_key: { type: string, minLength: 1, maxLength: 64 }
     InstalledPartRequest:
       description: 'A part installed (invariants 3 and 6); a task is optional; no price (OD-W5-04).'
       type: object
@@ -27265,6 +27341,10 @@ components:
         model_number: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         serial_number: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         supersedes_installed_part_id: { type: [string, 'null'], format: uuid }
+        equipment_id:
+          description: "FIX-SVC-008 D-1, D-2: the home equipment item the part was fitted to, one of the work order's property (listTechnicianPropertyEquipment); absent or null for none. Any other id is SERVICE_REQUEST_INVALID naming equipment_id."
+          type: [string, 'null']
+          format: uuid
     EvidenceUploadRequest:
       description: 'The object a technician is about to upload: its kind, media type and exact size (checked against the configured limits, OD-SVC-001-01).'
       type: object
@@ -27601,12 +27681,17 @@ components:
           manufacturer,
           model_number,
           serial_number,
+          equipment_id,
           quantity,
           installed_at,
           supersedes_installed_part_id,
         ]
       additionalProperties: false
       properties:
+        equipment_id:
+          description: 'FIX-SVC-008 D-1: the home equipment item the part was fitted to, or null.'
+          type: [string, 'null']
+          format: uuid
         id: { type: string, format: uuid }
         work_order_id: { type: string, format: uuid }
         work_task_id: { type: [string, 'null'], format: uuid }

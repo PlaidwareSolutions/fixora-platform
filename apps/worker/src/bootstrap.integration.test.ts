@@ -309,6 +309,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-intelligence.technician-finding-recorded',
         'home-intelligence.part-installed',
         'home-intelligence.service-outcome-recorded',
+        // FIX-SVC-008 D-16: the technician-confirmed equipment facts
+        'home-intelligence.part-installed-equipment-facts',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the

@@ -113,7 +113,7 @@ import {
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
-import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeTechnicianBrief, equipmentIdsOf } from '../composition/technician-brief.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definitions.js';
@@ -891,6 +891,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-SVC-008 D-2 (S4): a property's equipment ids, for the part's equipment check
+            propertyEquipmentIds: (propertyId) => equipmentIdsOf(home, propertyId),
           },
           fulfillment: {
             application: fulfillment,

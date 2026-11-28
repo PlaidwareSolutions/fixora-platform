@@ -210,7 +210,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-014: +1 (getMyCredentialStatus)
     // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
     // recordMaintenanceCompletion, correctMaintenanceRecord)
-    expect(published).toBe(263);
+    // FIX-SVC-008: +1 (listTechnicianPropertyEquipment)
+    expect(published).toBe(264);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {

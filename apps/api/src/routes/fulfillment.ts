@@ -1095,6 +1095,38 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         });
       },
     }),
+    // FIX-SVC-008 D-11: the equipment items a part may name it was fitted to, under the brief's
+    // access rule exactly (FIX-TECH-006): the live assignment, an ACTIVE assignee, the brief
+    // permission, proved again at read time; ids and category keys only (OD-W4-16; G-SVC-008-1)
+    route({
+      method: 'GET',
+      path: '/technician/service-requests/:requestId/equipment',
+      operationId: 'listTechnicianPropertyEquipment',
+      permission: TECHNICIAN_DIAGNOSTIC_BRIEF_READ,
+      technician: 'assigned',
+      errors: [
+        REQUEST_INVALID,
+        error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
+        error('FULFILLMENT_PORT_UNAVAILABLE'),
+      ],
+      handle: async (request) => {
+        const userId = actingUser(request).userId;
+        const requestId = pathId(request, 'requestId', 'request_id');
+        await proveActiveAssignee(userId, requestId);
+        const facts = await lookups.requestFacts(requestId);
+        if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        const list = await technicianBrief.equipment(facts.propertyId);
+        if (list === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        // no property id, address, household, requester, model, serial or fact is ever part of it
+        return ok({
+          request_id: requestId,
+          equipment: list.equipment.map((item) => ({
+            equipment_id: item.equipment_id,
+            category_key: item.category_key,
+          })),
+        });
+      },
+    }),
     route({
       method: 'POST',
       path: '/technician/service-requests/:requestId/appointment',

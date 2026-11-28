@@ -97,7 +97,7 @@ import {
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
-import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeTechnicianBrief, equipmentIdsOf } from '../composition/technician-brief.js';
 import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
@@ -996,6 +996,8 @@ export async function startIdentityApi(
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
+    // FIX-SVC-008 D-2 (S4): a property's equipment ids, for the part's equipment check
+    propertyEquipmentIds: (propertyId: string) => equipmentIdsOf(home, propertyId),
   };
   // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
   const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });

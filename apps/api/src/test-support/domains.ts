@@ -95,7 +95,12 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
           getTechnicianBriefMedia: refuse('media'),
         },
       },
-      home: { queries: { getPropertyContextForTechnician: refuse('property') } },
+      home: {
+        queries: {
+          getPropertyContextForTechnician: refuse('property'),
+          listEquipmentForTechnician: refuse('property'),
+        },
+      },
     }),
   });
 }
@@ -118,6 +123,7 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
     requestProperty: refuse('request'),
     contractorOfTechnician: refuse('technician'),
     contractorExists: refuse('contractor'),
+    propertyEquipmentIds: refuse('equipment'),
   });
 }
 

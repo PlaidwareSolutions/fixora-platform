@@ -55,6 +55,12 @@ export interface ServiceExecutionRoutesOptions {
    * organization its data comes from).
    */
   readonly contractorExists: (contractorId: string) => Promise<boolean>;
+  /**
+   * FIX-SVC-008 D-2: built by the bootstrap over Home Intelligence (S4): the equipment ids of a
+   * property (`ListEquipmentForTechnician`), empty for an unknown or archived property. Read only
+   * when a part names the equipment it was fitted to; the command checks the name against it.
+   */
+  readonly propertyEquipmentIds: (propertyId: string) => Promise<readonly string[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -150,7 +156,13 @@ const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonVal
 const created = (data: unknown): ApiResponse => ({ status: 201, data: data as JsonValue });
 
 export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): RouteDefinition[] {
-  const { application, requestProperty, contractorOfTechnician, contractorExists } = options;
+  const {
+    application,
+    requestProperty,
+    contractorOfTechnician,
+    contractorExists,
+    propertyEquipmentIds,
+  } = options;
   const { commands, queries, lookups } = application;
 
   function route(input: {
@@ -239,6 +251,22 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
   async function propertyOfRequest(request: ApiRequest): Promise<{ type: string; id: string }> {
     const id = pathId(request, 'requestId', 'request_id');
     return Object.freeze({ type: 'property', id: (await requestProperty(id)) ?? id });
+  }
+
+  /**
+   * FIX-SVC-008 D-2 (S4): the equipment ids of the work order's property, read from the owners
+   * (the work order's request, Fulfillment's property of it, Home's equipment), only when a part
+   * names one; an unknown work order or request gives none, so the command refuses the name.
+   */
+  async function equipmentOfWorkOrder(
+    request: ApiRequest,
+    equipmentId: unknown,
+  ): Promise<readonly string[] | undefined> {
+    if (equipmentId === undefined || equipmentId === null) return undefined;
+    const facts = await lookups.workOrderFacts(pathId(request, 'workOrderId', 'work_order_id'));
+    const property =
+      facts === undefined ? undefined : await requestProperty(facts.serviceRequestId);
+    return property === undefined ? [] : propertyEquipmentIds(property);
   }
 
   /** The common input of a work-order mutation: actor, a fresh operation id, the path id, the version. */
@@ -475,7 +503,9 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           'model_number',
           'serial_number',
           'supersedes_installed_part_id',
+          'equipment_id',
         ]);
+        const propertyEquipment = await equipmentOfWorkOrder(request, body.equipment_id);
         const result = await commands.recordInstalledPart(transactionOf(request), {
           ...onWorkOrder(request),
           description: body.description,
@@ -486,6 +516,8 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
           modelNumber: body.model_number,
           serialNumber: body.serial_number,
           supersedesInstalledPartId: body.supersedes_installed_part_id,
+          equipmentId: body.equipment_id,
+          ...(propertyEquipment === undefined ? {} : { propertyEquipmentIds: propertyEquipment }),
         });
         return ok(result.data);
       },

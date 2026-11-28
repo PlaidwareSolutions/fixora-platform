@@ -90,7 +90,7 @@ import {
   createSafetyPolicyAdapter,
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
-import { composeTechnicianBrief } from './composition/technician-brief.js';
+import { composeTechnicianBrief, equipmentIdsOf } from './composition/technician-brief.js';
 import {
   composeSupply,
   createEligibilityBlockAdapter,
@@ -580,6 +580,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-SVC-008 D-2 (S4): a property's equipment ids, for the part's equipment check
+            propertyEquipmentIds: (propertyId) => equipmentIdsOf(homeIntelligence, propertyId),
           },
           fulfillment: {
             application: fulfillment,
