@@ -9,8 +9,8 @@ import { ROUTES } from '../routes';
  * Built from the route table (review m7), so a renamed route cannot silently drop out. Every page
  * under `src/app` must be classified either here or in `NON_CRITICAL_PAGES` with a reason;
  * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
- * decision. Scope approval (FIX-HO-012), sign-off (FIX-HO-014) and payment add their routes here
- * with their screens (plan hand-off H-2).
+ * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; sign-off
+ * (FIX-HO-014) and payment add their routes here with their screens (plan hand-off H-2).
  */
 
 /** A placeholder for a dynamic segment (`/households/[householdId]`). */
@@ -44,6 +44,8 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [ROUTES.household(SEGMENT)]: 'household forms',
   // FIX-ID-006: consents and the deletion request
   [ROUTES.accountPrivacy]: 'consents and deletion request',
+  // FIX-HO-012: the decision on a scope change (an answer being sent is held in memory)
+  [ROUTES.serviceScopeChange(SEGMENT)]: 'scope change decision being sent',
 });
 
 /** Every other page, each with the reason it may show an offer (nothing typed is held in memory). */
@@ -61,8 +63,10 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [pathOf(ROUTES.diagnoseStatus(SEGMENT))]: 'read only',
   [pathOf(ROUTES.diagnoseResult(SEGMENT))]: 'read only',
   [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
-  // FIX-HO-011: the scope of work is a read; FIX-HO-012's approval gets its own critical route
+  // FIX-HO-011: the scope of work is a read; FIX-HO-012's decision has its own critical route
   [ROUTES.serviceScope(SEGMENT)]: 'read only',
+  // FIX-HO-017: the inbox; marking a notice read is a single tap, nothing typed
+  [ROUTES.notifications]: 'single-tap actions, nothing typed',
 });
 
 function matcher(pattern: string): RegExp {

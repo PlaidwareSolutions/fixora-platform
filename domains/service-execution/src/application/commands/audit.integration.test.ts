@@ -17,6 +17,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import { codeOf, inTxOf, stagesOf } from './proving.test-support.js';
 
@@ -109,10 +110,15 @@ describe('FIX-SVC-005: every material action leaves one audit summary, without s
         tech(party, id, { description: NEEDLES.finding, observedAt: new Date() }),
       ),
     );
-    await inTx((tx) => c.confirmScope(tx, tech(party, id, { workDescription: NEEDLES.scope })));
+    await inTx((tx) =>
+      c.confirmScope(tx, tech(party, id, { workDescription: NEEDLES.scope, price: TEST_PRICE })),
+    );
     await inTx((tx) => c.startWork(tx, tech(party, id)));
     const requested = await inTx((tx) =>
-      c.requestScopeChange(tx, tech(party, id, { workDescription: NEEDLES.change })),
+      c.requestScopeChange(
+        tx,
+        tech(party, id, { workDescription: NEEDLES.change, price: TEST_PRICE }),
+      ),
     );
     const change = requested.data.scope_change as {
       id: string;

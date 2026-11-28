@@ -139,8 +139,13 @@ async function inProgressByApi(job: Job): Promise<void> {
     version = answer.work_order.version;
   };
   await step('acceptWorkOrder', '/accept');
-  await step('confirmScope', '/scope/confirm', {
+  // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+  await step('confirmScopeV2', '/scope/confirm/v2', {
     work_description: `Replace the trap ${String(Date.now())}`,
+    price: {
+      lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+      total: { amount_minor: 12550, currency: 'USD' },
+    },
   });
   await step('startWork', '/start');
 }
@@ -179,7 +184,10 @@ test.describe.serial('FIX-TECH-011 Parts recording on the real server', () => {
     // FIX-TECH-008's journey on the scope SCREEN: confirm the scope, start work
     await page.goto(`/jobs/${job.requestId}/scope`);
     await page.getByTestId('scope-input').fill(`Replace the trap ${String(Date.now())}`);
+    // FIX-TECH-021 D-6, D-7: the price, the review, then "Yes" (TEST DATA)
+    await page.getByTestId('scope-labor').fill('125.50');
     await page.getByTestId('confirm-scope').click();
+    await page.getByTestId('scope-confirm-yes').click();
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
     await page.getByTestId('start-work').click();
     await expect(page.getByTestId('scope-result')).toContainText('Work started.');

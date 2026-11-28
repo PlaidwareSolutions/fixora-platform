@@ -19,6 +19,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import {
   type Readers,
@@ -95,7 +96,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -188,14 +189,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     {
       command: 'confirmScope',
       stage: 'TECH_REVIEW',
-      input: () => ({ workDescription: 'Clear the line.' }),
+      input: () => ({ workDescription: 'Clear the line.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     { command: 'startWork', stage: 'ARRIVED', input: () => ({}), allow: { assignee: 'OK' } },
     {
       command: 'requestScopeChange',
       stage: 'IN_PROGRESS',
-      input: () => ({ workDescription: 'And the trap.' }),
+      input: () => ({ workDescription: 'And the trap.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     {
@@ -291,6 +292,21 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
       ),
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
+    {
+      command: 'closeWorkOrderAfterAssignmentEnded',
+      stage: 'CUSTOMER_REJECTED',
+      input: () => ({ reasonCode: 'TEST_REASON_A' }),
+      // OD-SVC-003-02 D-5: a person independent of the job (never the technician, a same-contractor
+      // technician or the request's creator); the cell's assignment is live, so the admitted
+      // persons meet the rule's refusal, never a forced close (the close itself:
+      // ended-assignment-close.integration.test.ts)
+      allow: {
+        otherTech: 'SERVICE_PRECONDITION_NOT_MET',
+        otherUser: 'SERVICE_PRECONDITION_NOT_MET',
+        staff: 'SERVICE_PRECONDITION_NOT_MET',
+      },
+      deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
+    },
   ];
 
   const QUERIES = [
@@ -308,6 +324,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     'listPendingScopeChanges',
     // G-TECH-009-1
     'listUnconfirmedRejectionPaths',
+    // OD-SVC-003-02
+    'listWorkOrdersWithEndedAssignment',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {
@@ -540,6 +558,109 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
           ),
         ),
       ).toBe('SERVICE_PORT_UNAVAILABLE');
+    });
+  });
+
+  describe('FIX-HO-012 D-2: the approval status states who may decide now, by the decision commands own steps', () => {
+    type Rights = readonly [boolean, boolean];
+    const rights = async (viewer: WorkOrderViewer, id: string): Promise<Rights> => {
+      const status = await app.queries.getCustomerApprovalStatus(viewer, id);
+      return [status.can_approve_scope_change, status.can_reject_scope_change];
+    };
+    const decide = (
+      s: Staged,
+      actorUserId: string,
+      command: 'approveScopeChange' | 'rejectScopeChange',
+    ) =>
+      codeOf(
+        inTx((tx) =>
+          app.commands[command](tx, {
+            actor: user(actorUserId),
+            operationId: op(),
+            workOrderId: s.workOrderId,
+            ...decision(s),
+          }),
+        ),
+      );
+
+    test('the creator is offered both, and the command accepts; any other viewer is offered nothing, and the command refuses', async () => {
+      fresh();
+      for (const command of ['approveScopeChange', 'rejectScopeChange'] as const) {
+        const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+        const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+        expect(await rights(creator, s.workOrderId)).toEqual([true, true]);
+        for (const viewer of [
+          { kind: 'HOMEOWNER', userId: OTHER_USER },
+          { kind: 'HOMEOWNER', userId: s.party.technicianUserId },
+          { kind: 'TECHNICIAN', userId: s.party.technicianUserId },
+          { kind: 'STAFF', userId: STAFF },
+        ] as const) {
+          expect(await rights(viewer, s.workOrderId), `${viewer.kind} ${command}`).toEqual([
+            false,
+            false,
+          ]);
+        }
+        expect(await decide(s, OTHER_USER, command)).toBe(T);
+        expect(await decide(s, s.party.homeownerUserId, command)).toBe('OK');
+        // decided: nothing is offered any more, and the command refuses a second answer
+        expect(await rights(creator, s.workOrderId)).toEqual([false, false]);
+        expect(await decide(s, s.party.homeownerUserId, command)).toBe(
+          'SERVICE_INVALID_STATE_TRANSITION',
+        );
+      }
+    });
+
+    test('OD-SVC-005-01 (fail closed): the creator who is the work order technician is offered nothing, as the command refuses', async () => {
+      fresh();
+      const shared = randomUUID();
+      const p = seedAssignment(world, {
+        appointmentState: 'ARRIVED',
+        technicianUserId: shared,
+        homeownerUserId: shared,
+      });
+      const s = await stage(p, 'SCOPE_CHANGE_PENDING');
+      expect(await rights({ kind: 'HOMEOWNER', userId: shared }, s.workOrderId)).toEqual([
+        false,
+        false,
+      ]);
+      expect(await decide(s, shared, 'approveScopeChange')).toBe(T);
+    });
+
+    test('review M1: once the assignment ended the change is offered to nobody, as the command refuses', async () => {
+      fresh();
+      const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+      endAssignment(world, s.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+      expect(await rights(creator, s.workOrderId)).toEqual([false, false]);
+      expect(await decide(s, s.party.homeownerUserId, 'rejectScopeChange')).toBe(T);
+      // the change itself is still read (OD-W5-06 A: it stays pending and surfaces to a person)
+      expect(
+        (await app.queries.getCustomerApprovalStatus(creator, s.workOrderId)).pending,
+      ).not.toBe(null);
+    });
+
+    test('S6: a failed port read while a decision is possible is the retryable port error, never a pass or a refusal; with nothing to decide no port is asked', async () => {
+      fresh();
+      const s = await stage(party(), 'SCOPE_CHANGE_PENDING');
+      const creator: WorkOrderViewer = { kind: 'HOMEOWNER', userId: s.party.homeownerUserId };
+      world.failFulfillment = true;
+      expect(await codeOf(app.queries.getCustomerApprovalStatus(creator, s.workOrderId))).toBe(
+        'SERVICE_PORT_UNAVAILABLE',
+      );
+      world.failFulfillment = false;
+      world.failTechnicians = true;
+      expect(await codeOf(app.queries.getCustomerApprovalStatus(creator, s.workOrderId))).toBe(
+        'SERVICE_PORT_UNAVAILABLE',
+      );
+      world.failTechnicians = false;
+      const quiet = await stage(party(), 'IN_PROGRESS');
+      world.failFulfillment = true;
+      world.failTechnicians = true;
+      expect(
+        await rights({ kind: 'HOMEOWNER', userId: quiet.party.homeownerUserId }, quiet.workOrderId),
+      ).toEqual([false, false]);
+      world.failFulfillment = false;
+      world.failTechnicians = false;
     });
   });
 

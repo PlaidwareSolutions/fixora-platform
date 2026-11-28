@@ -15,7 +15,8 @@ import {
 /**
  * `EraseUserPersonalData` (FIX-ID-004 decision D11; ADR-0011 "Account deletion"; FD-14 statements
  * 2 and 3): the FIX-ID-001 erase operation behind a system-only command, with no route. It erases
- * the user's provider identity references, communication preferences and profile and stamps
+ * the user's provider identity references, communication preferences, contact addresses and
+ * profile, the HTTP idempotency records of those identities (FIX-ID-008, G-ID-008-1), and stamps
  * `erased_at`, in the caller's transaction, with one audit row naming the system actor; it keeps the
  * anonymous internal User id and every audit row, so audit history and events stay valid. It erases
  * only a `CLOSED` account: any other status is `unchanged` (the deletion event names only closed
@@ -73,6 +74,15 @@ export function eraseUserPersonalData(
       if (account.user.status !== 'CLOSED') return unchanged('not-closed');
       const outcome = await runtime.store.erasePersonalData(tx, id);
       if (outcome !== 'erased') return unchanged(outcome);
+      // G-ID-008-1: the HTTP idempotency records keep the caller's provider:subject and a fingerprint
+      // of each request body (an address, for the contact-address PUT) for 30 days; they go with the
+      // account, in this transaction, through the platform's own operation. The identity references
+      // were read above, before the erase deleted them; only registration ever links one, so a CLOSED
+      // account's list cannot grow in between.
+      await runtime.store.forgetHttpRecordsOf(
+        tx,
+        account.identities.map(({ provider, subject }) => ({ provider, subject })),
+      );
       // erasure dominates export: no export assembly continues for an erased user (security review);
       // the objects already written are removed by the export cleanup pass
       await exportRequestRepository.failOpenForUser(tx, { userId: id, at: runtime.clock() });

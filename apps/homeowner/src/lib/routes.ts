@@ -60,4 +60,9 @@ export const ROUTES = Object.freeze({
     `/diagnose/request?request=${encodeURIComponent(requestId)}`,
   /** FIX-HO-011: the technician-confirmed scope and the work status of a request's current work order. */
   serviceScope: (requestId: string) => `/service/${encodeURIComponent(requestId)}/scope`,
+  /** FIX-HO-012: the pending scope change of a request's current work order, and the decision on it. */
+  serviceScopeChange: (requestId: string) =>
+    `/service/${encodeURIComponent(requestId)}/scope-change`,
+  /** FIX-HO-017: the caller's in-app notices, with marking read. */
+  notifications: '/notifications',
 });

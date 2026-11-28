@@ -79,6 +79,25 @@ const TABLE: readonly Row[] = [
     false,
     false,
   ],
+  // FIX-ID-008 (plan D-6)
+  [
+    'GET',
+    '/api/v1/me/contact-addresses',
+    'getContactAddresses',
+    'contact-address.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'PUT',
+    '/api/v1/me/contact-addresses/:channel',
+    'setContactAddress',
+    'contact-address.set',
+    true,
+    false,
+    false,
+  ],
   ['POST', '/api/v1/me/close', 'closeOwnAccount', 'account.close', true, true, false],
   [
     'GET',
@@ -317,6 +336,7 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getAccountDeletionStatus',
       'getCommunicationPreferences',
       'getConsentHistory',
+      'getContactAddresses',
       'getCurrentUserContext',
       'getEffectiveConsent',
       'getHousehold',
@@ -342,8 +362,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
     expect(
       new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
         .size,
-    ).toBe(36);
-    expect(declared.size).toBe(36);
+    ).toBe(38);
+    expect(declared.size).toBe(38);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {
@@ -358,6 +378,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'acceptTerms',
       'getCommunicationPreferences',
       'updateCommunicationPreference',
+      'getContactAddresses',
+      'setContactAddress',
       'closeOwnAccount',
       'getConsentHistory',
       'getAccountDeletionStatus',

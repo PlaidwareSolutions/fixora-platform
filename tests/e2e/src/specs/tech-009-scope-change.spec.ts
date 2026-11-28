@@ -45,7 +45,7 @@ interface CurrentScope {
   readonly current: { id: string; version_number: number; work_description: string } | null;
   readonly pending_change: Change | null;
   readonly work_order_version: number;
-  readonly can_request_scope_change: boolean;
+  readonly can_request_scope_change_with_price: boolean;
   readonly can_record_rejection_path: boolean;
   readonly rejection_path: { choice: string; confirmed_at: string | null } | null;
 }
@@ -153,8 +153,8 @@ async function serverWorkOrder(job: Job): Promise<WorkOrder> {
   );
 }
 
-/** Accepted, the scope confirmed (optionally priced) and work started, all through the real routes. */
-async function inProgressByApi(job: Job, price?: unknown): Promise<void> {
+/** Accepted, the scope confirmed with a price (FIX-TECH-021 D-1) and work started, through the real routes. */
+async function inProgressByApi(job: Job, price: unknown = API_PRICE): Promise<void> {
   let version = job.workOrder.version;
   const step = async (operation: string, path: string, body: Record<string, unknown> = {}) => {
     const answer = data<{ work_order: WorkOrder }>(
@@ -168,9 +168,9 @@ async function inProgressByApi(job: Job, price?: unknown): Promise<void> {
     version = answer.work_order.version;
   };
   await step('acceptWorkOrder', '/accept');
-  await step('confirmScope', '/scope/confirm', {
+  await step('confirmScopeV2', '/scope/confirm/v2', {
     work_description: `Clear the condensate line ${String(Date.now())}`,
-    ...(price === undefined ? {} : { price }),
+    price,
   });
   await step('startWork', '/start');
 }
@@ -195,6 +195,18 @@ async function decide(job: Job, verb: 'approve' | 'reject'): Promise<void> {
 }
 
 const CHANGE_INTENTS = 'fixora.technician.scope-change-intents.v1';
+const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+/** FIX-TECH-021: every confirmation and change carries a price (TEST DATA). */
+const API_PRICE = { lines: [{ kind: 'LABOR', amount: usd(12550) }], total: usd(12550) };
+
+/** FIX-TECH-021 D-7: words and a labor amount, the review, then "Yes" on the scope-change screen. */
+async function requestOnScreen(page: Page, words: string, labor = '145.50'): Promise<void> {
+  await page.getByTestId('change-input').fill(words);
+  await page.getByTestId('change-labor').fill(labor);
+  await page.getByTestId('request-change').click();
+  await expect(page.getByTestId('change-confirm')).toBeVisible();
+  await page.getByTestId('change-confirm-yes').click();
+}
 
 test.describe.serial('FIX-TECH-009 Request a scope change on the real server', () => {
   test.setTimeout(180_000);
@@ -227,7 +239,9 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     await page.goto(`/jobs/${job.requestId}/scope`);
     const first = `Clear the condensate line ${String(Date.now())}`;
     await page.getByTestId('scope-input').fill(first);
+    await page.getByTestId('scope-labor').fill('125.50');
     await page.getByTestId('confirm-scope').click();
+    await page.getByTestId('scope-confirm-yes').click();
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
     await page.getByTestId('start-work').click();
     await expect(page.getByTestId('scope-result')).toContainText('Work started.');
@@ -237,7 +251,7 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     await expect(page).toHaveURL(new RegExp(`/jobs/${job.requestId}/scope-change$`));
     await expect(page.getByRole('heading', { name: 'Scope change', level: 1 })).toBeVisible();
     expect(await serverScope(job)).toMatchObject({
-      can_request_scope_change: true,
+      can_request_scope_change_with_price: true,
       pending_change: null,
     });
     await expect(page.getByTestId('change-current-number')).toHaveText('Current scope: version 1');
@@ -249,18 +263,23 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     await page.getByTestId('request-change').click();
     await expect(page.getByTestId('change-input')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByTestId('change-input')).toBeFocused();
-    expect(sent.filter((p) => p.path.endsWith('/scope-changes'))).toHaveLength(0);
+    expect(sent.filter((p) => p.path.endsWith('/scope-changes/v2'))).toHaveLength(0);
 
     // AC-1: a double tap requests ONE change with one key; it round-trips as waiting
     await page.getByTestId('change-copy-current').click();
     await expect(page.getByTestId('change-input')).toHaveValue(first);
     const words = `${first} and replace the cracked trap`;
     await page.getByTestId('change-input').fill(words);
-    await page.getByTestId('request-change').dblclick();
+    await page.getByTestId('change-labor').fill('145.50');
+    await page.getByTestId('request-change').click();
+    // FIX-TECH-021 D-7: the confirm state sends nothing
+    await expect(page.getByTestId('change-confirm')).toBeVisible();
+    expect(sent.filter((p) => p.path.endsWith('/scope-changes/v2'))).toHaveLength(0);
+    await page.getByTestId('change-confirm-yes').dblclick();
     const result = page.getByTestId('change-result');
     await expect(result).toContainText('Change requested. Fixora recorded it.');
     await expect(result).toBeFocused();
-    const requests = sent.filter((p) => p.path.endsWith('/scope-changes'));
+    const requests = sent.filter((p) => p.path.endsWith('/scope-changes/v2'));
     expect(requests).toHaveLength(1);
     expect(requests[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
     const history = await serverHistory(job);
@@ -274,25 +293,34 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
       "Waiting for the homeowner's decision",
     );
     await expect(page.getByTestId('change-proposed-text')).toHaveText(words);
+    // FIX-TECH-021 AC-2: the proposed version holds exactly the new price the screen showed
+    const proposedPrice = (
+      history.versions as unknown as { version_number: number; price: unknown }[]
+    ).find((v) => v.version_number === 2)?.price;
+    expect(proposedPrice).toEqual({
+      total: usd(14550),
+      lines: [{ kind: 'LABOR', amount: usd(14550) }],
+    });
 
     // AC-2: the real server offers no second change; the screen offers none and says why
-    expect((await serverScope(job)).can_request_scope_change).toBe(false);
+    expect((await serverScope(job)).can_request_scope_change_with_price).toBe(false);
     await expect(page.getByTestId('change-form')).toHaveCount(0);
     await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'waiting');
     await expect(page.getByTestId('change-closed')).toContainText(
       'Only one change can wait for a decision at a time',
     );
-    const second = await api(job.technician, 'POST', `${base(job)}/scope-changes`, {
+    const second = await api(job.technician, 'POST', `${base(job)}/scope-changes/v2`, {
       expected_version: (await serverScope(job)).work_order_version,
       work_description: 'And the valve.',
+      price: API_PRICE,
     });
     expect([second.status, (second.body as { error?: { code?: string } }).error?.code]).toEqual([
       409,
       'SERVICE_SCOPE_CHANGE_PENDING',
     ]);
     expect((await serverHistory(job)).changes).toHaveLength(1);
-    // no money word anywhere (OD-W5-04); nothing stays on the device once the server answered
-    await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD/i);
+    // FIX-TECH-021 D-9: the proposed version shows its price; nothing stays on the device
+    await expect(page.getByTestId('change-proposed-price-total')).toContainText('$145.50');
     expect(await page.evaluate((key) => localStorage.getItem(key), CHANGE_INTENTS)).toBe(
       JSON.stringify({ version: 1, intents: [] }),
     );
@@ -309,7 +337,7 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     expect(approved).toMatchObject({
       current: { version_number: 2, work_description: words },
       pending_change: null,
-      can_request_scope_change: true,
+      can_request_scope_change_with_price: true,
     });
     expect((await serverWorkOrder(job)).state).toBe('IN_PROGRESS');
     expect((await serverHistory(job)).changes.map((c) => c.status)).toEqual(['APPROVED']);
@@ -328,15 +356,14 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     const sent = posts(page);
     await page.goto(`/jobs/${job.requestId}/scope-change`);
     const words = `Replace the float switch too ${String(Date.now())}`;
-    await page.getByTestId('change-input').fill(words);
-    await page.getByTestId('request-change').click();
+    await requestOnScreen(page, words);
     await expect(page.getByTestId('change-result')).toContainText('Change requested.');
 
     await decide(job, 'reject');
     await page.getByTestId('change-refresh').click();
     await expect(page.getByTestId('change-status')).toHaveText('Rejected by the homeowner');
     expect(await serverScope(job)).toMatchObject({
-      can_request_scope_change: false,
+      can_request_scope_change_with_price: false,
       can_record_rejection_path: true,
       rejection_path: null,
     });
@@ -391,7 +418,7 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     await expect(page.getByTestId('path-confirmed')).toContainText('Fixora confirmed it');
     const after = await serverScope(job);
     expect(after.rejection_path?.confirmed_at).toEqual(expect.any(String));
-    expect(after.can_request_scope_change).toBe(true);
+    expect(after.can_request_scope_change_with_price).toBe(true);
     expect((await serverWorkOrder(job)).state).toBe('IN_PROGRESS');
     await expect(page.getByTestId('change-form')).toBeVisible();
     await checkAccessibility();
@@ -412,18 +439,21 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
 
     const theirs = `The change requested elsewhere ${String(Date.now())}`;
     data(
-      await api(job.technician, 'POST', `${base(job)}/scope-changes`, {
+      await api(job.technician, 'POST', `${base(job)}/scope-changes/v2`, {
         expected_version: (await serverScope(job)).work_order_version,
         work_description: theirs,
+        price: API_PRICE,
       }),
       201,
-      'requestScopeChange',
+      'requestScopeChangeV2',
     );
 
     const refused = page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().endsWith('/scope-changes'),
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/scope-changes/v2'),
     );
+    await page.getByTestId('change-labor').fill('1');
     await page.getByTestId('request-change').click();
+    await page.getByTestId('change-confirm-yes').click();
     expect((await refused).status()).toBe(409);
     await expect(page.getByTestId('change-result')).toContainText('saved nothing');
     const conflict = page.getByTestId('change-conflict');
@@ -434,15 +464,14 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     await expect(page.getByTestId('change-proposed-text')).toHaveText(theirs);
     expect((await serverHistory(job)).changes).toHaveLength(1);
     await page.waitForTimeout(500);
-    expect(sent.filter((p) => p.path.endsWith('/scope-changes'))).toHaveLength(1);
+    expect(sent.filter((p) => p.path.endsWith('/scope-changes/v2'))).toHaveLength(1);
     await checkAccessibility();
   });
 
-  test('rule 4: a priced work order in progress: the server offers no change without a price, the screen says only that it cannot be requested here, and shows no money', async ({
+  test('FIX-TECH-021 rule 4: on a priced work order in progress the server offers a priced change only; the retired operation refuses one without a price', async ({
     page,
   }) => {
     const job = await arrivedJob();
-    const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
     await inProgressByApi(job, {
       total: usd(12550),
       lines: [
@@ -450,15 +479,22 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
         { kind: 'MATERIALS', amount: usd(4550) },
       ],
     });
-    expect((await serverScope(job)).can_request_scope_change).toBe(false);
+    const scope = await api(job.technician, 'GET', `${base(job)}/scope`);
+    expect(scope.body).toMatchObject({
+      data: { can_request_scope_change: false, can_request_scope_change_with_price: true },
+    });
+    const retired = await api(job.technician, 'POST', `${base(job)}/scope-changes`, {
+      expected_version: (await serverScope(job)).work_order_version,
+      work_description: 'Without a price.',
+    });
+    expect(retired.body).toMatchObject({
+      error: { code: 'SERVICE_PRECONDITION_NOT_MET', details: { precondition: 'PRICE_REQUIRED' } },
+    });
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/scope-change`);
-    await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'not-here');
-    await expect(page.getByTestId('change-closed')).toContainText(
-      'A change to this scope cannot be requested from this screen.',
-    );
-    await expect(page.getByTestId('change-form')).toHaveCount(0);
-    await expect(page.locator('main')).not.toContainText(/price|amount|125|\$|USD|labor|total/i);
+    await expect(page.getByTestId('change-form')).toBeVisible();
+    await expect(page.getByTestId('change-current-price-total')).toContainText('$125.50');
+    await expect(page.getByTestId('change-current-price-line')).toHaveCount(2);
   });
 
   test('no confirmed scope yet: no change is offered and the screen points to the scope screen; a stranger is refused', async ({
@@ -467,7 +503,7 @@ test.describe.serial('FIX-TECH-009 Request a scope change on the real server', (
     const job = await arrivedJob();
     await signIn(page, job.technician.token);
     await page.goto(`/jobs/${job.requestId}/scope-change`);
-    expect((await serverScope(job)).can_request_scope_change).toBe(false);
+    expect((await serverScope(job)).can_request_scope_change_with_price).toBe(false);
     await expect(page.getByTestId('change-closed')).toHaveAttribute('data-reason', 'no-scope');
     await page.getByTestId('change-scope-link').click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${job.requestId}/scope$`));

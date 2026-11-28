@@ -16,6 +16,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import { type Staged, codeOf, inTxOf, stagesOf } from './proving.test-support.js';
 
@@ -178,7 +179,10 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     const next = await inTx((tx) =>
       app.commands.requestScopeChange(
         tx,
-        tech(again.party, again.workOrderId, { workDescription: 'Clear the drain, second try.' }),
+        tech(again.party, again.workOrderId, {
+          workDescription: 'Clear the drain, second try.',
+          price: TEST_PRICE,
+        }),
       ),
     );
     const change = next.data.scope_change as {

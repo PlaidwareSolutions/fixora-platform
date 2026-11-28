@@ -24,6 +24,10 @@
  * - `getContactFacts(userId, { channel, topic })` (FIX-ENG-002; amendment of 2026-11-25): the
  *   consent and preference that decide whether a notice may reach the user on a channel under a
  *   topic, for the `ContactFacts` port Engagement declares. Read at decision time; never cached.
+ * - `getDeliveryAddress(actor, userId, { channel })` (FIX-ID-008 plan D-5): the verified address of
+ *   an `ACTIVE` account on a channel, or `null` ("no address", whatever the reason), for the address
+ *   port FIX-ENG-006 declares. Only Engagement's two delivery actors may call it; any other actor is a
+ *   `TypeError` before any statement. Read at delivery time; never cached, never logged.
  *
  * `createCustomerIdentityAuthorizer({ database, telemetry })` (FIX-ID-005 D2) is the domain's
  * implementation of the `@fixora/platform-auth` `Authorizer` port, composed by the `apps/api`
@@ -38,6 +42,7 @@ import {
   isSoleActivePlatformHolder,
 } from '../application/queries/authorizer.js';
 import { getContactFacts } from '../application/queries/contact-facts.js';
+import { getDeliveryAddress } from '../application/queries/contact-addresses.js';
 import { getEffectiveConsent } from '../application/queries/consents.js';
 import { resolveActor } from '../application/queries/current-user.js';
 import { getOrganizationMemberships } from '../application/queries/organization.js';
@@ -86,6 +91,23 @@ export interface ContactFactsView {
   readonly preference: string;
 }
 
+/**
+ * `GetDeliveryAddress` (FIX-ID-008 D-5): `address` is the verified address of an `ACTIVE` account on
+ * the channel, or `null` for every other case. Personal data: the caller uses it for one delivery and
+ * keeps no copy (Engagement invariant 1), and never logs it.
+ */
+export interface DeliveryAddressView {
+  readonly userId: string;
+  readonly channel: string;
+  readonly address: string | null;
+}
+
+/** A registered system actor, by its registry `actor_id`. */
+export interface FacadeSystemActor {
+  readonly type: 'system';
+  readonly id: string;
+}
+
 export interface CustomerIdentityFacade {
   resolveActor(provider: string, subject: string): Promise<CustomerIdentityActor>;
   getPropertyAccess(userId: string): Promise<PropertyAccessView>;
@@ -98,6 +120,12 @@ export interface CustomerIdentityFacade {
     userId: string,
     request: { readonly channel: string; readonly topic: string },
   ): Promise<ContactFactsView>;
+  /** `GetDeliveryAddress` for Engagement's delivery actors only (FIX-ID-008). */
+  getDeliveryAddress(
+    actor: FacadeSystemActor,
+    userId: string,
+    request: { readonly channel: string },
+  ): Promise<DeliveryAddressView>;
 }
 
 export interface CustomerIdentityFacadeOptions {
@@ -143,6 +171,14 @@ export function createCustomerIdentityFacade(
         consent: facts.consent,
         preference: facts.preference,
       });
+    },
+    async getDeliveryAddress(
+      actor: FacadeSystemActor,
+      userId: string,
+      request: { readonly channel: string },
+    ): Promise<DeliveryAddressView> {
+      const answer = await getDeliveryAddress(database, actor, userId, request);
+      return Object.freeze({ userId, channel: request.channel, address: answer.address });
     },
     async getEffectiveConsent(userId: string): Promise<EffectiveConsentView> {
       const effective = await getEffectiveConsent(database, userId);

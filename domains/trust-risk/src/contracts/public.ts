@@ -124,6 +124,36 @@ export {
   deletionVetoWindowPolicy,
 } from '../policies/deletion-veto-window.js';
 
+/**
+ * The incident reason list policy (FIX-RISK-007 D-2; OD-W5-14), declared in code like every policy:
+ * the codes are a version's value only.
+ */
+export {
+  INCIDENT_REASONS_POLICY_NAME,
+  contextSchema as incidentReasonsContextSchema,
+  incidentReasonsPolicy,
+} from '../policies/incident-reasons.js';
+
+/**
+ * The complaint category list policy (FIX-RISK-008 D-3; OD-W6-15), declared in code like every
+ * policy: the codes are a version's value only.
+ */
+export {
+  COMPLAINT_CATEGORIES_POLICY_NAME,
+  contextSchema as complaintCategoriesContextSchema,
+  complaintCategoriesPolicy,
+} from '../policies/complaint-categories.js';
+
+/**
+ * The claim outcome list policy (FIX-RISK-009 D-3; OD-W6-16), declared in code like every policy:
+ * the codes are a version's value only.
+ */
+export {
+  CLAIM_OUTCOMES_POLICY_NAME,
+  contextSchema as claimOutcomesContextSchema,
+  claimOutcomesPolicy,
+} from '../policies/claim-outcomes.js';
+
 export {
   createDeclaredPolicies,
   isDeclaredPolicies,

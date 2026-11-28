@@ -164,6 +164,63 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     expect(await facade().getApprovedScopeVersion('not-a-uuid')).toBeUndefined();
   });
 
+  test('FIX-TECH-021 review MAJOR-1 (OD-SVC-006-03 option C): only the request creator, the technician and the facade read the price; any other household reader, and a creator whose fact cannot be read, read none', async () => {
+    fresh();
+    const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
+    const id = await startedWithPrice(party);
+    await inTx((tx) =>
+      app.commands.requestScopeChange(
+        tx,
+        asTech(party, id, { workDescription: 'And the capacitor.', price: CHANGED }),
+      ),
+    );
+    const read = async (viewer: Parameters<typeof app.queries.getCurrentScope>[0]) => {
+      const current = await app.queries.getCurrentScope(viewer, id);
+      const history = await app.queries.getScopeHistory(viewer, id);
+      const status = await app.queries.getCustomerApprovalStatus(viewer, id);
+      return {
+        current: current.current?.price ?? null,
+        history: history.versions.map((v) => v.price),
+        pending:
+          status.pending === null
+            ? null
+            : [
+                status.pending.base_price,
+                status.pending.proposed_price,
+                status.pending.price_change,
+              ],
+        text: history.versions.map((v) => v.work_description),
+      };
+    };
+    const creator = await read(homeowner(party));
+    expect(creator.current).toEqual({ total: usd(12550), lines: FIRST.lines });
+    expect(creator.history.every((p) => p !== null)).toBe(true);
+    expect(creator.pending?.every((p) => p !== null)).toBe(true);
+    const tech = await read(technician(party));
+    expect(tech.current).toEqual(creator.current);
+    expect(tech.history).toEqual(creator.history);
+    // another household reader (an owner or a member who did not create the request): the words, no price
+    const other = await read({ kind: 'HOMEOWNER', userId: op() });
+    expect(other).toEqual({
+      current: null,
+      history: [null, null],
+      pending: [null, null, null],
+      text: creator.text,
+    });
+    // the creator's fact cannot be read: the scope reads withhold the price, never show it (the
+    // approval status answers the retryable port error, as FIX-HO-012's decision rights do)
+    world.failFulfillment = true;
+    const current = await app.queries.getCurrentScope(homeowner(party), id);
+    const history = await app.queries.getScopeHistory(homeowner(party), id);
+    world.failFulfillment = false;
+    expect(current.current?.price).toBeNull();
+    expect(history.versions.map((v) => v.price)).toEqual([null, null]);
+    // Commerce's facade read is unchanged
+    expect((await facade().getApprovedScopeVersion(id))?.current?.price?.total).toEqual(
+      money(12550n, 'USD'),
+    );
+  });
+
   test('the audit rows say whether a price was entered and in which currency, never the amount (D-11)', async () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
@@ -182,8 +239,10 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
       const text = JSON.stringify(row);
       expect(text).toContain('"priced":true');
       expect(text).toContain('"price_currency":"USD"');
+      // The row carries random identifiers, and a UUID can contain these digits by chance, so the
+      // amount is looked for as a value of its own: not inside a run of hex digits or dashes.
       for (const amount of ['12550', '14550', '8000', '10000', '4550']) {
-        expect(text).not.toContain(amount);
+        expect(text).not.toMatch(new RegExp(`(?<![0-9a-f-])${amount}(?![0-9a-f-])`, 'i'));
       }
     }
   });
@@ -319,15 +378,31 @@ describe('FIX-SVC-006: the price on the technician-confirmed scope version', () 
     expect(await scopeFingerprint(party, id)).toBe(before);
   });
 
-  test('a scope confirmed without a price has none, and Commerce has nothing to authorize (OD-SVC-006-02)', async () => {
+  test('FIX-TECH-021 D-1 (OD-SVC-006-02 B): a confirmation without a price is PRICE_REQUIRED on an unpriced work order too, and writes nothing', async () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
     const id = await reviewing(party);
-    await inTx((tx) =>
-      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Inspect only.' })),
-    );
-    expect((await app.queries.getCurrentScope(homeowner(party), id)).current?.price).toBeNull();
-    expect((await facade().getApprovedScopeVersion(id))?.current?.price).toBeNull();
+    const before = await scopeFingerprint(party, id);
+    const handedOver = world.recorded.length;
+    expect(
+      await refusalOf(
+        inTx((tx) =>
+          app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Inspect only.' })),
+        ),
+      ),
+    ).toEqual({
+      code: 'SERVICE_PRECONDITION_NOT_MET',
+      details: { precondition: 'PRICE_REQUIRED' },
+    });
+    // nothing written: no version, no state move, nothing handed to the outbox
+    expect(await scopeFingerprint(party, id)).toBe(before);
+    expect(world.recorded.length).toBe(handedOver);
+    expect(await facade().getApprovedScopeVersion(id)).toMatchObject({ current: null });
+    // the read says so: no unpriced confirmation is offered, a priced one is
+    expect(await app.queries.getCurrentScope(technician(party), id)).toMatchObject({
+      can_confirm_scope: false,
+      can_confirm_scope_with_price: true,
+    });
   });
 
   test('an invalid price is SERVICE_REQUEST_INVALID naming the fields, and writes nothing (D-3)', async () => {

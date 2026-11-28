@@ -589,7 +589,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM commerce.payouts))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'commerce'`,
         ),
-      ).toEqual([{ tables: '14', rows: '0' }]);
+        // FIX-COM-002 (migration 0071): the provider-call intents make fifteen
+      ).toEqual([{ tables: '15', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

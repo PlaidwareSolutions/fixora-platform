@@ -223,6 +223,12 @@ describe('startWorker', () => {
       // FIX-DIAG-008: the veto window of the deletion protocol (structure only; no version)
       'trust-risk.deletion-veto-window',
       'trust-risk.technician-compliance',
+      // FIX-RISK-007 D-2: the incident reason list (structure only; no version)
+      'trust-risk.incident-reasons',
+      // FIX-RISK-008 D-3: the complaint category list (structure only; no version)
+      'trust-risk.complaint-categories',
+      // FIX-RISK-009 D-3: the claim outcome list (structure only; no version)
+      'trust-risk.claim-outcomes',
     ]);
     expect(Object.isFrozen(POLICY_DEFINITIONS)).toBe(true);
     const database = countingCreate();

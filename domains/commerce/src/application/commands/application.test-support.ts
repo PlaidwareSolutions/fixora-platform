@@ -1,0 +1,256 @@
+import { randomUUID } from 'node:crypto';
+
+import { type Money, money } from '@fixora/money';
+import type { Database, Transaction } from '@fixora/platform-database';
+import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
+import { noActiveVersionError } from '@fixora/platform-policy';
+
+import {
+  type ApprovedScopeView,
+  type CommerceApplication,
+  type CommercePolicyPort,
+  type FollowUp,
+  type PaymentParties,
+  type TransitionSink,
+  PLATFORM_FEE_POLICY_NAME,
+  REFUND_POLICY_NAME,
+  composeCommerceApplication,
+  platformFeePolicy,
+  refundPolicy,
+} from '../../contracts/application.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { operationRepository } from '../../infrastructure/repositories/operation-repository.js';
+import { paymentRepository } from '../../infrastructure/repositories/payment-repository.js';
+import {
+  customerPaymentProfileRepository,
+  reconciliationRepository,
+} from '../../infrastructure/repositories/records-repositories.js';
+import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
+
+/**
+ * Test support of the FIX-COM-002 command suites (test-only). In-memory stand-ins for the ports the
+ * composition root implements (Service Execution's approved scope, Fulfillment and Supply's parties,
+ * Customer & Identity's memberships, Trust & Risk's policy, evaluated by the REAL definitions) and a
+ * recording sink; the repositories, the audit table, the call record and the database are real. The
+ * suite passes the scripted provider in, because the lint rule lets only test files import a
+ * `/testing` entry.
+ */
+
+export const usd = (minor: bigint): Money => money(minor, 'USD');
+
+/** A test fee rate: no founder value (OD-W6-05: the percentage is not decided). */
+export const TEST_FEE_BPS = 1_000;
+
+export interface World {
+  readonly scopes: Map<string, ApprovedScopeView>;
+  readonly parties: Map<string, PaymentParties>;
+  readonly memberships: Map<string, string[]>;
+  /** The active versions in this stand-in for Trust & Risk; absent means no active version. */
+  readonly policies: Map<
+    string,
+    { readonly version: number; readonly values: Record<string, unknown> }
+  >;
+  readonly recorded: { records: readonly TransitionRecord[]; operation: string }[];
+  readonly portCalls: { inTransaction: boolean }[];
+  failScope: boolean;
+  /** The clock every command and advance reads; tests move it. */
+  now: Date;
+}
+
+export function newWorld(): World {
+  return {
+    scopes: new Map(),
+    parties: new Map(),
+    memberships: new Map(),
+    policies: new Map(),
+    recorded: [],
+    portCalls: [],
+    failScope: false,
+    now: new Date('2026-11-27T10:00:00.000Z'),
+  };
+}
+
+const DEFINITIONS = {
+  [PLATFORM_FEE_POLICY_NAME]: platformFeePolicy,
+  [REFUND_POLICY_NAME]: refundPolicy,
+} as const;
+
+function policyOf(world: World): CommercePolicyPort {
+  return {
+    evaluate: (request) => {
+      const active = world.policies.get(request.policyName);
+      if (active === undefined) return Promise.reject(noActiveVersionError());
+      const definition = DEFINITIONS[request.policyName as keyof typeof DEFINITIONS];
+      const evaluation = definition.evaluate(request.context as never, active.values as never);
+      return Promise.resolve({
+        decisionId: randomUUID(),
+        policyName: request.policyName,
+        policyVersion: `v${String(active.version)}`,
+        outcome: evaluation.outcome,
+        reasonCodes: evaluation.reasons,
+      });
+    },
+    valuesOf: (decision) => {
+      const active = world.policies.get(decision.policyName);
+      if (active === undefined) return Promise.reject(new Error('no such version'));
+      return Promise.resolve(active.values as Record<string, number>);
+    },
+  };
+}
+
+export function recordingSink(world: World): TransitionSink {
+  return {
+    record: (_tx, records, context) => {
+      world.recorded.push({ records, operation: context.operation });
+      return Promise.resolve();
+    },
+  };
+}
+
+export function composeFor(
+  database: Database,
+  world: World,
+  providers: RegisteredPaymentProviders | undefined,
+  options: { readonly insideTransaction?: () => boolean } = {},
+): CommerceApplication {
+  const logger = createLogger({
+    identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+    sink: createMemorySink(),
+  });
+  const note = (): void => {
+    world.portCalls.push({ inTransaction: options.insideTransaction?.() ?? false });
+  };
+  return composeCommerceApplication({
+    database,
+    logger,
+    ...(providers === undefined ? {} : { providers }),
+    approvedScope: {
+      approvedScope: (workOrderId) => {
+        note();
+        if (world.failScope) return Promise.reject(new Error('service execution down'));
+        return Promise.resolve(world.scopes.get(workOrderId));
+      },
+    },
+    parties: {
+      partiesOfRequest: (id) => {
+        note();
+        return Promise.resolve(world.parties.get(id) ?? null);
+      },
+    },
+    memberships: {
+      organizationsOf: (userId) => {
+        note();
+        return Promise.resolve(world.memberships.get(userId) ?? []);
+      },
+    },
+    policy: policyOf(world),
+    transitions: recordingSink(world),
+    clock: () => new Date(world.now.getTime()),
+  });
+}
+
+export interface Job {
+  readonly workOrderId: string;
+  readonly serviceRequestId: string;
+  readonly scopeVersionId: string;
+  readonly payerUserId: string;
+  readonly payeeOrganizationId: string;
+  readonly price: Money;
+}
+
+/** A work order whose confirmed scope carries `price`, with its payer and payee. */
+export function seedJob(world: World, price: Money = usd(12_550n)): Job {
+  const job: Job = {
+    workOrderId: randomUUID(),
+    serviceRequestId: randomUUID(),
+    scopeVersionId: randomUUID(),
+    payerUserId: randomUUID(),
+    payeeOrganizationId: randomUUID(),
+    price,
+  };
+  world.scopes.set(job.workOrderId, {
+    workOrderId: job.workOrderId,
+    serviceRequestId: job.serviceRequestId,
+    current: { scopeVersionId: job.scopeVersionId, total: price },
+    changePending: false,
+  });
+  world.parties.set(job.serviceRequestId, {
+    serviceRequestId: job.serviceRequestId,
+    payerUserId: job.payerUserId,
+    payeeOrganizationId: job.payeeOrganizationId,
+  });
+  return job;
+}
+
+/** A newer approved scope version of the job (an approved scope change). */
+export function approveChange(world: World, job: Job, price: Money): string {
+  const scopeVersionId = randomUUID();
+  world.scopes.set(job.workOrderId, {
+    workOrderId: job.workOrderId,
+    serviceRequestId: job.serviceRequestId,
+    current: { scopeVersionId, total: price },
+    changePending: false,
+  });
+  return scopeVersionId;
+}
+
+/** The payer's customer reference at the provider (G-COM-002-1: no command creates one yet). */
+export function seedProfile(
+  tx: Transaction,
+  payerUserId: string,
+  provider: string,
+): Promise<unknown> {
+  return customerPaymentProfileRepository.recordProfileReference(tx, {
+    payerUserId,
+    provider,
+    providerCustomerReference: `cus_${payerUserId.slice(0, 8)}`,
+  });
+}
+
+export const person = (userId: string): { readonly type: 'user'; readonly userId: string } =>
+  Object.freeze({ type: 'user', userId });
+
+export const STAFF: string = randomUUID();
+export const OTHER_STAFF: string = randomUUID();
+
+/** The follow-up a provider-calling command names; a test fails loudly without one. */
+export function followUpOf(result: { readonly followUp?: FollowUp | undefined }): FollowUp {
+  if (result.followUp === undefined) throw new Error('the command named no follow-up');
+  return result.followUp;
+}
+
+/**
+ * Review MINOR-2: the command runtime the composition builds, for the tests that call an
+ * application step directly (below the command's own checks).
+ */
+export function runtimeFor(
+  database: Database,
+  world: World,
+  providers: RegisteredPaymentProviders | undefined,
+): CommerceRuntime {
+  return Object.freeze({
+    payments: paymentRepository,
+    operations: operationRepository,
+    intents: intentRepository,
+    reconciliation: reconciliationRepository,
+    profiles: customerPaymentProfileRepository,
+    database,
+    providers,
+    approvedScope: undefined,
+    parties: undefined,
+    memberships: undefined,
+    policy: undefined,
+    transitions: recordingSink(world),
+    logger: createLogger({
+      identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
+      sink: createMemorySink(),
+    }),
+    counter: NOOP_TELEMETRY.counter(COMMERCE_COMMANDS_COUNTER),
+    audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    clock: () => new Date(world.now.getTime()),
+    newId: randomUUID,
+  });
+}

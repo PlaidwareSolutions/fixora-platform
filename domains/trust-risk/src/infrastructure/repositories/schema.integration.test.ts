@@ -22,8 +22,14 @@ import { write } from './sql.js';
  */
 
 const RISK_TABLES = [
+  'claim_evidence',
+  'claim_transitions',
+  'claims',
+  'complaint_transitions',
+  'complaints',
   'deletion_decisions',
   'eligibility_blocks',
+  'incidents',
   'manual_overrides',
   'policy_conditions',
   'policy_decisions',
@@ -36,9 +42,17 @@ const RISK_TABLES = [
 /** The seven trigger functions of `0010` and the two lifecycle guards of `0013` (FIX-RISK-003 D13). */
 const RISK_FUNCTIONS = [
   'deletion_decisions_guard',
+  'guard_claim_evidence_insert',
+  'guard_claim_insert',
+  'guard_claim_transition_insert',
+  'guard_claim_update',
+  'guard_complaint_insert',
+  'guard_complaint_transition_insert',
+  'guard_complaint_update',
   'guard_eligibility_block_insert',
   'guard_eligibility_block_update',
   'guard_exclusive_active',
+  'guard_incident_insert',
   'guard_policy_condition_write',
   'guard_policy_definition_update',
   'guard_policy_version_transition',
@@ -51,6 +65,71 @@ const RISK_FUNCTIONS = [
 ];
 
 const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+  // FIX-RISK-009 D-1, D-14: references, governed codes, statuses, instants and people only; no free
+  // text, category, amount or party column, so account erasure has nothing to remove here
+  claim_evidence: [
+    'claim_id',
+    'created_at',
+    'id',
+    'kind',
+    'operation_id',
+    'recorded_by_actor_id',
+    'recorded_by_actor_type',
+    'reference_id',
+  ],
+  claim_transitions: [
+    'actor_id',
+    'actor_type',
+    'claim_id',
+    'from_status',
+    'id',
+    'occurred_at',
+    'operation_id',
+    'to_status',
+  ],
+  claims: [
+    'created_at',
+    'id',
+    'incident_id',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'outcome_code',
+    'outcome_policy_version_id',
+    'service_request_id',
+    'status',
+    'updated_at',
+    'version',
+    'work_order_id',
+  ],
+  // FIX-RISK-008 D-1, D-2, D-15: references, a closed subject kind, a governed code, instants and
+  // actors' internal ids only; no free text, severity or party column, so account erasure has
+  // nothing to remove here
+  complaint_transitions: [
+    'actor_id',
+    'actor_type',
+    'complaint_id',
+    'created_at',
+    'from_status',
+    'id',
+    'operation_id',
+    'to_status',
+  ],
+  complaints: [
+    'category_code',
+    'category_policy_version_id',
+    'created_at',
+    'id',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'service_request_id',
+    'status',
+    'subject_kind',
+    'updated_at',
+    'version',
+    'work_order_id',
+  ],
   deletion_decisions: [
     'created_at',
     'decided_at',
@@ -86,6 +165,23 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     'subject_type',
     'updated_at',
     'version',
+  ],
+  // FIX-RISK-007 D-1, D-12: references, a governed code, instants and the opener only; no free
+  // text, severity or party column, so account erasure has nothing to remove here
+  incidents: [
+    'created_at',
+    'id',
+    'occurred_at',
+    'opened_by_actor_id',
+    'opened_by_actor_type',
+    'operation_id',
+    'reason_code',
+    'reason_policy_version_id',
+    'service_request_id',
+    'status',
+    'updated_at',
+    'version',
+    'work_order_id',
   ],
   manual_overrides: [
     'actor_id',
@@ -244,6 +340,27 @@ const INDEXES: Readonly<Record<string, string>> = {
   manual_overrides_subject_idx:
     'ON risk.manual_overrides USING btree (subject_type, subject_id, created_at DESC, id)',
   manual_overrides_operation_id_key: 'ON risk.manual_overrides USING btree (operation_id)',
+  incidents_work_order_idx: 'ON risk.incidents USING btree (work_order_id, created_at DESC, id)',
+  incidents_reason_policy_version_idx: 'ON risk.incidents USING btree (reason_policy_version_id)',
+  incidents_operation_id_key: 'ON risk.incidents USING btree (operation_id)',
+  complaints_work_order_idx: 'ON risk.complaints USING btree (work_order_id, created_at DESC, id)',
+  complaints_category_policy_version_idx:
+    'ON risk.complaints USING btree (category_policy_version_id)',
+  complaints_operation_id_key: 'ON risk.complaints USING btree (operation_id)',
+  complaint_transitions_operation_id_key:
+    'ON risk.complaint_transitions USING btree (operation_id)',
+  complaint_transitions_step_key:
+    'ON risk.complaint_transitions USING btree (complaint_id, to_status)',
+  claims_work_order_idx: 'ON risk.claims USING btree (work_order_id, created_at, id)',
+  claims_status_idx: 'ON risk.claims USING btree (status, created_at, id)',
+  claims_incident_idx: 'ON risk.claims USING btree (incident_id) WHERE (incident_id IS NOT NULL)',
+  claims_outcome_policy_version_idx:
+    'ON risk.claims USING btree (outcome_policy_version_id) WHERE (outcome_policy_version_id IS NOT NULL)',
+  claims_operation_id_key: 'ON risk.claims USING btree (operation_id)',
+  claim_evidence_operation_id_key: 'ON risk.claim_evidence USING btree (operation_id)',
+  claim_evidence_reference_key: 'ON risk.claim_evidence USING btree (claim_id, kind, reference_id)',
+  claim_transitions_operation_id_key: 'ON risk.claim_transitions USING btree (operation_id)',
+  claim_transitions_claim_step_key: 'ON risk.claim_transitions USING btree (claim_id, to_status)',
 };
 
 const CLASSIFICATION: Readonly<Record<string, string>> = {
@@ -256,6 +373,12 @@ const CLASSIFICATION: Readonly<Record<string, string>> = {
   risk_findings: 'RESTRICTED.',
   eligibility_blocks: 'RESTRICTED.',
   manual_overrides: 'RESTRICTED.',
+  incidents: 'CONFIDENTIAL.',
+  complaints: 'CONFIDENTIAL.',
+  complaint_transitions: 'CONFIDENTIAL.',
+  claims: 'CONFIDENTIAL.',
+  claim_evidence: 'CONFIDENTIAL.',
+  claim_transitions: 'CONFIDENTIAL.',
 };
 
 interface Statement {
@@ -374,9 +497,17 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(own.map((row) => row.proname).sort()).toEqual([
       'deletion_decisions_guard',
+      'guard_claim_evidence_insert',
+      'guard_claim_insert',
+      'guard_claim_transition_insert',
+      'guard_claim_update',
+      'guard_complaint_insert',
+      'guard_complaint_transition_insert',
+      'guard_complaint_update',
       'guard_eligibility_block_insert',
       'guard_eligibility_block_update',
       'guard_exclusive_active',
+      'guard_incident_insert',
       'guard_policy_condition_write',
       'guard_policy_definition_update',
       'guard_policy_version_transition',
@@ -394,7 +525,13 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     // (0034, FIX-RISK-010: update guard, no delete, no truncate) plus its insert guard, and the three of
     // manual_overrides (0036, FIX-RISK-012: append-only update, no delete, no truncate)
     // and the three of deletion_decisions (0045, FIX-DIAG-008: update guard, no delete, no truncate)
-    expect(triggers.length).toBe(31);
+    // and the four of incidents (0068, FIX-RISK-007: insert guard, no update, no delete, no truncate)
+    // and the eight of 0075 (FIX-RISK-008): complaints (insert guard, update guard, no delete, no
+    // truncate) and complaint_transitions (insert guard, no update, no delete, no truncate)
+    // and the twelve of the claim tables (0078, FIX-RISK-009: the claim's insert and update guards, no
+    // delete, no truncate; an insert guard, no update, no delete, no truncate on evidence and on
+    // transitions, the two insert guards from the review round, MINOR-1)
+    expect(triggers.length).toBe(55);
     for (const trigger of triggers) {
       expect(trigger).toEqual({ table_schema: 'risk', function_schema: 'risk' });
     }
@@ -406,7 +543,14 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
     );
     expect(keys.filter((key) => key.from_schema !== key.to_schema)).toEqual([]);
     expect(keys.map((key) => key.name).sort()).toEqual([
+      'claim_evidence_claim_fkey',
+      'claim_transitions_claim_fkey',
+      'claims_incident_fkey',
+      'claims_outcome_policy_version_fkey',
+      'complaint_transitions_complaint_fkey',
+      'complaints_category_policy_version_fkey',
       'deletion_decisions_policy_version_id_fkey',
+      'incidents_reason_policy_version_fkey',
       'manual_overrides_block_id_fkey',
       'policy_conditions_policy_version_id_fkey',
       'policy_decisions_policy_version_fkey',
@@ -448,8 +592,11 @@ describe('FIX-RISK-001 AC-01, AC-02, AC-11: the risk schema against a real Postg
         .map((row) => row.table_name)
         .sort(),
     ).toEqual([
+      'claims',
+      'complaints',
       'deletion_decisions',
       'eligibility_blocks',
+      'incidents',
       'policy_versions',
       'retention_holds',
       'risk_findings',

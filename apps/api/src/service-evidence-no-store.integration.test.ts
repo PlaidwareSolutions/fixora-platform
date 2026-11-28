@@ -96,7 +96,18 @@ describe('FIX-TECH-010 review m1: evidence limits without an object store', () =
     const base = `/technician/work-orders/${order.id}`;
     for (const [operationId, path, body] of [
       ['acceptWorkOrder', '/accept', {}],
-      ['confirmScope', '/scope/confirm', { work_description: 'Replace the trap.' }],
+      // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+      [
+        'confirmScopeV2',
+        '/scope/confirm/v2',
+        {
+          work_description: 'Replace the trap.',
+          price: {
+            lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+            total: { amount_minor: 12550, currency: 'USD' },
+          },
+        },
+      ],
       ['startWork', '/start', {}],
     ] as const) {
       const moved = await call(operationId, 'POST', `${base}${path}`, {
@@ -114,6 +125,14 @@ describe('FIX-TECH-010 review m1: evidence limits without an object store', () =
       evidence: [],
       can_add_evidence: true,
       evidence_limits: null,
+      // FIX-TECH-012 D-3: this harness composes no completion policy port: not configured
+      can_complete_work: false,
+      work_order_version: expect.any(Number) as unknown,
+      completion_check: {
+        status: 'CONDITIONS_UNCONFIGURED',
+        missing_kinds: [],
+        required_evidence: [],
+      },
     });
     const asked = await call('requestCompletionEvidenceUpload', 'POST', `${base}/evidence`, {
       evidence_kind: 'BEFORE',

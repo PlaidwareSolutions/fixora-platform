@@ -24,6 +24,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 
 /**
@@ -81,7 +82,10 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
     const id = (await create(party)).aggregateId;
     await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
     await inTx((tx) =>
-      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+      app.commands.confirmScope(
+        tx,
+        asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+      ),
     );
     await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
     return id;
@@ -91,7 +95,10 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
     const requested = await inTx((tx) =>
       app.commands.requestScopeChange(
         tx,
-        asTech(party, id, { workDescription: 'Clear the drain and replace the trap.' }),
+        asTech(party, id, {
+          workDescription: 'Clear the drain and replace the trap.',
+          price: TEST_PRICE,
+        }),
       ),
     );
     return requested.data.scope_change as {
@@ -201,7 +208,10 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
     );
     const findingId = (finding.data.finding as { id: string }).id;
     await inTx((tx) =>
-      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'NEEDLE scope' })),
+      app.commands.confirmScope(
+        tx,
+        asTech(party, id, { workDescription: 'NEEDLE scope', price: TEST_PRICE }),
+      ),
     );
     await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
     const change = await requestChange(party, id);
@@ -349,8 +359,8 @@ describe('FIX-SVC-004: the Service Execution events through the transactional ou
       version_number: 1,
       previous_scope_version_id: null,
       confirmed_by_technician_id: party.technicianId,
-      // FIX-SVC-006: version 2 for an unpriced version carries a null total
-      approved_total: null,
+      // FIX-SVC-006 version 2 carries the total; FIX-TECH-021 D-1: every version is priced
+      approved_total: TEST_PRICE.total,
     });
     const versionOf = (fact: string) =>
       all.find((r) => r.event_type === `fixora.service_execution.${fact}`)?.event_version;

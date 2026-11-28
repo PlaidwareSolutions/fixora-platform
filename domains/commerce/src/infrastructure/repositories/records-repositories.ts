@@ -135,6 +135,18 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return loadById(tx, id);
     },
 
+    async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
+      const operation = 'listReconciliationItemsForPayment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<ItemRow>(
+        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE payment_id = $1
+           ORDER BY detected_at, id`,
+        [paymentId],
+      );
+      return Object.freeze(rows.map(toItem));
+    },
+
     async resolveReconciliationItem(tx: Transaction, input) {
       const operation = 'resolveReconciliationItem';
       assertTransaction(tx, operation);

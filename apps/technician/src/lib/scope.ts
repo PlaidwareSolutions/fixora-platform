@@ -11,6 +11,7 @@ import {
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
+import { type PriceView, readPrice } from './price-entry';
 import type { ConfirmBody, ScopeIntent } from './scope-intents';
 import { serverHeldText } from './text-bound';
 
@@ -20,13 +21,15 @@ import { serverHeldText } from './text-bound';
  * the server's answers through an allowlist and decides nothing: whether the scope may be confirmed
  * and whether work may start are the server's `can_confirm_scope` and `can_start_work` (D-3, computed
  * by the commands' own steps), and every refusal is read by its code (section 3 of the plan). No
- * work-order state is named or read here, and no money field of the scope is ever read (OD-W5-04:
- * this screen shows none and sends none; D-10).
+ * work-order state is named or read here. FIX-TECH-021: the confirmation carries the technician's
+ * price (`confirmScopeV2`, D-2) and is offered only on `can_confirm_scope_with_price` (D-4); each
+ * version's price is read only through `readPrice` (`lib/price-entry.ts`, D-9).
  */
 export const SCOPE_OPERATIONS = Object.freeze([
   'getCurrentScopeAsTechnician',
   'getScopeHistoryAsTechnician',
-  'confirmScope',
+  // FIX-TECH-021 D-2, D-8: the priced successor; the retired confirmScope is never called
+  'confirmScopeV2',
   'startWork',
 ] as const);
 
@@ -64,13 +67,19 @@ export interface ScopeVersionView {
   readonly number: number;
   readonly text: string;
   readonly recordedAt: string;
+  /** FIX-TECH-021 D-9: the version's price as Fixora holds it; null for a version recorded without one. */
+  readonly price: PriceView | null;
 }
 
 export interface ScopeView {
   readonly workOrderId: string;
   /** The work-order version both commands compare (their `expected_version`). */
   readonly version: number;
-  /** The server's answer: the scope may be confirmed now. Only the exact boolean true opens the form. */
+  /**
+   * The server's answer: the scope may be confirmed now WITH a price (`can_confirm_scope_with_price`,
+   * FIX-TECH-021 D-4; an unpriced confirmation is never accepted). Only the exact boolean true opens
+   * the form.
+   */
   readonly canConfirm: boolean;
   /** The server's answer: work may be started now. Only the exact boolean true offers the start. */
   readonly canStart: boolean;
@@ -95,7 +104,7 @@ export type ScopeAnswer =
   /** The server answered 200 with a body this app cannot trust: nothing is shown. */
   | { readonly kind: 'unreadable' };
 
-/** A version through the allowlist: id, number, words and instant only. */
+/** A version through the allowlist: id, number, words, instant and price only. */
 function versionOf(value: unknown, workOrderId: string): ScopeVersionView | undefined {
   if (!isRecord(value)) return undefined;
   const id = own(value, 'id');
@@ -105,7 +114,12 @@ function versionOf(value: unknown, workOrderId: string): ScopeVersionView | unde
   if (!isId(id) || text === undefined || !isInstant(recordedAt)) return undefined;
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return undefined;
   if (!sameId(own(value, 'work_order_id'), workOrderId)) return undefined;
-  return Object.freeze({ id, number, text, recordedAt });
+  // FIX-TECH-021 D-9: the price is required in the answer: null, or a price read whole
+  if (!Object.hasOwn(value, 'price')) return undefined;
+  const rawPrice = own(value, 'price');
+  const price = rawPrice === null ? null : readPrice(rawPrice);
+  if (price === undefined) return undefined;
+  return Object.freeze({ id, number, text, recordedAt, price });
 }
 
 /**
@@ -149,7 +163,8 @@ export function parseScope(current: unknown, history: unknown, workOrderId: stri
       workOrderId: own(current, 'work_order_id') as string,
       version: usableVersion ? version : 0,
       // read as untrusted: only the exact boolean true (and a usable version) offers a command
-      canConfirm: usableVersion && own(current, 'can_confirm_scope') === true,
+      // FIX-TECH-021 D-4: the priced statement; `can_confirm_scope` (no price) is never a gate
+      canConfirm: usableVersion && own(current, 'can_confirm_scope_with_price') === true,
       canStart: usableVersion && own(current, 'can_start_work') === true,
       current: currentView,
       proposedId,
@@ -220,7 +235,8 @@ const sessionExpired = (answer: ApiResult<unknown>): boolean =>
 
 /**
  * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
- * retry. `confirmScope` carries the words only (no other field, OD-W5-04); `startWork` the version.
+ * retry. `confirmScopeV2` carries the words and the stored price, always (FIX-TECH-021 D-8);
+ * `startWork` the version.
  */
 export function sendScopeIntent(
   api: Caller,
@@ -245,11 +261,12 @@ export function sendScopeIntent(
           });
         }
         const body = intent.body as ConfirmBody;
-        return api.call('confirmScope', {
+        return api.call('confirmScopeV2', {
           params,
           body: {
             expected_version: body.expected_version,
             work_description: body.work_description,
+            price: body.price,
           },
           idempotencyKey: next.idempotencyKey,
           correlationId: next.correlationId,
@@ -269,11 +286,6 @@ export type ConfirmSettled =
    * saved; the screen reads again and shows what Fixora holds now beside the unsent words (D-9).
    */
   | { readonly kind: 'confirm_conflict' }
-  /**
-   * `PRICE_REQUIRED` (FIX-SVC-006 D-4): this screen sends no money field, so this version cannot be
-   * confirmed from it. Nothing was saved (D-10).
-   */
-  | { readonly kind: 'confirm_not_here' }
   /** A 400: the fields the server named, when it named one this app can put in words. */
   | { readonly kind: 'confirm_invalid'; readonly fields: readonly NamedField[] }
   /** The key was already used for another body: this request saved nothing. */
@@ -310,14 +322,29 @@ export type StartSettled =
   /** Review m1: an answer this table does not know: unknown, the key is kept. */
   | { readonly kind: 'start_failed'; readonly state: string; readonly reference: string };
 
-/** The request field a person can act on, in plain words; any other name is not shown. */
-export type NamedField = 'work_description';
+/**
+ * The request fields a person can act on, in plain words; any other name is not shown.
+ * FIX-TECH-021 D-10: `price.total` is the total, a `price.lines...` path a line, any other `price`
+ * path the price as a whole.
+ */
+export type NamedField = 'work_description' | 'price' | 'price_total' | 'price_line';
 
-function namedFields(failure: ApiFailure): readonly NamedField[] {
+/** The server's field paths in the order the screen names them (shared with the scope-change screen). */
+export function namedFieldsOf(failure: ApiFailure): readonly NamedField[] {
   if (failure.kind !== 'api' || !Object.hasOwn(failure.details, 'fields')) return [];
   const listed = failure.details.fields;
   if (!Array.isArray(listed)) return [];
-  return (listed as unknown[]).includes('work_description') ? ['work_description'] : [];
+  const named = new Set<NamedField>();
+  for (const field of listed as unknown[]) {
+    if (typeof field !== 'string') continue;
+    if (field === 'work_description') named.add('work_description');
+    else if (field === 'price.total') named.add('price_total');
+    else if (field.startsWith('price.lines')) named.add('price_line');
+    else if (field === 'price' || field.startsWith('price.')) named.add('price');
+  }
+  return (['work_description', 'price', 'price_total', 'price_line'] as const).filter((f) =>
+    named.has(f),
+  );
 }
 
 /** Only these leave the outcome unknown (the request may have been taken). */
@@ -355,15 +382,16 @@ export function settleConfirm(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (code === 'DATABASE_COMMIT_UNKNOWN' || UNKNOWN.has(state)) {
     return { kind: 'confirm_unconfirmed' };
   }
+  // FIX-TECH-021 D-10: a price is always sent, so PRICE_REQUIRED can only mean the price was not taken
   if (code === 'SERVICE_PRECONDITION_NOT_MET' && preconditionOf(failure) === 'PRICE_REQUIRED') {
-    return { kind: 'confirm_not_here' };
+    return { kind: 'confirm_invalid', fields: ['price'] };
   }
   if (state === 'forbidden' || state === 'not_found') return { kind: 'confirm_forbidden' };
   if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH') {
     return { kind: 'confirm_key_reused' };
   }
   if (state === 'conflict') return { kind: 'confirm_conflict' };
-  if (state === 'validation') return { kind: 'confirm_invalid', fields: namedFields(failure) };
+  if (state === 'validation') return { kind: 'confirm_invalid', fields: namedFieldsOf(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'confirm_not_delivered' };
   if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'confirm_refused' };
   return { kind: 'confirm_failed', state, reference: failure.correlationId };

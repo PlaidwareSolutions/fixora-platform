@@ -72,6 +72,12 @@ export const WORK_ORDER_REJECTION_PATH_CONFIRM = declare({
   description:
     'Confirm the path a technician recorded after a rejected scope change (staff; OD-W5-06).',
 });
+/** OD-SVC-003-02 (founder round 21): seeded by Customer & Identity's migration `0077`. */
+export const WORK_ORDER_ENDED_ASSIGNMENT_CLOSE = declare({
+  key: 'work-order.ended-assignment.close',
+  description:
+    'Close a work order stranded after its assignment ended during the visit, with a governed reason (staff; OD-SVC-003-02).',
+});
 export const WORK_ORDER_STAFF_READ = declare({
   key: 'work-order.staff-read',
   description: 'Read any work order and list the work orders of a service request (staff).',
@@ -88,4 +94,5 @@ export const SERVICE_PERMISSIONS: readonly ServicePermission[] = Object.freeze([
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
   WORK_ORDER_STAFF_READ,
+  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
 ]);

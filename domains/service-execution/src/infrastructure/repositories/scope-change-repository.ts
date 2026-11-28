@@ -4,6 +4,8 @@ import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type {
   PendingScopeChange,
+  RejectedWorkOrderCandidate,
+  RejectionPathChoice,
   ScopeChange,
   ScopeChangeRepository,
   UnconfirmedRejectionPath,
@@ -107,6 +109,20 @@ const SELECT_UNCONFIRMED_SQL = `SELECT ${CHOICE_COLUMNS} FROM service.rejection_
   ORDER BY c.chosen_at, c.scope_change_id LIMIT $1`;
 const SELECT_CHANGES_OF_SQL = `SELECT ${COLUMNS} FROM service.scope_changes
   WHERE work_order_id = ANY($1::uuid[]) ORDER BY requested_at, id`;
+
+// OD-SVC-003-02 D-8 (review MINOR-2): the work orders in the state `$2` (a bind parameter, as above),
+// oldest entry into it first, keyset on (state_changed_at, id) after the work order `$3` (served by
+// work_orders_state_changed_idx). A row entering the state after a walk began sorts last, so the
+// same walk still reaches it. A cursor row that has LEFT the state since (closed) has a new
+// state_changed_at, so the pages after it may end the walk early: each poll starts from the first
+// page (runbook)
+const SELECT_REJECTED_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
+  WHERE state = $2
+  AND ($3::uuid IS NULL OR (state_changed_at, id) >
+    (SELECT k.state_changed_at, k.id FROM service.work_orders k WHERE k.id = $3::uuid))
+  ORDER BY state_changed_at, id LIMIT $1`;
+const SELECT_CHOICES_OF_SQL = `SELECT ${REJECTION_PATH_COLUMNS} FROM service.rejection_path_choices
+  WHERE work_order_id = ANY($1::uuid[]) ORDER BY chosen_at, scope_change_id`;
 
 export function createScopeChangeRepository(): ScopeChangeRepository {
   return Object.freeze<ScopeChangeRepository>({
@@ -261,6 +277,45 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
             changes: Object.freeze([...(changes.get(choice.workOrderId) ?? [])]),
           });
         }),
+      );
+    },
+
+    async listRejectedWorkOrders(tx: Transaction, limit, after) {
+      const operation = 'listRejectedWorkOrders';
+      assertTransaction(tx, operation);
+      assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
+      const workOrders = (
+        await tx.query<WorkOrderRow>(SELECT_REJECTED_SQL, [
+          limit,
+          'CUSTOMER_REJECTED',
+          after ?? null,
+        ])
+      ).rows.map(toWorkOrder);
+      if (workOrders.length === 0) return Object.freeze([]);
+      const ids = workOrders.map((w) => w.id);
+      const changes = new Map<string, ScopeChange[]>();
+      for (const row of (await tx.query<ScopeChangeRow>(SELECT_CHANGES_OF_SQL, [ids])).rows) {
+        const change = toScopeChange(row);
+        const list = changes.get(change.workOrderId) ?? [];
+        list.push(change);
+        changes.set(change.workOrderId, list);
+      }
+      const choices = new Map<string, RejectionPathChoice[]>();
+      for (const row of (await tx.query<RejectionPathRow>(SELECT_CHOICES_OF_SQL, [ids])).rows) {
+        const choice = toRejectionPathChoice(row);
+        const list = choices.get(choice.workOrderId) ?? [];
+        list.push(choice);
+        choices.set(choice.workOrderId, list);
+      }
+      return Object.freeze(
+        workOrders.map((workOrder): RejectedWorkOrderCandidate =>
+          Object.freeze({
+            workOrder,
+            changes: Object.freeze([...(changes.get(workOrder.id) ?? [])]),
+            choices: Object.freeze([...(choices.get(workOrder.id) ?? [])]),
+          }),
+        ),
       );
     },
   });

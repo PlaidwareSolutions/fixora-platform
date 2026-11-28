@@ -28,7 +28,7 @@ import {
 } from '../errors/service-rule-errors.js';
 import { SERVICE_SCOPE_CHANGE_PENDING, SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
 import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
-import { type ScopePrice, isScopePrice } from '../value-objects/price.js';
+import { type ScopePrice, isScopePrice, wouldBeScopePrice } from '../value-objects/price.js';
 import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
 import {
   type ServiceActor,
@@ -43,8 +43,15 @@ import {
   assertScopeHistory,
   authorisedScopeVersion,
   latestScopeVersion,
+  pendingScopeChange,
 } from './scope.js';
-import { confirmScope, requestScopeChange, startWork } from './work-order-operations.js';
+import {
+  approveScopeChange,
+  confirmScope,
+  rejectScopeChange,
+  requestScopeChange,
+  startWork,
+} from './work-order-operations.js';
 
 /**
  * The child-record rules of FIX-SVC-003 (decision D-12; invariants 1, 2, 3 and 6). Each `prepare*`
@@ -170,9 +177,9 @@ export function findingWriteOptions(
  * Decision D-8: a draft in `TECH_REVIEW` is based on the latest version (null for the first); a
  * proposal in `IN_PROGRESS` is based on the current authorised version. Anything else would branch
  * the history: `SERVICE_SCOPE_VERSION_STALE`. FIX-SVC-006 D-4 (OD-W6-04 option A): the version
- * carries the technician's price, or none (OD-SVC-006-02); once any version of the work order is
- * priced, every later one must be (`PRICE_REQUIRED`), so a proposal never drops the price the
- * homeowner approved. The price is immutable with the version: a changed price is a new version.
+ * carries the technician's price; since FIX-TECH-021 D-1 (OD-SVC-006-02 option B, founder round
+ * 21) every version must (`PRICE_REQUIRED`), so no scope is confirmed or proposed without the price
+ * the homeowner approves. The price is immutable with the version: a changed price is a new version.
  */
 export function prepareScopeVersion(
   workOrder: WorkOrder,
@@ -203,9 +210,8 @@ export function prepareScopeVersion(
       : authorisedScopeVersion(input.scope)?.id;
   if (required === undefined) throw precondition('NO_AUTHORISED_SCOPE');
   if (basedOn !== required) throw new AppError(SERVICE_SCOPE_VERSION_STALE);
-  if (input.price === null && input.scope.versions.some((v) => v.price !== null)) {
-    throw precondition('PRICE_REQUIRED');
-  }
+  // FIX-TECH-021 D-1 (OD-SVC-006-02 option B, founder round 21): every version carries a price
+  if (input.price === null) throw precondition('PRICE_REQUIRED');
   return childWrite(workOrder, {
     basedOnScopeVersionId: basedOn,
     workDescription: input.workDescription,
@@ -216,8 +222,13 @@ export function prepareScopeVersion(
 
 /** What `ConfirmScope` and `StartWork` would accept now, for the work order's own technician (FIX-TECH-008 D-3). */
 export interface ScopeCommandOptions {
-  /** `ConfirmScope` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  /**
+   * `ConfirmScope` with no price (the Wave 5 screen) would be accepted now. Always false since
+   * FIX-TECH-021 D-1 (every version carries a price); kept because the read still states it (D-4).
+   */
   readonly canConfirm: boolean;
+  /** FIX-TECH-021 D-4: `ConfirmScope` with a valid price would be accepted now. */
+  readonly canConfirmWithPrice: boolean;
   /** `StartWork` would be accepted now. */
   readonly canStart: boolean;
 }
@@ -256,6 +267,9 @@ function answers(check: () => void): boolean {
  * scope is priced: the Wave 5 screen sends no price, FIX-SVC-006 D-4) all answer false; any other
  * failure is a defect and propagates. The actor checks (an ACTIVE own row, a live assignment) stay
  * the caller's: the technician read that uses this has already applied the commands' own.
+ * FIX-TECH-021 D-4: the same steps run twice, with no price (`canConfirm`, now always false because
+ * every version carries a price, D-1) and with a would-be price (`canConfirmWithPrice`, what
+ * `confirmScopeV2` accepts now).
  */
 export function scopeCommandOptions(
   workOrder: WorkOrder,
@@ -265,42 +279,50 @@ export function scopeCommandOptions(
   assertWorkOrder(workOrder, operation);
   assertScopeHistory(scope, workOrder.id, operation);
   const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
-  const canConfirm = answers(() => {
-    const latest = latestScopeVersion(scope.versions);
-    const draft = prepareScopeVersion(workOrder, {
-      actor,
-      basedOnScopeVersionId: latest?.id ?? null,
-      workDescription: 'would-be',
-      price: null,
-      scope,
+  const confirmWith = (price: ScopePrice | null) =>
+    answers(() => {
+      const latest = latestScopeVersion(scope.versions);
+      const draft = prepareScopeVersion(workOrder, {
+        actor,
+        basedOnScopeVersionId: latest?.id ?? null,
+        workDescription: 'would-be',
+        price,
+        scope,
+      });
+      const appended: ScopeVersion = {
+        id: WOULD_BE_VERSION_ID,
+        workOrderId: workOrder.id,
+        versionNumber: (latest?.versionNumber ?? 0) + 1,
+        basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+        workDescription: draft.input.workDescription,
+        authoredByTechnicianId: draft.input.authoredByTechnicianId,
+        createdAt: workOrder.stateChangedAt,
+        price: draft.input.price ?? null,
+      };
+      confirmScope(workOrder, {
+        actor,
+        scopeVersionId: appended.id,
+        scope: { ...scope, versions: [...scope.versions, appended] },
+        confirmedAt: workOrder.stateChangedAt,
+      });
     });
-    const appended: ScopeVersion = {
-      id: WOULD_BE_VERSION_ID,
-      workOrderId: workOrder.id,
-      versionNumber: (latest?.versionNumber ?? 0) + 1,
-      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
-      workDescription: draft.input.workDescription,
-      authoredByTechnicianId: draft.input.authoredByTechnicianId,
-      createdAt: workOrder.stateChangedAt,
-      price: null,
-    };
-    confirmScope(workOrder, {
-      actor,
-      scopeVersionId: appended.id,
-      scope: { ...scope, versions: [...scope.versions, appended] },
-      confirmedAt: workOrder.stateChangedAt,
-    });
-  });
+  const canConfirm = confirmWith(null);
+  const canConfirmWithPrice = confirmWith(wouldBeScopePrice());
   const canStart = answers(() => {
     startWork(workOrder, { actor });
   });
-  return Object.freeze({ canConfirm, canStart });
+  return Object.freeze({ canConfirm, canConfirmWithPrice, canStart });
 }
 
 /** What `RequestScopeChange` and `RecordRejectionPathChoice` would accept now (FIX-TECH-009 D-3). */
 export interface ScopeChangeOptions {
-  /** `RequestScopeChange` with no price (the Wave 5 screen sends none, OD-W5-04) would be accepted now. */
+  /**
+   * `RequestScopeChange` with no price (the Wave 5 screen) would be accepted now. Always false since
+   * FIX-TECH-021 D-1 (every version carries a price); kept because the read still states it (D-4).
+   */
   readonly canRequestChange: boolean;
+  /** FIX-TECH-021 D-4: `RequestScopeChange` with a valid price would be accepted now. */
+  readonly canRequestChangeWithPrice: boolean;
   /** `RecordRejectionPathChoice` (either path) would be accepted now. */
   readonly canRecordRejectionPath: boolean;
 }
@@ -334,6 +356,8 @@ function changeAnswers(check: () => void): boolean {
  * the latest rejection (`existing`, loaded by the caller as the command loads it): false outside
  * `CUSTOMER_REJECTED`, with no rejection, and once a path is recorded. Any other failure is a defect
  * and propagates. The actor checks stay the caller's, as for `scopeCommandOptions`.
+ * FIX-TECH-021 D-4: `RequestScopeChange` runs with no price (`canRequestChange`, now always false,
+ * D-1) and with a would-be price (`canRequestChangeWithPrice`, what `requestScopeChangeV2` accepts).
  */
 export function scopeChangeOptions(
   workOrder: WorkOrder,
@@ -344,32 +368,35 @@ export function scopeChangeOptions(
   assertWorkOrder(workOrder, operation);
   assertScopeHistory(scope, workOrder.id, operation);
   const actor: ServiceActor = { kind: 'TECHNICIAN', technicianId: workOrder.technicianId };
-  const canRequestChange = changeAnswers(() => {
-    const draft = prepareScopeVersion(workOrder, {
-      actor,
-      basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
-      workDescription: 'would-be',
-      price: null,
-      scope,
+  const requestWith = (price: ScopePrice | null) =>
+    changeAnswers(() => {
+      const draft = prepareScopeVersion(workOrder, {
+        actor,
+        basedOnScopeVersionId: authorisedScopeVersion(scope)?.id ?? null,
+        workDescription: 'would-be',
+        price,
+        scope,
+      });
+      const latest = latestScopeVersion(scope.versions);
+      const appended: ScopeVersion = {
+        id: WOULD_BE_VERSION_ID,
+        workOrderId: workOrder.id,
+        versionNumber: (latest?.versionNumber ?? 0) + 1,
+        basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
+        workDescription: draft.input.workDescription,
+        authoredByTechnicianId: draft.input.authoredByTechnicianId,
+        createdAt: workOrder.stateChangedAt,
+        price: draft.input.price ?? null,
+      };
+      requestScopeChange(workOrder, {
+        actor,
+        proposedScopeVersionId: appended.id,
+        scope: { ...scope, versions: [...scope.versions, appended] },
+        requestedAt: workOrder.stateChangedAt,
+      });
     });
-    const latest = latestScopeVersion(scope.versions);
-    const appended: ScopeVersion = {
-      id: WOULD_BE_VERSION_ID,
-      workOrderId: workOrder.id,
-      versionNumber: (latest?.versionNumber ?? 0) + 1,
-      basedOnScopeVersionId: draft.input.basedOnScopeVersionId,
-      workDescription: draft.input.workDescription,
-      authoredByTechnicianId: draft.input.authoredByTechnicianId,
-      createdAt: workOrder.stateChangedAt,
-      price: null,
-    };
-    requestScopeChange(workOrder, {
-      actor,
-      proposedScopeVersionId: appended.id,
-      scope: { ...scope, versions: [...scope.versions, appended] },
-      requestedAt: workOrder.stateChangedAt,
-    });
-  });
+  const canRequestChange = requestWith(null);
+  const canRequestChangeWithPrice = requestWith(wouldBeScopePrice());
   const canRecordRejectionPath = changeAnswers(() => {
     prepareRejectionPathChoice(workOrder, {
       actor,
@@ -379,7 +406,57 @@ export function scopeChangeOptions(
       existing,
     });
   });
-  return Object.freeze({ canRequestChange, canRecordRejectionPath });
+  return Object.freeze({ canRequestChange, canRequestChangeWithPrice, canRecordRejectionPath });
+}
+
+/** What `ApproveScopeChange` and `RejectScopeChange` would accept now, by their pure steps (FIX-HO-012 D-2). */
+export interface ScopeDecisionOptions {
+  /** `ApproveScopeChange` at the pending change's own version and proposal would be accepted now. */
+  readonly canApprove: boolean;
+  /** `RejectScopeChange` at the pending change's own version and proposal would be accepted now. */
+  readonly canReject: boolean;
+}
+
+/**
+ * The person the would-be decision names in `scopeDecisionOptions`: the pure steps only check that
+ * a person decides (who may is the caller's actor steps); never written, never returned.
+ */
+const WOULD_BE_DECIDER_ID = '00000000-0000-4000-8000-000000000001';
+
+/**
+ * FIX-HO-012 D-2: the household read states what the two decision commands accept, by running
+ * THEIR OWN pure steps (review lesson 7) on the pending change with exactly the values the screen
+ * sends back (the change's own `version` and `proposedScopeVersionId`), at `decidedAt` (the read's
+ * clock, as the command uses its own): the work order must be in `SCOPE_CHANGE_PENDING`, the change
+ * `PENDING`, and the change based on the current authorised version. No pending change answers
+ * false for both. Only the state, transition, stale and precondition refusals mean "not now"; any
+ * other failure is a defect and propagates. The actor steps (the request's creator, independent of
+ * the technician, a live assignment) stay the caller's, as for `scopeCommandOptions`.
+ */
+export function scopeDecisionOptions(
+  workOrder: WorkOrder,
+  scope: ScopeHistory,
+  decidedAt: Date,
+): ScopeDecisionOptions {
+  const operation = 'scopeDecisionOptions';
+  assertWorkOrder(workOrder, operation);
+  assertScopeHistory(scope, workOrder.id, operation);
+  const pending = pendingScopeChange(scope);
+  if (pending === undefined) return Object.freeze({ canApprove: false, canReject: false });
+  const input = {
+    actor: { kind: 'PERSON' as const, userId: WOULD_BE_DECIDER_ID },
+    expectedChangeVersion: pending.version,
+    proposedScopeVersionId: pending.proposedScopeVersionId,
+    scope,
+    decidedAt,
+  };
+  const canApprove = answers(() => {
+    approveScopeChange(workOrder, pending, input);
+  });
+  const canReject = answers(() => {
+    rejectScopeChange(workOrder, pending, input);
+  });
+  return Object.freeze({ canApprove, canReject });
 }
 
 /**
