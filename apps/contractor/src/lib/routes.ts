@@ -12,4 +12,6 @@ export const ROUTES = Object.freeze({
   team: '/team',
   credentials: '/credentials',
   insurance: '/insurance',
+  // FIX-CON-009 Part 2: the company's job report (the specification's illustrative `/contractor/jobs`)
+  jobs: '/jobs',
 });
