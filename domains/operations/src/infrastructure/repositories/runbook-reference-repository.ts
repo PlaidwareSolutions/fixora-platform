@@ -87,7 +87,12 @@ export function createRunbookReferenceRepository(): RunbookReferenceRepository {
 
     async findRunbookReferenceByKey(tx: Transaction, runbookKey) {
       assertTransaction(tx, 'findRunbookReferenceByKey');
-      assertThat(isCode(runbookKey), 'findRunbookReferenceByKey', 'runbookKey', 'an upper-case code');
+      assertThat(
+        isCode(runbookKey),
+        'findRunbookReferenceByKey',
+        'runbookKey',
+        'an upper-case code',
+      );
       const row = (
         await tx.query<RunbookRow>(
           `SELECT ${COLUMNS} FROM operations.runbook_references WHERE runbook_key = $1`,

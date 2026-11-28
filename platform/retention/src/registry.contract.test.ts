@@ -486,7 +486,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-customer-identity',
         'identity.contact_addresses',
         'CONFIDENTIAL',
-      ],      // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
+      ], // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
       [
         'operations-queue',
         'deferred',
@@ -529,13 +529,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.manual_actions',
         'CONFIDENTIAL',
       ],
-      [
-        'operations-sla',
-        'deferred',
-        '@fixora/domain-operations',
-        'operations.slas',
-        'INTERNAL',
-      ],
+      ['operations-sla', 'deferred', '@fixora/domain-operations', 'operations.slas', 'INTERNAL'],
       [
         'operations-runbook-reference',
         'deferred',
@@ -705,14 +699,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                   : entry.id.startsWith('operations-')
                     ? /OD-W8-12[\s\S]*never purged automatically/
                     : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
-                    ? /OD-W7-14[\s\S]*never purged automatically/
-                    : entry.id === 'risk-incident'
-                      ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                      : entry.id.startsWith('risk-complaint')
-                        ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                        : entry.id.startsWith('risk-claim')
-                          ? /OD-W6-14[\s\S]*never purged automatically/
-                          : /redelivery horizon/,
+                      ? /OD-W7-14[\s\S]*never purged automatically/
+                      : entry.id === 'risk-incident'
+                        ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                        : entry.id.startsWith('risk-complaint')
+                          ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                          : entry.id.startsWith('risk-claim')
+                            ? /OD-W6-14[\s\S]*never purged automatically/
+                            : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

@@ -13,7 +13,8 @@ purpose: 'Own human exception workflows: cases, queues, assignments, escalations
 owns:
   # Section 1
   schema: operations
-  # Section 3
+  # Section 3. FIX-OPS-001 (founder round 23, 2026-11-27) builds all eight; operations.slas refuses
+  # every row while OD-W8-05 (age only) stands. See the README and the FIX-OPS-001 plan, D-1 and D-9.
   entities:
     - OpsCase
     - OpsQueue

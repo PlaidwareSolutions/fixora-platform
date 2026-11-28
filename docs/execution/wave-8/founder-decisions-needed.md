@@ -371,6 +371,17 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### (e) Engineering gaps raised at planning
+
+### G-OPS-001-1 No row owns the Operations account-erasure participant or its privacy-export section (lead; raised by the FIX-OPS-001 plan, 2026-11-28; OD-W8-12 A, OD-W8-07 A)
+
+- **Question.** OD-W8-12 A says Operations joins the ADR-0017 participant contract, and OD-W8-07 leaves whether notes go into a privacy export to counsel. No Wave 8 row builds an Operations consumer of `USER_DELETION_DUE` or an Operations section of the privacy export: FIX-OPS-004 consumes failure signals only. Which row builds them, and how are notes handled, whose free text may name a person that no erasure by user id can find?
+- **Why.** FIX-OPS-001 creates `operations` tables keyed by user ids (staff who acted, the subject of a case or a manual action by reference) and every table refuses DELETE (FIX-OPS-001 D-12). Without a participant, an activated erasure would leave those rows; Engagement's precedent is FIX-ENG-004's participant (`docs/runbooks/account-erasure.md`).
+- **Blocks.** Activating account erasure for real users (the runbook now says so); nothing in the Wave 8 build.
+- **Options.** (A) FIX-OPS-004 Part A gains the participant (the `USER_DELETION_DUE` consumer, a tombstone and an expand migration relaxing exactly the guards it needs), and the export section once counsel answers OD-W8-07. (B) A new Wave 8 or Wave 11 row for both. (C) Defer to Wave 11 with every account a test account until then.
+- **Engineering recommendation.** A for the participant; the export section waits for counsel's OD-W8-07 answer.
+- **Placeholder until decided (fails closed).** Nothing in `operations` is erased or exported; account erasure is not activated for real users before the participant exists (the OD-W8-12 placeholder already holds that no real person's data is in `operations` while every account is a test account).
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.

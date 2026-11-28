@@ -49,9 +49,7 @@ export function isNoteText(value: unknown): value is string {
 
 /** A runbook in the repository: `docs/runbooks/<kebab-name>.md`, at most 200 characters. */
 export const isRunbookPath = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length <= MAX_RUNBOOK_PATH_LENGTH &&
-  RUNBOOK_PATH.test(value);
+  typeof value === 'string' && value.length <= MAX_RUNBOOK_PATH_LENGTH && RUNBOOK_PATH.test(value);
 
 export { isRecord };
 

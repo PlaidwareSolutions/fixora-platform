@@ -335,3 +335,12 @@ The domain foundation is complete when:
 10. Idempotency/concurrency behavior is tested.
 11. Ops fallback exists for material automation failure.
 12. Architecture dependency tests pass.
+
+# Amendment 2026-11-28: FIX-OPS-001 (founder round 23)
+
+Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the specification amendments land as dated notes with wording closed at planning; `docs/01-business/founder-decisions/founder-round-23.md`). The text above is unchanged and reads together with this note. The note adds no entity, state, command or event; it records how the FIX-OPS-001 plan (`docs/implementation/FIX-OPS-001-plan.md`, decisions D-1, D-7, D-8, D-9, D-10) built the entities of section 3 under the round's decisions.
+
+- **SLA (section 3) under OD-W8-05 option B (age only).** The `SLA` entity has its table, `operations.slas`, and the table refuses every row: no SLA target exists until the FD-15 values are named. The requirement that records them adds the target shape.
+- **Queues (OD-W8-15, lead-adopted A).** No queue is seeded; FIX-OPS-002 creates the queues as the case kinds are named.
+- **Internal notes (OD-W8-07 option A).** Free text, staff only, never shown to customers, RESTRICTED, append only (a correction is a later note) and not indexed for search until OD-W8-06 and OD-W8-07 allow it.
+- **Section 5, the ManualAction machine.** Each step after the proposal (authorization, execution, result) is written once and never cleared, and an execution needs an authorization (the drawn `AUTHORIZED -> EXECUTING`). Where `REJECTED` may be reached from, and the second-person rule of OD-W8-04, are FIX-OPS-003's.

@@ -28,9 +28,8 @@ export function createSlaRepository(): SlaRepository {
         [queueId],
       );
       return Object.freeze(
-        rows.map(
-          (row): Sla =>
-            Object.freeze({ id: row.id, opsQueueId: row.ops_queue_id, createdAt: row.created_at }),
+        rows.map((row): Sla =>
+          Object.freeze({ id: row.id, opsQueueId: row.ops_queue_id, createdAt: row.created_at }),
         ),
       );
     },

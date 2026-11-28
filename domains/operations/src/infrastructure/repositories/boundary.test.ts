@@ -36,12 +36,12 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     const asSource = (sql: string) => `const q = \`${sql}\`;`;
     const stmt = (verb: string, schema: string, table: string, quoted = false) =>
       quoted ? `${verb} "${schema}"."${table}"` : `${verb} ${schema}.${table}`;
-    expect(boundaryFindings(asSource(stmt('SELECT 1 FROM', 'identity', 'users', true)))).not.toEqual(
-      [],
-    );
-    expect(boundaryFindings(asSource(stmt('UPDATE', 'fulfillment', 'service_requests')))).not.toEqual(
-      [],
-    );
+    expect(
+      boundaryFindings(asSource(stmt('SELECT 1 FROM', 'identity', 'users', true))),
+    ).not.toEqual([]);
+    expect(
+      boundaryFindings(asSource(stmt('UPDATE', 'fulfillment', 'service_requests'))),
+    ).not.toEqual([]);
     expect(boundaryFindings(asSource(`SET LOCAL search_path TO identity`))).not.toEqual([]);
     expect(boundaryFindings(asSource(stmt('SELECT 1 FROM', 'service', 'work_orders')))).not.toEqual(
       [],

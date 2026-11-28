@@ -292,10 +292,7 @@ export interface RunbookReferenceRepository {
     tx: Transaction,
     queueId: string,
   ): Promise<readonly RunbookReference[]>;
-  saveRunbookReference(
-    tx: Transaction,
-    change: RunbookReferenceChange,
-  ): Promise<RunbookReference>;
+  saveRunbookReference(tx: Transaction, change: RunbookReferenceChange): Promise<RunbookReference>;
 }
 
 /** No SLA target exists (OD-W8-05 B): the table refuses every row, so no write exists here. */

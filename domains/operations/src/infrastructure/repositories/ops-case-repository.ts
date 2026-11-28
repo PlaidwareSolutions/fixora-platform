@@ -358,7 +358,12 @@ export function createOpsCaseRepository(): OpsCaseRepository {
       assertCaseWrite(operation, caseId, expectedVersion, input);
       const id = input.id ?? randomUUID();
       assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
-      assertThat(isUuid(input.escalatedByUserId), operation, 'escalatedByUserId', 'a lowercase uuid');
+      assertThat(
+        isUuid(input.escalatedByUserId),
+        operation,
+        'escalatedByUserId',
+        'a lowercase uuid',
+      );
       assertThat(isCode(input.reasonCode), operation, 'reasonCode', 'an upper-case code');
       assertThat(isDate(input.escalatedAt), operation, 'escalatedAt', 'a valid Date');
       const caseVersion = await bumpCase(tx, caseId, expectedVersion);

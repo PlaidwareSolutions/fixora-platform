@@ -154,7 +154,11 @@ export async function saveVersioned(
  * FIX-SVC-001 D-7 and FIX-ENG-001 D-1 pattern): two commands that read the same version cannot both
  * write. Returns the new version.
  */
-export function bumpCase(tx: Transaction, caseId: string, expectedVersion: number): Promise<number> {
+export function bumpCase(
+  tx: Transaction,
+  caseId: string,
+  expectedVersion: number,
+): Promise<number> {
   return saveVersioned(tx, {
     id: caseId,
     updateSql: `UPDATE operations.ops_cases SET version = version + 1, updated_at = now()

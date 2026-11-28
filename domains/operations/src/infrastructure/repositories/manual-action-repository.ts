@@ -188,7 +188,12 @@ export function createManualActionRepository(): ManualActionRepository {
         'authorizedByUserId',
         'a lowercase uuid or null',
       );
-      assertThat(dateOrNull(change.authorizedAt), operation, 'authorizedAt', 'a valid Date or null');
+      assertThat(
+        dateOrNull(change.authorizedAt),
+        operation,
+        'authorizedAt',
+        'a valid Date or null',
+      );
       assertThat(
         uuidOrNull(change.executionOperationId),
         operation,

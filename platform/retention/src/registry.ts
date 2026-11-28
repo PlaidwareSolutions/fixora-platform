@@ -794,8 +794,8 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'operations-manual-action',
     'operations.manual_actions',
     'CONFIDENTIAL',
-    'Manual actions on another domain\'s record through its owning command: the proposal, its reason code, the authorization, the execution and the result (each step written once).',
-    'How long manual-action records are kept is OD-W8-12 (founder with counsel); they record staff authority over other domains\' records and are kept meanwhile.',
+    "Manual actions on another domain's record through its owning command: the proposal, its reason code, the authorization, the execution and the result (each step written once).",
+    "How long manual-action records are kept is OD-W8-12 (founder with counsel); they record staff authority over other domains' records and are kept meanwhile.",
   ),
   operationsRecord(
     'operations-sla',
