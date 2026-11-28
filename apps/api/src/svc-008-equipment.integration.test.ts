@@ -296,7 +296,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       },
     );
     expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
-    const part = (recorded.data.installed_part as { id: string; equipment_id: string }) ?? {};
+    const part = recorded.data.installed_part as { id: string; equipment_id: string };
     expect(part.equipment_id).toBe(coilId);
     const read = await call(
       'getInstalledPartsAsTechnician',
