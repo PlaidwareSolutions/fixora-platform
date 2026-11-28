@@ -2,9 +2,8 @@ import { defineSection, field } from '@fixora/platform-config';
 
 /**
  * The server-only configuration of the operations backend-for-frontend (FIX-SEC-005 D7, M10). Never
- * sent to the browser. With `PUBLIC_AUTH_PROVIDER=stytch` the server also needs the three Stytch keys
- * of `@fixora/platform-auth-stytch`'s `stytch` section (two of them sealed by the owner: plan
- * section 7). No value here is a founder, legal or commercial threshold.
+ * sent to the browser. With the identity provider selected the server also needs the three keys of
+ * the provider adapter's configuration section (two of them sealed by the owner: plan section 7). No value here is a founder, legal or commercial threshold.
  */
 export const staffSessionSection = defineSection('staff_session', {
   STAFF_APP_ORIGIN: field
