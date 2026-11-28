@@ -1,6 +1,6 @@
 # FIX-PLAT-009 - Staff reads of platform records: audit events and job failures
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) before sequence 18 of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). "Audit last among the reads": it changes a platform package every domain writes to, so it waits for a quiet slot.
 **Priority:** P1
