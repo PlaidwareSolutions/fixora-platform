@@ -8,6 +8,7 @@ import { AVAILABILITY_OPERATIONS } from './availability';
 import { BRIEF_OPERATIONS } from './brief';
 import { COMPLETION_OPERATIONS } from './completion';
 import { CONTEXT_OPERATIONS } from './context';
+import { CREDENTIAL_OPERATIONS } from './credentials';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
@@ -108,6 +109,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...EVIDENCE_OPERATIONS,
           // FIX-TECH-012: the completion statement (the evidence read) and completing the work
           ...COMPLETION_OPERATIONS,
+          // FIX-TECH-014: the technician's own credential status (one self read)
+          ...CREDENTIAL_OPERATIONS,
           'acceptOrganizationInvitation',
           'registerUser',
         ]),
@@ -1251,5 +1254,121 @@ describe('FIX-TECH-016 offline queue source scans', () => {
     const refusal = "if (routeAccept(isOnline()) === 'refuse_offline')";
     expect(accept.indexOf(refusal)).toBeGreaterThan(-1);
     expect(accept.indexOf(refusal)).toBeLessThan(accept.indexOf('store.begin('));
+  });
+});
+
+describe('FIX-TECH-014 credential source scans', () => {
+  const credentialFiles = [
+    'lib/credentials.ts',
+    'components/credentials.tsx',
+    'app/credentials/page.tsx',
+  ];
+
+  it('the credential files exist and are scanned', () => {
+    for (const name of credentialFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('the client computes no date or window: no clock, no date arithmetic, no day count (OD-W5-13)', () => {
+    for (const name of credentialFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /Date\.now|new Date\(|Date\.parse|getTime\(|performance\.now|setInterval|setTimeout|\bdays?\b|soon/i,
+      );
+    }
+  });
+
+  it('reads only: no write, no command, no storage, no console; nothing is queued', () => {
+    for (const name of credentialFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /runCommand|method:\s*'POST'|localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|<form|<input|<textarea/,
+      );
+    }
+    expect(code(join(SRC, 'lib/credentials.ts')).match(/\bapi\.call\(/g)).toHaveLength(1);
+  });
+
+  it('an alert is drawn only from the three server states; EXPIRING raises none and reads as VERIFIED', () => {
+    const lib = code(join(SRC, 'lib/credentials.ts'));
+    const body = /export function alertsOf[\s\S]*?\n}\n/.exec(lib)?.[0] ?? '';
+    expect(body).toMatch(/'SUSPENDED'/);
+    expect(body).toMatch(/'ELIGIBILITY_BLOCKED'/);
+    expect(body).toMatch(/'EXPIRED'/);
+    expect(body).not.toMatch(/EXPIRING|expiresAt/);
+    expect(lib).toMatch(/EXPIRING: \{ heading: 'Verified', tone: 'ready' \}/);
+  });
+});
+
+describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued offline (G-TECH-016-3 option A)', () => {
+  const detail = code(join(SRC, 'components/appointment-detail.tsx'));
+  const offerDetail = code(join(SRC, 'components/job-offer-detail.tsx'));
+  const intents = code(join(SRC, 'lib/action-intents.ts'));
+
+  it('the appointment screen sends nothing on reconnect and holds no queued state', () => {
+    expect(detail).not.toMatch(/addEventListener\(\s*'online'/);
+    expect(detail).not.toMatch(/markSent|queuedRef|queuedAt|'queued'|send-queued/);
+    // the only app-level reconnect trigger is the Part 1 replayer, which sends findings only
+    for (const file of files) {
+      if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
+      expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
+    }
+  });
+
+  it('a progress tap is refused on the device offline word BEFORE anything is stored or sent', () => {
+    const begin = /const begin = useCallback\([\s\S]*?\n {2}\);/.exec(detail)?.[0] ?? '';
+    // the decision is startTap (behaviour-tested in appointment-detail.test.tsx); begin stores nothing itself
+    const step = 'startTap(store, appointment.id, action, payload, isOnline())';
+    expect(begin.indexOf(step)).toBeGreaterThan(-1);
+    expect(begin.indexOf(step)).toBeLessThan(begin.indexOf('run('));
+    expect(begin).not.toMatch(/store\.begin\(/);
+    const start = /export function startTap\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
+    expect(
+      start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'"),
+    ).toBeGreaterThan(-1);
+    expect(start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'")).toBeLessThan(
+      start.indexOf('store.begin(subjectId, action, payload)'),
+    );
+  });
+
+  it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
+    expect(detail).toMatch(/show\(loadedDetail\(appointment, store\)\);/);
+    const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
+    expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
+      loader.indexOf('store.get(appointment.id)'),
+    );
+    const load =
+      /loadAppointment\(api, appointmentId[\s\S]*?\}, \[api, session, reporter, appointmentId/.exec(
+        detail,
+      )?.[0] ?? '';
+    expect(load.length).toBeGreaterThan(0);
+    expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
+  });
+
+  it('review MAJOR-1: opening an offer never sends a stored response; only the check sends it, after a re-read', () => {
+    const load =
+      /loadOffer\(api, offerId[\s\S]*?\}, \[api, session, reporter, offerId/.exec(
+        offerDetail,
+      )?.[0] ?? '';
+    expect(load.length).toBeGreaterThan(0);
+    expect(load).toMatch(/onLoadStep\(stored, offer\.state\)/);
+    expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
+    const check = /check: \(\) => \{[\s\S]*?\n {4}\},/.exec(offerDetail)?.[0] ?? '';
+    expect(check.indexOf('loadOffer(')).toBeGreaterThan(-1);
+    expect(check.indexOf('onCheckStep(')).toBeGreaterThan(check.indexOf('loadOffer('));
+    expect(check.indexOf('run(')).toBeGreaterThan(check.indexOf('onCheckStep('));
+  });
+
+  it('the action intent store writes no offline or sent flag and returns no queued tap', () => {
+    expect(intents).not.toMatch(/markSent|offline:|sent:/);
+    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) continue;/);
+  });
+
+  it('accepting an offer is refused on the device offline word BEFORE anything is stored or sent', () => {
+    const start = /const start = useCallback\([\s\S]*?\n {2}\);/.exec(offerDetail)?.[0] ?? '';
+    const refusal = "if (routeOfferResponse(action, isOnline()) === 'refuse_offline')";
+    expect(start.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('store.begin('));
+    expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('run('));
   });
 });

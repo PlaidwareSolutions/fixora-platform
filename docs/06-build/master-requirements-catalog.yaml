@@ -117,6 +117,15 @@ requirements:
   deps: '-'
   priority: P0
   status: PLANNED
+- id: FIX-PLAT-009
+  title: 'Staff reads of platform records: audit events and job failures (W8-C4)'
+  category: Platform
+  wave: 8
+  owner: platform
+  clients: '-'
+  deps: 'FIX-SEC-003, FIX-EVT-003, FIX-ID-005'
+  priority: P1
+  status: PLANNED
 - id: FIX-DATA-001
   title: Provision PostgreSQL and logical schemas
   category: Data
@@ -342,6 +351,15 @@ requirements:
   deps: FIX-HO-001,FIX-ID-005,FIX-SEC-002,FIX-OPSW-001,FIX-OPSW-005
   priority: P0
   status: PLANNED
+- id: FIX-SEC-005
+  title: 'Staff session backend-for-frontend and edge access for both staff applications (W8-C3)'
+  category: Security
+  wave: 8
+  owner: platform
+  clients: Operations/Management
+  deps: 'FIX-SEC-004, FIX-OPSW-001, FIX-OPSW-005'
+  priority: P0
+  status: PLANNED
 - id: FIX-DEP-001
   title: Create Railway Development project and ten resources
   category: Deployment
@@ -485,6 +503,15 @@ requirements:
   clients: '-'
   deps: 'FIX-ID-002, FIX-ID-004, FIX-ID-005, FIX-ID-006'
   priority: P1
+  status: PLANNED
+- id: FIX-ID-009
+  title: 'Customer & Identity: staff administration reads and the Wave 8 staff roles (W8-C5)'
+  category: Domain
+  wave: 8
+  owner: customer-identity
+  clients: '-'
+  deps: 'FIX-ID-002, FIX-ID-005, FIX-SEC-004'
+  priority: P0
   status: PLANNED
 - id: FIX-HOME-001
   title: 'Home Intelligence: schema, aggregate and repository foundation'
@@ -711,6 +738,15 @@ requirements:
   deps: 'FIX-SUP-002, FIX-SUP-004, FIX-SUP-005, FIX-ID-005, FIX-TECH-004'
   priority: P0
   status: PLANNED
+- id: FIX-SUP-007
+  title: 'Marketplace Supply: reviewer reads and trade and skill retirement (W8-C6)'
+  category: Domain
+  wave: 8
+  owner: marketplace-supply
+  clients: '-'
+  deps: 'FIX-SUP-002, FIX-SUP-004, FIX-SUP-006, FIX-DIAG-010'
+  priority: P0
+  status: PLANNED
 - id: FIX-FUL-001
   title: 'Marketplace Fulfillment: schema, aggregate and repository foundation'
   category: Domain
@@ -846,6 +882,14 @@ requirements:
   deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005'
   priority: P0
   status: PLANNED
+- id: FIX-SVC-007
+  title: 'Service Execution: staff reads of needs-person records and of refused completions (W8-C8)'
+  category: Domain
+  wave: 8
+  owner: service-execution
+  clients: '-'
+  deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-FUL-008'
+  priority: P1
 - id: FIX-SVC-008
   title: 'Service Execution: equipment identifiers on an installed part, and the technician-confirmed equipment facts they teach the Digital Twin'
   category: Domain
@@ -1026,6 +1070,15 @@ requirements:
   deps: FIX-RISK-002,FIX-RISK-010,FIX-SUP-004
   priority: P0
   status: PLANNED
+- id: FIX-RISK-014
+  title: 'Trust & Risk: staff routes for eligibility blocks, override history, policy version lists and the policy preview (W8-C7)'
+  category: Domain
+  wave: 8
+  owner: trust-risk
+  clients: '-'
+  deps: 'FIX-RISK-005, FIX-RISK-010, FIX-RISK-012, FIX-ID-005'
+  priority: P0
+  status: PLANNED
 - id: FIX-ENG-001
   title: 'Engagement: schema, aggregate and repository foundation'
   category: Domain
@@ -1132,7 +1185,7 @@ requirements:
   wave: 8
   owner: operations
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001'
   priority: P0
   status: PLANNED
 - id: FIX-OPS-002
@@ -1141,7 +1194,7 @@ requirements:
   wave: 8
   owner: operations
   clients: '-'
-  deps: FIX-OPS-001
+  deps: 'FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008'
   priority: P0
   status: PLANNED
 - id: FIX-OPS-003
@@ -1150,7 +1203,7 @@ requirements:
   wave: 8
   owner: operations
   clients: '-'
-  deps: FIX-OPS-001
+  deps: 'FIX-OPS-001'
   priority: P0
   status: PLANNED
 - id: FIX-OPS-004
@@ -1159,7 +1212,7 @@ requirements:
   wave: 8
   owner: operations
   clients: '-'
-  deps: FIX-OPS-002,FIX-EVT-002
+  deps: 'FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004, FIX-COM-004, FIX-RISK-009'
   priority: P0
   status: PLANNED
 - id: FIX-OPS-005
@@ -1168,7 +1221,7 @@ requirements:
   wave: 8
   owner: operations
   clients: '-'
-  deps: FIX-OPS-002
+  deps: 'FIX-OPS-002, FIX-OPS-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-004'
   priority: P0
   status: PLANNED
 - id: FIX-INT-001
@@ -1339,7 +1392,7 @@ requirements:
   wave: 8
   owner: operations
   clients: Operations
-  deps: FIX-OPS-001
+  deps: 'FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011, FIX-SEC-005'
   priority: P0
   status: PLANNED
 - id: FIX-VS-010
@@ -1762,7 +1815,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPSW-001, FIX-OPS-002, FIX-OPS-004, FIX-OPS-005'
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-003
@@ -1771,7 +1824,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPS-002, FIX-OPS-005, FIX-ID-009'
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-004
@@ -1780,7 +1833,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPS-004, FIX-OPS-005, FIX-OPSW-010'
   priority: P0
   status: PLANNED
 - id: FIX-OPSW-005
@@ -1798,7 +1851,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPSW-001, FIX-FUL-002, FIX-FUL-005, FIX-FUL-007, FIX-FUL-008, FIX-SEC-004, FIX-OPS-002'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-007
@@ -1807,7 +1860,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPSW-001, FIX-SUP-002, FIX-SUP-005, FIX-RISK-012, FIX-SEC-004, FIX-SUP-007, FIX-RISK-014'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-008
@@ -1816,7 +1869,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-COM-002, FIX-COM-004, FIX-COM-005, FIX-OPS-004, FIX-OPSW-011'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-009
@@ -1825,7 +1878,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-RISK-007, FIX-RISK-008, FIX-RISK-009, FIX-OPS-004, FIX-OPSW-010'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-010
@@ -1834,7 +1887,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPS-002, FIX-OPS-003, FIX-OPS-005, FIX-OPSW-002'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-011
@@ -1843,7 +1896,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPS-002, FIX-OPS-005, FIX-OPSW-010, FIX-FUL-008, FIX-SVC-007'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-012
@@ -1852,7 +1905,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-PLAT-009, FIX-OPS-002, FIX-OPSW-011'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-013
@@ -1861,7 +1914,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPS-004, FIX-OPSW-002'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-014
@@ -1870,7 +1923,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-API-006, FIX-OPS-004, FIX-OPSW-002'
   priority: P1
   status: PLANNED
 - id: FIX-OPSW-015
@@ -1879,7 +1932,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Operations
-  deps: '-'
+  deps: 'FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005, FIX-OBS-002'
   priority: P1
   status: PLANNED
 - id: FIX-CON-001
@@ -1996,7 +2049,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005'
   priority: P0
   status: PLANNED
 - id: FIX-MGMT-002
@@ -2005,7 +2058,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-HOME-006'
   priority: P0
   status: PLANNED
 - id: FIX-MGMT-003
@@ -2014,7 +2067,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-SUP-006, FIX-SUP-007'
   priority: P0
   status: PLANNED
 - id: FIX-MGMT-004
@@ -2023,7 +2076,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-RISK-005, FIX-RISK-014'
   priority: P0
   status: PLANNED
 - id: FIX-MGMT-005
@@ -2032,7 +2085,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-004, FIX-RISK-005, FIX-RISK-014'
   priority: P0
   status: PLANNED
 - id: FIX-MGMT-006
@@ -2074,19 +2127,19 @@ requirements:
 - id: FIX-MGMT-010
   title: Campaign/growth configuration
   category: Client
-  wave: 8
+  wave: 9
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-GROW-002, FIX-GROW-005'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-011
   title: Analytics/marketplace-health dashboards
   category: Client
-  wave: 8
+  wave: 9
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-INT-002, FIX-INT-005, FIX-OBS-003'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-012
@@ -2095,7 +2148,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-ID-009'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-013
@@ -2104,7 +2157,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-PLAT-009'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-014
@@ -2113,7 +2166,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-005, FIX-MGMT-012'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-015
@@ -2122,7 +2175,7 @@ requirements:
   wave: 8
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-012, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-OBS-002'
   priority: P1
   status: PLANNED
 - id: FIX-PROD-001

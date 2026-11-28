@@ -15,7 +15,7 @@ A completed professional job leaves structured, provenance-aware learning data i
 
 ## Count reconciliation
 
-The catalog has 231 rows since round 19 (227 before; four Wave 7 rows added by W7-C5 to W7-C8), 18 in Wave 7: FIX-ENG-001 to 006 (6), FIX-ID-008 (1), FIX-HOME-008 and 009 (2), FIX-VS-008 and FIX-VS-010 (2), FIX-HO-014 to 020 (7). Since 2026-11-27 (round 22) the catalog has 243 rows, 19 in Wave 7: FIX-SVC-008 (1) was added (W7-C12).
+The catalog has 231 rows since round 19 (227 before; four Wave 7 rows added by W7-C5 to W7-C8), 18 in Wave 7: FIX-ENG-001 to 006 (6), FIX-ID-008 (1), FIX-HOME-008 and 009 (2), FIX-VS-008 and FIX-VS-010 (2), FIX-HO-014 to 020 (7). Since 2026-11-27 (round 22) the catalog gained one row (249 with the six Wave 8 rows of round 23), 19 in Wave 7: FIX-SVC-008 (1) was added (W7-C12).
 
 ## Entry gates
 

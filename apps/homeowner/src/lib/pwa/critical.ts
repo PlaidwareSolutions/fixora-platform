@@ -67,6 +67,8 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [ROUTES.serviceScope(SEGMENT)]: 'read only',
   // FIX-HO-017: the inbox; marking a notice read is a single tap, nothing typed
   [ROUTES.notifications]: 'single-tap actions, nothing typed',
+  // FIX-HO-017 Part 2: the preference choices; each change is a tap and an in-place confirm
+  [ROUTES.accountPreferences]: 'single-tap actions with an in-place confirm, nothing typed',
 });
 
 function matcher(pattern: string): RegExp {
