@@ -23,12 +23,16 @@ import type {
 export interface Trade {
   readonly id: string;
   readonly tradeCode: string;
+  /** FIX-SUP-007 (OD-W8-23 A): `null` while active; the instant staff retired it otherwise. */
+  readonly retiredAt: Date | null;
 }
 
 export interface Skill {
   readonly id: string;
   readonly tradeId: string;
   readonly skillCode: string;
+  /** FIX-SUP-007: the skill's own flag; a skill of a retired trade is retired by derivation. */
+  readonly retiredAt: Date | null;
 }
 
 export interface ReferenceRepository {
@@ -37,8 +41,28 @@ export interface ReferenceRepository {
     tx: Transaction,
     input: { readonly tradeId: string; readonly skillCode: string },
   ): Promise<Skill>;
+  /** Every trade, retired ones included, in code order (staff history; FIX-SUP-007 D-7 b). */
   listTrades(tx: Transaction): Promise<readonly Trade[]>;
+  /** Every skill of a trade, retired ones included, in code order. */
   listSkills(tx: Transaction, tradeId: string): Promise<readonly Skill[]>;
+  /** The trades that are not retired, in code order: the only ones offered as new choices (D-7 a). */
+  listActiveTrades(tx: Transaction): Promise<readonly Trade[]>;
+  findTrade(tx: Transaction, id: string): Promise<Trade | undefined>;
+  findSkill(tx: Transaction, id: string): Promise<Skill | undefined>;
+  /**
+   * Sets `retired_at` on an active row (FIX-SUP-007 D-8). Answers the row as it now is and whether
+   * this call retired it: `false` when it was already retired (no write). `undefined` for no row.
+   */
+  retireTrade(
+    tx: Transaction,
+    id: string,
+    at: Date,
+  ): Promise<{ readonly trade: Trade; readonly retired: boolean } | undefined>;
+  retireSkill(
+    tx: Transaction,
+    id: string,
+    at: Date,
+  ): Promise<{ readonly skill: Skill; readonly retired: boolean } | undefined>;
 }
 
 // contractor ------------------------------------------------------------------------------------

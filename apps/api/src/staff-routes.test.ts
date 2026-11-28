@@ -80,6 +80,10 @@ const POWER_ACTIONS = [
   'reinstateUser',
   'releaseRetentionHold',
   'retirePolicyVersion',
+  // FIX-SUP-007 (OD-W8-24 A, adopted and reported in founder round 23): retiring a trade or a skill
+  // changes a governed value (what can be chosen), so it is a power action; the founder is told
+  'retireSkill',
+  'retireTrade',
   'reviseTechnicianSkills',
   'revokeRole',
   'suspendUser',
@@ -108,7 +112,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 96 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 100 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -123,7 +127,9 @@ describe('the staff-route declaration (AC-01)', () => {
     // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
     // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
     // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
-    expect(staff).toHaveLength(96);
+    // FIX-SUP-007 adds four: retireTrade, retireSkill, listTechnicianActivationReview,
+    // getCredentialEvidence (96 -> 100)
+    expect(staff).toHaveLength(100);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

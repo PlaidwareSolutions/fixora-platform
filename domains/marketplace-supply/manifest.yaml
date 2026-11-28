@@ -60,6 +60,9 @@ operations:
     - CreateTrade
     - CreateSkill
     - ReviseTechnicianSkills
+    # FIX-SUP-007: trade and skill retirement (OD-W8-23 A)
+    - RetireTrade
+    - RetireSkill
   # Section 8
   queries:
     - GetTechnician
@@ -79,6 +82,10 @@ operations:
     - ListTradesWithSkills
     # FIX-TECH-014: the technician's own credential status and eligibility
     - GetMyCredentialStatus
+    # FIX-SUP-007: the reviewer's reads; the second is the read model of the
+    # TechnicianActivationReviewProjection job entry below, computed on each request
+    - GetCredentialEvidence
+    - ListTechnicianActivationReview
   # Section 16
   jobs:
     - CredentialExpirationScan

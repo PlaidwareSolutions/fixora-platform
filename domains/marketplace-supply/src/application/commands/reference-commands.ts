@@ -2,10 +2,12 @@ import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import {
+  SUPPLY_REFERENCE_RETIRED,
   SUPPLY_REFERENCE_UNKNOWN,
   SUPPLY_WRITE_CONFLICT,
 } from '../../domain/errors/supply-errors.js';
 import { isCode } from '../../domain/value-objects/checks.js';
+import type { Trade } from '../../domain/aggregates/model.js';
 import { type SkillView, type TradeView, toSkillView, toTradeView } from '../queries/dto.js';
 import {
   type CommandResult,
@@ -16,6 +18,7 @@ import {
   observed,
   readBody,
   readId,
+  readReasonCode,
   requestInvalid,
 } from './runtime.js';
 
@@ -96,6 +99,10 @@ export async function createSkill(
     if (trade === undefined) {
       throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['trade_id'] } });
     }
+    // FIX-SUP-007 (D-7 c): a retired trade is no new choice, so it gains no skill
+    if (trade.retiredAt !== null) {
+      throw new AppError(SUPPLY_REFERENCE_RETIRED, { details: { fields: ['trade_id'] } });
+    }
     const siblings = await runtime.reference.listSkills(tx, trade.id);
     if (siblings.some((skill) => skill.skillCode === skillCode)) {
       throw new AppError(SUPPLY_WRITE_CONFLICT, { details: { fields: ['skill_code'] } });
@@ -108,5 +115,94 @@ export async function createSkill(
       after: { trade_id: trade.id, trade_code: trade.tradeCode, skill_code: created.skillCode },
     });
     return { outcome: 'created', aggregateId: created.id, data: toSkillView(created, trade) };
+  });
+}
+
+// retirement (FIX-SUP-007) -----------------------------------------------------------------------
+
+/**
+ * `RetireTrade` and `RetireSkill` (FIX-SUP-007 plan D-8; OD-W8-23 A, OD-W8-24 A): platform staff
+ * retire a code with a reason, as a power action declared at the route. A retired code is hidden from
+ * new choices and refused for new results, and kept on every record that holds it; nothing is renamed
+ * or deleted, and nothing un-retires it. Retiring a trade does not stamp its skills: a skill of a
+ * retired trade is retired by derivation. Retiring a retired code is idempotent: the current view,
+ * no write and no audit row. No event: section 9 names none for reference data.
+ */
+export interface RetireTradeInput {
+  readonly actor: UserActor;
+  readonly operationId: string;
+  readonly tradeId: string;
+  readonly body: unknown;
+}
+
+export interface RetireSkillInput {
+  readonly actor: UserActor;
+  readonly operationId: string;
+  readonly skillId: string;
+  readonly body: unknown;
+}
+
+/** A trade as staff read it after a retire: its id, code, when it was retired and its skills. */
+async function retiredTradeView(runtime: SupplyRuntime, tx: Transaction, trade: Trade) {
+  return toTradeView(trade, await runtime.reference.listSkills(tx, trade.id));
+}
+
+export async function retireTrade(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: RetireTradeInput,
+): Promise<CommandResult<TradeView>> {
+  const name = 'RetireTrade';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, undefined, async () => {
+    const tradeId = readId(input.tradeId, 'trade_id');
+    const body = readBody(input.body, ['reason_code']);
+    const reasonCode = readReasonCode(body);
+    const result = await runtime.reference.retireTrade(tx, tradeId, runtime.clock());
+    if (result === undefined) {
+      throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['trade_id'] } });
+    }
+    const data = await retiredTradeView(runtime, tx, result.trade);
+    if (!result.retired) return { outcome: 'unchanged', aggregateId: tradeId, data };
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'trade.retire',
+      resource: { type: 'trade', id: tradeId },
+      reason: reasonCode,
+      before: { trade_code: result.trade.tradeCode, retired: false },
+      after: { trade_code: result.trade.tradeCode, retired: true },
+    });
+    return { outcome: 'changed', aggregateId: tradeId, data };
+  });
+}
+
+export async function retireSkill(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: RetireSkillInput,
+): Promise<CommandResult<SkillView>> {
+  const name = 'RetireSkill';
+  const actor = assertUserActor(input.actor, name);
+  return observed(runtime, name, undefined, async () => {
+    const skillId = readId(input.skillId, 'skill_id');
+    const body = readBody(input.body, ['reason_code']);
+    const reasonCode = readReasonCode(body);
+    const result = await runtime.reference.retireSkill(tx, skillId, runtime.clock());
+    if (result === undefined) {
+      throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['skill_id'] } });
+    }
+    const trade = await runtime.reference.findTrade(tx, result.skill.tradeId);
+    if (trade === undefined) throw new Error(`${name}: the skill's trade cannot be read`);
+    const data = toSkillView(result.skill, trade);
+    if (!result.retired) return { outcome: 'unchanged', aggregateId: skillId, data };
+    await runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'skill.retire',
+      resource: { type: 'skill', id: skillId },
+      reason: reasonCode,
+      before: { trade_code: trade.tradeCode, skill_code: result.skill.skillCode, retired: false },
+      after: { trade_code: trade.tradeCode, skill_code: result.skill.skillCode, retired: true },
+    });
+    return { outcome: 'changed', aggregateId: skillId, data };
   });
 }

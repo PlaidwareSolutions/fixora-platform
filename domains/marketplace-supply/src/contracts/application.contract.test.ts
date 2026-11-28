@@ -43,6 +43,9 @@ const COMMANDS: Readonly<Record<string, readonly string[]>> = {
   CreateTrade: ['createTrade'],
   CreateSkill: ['createSkill'],
   ReviseTechnicianSkills: ['reviseTechnicianSkills'],
+  // FIX-SUP-007 (OD-W8-23 A)
+  RetireTrade: ['retireTrade'],
+  RetireSkill: ['retireSkill'],
 };
 
 const QUERIES: Readonly<Record<string, string>> = {
@@ -62,6 +65,9 @@ const QUERIES: Readonly<Record<string, string>> = {
   GetContractorAgreement: 'getContractorAgreement',
   // FIX-TECH-014
   GetMyCredentialStatus: 'getMyCredentialStatus',
+  // FIX-SUP-007: the reviewer's reads (the second is TechnicianActivationReviewProjection's read model)
+  GetCredentialEvidence: 'getCredentialEvidence',
+  ListTechnicianActivationReview: 'listTechnicianActivationReview',
 };
 
 /** Deferred, each with its reason (plan section 2). */
@@ -127,13 +133,13 @@ describe('FIX-SUP-002 application contract', () => {
     for (const reason of Object.values(DEFERRED_QUERIES)) expect(reason.length).toBeGreaterThan(20);
   });
 
-  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 33 keys, none repeated', () => {
+  test('the staff decisions are platform-typed and the rest organization-typed (H-3), 34 keys, none repeated', () => {
     const permissions = application.SUPPLY_PERMISSIONS;
     // FIX-SUP-006: 26 to 31 (trade.manage, technician.skills.revise, technician.availability.override
     // and the two self availability keys); FIX-CON-009: 32 (contractor.job-report.read, organization-typed);
-    // FIX-TECH-014: 33 (technician.self.credentials.read)
-    expect(permissions).toHaveLength(33);
-    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(33);
+    // FIX-TECH-014: 33 (technician.self.credentials.read); FIX-SUP-007: 34 (credential.review.read, staff)
+    expect(permissions).toHaveLength(34);
+    expect(new Set(permissions.map((p) => p.permission.key)).size).toBe(34);
     const platform = permissions
       .filter((p) => p.resourceType === null)
       .map((p) => p.permission.key);
@@ -142,6 +148,7 @@ describe('FIX-SUP-002 application contract', () => {
         'background-check.record',
         'contractor.create',
         'credential.reject',
+        'credential.review.read',
         'credential.verify',
         'technician.activate',
         'technician.approve',

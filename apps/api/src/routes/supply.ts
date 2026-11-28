@@ -12,6 +12,7 @@ import {
   CREDENTIAL_EVIDENCE_UPLOAD,
   CREDENTIAL_READ,
   CREDENTIAL_REJECT,
+  CREDENTIAL_REVIEW_READ,
   CREDENTIAL_SUBMIT,
   CREDENTIAL_VERIFY,
   type CommandResult,
@@ -41,6 +42,7 @@ import {
   TECHNICIAN_SKILLS_SET,
   TECHNICIAN_STEP_CONFIRM,
   TECHNICIAN_SUSPEND,
+  ACTIVATION_REVIEW_STATUSES,
   TRADE_MANAGE,
   type UserActor,
 } from '@fixora/domain-marketplace-supply/application';
@@ -507,6 +509,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         REQUEST_INVALID,
         NOT_FOUND.contractor,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         VERSION_CONFLICT,
         ...WRITE,
@@ -532,6 +535,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         REQUEST_INVALID,
         NOT_FOUND.credential,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         ...WRITE,
       ],
@@ -614,6 +618,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         REQUEST_INVALID,
         NOT_FOUND.technician,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         error('SUPPLY_SKILLS_LOCKED'),
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         VERSION_CONFLICT,
@@ -690,6 +695,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         NOT_FOUND.technician,
         NOT_FOUND.contractor,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         VERSION_CONFLICT,
         ...WRITE,
@@ -727,6 +733,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         REQUEST_INVALID,
         NOT_FOUND.technician,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         error('SUPPLY_IDEMPOTENCY_MISMATCH'),
         ...WRITE,
       ],
@@ -977,7 +984,12 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: TRADE_MANAGE,
       staff: true,
       powerAction: true,
-      errors: [REQUEST_INVALID, error('SUPPLY_REFERENCE_UNKNOWN'), ...WRITE],
+      errors: [
+        REQUEST_INVALID,
+        error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
+        ...WRITE,
+      ],
       handle: async (request) =>
         respond(
           await commands.createSkill(transactionOf(request), {
@@ -985,6 +997,92 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
             operationId: crypto.randomUUID(),
             tradeId: pathId(request, 'tradeId', 'trade_id'),
             body: request.body,
+          }),
+        ),
+    }),
+    // FIX-SUP-007 (OD-W8-23 A, OD-W8-24 A): retiring a code is a power action with a reason
+    route({
+      method: 'POST',
+      path: '/trades/:tradeId/retire',
+      operationId: 'retireTrade',
+      permission: TRADE_MANAGE,
+      staff: true,
+      powerAction: true,
+      errors: [REQUEST_INVALID, error('SUPPLY_REFERENCE_UNKNOWN'), ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.retireTrade(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            tradeId: pathId(request, 'tradeId', 'trade_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    route({
+      method: 'POST',
+      path: '/skills/:skillId/retire',
+      operationId: 'retireSkill',
+      permission: TRADE_MANAGE,
+      staff: true,
+      powerAction: true,
+      errors: [REQUEST_INVALID, error('SUPPLY_REFERENCE_UNKNOWN'), ...WRITE],
+      handle: async (request) =>
+        respond(
+          await commands.retireSkill(transactionOf(request), {
+            actor: actingUser(request),
+            operationId: crypto.randomUUID(),
+            skillId: pathId(request, 'skillId', 'skill_id'),
+            body: request.body,
+          }),
+        ),
+    }),
+    // FIX-SUP-007: the reviewer's reads (credential.review.read); every evidence read is audited
+    route({
+      method: 'GET',
+      path: '/technician-activation-reviews',
+      operationId: 'listTechnicianActivationReview',
+      permission: CREDENTIAL_REVIEW_READ,
+      staff: true,
+      errors: [REQUEST_INVALID],
+      handle: async (request) => {
+        const after = request.query.get('after');
+        if (after !== null && !UUID.test(after)) throw requestInvalid(['after']);
+        const status = request.query.get('status');
+        if (
+          status !== null &&
+          !(ACTIVATION_REVIEW_STATUSES as readonly string[]).includes(status)
+        ) {
+          throw requestInvalid(['status']);
+        }
+        return ok(
+          await queries.listTechnicianActivationReview({
+            limit: pageLimit(request.query.get('limit')),
+            ...(after === null ? {} : { after }),
+            ...(status === null
+              ? {}
+              : { status: status as (typeof ACTIVATION_REVIEW_STATUSES)[number] }),
+          }),
+        );
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/credentials/:credentialId/evidence',
+      operationId: 'getCredentialEvidence',
+      permission: CREDENTIAL_REVIEW_READ,
+      staff: true,
+      errors: [
+        REQUEST_INVALID,
+        NOT_FOUND.credential,
+        error('SUPPLY_STORAGE_UNAVAILABLE'),
+        error('SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW'),
+      ],
+      handle: async (request) =>
+        ok(
+          await queries.getCredentialEvidence({
+            credentialId: pathId(request, 'credentialId', 'credential_id'),
+            actor: actingUser(request),
           }),
         ),
     }),
@@ -1001,6 +1099,7 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
         REQUEST_INVALID,
         NOT_FOUND.technician,
         error('SUPPLY_REFERENCE_UNKNOWN'),
+        error('SUPPLY_REFERENCE_RETIRED'),
         ...DECIDER,
         ...TRANSITION,
         ...WRITE,

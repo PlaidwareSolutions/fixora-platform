@@ -1697,22 +1697,70 @@ export type TechnicianResponse = {
   readonly service_profile_approved: boolean;
 };
 
-/** A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only. */
+/** A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only. FIX-SUP-007 adds retired_at (null while active), so staff see retired codes as history. */
 export type TradeResponse = {
   readonly id: string;
   readonly trade_code: string;
+  readonly retired_at: string | null;
   readonly skills: ReadonlyArray<{
     readonly id: string;
     readonly skill_code: string;
+    readonly retired_at: string | null;
   }>;
 };
 
-/** A skill with the trade it belongs to (FIX-SUP-006). */
+/** A skill with the trade it belongs to (FIX-SUP-006). retired_at is the skill's own flag (FIX-SUP-007); a skill of a retired trade is not offered either. */
 export type SkillResponse = {
   readonly id: string;
   readonly trade_id: string;
   readonly trade_code: string;
   readonly skill_code: string;
+  readonly retired_at: string | null;
+};
+
+/** The reason staff retire a trade or a skill (FIX-SUP-007), an opaque upper-case code; no list is defined. */
+export type RetireReferenceRequest = {
+  readonly reason_code: string;
+};
+
+/** The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum. */
+export type CredentialEvidenceReadResponse = {
+  readonly credential: SupplyCredentialResponse;
+  readonly evidence: ReadonlyArray<{
+    readonly evidence_id: string;
+    readonly content_type: string;
+    readonly size_bytes: number;
+    readonly uploaded_at: string | null;
+    readonly read_url: string;
+    readonly expires_at: string;
+  }>;
+};
+
+/** One page of the technician activation review queue (FIX-SUP-007): identifiers, statuses, server timestamps and counts. It decides nothing. */
+export type TechnicianActivationReviewResponse = {
+  readonly items: ReadonlyArray<{
+    readonly technician_id: string;
+    readonly contractor_id: string;
+    readonly status: "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED";
+    readonly status_changed_at: string;
+    readonly version: number;
+    readonly service_profile_approved: boolean;
+    readonly background_check_recorded: boolean;
+    readonly credentials: ReadonlyArray<{
+      readonly id: string;
+      readonly contractor_id: string;
+      readonly technician_id: string | null;
+      readonly kind: "LICENSE" | "INSURANCE" | "OTHER";
+      readonly credential_code: string;
+      readonly status: "SUBMITTED" | "VERIFYING" | "VERIFIED" | "REJECTED" | "EXPIRING" | "EXPIRED";
+      readonly expires_at: string | null;
+      readonly decision_reason_code: string | null;
+      readonly version: number;
+      readonly evidence_count: number;
+    }>;
+    readonly contractor_credentials_under_review: number;
+  }>;
+  readonly next_after: string | null;
 };
 
 /** Every trade in code order with its skills (FIX-SUP-006); empty until staff create them. */
@@ -3258,6 +3306,12 @@ export interface OperationTypes {
     readonly body: CreateContractorRequest;
     readonly data: ContractorResponse;
   };
+  readonly getCredentialEvidence: {
+    readonly params: { readonly credentialId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: CredentialEvidenceReadResponse;
+  };
   readonly rejectCredential: {
     readonly params: { readonly credentialId: string; };
     readonly query: undefined;
@@ -3576,11 +3630,23 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: WorkOrderListResponse;
   };
+  readonly retireSkill: {
+    readonly params: { readonly skillId: string; };
+    readonly query: undefined;
+    readonly body: RetireReferenceRequest;
+    readonly data: SkillResponse;
+  };
   readonly createSuppression: {
     readonly params: undefined;
     readonly query: undefined;
     readonly body: CreateSuppressionRequest;
     readonly data: SuppressionResponse;
+  };
+  readonly listTechnicianActivationReview: {
+    readonly params: undefined;
+    readonly query: { readonly limit?: number; readonly after?: string; readonly status?: "IDENTITY_PENDING" | "DOCUMENTS_PENDING" | "PAYMENT_PENDING" | "TRAINING_PENDING" | "SANDBOX_TEST" | "REVIEW" | "APPROVED"; };
+    readonly body: undefined;
+    readonly data: TechnicianActivationReviewResponse;
   };
   readonly activateTechnician: {
     readonly params: { readonly technicianId: string; };
@@ -3646,6 +3712,12 @@ export interface OperationTypes {
     readonly params: undefined;
     readonly query: undefined;
     readonly body: CreateTradeRequest;
+    readonly data: TradeResponse;
+  };
+  readonly retireTrade: {
+    readonly params: { readonly tradeId: string; };
+    readonly query: undefined;
+    readonly body: RetireReferenceRequest;
     readonly data: TradeResponse;
   };
   readonly createSkill: {

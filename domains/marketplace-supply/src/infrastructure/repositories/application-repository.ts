@@ -38,6 +38,13 @@ export interface ApplicationRepository {
   /** The subset of the ids that exist. */
   existingSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   existingTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * FIX-SUP-007 (OD-W8-23 A): the subset of the ids that are retired. A skill is retired when its
+   * own row or its trade's row is; an id that does not exist is not in the answer (the caller's
+   * `existing*` check refuses it first).
+   */
+  retiredSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
+  retiredTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Sets `approved_at` and `approved_by_user_id` once; a profile already approved is left as it is. */
   approveServiceProfile(
     tx: Transaction,
@@ -140,6 +147,29 @@ export function createApplicationRepository(): ApplicationRepository {
       if (unique.length === 0) return new Set();
       const { rows } = await tx.query<IdRow>(
         'SELECT id FROM supply.trades WHERE id = ANY($1::uuid[])',
+        [unique],
+      );
+      return new Set(rows.map((row) => row.id));
+    },
+
+    async retiredSkillIds(tx, ids) {
+      assertTransaction(tx, 'retiredSkillIds');
+      const unique = idList(ids, 'retiredSkillIds');
+      if (unique.length === 0) return new Set();
+      const { rows } = await tx.query<IdRow>(
+        `SELECT s.id FROM supply.skills s JOIN supply.trades t ON t.id = s.trade_id
+         WHERE s.id = ANY($1::uuid[]) AND (s.retired_at IS NOT NULL OR t.retired_at IS NOT NULL)`,
+        [unique],
+      );
+      return new Set(rows.map((row) => row.id));
+    },
+
+    async retiredTradeIds(tx, ids) {
+      assertTransaction(tx, 'retiredTradeIds');
+      const unique = idList(ids, 'retiredTradeIds');
+      if (unique.length === 0) return new Set();
+      const { rows } = await tx.query<IdRow>(
+        'SELECT id FROM supply.trades WHERE id = ANY($1::uuid[]) AND retired_at IS NOT NULL',
         [unique],
       );
       return new Set(rows.map((row) => row.id));

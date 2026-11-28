@@ -19,6 +19,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import {
   SUPPLY_IDEMPOTENCY_MISMATCH,
+  SUPPLY_REFERENCE_RETIRED,
   SUPPLY_REQUEST_INVALID,
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
@@ -252,7 +253,17 @@ export const BACKGROUND_CHECK_RECORD = declare(
 // exit-readiness plan); the seed rows are in the identity-supply-reference-permissions migration
 export const TRADE_MANAGE = declare(
   'trade.manage',
-  'Create a trade or a skill of a trade, and read the trades with their skills.',
+  'Create or retire a trade or a skill of a trade, and read the trades with their skills.',
+  null,
+);
+/**
+ * FIX-SUP-007 (plan D-1): the reviewer's reads, the technician activation review queue and a
+ * credential's evidence through short-lived signed links (every evidence read audited). Staff only;
+ * `platform_admin` until FIX-ID-009 seeds `ops_agent` (OD-W8-03 B); the seed row is in migration 0105.
+ */
+export const CREDENTIAL_REVIEW_READ = declare(
+  'credential.review.read',
+  "Read the technician activation review queue and a credential's evidence through short-lived links, audited.",
   null,
 );
 export const TECHNICIAN_AVAILABILITY_OVERRIDE = declare(
@@ -419,6 +430,7 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   TECHNICIAN_SELF_AVAILABILITY_READ,
   TECHNICIAN_SELF_AVAILABILITY_SET,
   TECHNICIAN_SELF_CREDENTIALS_READ,
+  CREDENTIAL_REVIEW_READ,
 ]);
 
 // ports as the commands use them ------------------------------------------------------------------
@@ -613,4 +625,32 @@ export function readUuidList(value: unknown, field: string): readonly string[] {
   const copy = Array.from(value as readonly unknown[]);
   if (!copy.every(isUuid)) throw requestInvalid([field]);
   return Object.freeze([...new Set(copy)]);
+}
+
+/**
+ * FIX-SUP-007 (OD-W8-23 A, plan D-7): a retired trade or skill is refused as a **new** choice. The ids
+ * the record already holds (`kept`) may stay on a replace, so a company or technician can still change
+ * the rest of a set without losing history; any other retired id is `SUPPLY_REFERENCE_RETIRED`. Run
+ * after the existence check, before the write.
+ */
+export async function refuseNewlyChosenRetired(
+  runtime: SupplyRuntime,
+  tx: Transaction,
+  input: {
+    readonly kind: 'skill' | 'trade';
+    readonly ids: readonly string[];
+    readonly kept: readonly string[];
+    readonly field: string;
+  },
+): Promise<void> {
+  const kept = new Set(input.kept);
+  const added = [...new Set(input.ids)].filter((id) => !kept.has(id));
+  if (added.length === 0) return;
+  const retired =
+    input.kind === 'skill'
+      ? await runtime.app.retiredSkillIds(tx, added)
+      : await runtime.app.retiredTradeIds(tx, added);
+  if (retired.size > 0) {
+    throw new AppError(SUPPLY_REFERENCE_RETIRED, { details: { fields: [input.field] } });
+  }
 }

@@ -1,0 +1,201 @@
+import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+import type { ObjectStore } from '@fixora/platform-storage';
+
+import { toCredentialDto } from '../../domain/aggregates/dto.js';
+import type { EvidenceObject } from '../../domain/aggregates/model.js';
+import {
+  SUPPLY_CREDENTIAL_NOT_FOUND,
+  SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW,
+  SUPPLY_STORAGE_UNAVAILABLE,
+} from '../../domain/errors/supply-errors.js';
+import { isUuid } from '../../domain/value-objects/checks.js';
+import type { CredentialStatus, TechnicianStatus } from '../../domain/value-objects/vocabulary.js';
+import { reviewRepository } from '../../infrastructure/repositories/review-repository.js';
+import {
+  type SupplyRuntime,
+  type UserActor,
+  assertUserActor,
+  auditActor,
+} from '../commands/runtime.js';
+import type {
+  CredentialEvidenceItem,
+  CredentialEvidenceResponse,
+  TechnicianActivationReviewResponse,
+} from './dto.js';
+
+/**
+ * The reviewer's reads (FIX-SUP-007; outline H-2; FIX-SUP-002 H-1, FIX-SUP-004 H-5). Authorised at the
+ * route by the staff key `credential.review.read` (ADR-0011 S5). Both read Supply's own rows only.
+ */
+
+/** The states a staff decision on a credential is open from (plan D-3): start, verify or reject. */
+export const CREDENTIAL_REVIEW_STATUSES: readonly CredentialStatus[] = Object.freeze([
+  'SUBMITTED',
+  'VERIFYING',
+]);
+
+/**
+ * The technician statuses a staff step is open for (plan D-4): the four confirmed steps and payment
+ * readiness, the approval in `REVIEW`, and the activation of an `APPROVED` technician. `INVITED` and
+ * `PROFILE_STARTED` wait for the technician; the rest are terminal or active.
+ */
+export const ACTIVATION_REVIEW_STATUSES: readonly TechnicianStatus[] = Object.freeze([
+  'IDENTITY_PENDING',
+  'DOCUMENTS_PENDING',
+  'PAYMENT_PENDING',
+  'TRAINING_PENDING',
+  'SANDBOX_TEST',
+  'REVIEW',
+  'APPROVED',
+]);
+
+/**
+ * The lifetime asked of a reviewer's read link: 300 seconds, Diagnosis's evidence lifetime (FIX-DIAG-002
+ * M3), an engineering value, not a founder one. A store whose own lifetime is shorter shortens it.
+ */
+export const CREDENTIAL_EVIDENCE_LINK_SECONDS = 300;
+
+/** Signs with the lifetime above; a store that refuses it (a `TypeError`) signs with its own, shorter one. */
+function signWithLifetime(store: ObjectStore, key: string) {
+  try {
+    return store.signRead({ key, expiresInSeconds: CREDENTIAL_EVIDENCE_LINK_SECONDS });
+  } catch (error) {
+    if (error instanceof TypeError) return store.signRead({ key });
+    throw error;
+  }
+}
+
+/** The documents a reviewer may be given a link for: uploaded, verified by inspection, not deleted. */
+function readableEvidence(evidence: readonly EvidenceObject[]): readonly EvidenceObject[] {
+  return evidence.filter(
+    (e) =>
+      e.processingStatus === 'UPLOADED' && e.verifiedAt !== null && e.deletionStatus === 'ACTIVE',
+  );
+}
+
+export interface ReviewerReads {
+  getCredentialEvidence(input: {
+    readonly credentialId: string;
+    readonly actor: UserActor;
+  }): Promise<CredentialEvidenceResponse>;
+  listTechnicianActivationReview(page: {
+    readonly limit: number;
+    readonly after?: string;
+    readonly status?: TechnicianStatus;
+  }): Promise<TechnicianActivationReviewResponse>;
+}
+
+export function createReviewerReads(
+  runtime: SupplyRuntime,
+  database: Pick<Database, 'transaction'>,
+): ReviewerReads {
+  const read = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => database.transaction(work);
+
+  return Object.freeze<ReviewerReads>({
+    /**
+     * `GetCredentialEvidence` (plan D-2): load, refuse unless a store is composed and the credential is
+     * under review, write the audit row, then sign one short-lived link per readable document. The
+     * audit row is written in this read's transaction **before** any link exists, so no link leaves
+     * without it; it names the credential, its status and a count, never a key or a link.
+     */
+    getCredentialEvidence: (input) => {
+      const actor = assertUserActor(input.actor, 'GetCredentialEvidence');
+      return read(async (tx) => {
+        const found = isUuid(input.credentialId)
+          ? await runtime.credentials.loadCredential(tx, input.credentialId)
+          : undefined;
+        if (found === undefined) throw new AppError(SUPPLY_CREDENTIAL_NOT_FOUND);
+        const store = runtime.store;
+        if (store === undefined) throw new AppError(SUPPLY_STORAGE_UNAVAILABLE);
+        if (!CREDENTIAL_REVIEW_STATUSES.includes(found.credential.status)) {
+          throw new AppError(SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW);
+        }
+        const documents = readableEvidence(found.evidence);
+        await runtime.audit(tx, {
+          actor: auditActor(actor),
+          action: 'credential-evidence.read',
+          resource: { type: 'credential', id: found.credential.id },
+          after: { status: found.credential.status, evidence_count: documents.length },
+        });
+        const evidence: CredentialEvidenceItem[] = documents.map((document) => {
+          const signed = signWithLifetime(store, document.objectKey);
+          return Object.freeze({
+            evidence_id: document.id,
+            content_type: document.contentType,
+            size_bytes: document.sizeBytes,
+            uploaded_at: document.uploadedAt?.toISOString() ?? null,
+            read_url: signed.url.reveal(),
+            expires_at: signed.expiresAt.toISOString(),
+          });
+        });
+        return Object.freeze({
+          credential: toCredentialDto(found.credential),
+          evidence: Object.freeze(evidence),
+        });
+      });
+    },
+
+    /**
+     * `ListTechnicianActivationReview`, the read model `TechnicianActivationReviewProjection` (plan
+     * D-4): one page of the technicians a staff step is open for, each with its own credentials and
+     * the count of its company's credentials under review. Three statements on one READ COMMITTED
+     * transaction; nothing is decided or written.
+     */
+    listTechnicianActivationReview: (page) =>
+      read(async (tx) => {
+        const statuses = page.status === undefined ? ACTIVATION_REVIEW_STATUSES : [page.status];
+        // one extra row tells whether another page exists
+        const rows = await reviewRepository.listQueueTechnicians(tx, {
+          statuses,
+          limit: page.limit + 1,
+          ...(page.after === undefined ? {} : { after: page.after }),
+        });
+        const shown = rows.slice(0, page.limit);
+        const credentials = await reviewRepository.listTechnicianCredentials(
+          tx,
+          shown.map((row) => row.id),
+        );
+        const company = await reviewRepository.countCompanyCredentialsUnderReview(
+          tx,
+          shown.map((row) => row.contractorId),
+        );
+        const last = shown[shown.length - 1];
+        return Object.freeze({
+          items: Object.freeze(
+            shown.map((row) =>
+              Object.freeze({
+                technician_id: row.id,
+                contractor_id: row.contractorId,
+                status: row.status,
+                status_changed_at: row.statusChangedAt.toISOString(),
+                version: row.version,
+                service_profile_approved: row.serviceProfileApproved,
+                background_check_recorded: row.backgroundCheckRecorded,
+                credentials: Object.freeze(
+                  credentials
+                    .filter((credential) => credential.technicianId === row.id)
+                    .map((credential) =>
+                      Object.freeze({
+                        id: credential.id,
+                        contractor_id: credential.contractorId,
+                        technician_id: credential.technicianId,
+                        kind: credential.kind,
+                        credential_code: credential.credentialCode,
+                        status: credential.status,
+                        expires_at: credential.expiresAt?.toISOString() ?? null,
+                        decision_reason_code: credential.decisionReasonCode,
+                        version: credential.version,
+                        evidence_count: credential.evidenceCount,
+                      }),
+                    ),
+                ),
+                contractor_credentials_under_review: company.get(row.contractorId) ?? 0,
+              }),
+            ),
+          ),
+          next_after: rows.length > page.limit && last !== undefined ? last.id : null,
+        });
+      }),
+  });
+}

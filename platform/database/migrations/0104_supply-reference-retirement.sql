@@ -1,0 +1,53 @@
+-- 0104_supply-reference-retirement.sql (FIX-SUP-007; number reserved for the lane by the lead)
+-- owner: marketplace-supply
+--
+-- The retire flag of trades and skills (FIX-SUP-007 plan decisions D-6 to D-8; OD-W8-23 option A,
+-- adopted and reported in founder round 23: a retired code is hidden from new choices and refused for
+-- new results, kept for history; no rename, no delete). Expand only: one nullable column on each of
+-- two existing tables and one guard trigger per table. Only SQL valid on PostgreSQL 16 and 18. No row
+-- is written or changed: every existing trade and skill stays active (NULL).
+--
+-- 1. supply.trades.retired_at, supply.skills.retired_at: NULL is active; the instant staff retired
+--    the code otherwise. A skill whose trade is retired counts as retired by derivation (the
+--    application reads both); the skill row itself is not stamped. Who retired it and why (a
+--    pattern-checked reason code) are in the audit row of the RetireTrade or RetireSkill command.
+-- 2. trades_reference_fixed, skills_reference_fixed: the code (and a skill's trade) never changes,
+--    and retired_at, once set, never changes or clears (there is no un-retire). The only UPDATE the
+--    repository issues sets retired_at on an active row. There is no DELETE path and none is added.
+
+ALTER TABLE supply.trades ADD COLUMN retired_at timestamptz;
+
+ALTER TABLE supply.skills ADD COLUMN retired_at timestamptz;
+
+CREATE FUNCTION supply.reference_retirement_guard() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION '%.% identity columns are fixed', TG_TABLE_SCHEMA, TG_TABLE_NAME
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_TABLE_NAME || '_reference_fixed';
+  END IF;
+  IF TG_TABLE_NAME = 'trades' AND NEW.trade_code IS DISTINCT FROM OLD.trade_code THEN
+    RAISE EXCEPTION 'supply.trades trade_code is fixed: a renamed trade is a new code'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'trades_reference_fixed';
+  END IF;
+  IF TG_TABLE_NAME = 'skills' AND (NEW.skill_code IS DISTINCT FROM OLD.skill_code
+      OR NEW.trade_id IS DISTINCT FROM OLD.trade_id) THEN
+    RAISE EXCEPTION 'supply.skills skill_code and trade_id are fixed: a renamed skill is a new code'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'skills_reference_fixed';
+  END IF;
+  IF OLD.retired_at IS NOT NULL AND NEW.retired_at IS DISTINCT FROM OLD.retired_at THEN
+    RAISE EXCEPTION '%.% retired_at is fixed once set: a retired code stays retired', TG_TABLE_SCHEMA, TG_TABLE_NAME
+      USING ERRCODE = 'check_violation', CONSTRAINT = TG_TABLE_NAME || '_reference_fixed';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trades_reference_guard_update
+  BEFORE UPDATE ON supply.trades
+  FOR EACH ROW EXECUTE FUNCTION supply.reference_retirement_guard();
+
+CREATE TRIGGER skills_reference_guard_update
+  BEFORE UPDATE ON supply.skills
+  FOR EACH ROW EXECUTE FUNCTION supply.reference_retirement_guard();
