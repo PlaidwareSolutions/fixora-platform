@@ -27,7 +27,13 @@ import {
   WAITLIST_READ_DEMAND,
 } from '@fixora/domain-home-intelligence/application';
 
-import { MEMBER_KEYS, allowanceAuthorizer, grantHousehold, homeowner } from './home-api.js';
+import {
+  MEMBER_KEYS,
+  STAFF_GRANT,
+  allowanceAuthorizer,
+  grantHousehold,
+  homeowner,
+} from './home-api.js';
 import { type IdentityApi, type Principal, activeUser } from './identity-api.js';
 
 /** The actor kinds of the matrix, in the column order of the plan's section 1.2.1. */
@@ -145,7 +151,7 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
       {
         principal: admin.principal,
         keys: ALL_HOME_KEYS,
-        allowedBy: { role: 'platform_admin', roleKind: 'staff', scopeType: 'platform' },
+        allowedBy: STAFF_GRANT,
       },
     ]);
     const actor = (

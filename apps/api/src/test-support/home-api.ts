@@ -69,6 +69,16 @@ export interface Allowance {
   readonly allowedBy?: AllowingGrant;
 }
 
+/**
+ * A staff grant through platform scope, as the real Authorizer names an administrator's allow
+ * (ADR-0012 note of 2026-11-09). The role label is a fixture, not a role of the vocabulary.
+ */
+export const STAFF_GRANT: AllowingGrant = Object.freeze({
+  role: 'fixture_staff_role',
+  roleKind: 'staff',
+  scopeType: 'platform',
+});
+
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
 const DENY: AuthorizationDecision = Object.freeze({ kind: 'deny' });
 
