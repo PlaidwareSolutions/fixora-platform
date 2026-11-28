@@ -185,10 +185,13 @@ function createdSource(): HomeEventSource {
 }
 
 describe('the registered contracts (AC-01, AC-09)', () => {
-  test('exactly the seven Wave 1 events are registered with both metadata fields; the other seven stay pending', () => {
-    // the seven of FIX-HOME-004, then the waitlist deletion intent of FIX-HOME-007 (ADR-0017)
+  test('the seven Wave 1 events, the two FIX-HOME-009 records and the deletion intent are registered with both metadata fields; the other five stay pending', () => {
+    // the seven of FIX-HOME-004, the two records of FIX-HOME-009 (D-12), then the waitlist deletion
+    // intent of FIX-HOME-007 (ADR-0017), in catalog order
     expect(registered.map((entry) => entry.constant)).toEqual([
       ...HOME_INTELLIGENCE_EVENTS.map((event) => event.constant),
+      'WARRANTY_RECORDED',
+      'MAINTENANCE_COMPLETED',
       'HOME_WAITLIST_DELETION_REQUESTED',
     ]);
     for (const entry of registered) {
@@ -200,10 +203,9 @@ describe('the registered contracts (AC-01, AC-09)', () => {
     ).toEqual([
       'PROPERTY_FACT_INFERRED',
       'PROPERTY_FACT_CONFIRMED',
-      'WARRANTY_RECORDED',
+      // FIX-HOME-009 AC-3 (D-7): no expiry or due event while OD-W7-05 and OD-W7-10 are open
       'WARRANTY_EXPIRING',
       'MAINTENANCE_DUE',
-      'MAINTENANCE_COMPLETED',
       'PROPERTY_DOCUMENT_ATTACHED',
     ]);
   });

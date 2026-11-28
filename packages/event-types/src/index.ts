@@ -105,6 +105,9 @@ export type {
   // FIX-HOME-007: the waitlist deletion intent
   HomeWaitlistDeletionRequestedPayloadV1,
   WaitlistDeletionReasonV1,
+  // FIX-HOME-009: the homeowner's warranty and maintenance records
+  MaintenanceCompletedPayloadV1,
+  WarrantyRecordedPayloadV1,
 } from './home-intelligence.js';
 
 // FIX-DIAG-004 D-7: the fourteen registered Diagnosis & AI payloads

@@ -492,6 +492,27 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** B, carried by FIX-ENG-006 (hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`).
 - **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on: for a transactional topic `GetContactFacts` answers `UNDECIDED` on such a channel, which Engagement reads as refused; for `marketing` the basis is the marketing consent on any channel, and nothing marketing is in the notification catalogue, so nothing is sent either.
 
+### G-HOME-009-1 No maintenance done on a completed job can reach the home record (lead item; with OD-W7-05; raised by the FIX-HOME-009 plan, D-6, 2026-11-27)
+
+Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maintenance entries. Requirement step 3 also names "maintenance recorded on a completed job (through FIX-HOME-008's consumers, as the plan decides)", but **no such data exists**: `SERVICE_OUTCOME_RECORDED` v1 carries a closed outcome code and no maintenance detail, no outcome code is configured (`SERVICE_OUTCOME_CODES_UNCONFIGURED`), a technician finding is free text (never copied, FIX-HOME-008 D-2) and no event names the equipment worked on (G-HOME-008-1). A consumer or a read of the FIX-HOME-008 projections could only invent a maintenance record from a completed job.
+
+- **Options.** (a) A governed outcome code list (Service Execution configuration) in which some codes mean maintenance was performed, plus the subject from the G-HOME-008-1 remedy; a Home consumer then records a `TECHNICIAN_CONFIRMED` maintenance record (widening one CHECK). (b) A new catalogued Service Execution event for maintenance performed (a catalog change, the owner's). (c) None: completed work stays in service history (FIX-HO-015) and maintenance is the homeowner's record only.
+- **Engineering recommendation.** Decide with OD-W7-05 (whether completed maintenance is shown at all); (a) if yes, because it reuses the outcome record and its supersession.
+- **Placeholder until decided (fails closed).** Only homeowner entries exist; no maintenance record has a technician source.
+
+### G-HOME-009-2 A warranty for an installed part (lead item; waits on OD-W7-09; raised by the FIX-HOME-009 plan, D-20, 2026-11-27)
+
+- **Question.** FIX-HOME-008 hand-off H-5 says a part's warranty should reference `installed_part_id` rather than copy part fields. The installed part is readable only by the request's creator (OD-W7-09 placeholder C), while a warranty entry is read by every household member, so a warranty naming the part would put its id in a read the placeholder withholds.
+- **Placeholder until decided (fails closed).** A warranty's subject is the property, a system or an equipment item; no installed-part subject exists. When OD-W7-09 is decided, a `subject_type` `installed_part` referencing `installed_part_id` (never copying part fields) is the design.
+
+### G-HOME-009-3 The homeowner's entered text on account erasure, in the export, and withdrawal of an entry (lead item, with counsel's FD-14 F-1 review; raised by the FIX-HOME-009 plan, D-17, 2026-11-27)
+
+- **Question.** `home.warranties` and `home.maintenance_records` hold text a household member typed (a provider name, a description), dates as entered, and that member's internal user id (`actor_id`). When that member's account is erased, is the text their personal data to delete, or the house's record to keep (FD-14 statement 2)? Must the author's privacy export list the entries they recorded? May a homeowner withdraw (not only correct) an entry they made by mistake?
+- **Why.** FIX-ID-006 C10 puts property records outside a personal export; FD-14 statement 3 and ADR-0012 R3 keep actor ids in audit and outbox rows only. The entered text is a person's own words about a shared house, which neither rule names. The free text may also hold third parties' personal data, for example a contractor's name or phone number typed into a description or a provider name. Related: G-HOME-008-2 and OD-HOME-007-01, which it should be decided with.
+- **Options.** (A) Keep everything with the house; the export does not list it; no withdrawal (the placeholder). (B) On erasure, keep the entries but clear `actor_id`; add them to the author's export. (C) As B, and a homeowner may withdraw an entry (a tombstone or a delete under ADR-0017). Any option other than A needs a migration relaxing the append-only triggers.
+- **Engineering recommendation.** None: it turns on counsel's FD-14 F-1 answer.
+- **Placeholder until decided (fails closed).** Rows kept with the house; nothing erased or rewritten; no export lists them; no withdrawal route.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.
