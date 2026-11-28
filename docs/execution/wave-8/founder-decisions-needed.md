@@ -396,3 +396,23 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether campaigns and marketplace analytics were meant to ship before the Growth and Intelligence domains (W8-C9, W8-C10).
 - Whether an AI review is an Operations case or stays a Diagnosis queue (OD-W8-15).
 - Whether the Management console may create markets before an expansion decision (OD-W8-09, deferred).
+
+## 5. Raised at planning: FIX-PLAT-009 (staff reads of audit events and job failures)
+
+Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither changes a decision above.
+
+### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
+
+- **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
+- **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
+- **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
+- **Options.** (A) A per-row reveal route (`audit-event.reveal`, `platform_admin` only, each reveal audited) returning the reason and summaries. (B) Reasons shown in the list, summaries never. (C) Neither, ever, through the staff read.
+- **Engineering recommendation.** A, with counsel's view in the OD-W8-12 annex.
+- **Placeholder until decided (fails closed).** Neither is ever selected by the read; each row states only `reason_recorded`, `before_recorded` and `after_recorded`.
+
+### G-PLAT-009-1 Identifiers that are codes, not uuids (engineering)
+
+- **Gap.** The reads return an identifier only when it is a uuid. The retention expiry job's `job_id` (a registry entry id such as `resolved-job-failure`), queue-assigned job ids and the resource id `risk-findings` of `risk_queue` are therefore returned as null and named in `withheld`.
+- **Remedy.** A closed, tested list of code-shaped identifiers (the retention registry ids, the risk queue ids) that may be shown. No privacy decision is needed for registry codes.
+- **Placeholder.** Withheld.
+
