@@ -249,6 +249,19 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
 
+  /** FIX-SVC-007: the `after` cursor of a staff list (a record id), validated at the edge. */
+  const afterOf = (request: ApiRequest): string | undefined => {
+    const after = request.query.get('after') ?? undefined;
+    if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+    return after;
+  };
+
+  /** FIX-SVC-007 D-6: the request's `Idempotency-Key`, as the attempt key (never stored). */
+  const attemptKeyOf = (request: ApiRequest): { attemptKey?: string } => {
+    const key = request.header('idempotency-key');
+    return typeof key === 'string' && key.length > 0 ? { attemptKey: key } : {};
+  };
+
   const technician = (userId: string) => ({ kind: 'TECHNICIAN' as const, userId });
   const homeowner = (userId: string) => ({ kind: 'HOMEOWNER' as const, userId });
   const staff = (userId: string) => ({ kind: 'STAFF' as const, userId });
@@ -535,7 +548,12 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       '/technician/work-orders/:workOrderId/complete',
       'completeWork',
       TECHNICIAN_WORK_ORDER_PROGRESS,
-      (request) => commands.completeWork(transactionOf(request), onWorkOrder(request)),
+      // FIX-SVC-007 D-6: the request's Idempotency-Key names the attempt a refusal record is keyed by
+      (request) =>
+        commands.completeWork(transactionOf(request), {
+          ...onWorkOrder(request),
+          ...attemptKeyOf(request),
+        }),
       [
         ...COMMAND_ERRORS,
         error('SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED'),
@@ -675,6 +693,27 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
         return ok(await queries.listPendingScopeChanges(after));
       },
+    }),
+    // FIX-SVC-007 D-8 (OD-W5-02 option B): the records a person must look at, audited per page
+    route({
+      method: 'GET',
+      path: '/manage/needs-person-records',
+      operationId: 'listNeedsPersonRecords',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listNeedsPersonRecords(actingUser(request).userId, afterOf(request))),
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/refused-completions',
+      operationId: 'listRefusedCompletions',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID],
+      handle: async (request) =>
+        ok(await queries.listRefusedCompletions(actingUser(request).userId, afterOf(request))),
     }),
     route({
       method: 'POST',

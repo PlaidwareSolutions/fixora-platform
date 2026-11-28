@@ -109,6 +109,16 @@ import {
   withEndedAssignmentStatus,
 } from '../application/queries/ended-assignment.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
+import { exceptionRecordRepository } from '../infrastructure/repositories/exception-record-repository.js';
+import { recordingRefusedCompletion } from '../application/commands/refused-completion.js';
+import {
+  listNeedsPersonRecords,
+  listRefusedCompletions,
+} from '../application/queries/exception-records.js';
+import type {
+  NeedsPersonRecordListDto,
+  RefusedCompletionListDto,
+} from '../domain/aggregates/exception-records.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { scopeChangeRepository } from '../infrastructure/repositories/scope-change-repository.js';
 import { workOrderRepository } from '../infrastructure/repositories/work-order-repository.js';
@@ -218,6 +228,12 @@ export type { TransitionContext } from '../application/ports/transition-sink.js'
 export interface ServiceApplicationDeps {
   /** The request pool, for the queries and lookups; each runs in its own transaction. */
   readonly database?: Pick<Database, 'transaction'>;
+  /**
+   * FIX-SVC-007 D-5: where a completion refused for unconfigured conditions is recorded, in a
+   * transaction of its own while the refusing request transaction is still open: the DECISION pool
+   * (ADR-0011 P1), never the request pool. Absent: the refusal is logged, not recorded.
+   */
+  readonly refusalDatabase?: Pick<Database, 'transaction'>;
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /** Absent: every command that needs a Fulfillment fact fails closed (`SERVICE_PORT_UNAVAILABLE`). */
@@ -251,6 +267,14 @@ export interface ServiceApplicationDeps {
   readonly systemActors?: SystemActorRegistry;
 }
 
+/**
+ * `CompleteWork`'s input (FIX-SVC-007 D-6): the route passes the request's `Idempotency-Key` as the
+ * attempt key a refusal record is derived from (never stored); without one, the operation id.
+ */
+export interface CompleteWorkInput extends WorkOrderCommandInput {
+  readonly attemptKey?: string;
+}
+
 type Command<I> = (tx: Transaction, input: I) => Promise<CommandResult<WorkOrderCommandData>>;
 
 export interface ServiceApplication {
@@ -267,7 +291,7 @@ export interface ServiceApplication {
     readonly recordInstalledPart: Command<InstalledPartInput>;
     readonly requestCompletionEvidenceUpload: Command<EvidenceUploadInput>;
     readonly attachCompletionEvidence: Command<EvidenceAttachInput>;
-    readonly completeWork: Command<WorkOrderCommandInput>;
+    readonly completeWork: Command<CompleteWorkInput>;
     readonly recordCustomerSignoff: Command<CustomerSignoffInput>;
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
@@ -326,6 +350,16 @@ export interface ServiceApplication {
       viewerUserId: string,
       after?: string,
     ) => Promise<EndedAssignmentWorkOrderListDto>;
+    /** FIX-SVC-007 D-8: the consumers' needs-person records (staff; audited). */
+    readonly listNeedsPersonRecords: (
+      viewerUserId: string,
+      after?: string,
+    ) => Promise<NeedsPersonRecordListDto>;
+    /** FIX-SVC-007 D-8: the completions refused for unconfigured conditions (staff; audited). */
+    readonly listRefusedCompletions: (
+      viewerUserId: string,
+      after?: string,
+    ) => Promise<RefusedCompletionListDto>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -346,6 +380,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     scopeChanges: scopeChangeRepository,
     evidence: completionEvidenceRepository,
     operations: operationRepository,
+    exceptions: exceptionRecordRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
     policy: deps.policy,
@@ -402,7 +437,11 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     requestCompletionEvidenceUpload: (tx, input) =>
       requestCompletionEvidenceUpload(runtime, tx, input),
     attachCompletionEvidence: (tx, input) => attachCompletionEvidence(runtime, tx, input),
-    completeWork: (tx, input) => completeWorkCommand(runtime, tx, input),
+    // FIX-SVC-007 D-5: a refusal for unconfigured conditions is recorded in its own transaction
+    completeWork: (tx, input) =>
+      recordingRefusedCompletion(runtime, deps.refusalDatabase, input, () =>
+        completeWorkCommand(runtime, tx, input),
+      ),
     recordCustomerSignoff: (tx, input) => recordCustomerSignoffCommand(runtime, tx, input),
     recordServiceOutcome: (tx, input) => recordServiceOutcomeCommand(runtime, tx, input),
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
@@ -465,6 +504,11 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
         runtime,
         await read((tx) => listRejectedWorkOrders(runtime, tx, viewerUserId, after)),
       ),
+    // FIX-SVC-007 D-8: the page and its audit row in one transaction
+    listNeedsPersonRecords: (viewerUserId, after) =>
+      read((tx) => listNeedsPersonRecords(runtime, tx, viewerUserId, after)),
+    listRefusedCompletions: (viewerUserId, after) =>
+      read((tx) => listRefusedCompletions(runtime, tx, viewerUserId, after)),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
     workOrderFacts: async (id: string) => {

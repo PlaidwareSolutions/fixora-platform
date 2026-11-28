@@ -957,6 +957,8 @@ export async function startIdentityApi(
   const serviceExecution = {
     application: composeServiceApplication({
       database: faults,
+      // FIX-SVC-007 D-5: refused completions are recorded on the decision pool, as the bootstrap
+      refusalDatabase: decision,
       logger,
       telemetry: riskTelemetry,
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated

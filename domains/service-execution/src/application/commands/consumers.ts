@@ -71,6 +71,9 @@ export const NEEDS_PERSON_ACTIONS = Object.freeze({
   visitNotReached: 'work-order.visit-not-reached',
 } as const);
 
+/** FIX-SVC-007 D-2: the scope a needs-person record's id is derived in (consumer, event, subject). */
+const NEEDS_PERSON_RECORD_SCOPE = 'needs-person-record';
+
 /**
  * `CreateWorkOrder` refusals a redelivery cannot change (D-7): a person resolves the first two, the
  * last two are a later Fulfillment fact that makes the work order unnecessary (the request was
@@ -163,6 +166,16 @@ async function onTechnicianAssigned(
       reason: error.code,
       after: { error_code: error.code },
     });
+    // FIX-SVC-007 D-2: the record staff read, beside the audit row, in the same transaction
+    await runtime.exceptions.recordNeedsPerson(tx, {
+      id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, assignmentId),
+      kind: 'CREATION_NEEDS_PERSON',
+      reasonCode: error.code,
+      assignmentId,
+      workOrderId: null,
+      sourceEventId: eventId,
+      recordedAt: runtime.clock(),
+    });
     try {
       runtime.logger.warn('service consumer needs a person', {
         consumer: name,
@@ -248,6 +261,16 @@ async function onTechnicianArrived(
       resource: { type: 'work_order', id: workOrder.id },
       reason: catchUp.reason,
       before: { state: workOrder.state, version: workOrder.version },
+    });
+    // FIX-SVC-007 D-2: the record staff read, beside the audit row, in the same transaction
+    await runtime.exceptions.recordNeedsPerson(tx, {
+      id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, workOrder.id),
+      kind: 'VISIT_NOT_REACHED',
+      reasonCode: catchUp.reason,
+      assignmentId: workOrder.assignmentId,
+      workOrderId: workOrder.id,
+      sourceEventId: eventId,
+      recordedAt: runtime.clock(),
     });
     logged(runtime, name, 'skipped', { work_order_id: workOrder.id, reason: catchUp.reason });
     return 'skipped';

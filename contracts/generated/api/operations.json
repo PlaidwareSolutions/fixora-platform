@@ -3087,6 +3087,18 @@
       ]
     },
     {
+      "operationId": "listNeedsPersonRecords",
+      "method": "GET",
+      "path": "/api/v1/manage/needs-person-records",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": []
+    },
+    {
       "operationId": "getNotificationDeliveryStatus",
       "method": "GET",
       "path": "/api/v1/manage/notifications/{notificationId}/delivery-status",
@@ -3693,6 +3705,18 @@
         "IDENTITY_WRITE_REJECTED",
         "INTERNAL_UNEXPECTED"
       ]
+    },
+    {
+      "operationId": "listRefusedCompletions",
+      "method": "GET",
+      "path": "/api/v1/manage/refused-completions",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": []
     },
     {
       "operationId": "getRetentionHolds",

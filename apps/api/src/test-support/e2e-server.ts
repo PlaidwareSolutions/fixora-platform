@@ -868,6 +868,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           serviceExecution: {
             application: composeServiceApplication({
               database,
+              // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
+              refusalDatabase: decisionDatabase,
               logger,
               outbox, // FIX-SVC-004 D-4, as the bootstrap
               // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)

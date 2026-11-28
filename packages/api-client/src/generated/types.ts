@@ -2495,6 +2495,39 @@ export type UnconfirmedRejectionPathListResponse = {
   readonly next_after: string | null;
 };
 
+/** The consumer refusals a person must resolve, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes and instants per row; no personal data. */
+export type NeedsPersonRecordListResponse = {
+  readonly records: ReadonlyArray<{
+    readonly record_id: string;
+    readonly kind: "CREATION_NEEDS_PERSON" | "VISIT_NOT_REACHED";
+    readonly reason_code: string;
+    readonly assignment_id: string;
+    readonly work_order_id: string | null;
+    readonly work_order_state: "CREATED" | "ACCEPTED" | "TECH_REVIEW" | "SCOPE_CONFIRMED" | "SCHEDULED" | "EN_ROUTE" | "ARRIVED" | "IN_PROGRESS" | "COMPLETED" | "CUSTOMER_REVIEW" | "CLOSED" | "SCOPE_CHANGE_PENDING" | "CUSTOMER_APPROVED" | "CUSTOMER_REJECTED" | "CANCELLED" | null;
+    readonly source_event_id: string;
+    readonly recorded_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
+/** The completion attempts refused because the completion conditions are not configured, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes, instants and a version per row; no personal data. */
+export type RefusedCompletionListResponse = {
+  readonly refused_completions: ReadonlyArray<{
+    readonly record_id: string;
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly technician_id: string;
+    readonly work_order_version: number;
+    readonly work_order_state: "CREATED" | "ACCEPTED" | "TECH_REVIEW" | "SCOPE_CONFIRMED" | "SCHEDULED" | "EN_ROUTE" | "ARRIVED" | "IN_PROGRESS" | "COMPLETED" | "CUSTOMER_REVIEW" | "CLOSED" | "SCOPE_CHANGE_PENDING" | "CUSTOMER_APPROVED" | "CUSTOMER_REJECTED" | "CANCELLED" | null;
+    readonly refusal_code: string;
+    readonly basis: "POLICY_NOT_COMPOSED" | "NO_ACTIVE_VERSION" | "POLICY_OUTCOME_NOT_DECIDED" | "DENY_WITHOUT_SHORTFALL" | "CONDITIONS_INVALID";
+    readonly policy_decision_id: string | null;
+    readonly attempted_at: string;
+    readonly recorded_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
 /** The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet). */
 export type EndedAssignmentCloseRequest = {
   readonly expected_version: number;
@@ -3384,6 +3417,12 @@ export interface OperationTypes {
     readonly body: CreateMessageTemplateVersionRequest;
     readonly data: MessageTemplateVersionResponse;
   };
+  readonly listNeedsPersonRecords: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: NeedsPersonRecordListResponse;
+  };
   readonly getNotificationDeliveryStatus: {
     readonly params: { readonly notificationId: string; };
     readonly query: undefined;
@@ -3473,6 +3512,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: GrantPropertyAccessRequest;
     readonly data: PropertyAccessGrantResponse;
+  };
+  readonly listRefusedCompletions: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: RefusedCompletionListResponse;
   };
   readonly getRetentionHolds: {
     readonly params: undefined;

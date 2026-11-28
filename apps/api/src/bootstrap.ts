@@ -469,6 +469,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     const serviceExecution = composeServiceApplication({
       database,
+      // FIX-SVC-007 D-5: a completion refused for unconfigured conditions is recorded in its own
+      // transaction on the decision pool while the request transaction is still open (P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox,

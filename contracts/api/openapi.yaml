@@ -19598,6 +19598,88 @@ paths:
         - DATABASE_UNAVAILABLE
         - INTERNAL_UNEXPECTED
         - SERVICE_REQUEST_INVALID
+  /api/v1/manage/needs-person-records:
+    get:
+      operationId: listNeedsPersonRecords
+      summary: 'List the needs-person records of the Service Execution consumers (staff)'
+      description: 'Every consumer refusal a person must resolve (OD-W5-02 option B): a work order the TECHNICIAN_ASSIGNED consumer could not create (an open work order already exists for the request, or Marketplace Fulfillment does not know the assignment), and an arrival the live appointment no longer shows (VISIT_NOT_REACHED), oldest first. A person resolves each through the existing Service Execution commands; this read changes nothing. Per row only ids, closed codes, instants and the current state of the work order the record names; no personal data. One keyset page; every page read is audited. No reminder or age limit applies. Permission work-order.staff-read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page (a record id). An id that names no record yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NeedsPersonRecordListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/manage/refused-completions:
+    get:
+      operationId: listRefusedCompletions
+      summary: 'List the completions refused for unconfigured conditions (staff)'
+      description: "Every completion attempt refused with SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED after the technician, assignment and version checks passed, oldest first (OD-W5-02 option B), with why: POLICY_NOT_COMPOSED, NO_ACTIVE_VERSION (no completion policy version is active, POLICY_UNRESOLVED), POLICY_OUTCOME_NOT_DECIDED, DENY_WITHOUT_SHORTFALL or CONDITIONS_INVALID. One record per attempt (a retried request with the same Idempotency-Key adds none). The refusal still stands; this read changes nothing. Per row only ids, closed codes, instants, the version the attempt read and the work order's current state; no personal data. One keyset page; every page read is audited. Permission work-order.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page (a record id). An id that names no record yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RefusedCompletionListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/manage/work-orders/{workOrderId}/customer-signoff:
     post:
       operationId: recordCustomerSignoff
@@ -27358,6 +27440,156 @@ components:
                 enum: [AWAITING_PERSON, FROZEN_ASSIGNMENT_ENDED, UNKNOWN]
         next_after:
           description: 'The scope change id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
+    NeedsPersonRecordListResponse:
+      description: 'The consumer refusals a person must resolve, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes and instants per row; no personal data.'
+      type: object
+      required: [records, next_after]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                record_id,
+                kind,
+                reason_code,
+                assignment_id,
+                work_order_id,
+                work_order_state,
+                source_event_id,
+                recorded_at,
+              ]
+            additionalProperties: false
+            properties:
+              record_id: { type: string, format: uuid }
+              kind:
+                description: 'CREATION_NEEDS_PERSON: the work order of an assignment could not be created. VISIT_NOT_REACHED: an arrival the live appointment no longer shows.'
+                type: string
+                enum: [CREATION_NEEDS_PERSON, VISIT_NOT_REACHED]
+              reason_code:
+                description: 'The stable code: SERVICE_OPEN_WORK_ORDER_EXISTS or SERVICE_ASSIGNMENT_NOT_FOUND for a creation, VISIT_NOT_REACHED for an arrival.'
+                type: string
+              assignment_id: { type: string, format: uuid }
+              work_order_id:
+                description: 'The work order the record is about; null for a creation record.'
+                type: [string, 'null']
+                format: uuid
+              work_order_state:
+                description: 'The current state of that work order; null when the record names none.'
+                type: [string, 'null']
+                enum:
+                  [
+                    CREATED,
+                    ACCEPTED,
+                    TECH_REVIEW,
+                    SCOPE_CONFIRMED,
+                    SCHEDULED,
+                    EN_ROUTE,
+                    ARRIVED,
+                    IN_PROGRESS,
+                    COMPLETED,
+                    CUSTOMER_REVIEW,
+                    CLOSED,
+                    SCOPE_CHANGE_PENDING,
+                    CUSTOMER_APPROVED,
+                    CUSTOMER_REJECTED,
+                    CANCELLED,
+                    null,
+                  ]
+              source_event_id:
+                description: 'The consumed canonical event.'
+                type: string
+                format: uuid
+              recorded_at: { type: string, format: date-time }
+        next_after:
+          description: 'The record id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
+    RefusedCompletionListResponse:
+      description: 'The completion attempts refused because the completion conditions are not configured, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes, instants and a version per row; no personal data.'
+      type: object
+      required: [refused_completions, next_after]
+      additionalProperties: false
+      properties:
+        refused_completions:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                record_id,
+                work_order_id,
+                service_request_id,
+                technician_id,
+                work_order_version,
+                work_order_state,
+                refusal_code,
+                basis,
+                policy_decision_id,
+                attempted_at,
+                recorded_at,
+              ]
+            additionalProperties: false
+            properties:
+              record_id: { type: string, format: uuid }
+              work_order_id: { type: string, format: uuid }
+              service_request_id: { type: string, format: uuid }
+              technician_id:
+                description: "The work order's technician row (Marketplace Supply), whose attempt was refused."
+                type: string
+                format: uuid
+              work_order_version:
+                description: 'The version the refused attempt read.'
+                type: integer
+                minimum: 1
+              work_order_state:
+                description: 'The current state of the work order; null if it cannot be found.'
+                type: [string, 'null']
+                enum:
+                  [
+                    CREATED,
+                    ACCEPTED,
+                    TECH_REVIEW,
+                    SCOPE_CONFIRMED,
+                    SCHEDULED,
+                    EN_ROUTE,
+                    ARRIVED,
+                    IN_PROGRESS,
+                    COMPLETED,
+                    CUSTOMER_REVIEW,
+                    CLOSED,
+                    SCOPE_CHANGE_PENDING,
+                    CUSTOMER_APPROVED,
+                    CUSTOMER_REJECTED,
+                    CANCELLED,
+                    null,
+                  ]
+              refusal_code:
+                description: 'The code the technician was answered: SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED.'
+                type: string
+              basis:
+                description: 'POLICY_NOT_COMPOSED: no completion policy is composed. NO_ACTIVE_VERSION: no completion policy version is active (POLICY_UNRESOLVED). POLICY_OUTCOME_NOT_DECIDED: the policy answered neither allow nor deny. DENY_WITHOUT_SHORTFALL: a deny naming no evidence shortfall. CONDITIONS_INVALID: the decided values are not usable conditions.'
+                type: string
+                enum:
+                  [
+                    POLICY_NOT_COMPOSED,
+                    NO_ACTIVE_VERSION,
+                    POLICY_OUTCOME_NOT_DECIDED,
+                    DENY_WITHOUT_SHORTFALL,
+                    CONDITIONS_INVALID,
+                  ]
+              policy_decision_id:
+                description: 'The Trust & Risk decision of the completion evidence policy when one was recorded; null otherwise (no policy, no active version).'
+                type: [string, 'null']
+                format: uuid
+              attempted_at: { type: string, format: date-time }
+              recorded_at: { type: string, format: date-time }
+        next_after:
+          description: 'The record id to pass as after for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
     EndedAssignmentCloseRequest:
