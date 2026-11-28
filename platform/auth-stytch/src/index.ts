@@ -16,3 +16,5 @@ export {
   createStytchAuthenticationProvider,
 } from './provider.js';
 export type { StytchAuthenticationProviderOptions } from './provider.js';
+export { STYTCH_API_ORIGINS, createStytchServerSignInProvider } from './sign-in.js';
+export type { StytchServerSignInOptions } from './sign-in.js';
