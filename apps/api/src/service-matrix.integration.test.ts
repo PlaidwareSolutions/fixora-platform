@@ -699,7 +699,6 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
         ['getCurrentScope', '/scope'],
         ['getScopeHistory', '/scope-history'],
         ['getCustomerApprovalStatus', '/approval-status'],
-        ['getServiceOutcome', '/outcome'],
       ] as const
     ).map(([operationId, suffix]): Row => ({
       operationId,
@@ -709,6 +708,33 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       stage: 'CREATED',
       path: (s) => `${ho(s)}${suffix}`,
       allow: { who: HOUSEHOLD, status: 200 },
+    })),
+    // FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household only the request's creator reads
+    // the outcome; the findings and parts only once the work is completed, which this composition
+    // cannot reach (no completion policy), so here every caller meets the one refusal (the creator's
+    // read of completed work: service-completion-policy.integration.test.ts)
+    {
+      operationId: 'getServiceOutcome',
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'CREATED',
+      path: (s) => `${ho(s)}/outcome`,
+      allow: { who: ['owner'], status: 200 },
+    },
+    ...(
+      [
+        ['getTechnicianFindingsAsHomeowner', '/findings'],
+        ['getInstalledPartsAsHomeowner', '/parts'],
+      ] as const
+    ).map(([operationId, suffix]): Row => ({
+      operationId,
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}${suffix}`,
+      allow: { who: [], status: 200 },
     })),
     ...(['approve', 'reject'] as const).map((verb): Row => ({
       operationId: `${verb}ScopeChange`,
@@ -841,7 +867,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 38 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 40 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -850,7 +876,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       ]),
     );
     // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
-    expect(ROWS).toHaveLength(38);
+    // FIX-HO-014 D-2: 38 -> 40
+    expect(ROWS).toHaveLength(40);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);

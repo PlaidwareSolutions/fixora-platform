@@ -97,6 +97,7 @@ import {
   listPendingScopeChanges,
   listUnconfirmedRejectionPaths,
   listWorkOrdersForServiceRequest,
+  forRequestCreator,
   withDecisionRights,
   withPriceVisibility,
   withoutPricesCurrent,
@@ -117,8 +118,11 @@ import type {
   CurrentScopeDto,
   CustomerApprovalStatusDto,
   EndedAssignmentWorkOrderListDto,
+  InstalledPartsDto,
   PendingScopeChangeListDto,
   ScopeHistoryDto,
+  ServiceOutcomeViewDto,
+  TechnicianFindingsDto,
   UnconfirmedRejectionPathListDto,
 } from '../domain/aggregates/dto.js';
 
@@ -286,11 +290,8 @@ export interface ServiceApplication {
     readonly getTechnicianFindings: (
       viewer: WorkOrderViewer,
       id: string,
-    ) => ReturnType<typeof getTechnicianFindings>;
-    readonly getInstalledParts: (
-      viewer: WorkOrderViewer,
-      id: string,
-    ) => ReturnType<typeof getInstalledParts>;
+    ) => Promise<TechnicianFindingsDto>;
+    readonly getInstalledParts: (viewer: WorkOrderViewer, id: string) => Promise<InstalledPartsDto>;
     readonly getCompletionEvidence: (
       viewer: WorkOrderViewer,
       id: string,
@@ -298,7 +299,7 @@ export interface ServiceApplication {
     readonly getServiceOutcome: (
       viewer: WorkOrderViewer,
       id: string,
-    ) => ReturnType<typeof getServiceOutcome>;
+    ) => Promise<ServiceOutcomeViewDto>;
     /** FIX-HO-012 D-2: the read in its transaction, then the decision's actor steps after it. */
     readonly getCustomerApprovalStatus: (
       viewer: WorkOrderViewer,
@@ -433,12 +434,18 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
         await read((tx) => getScopeHistory(runtime, tx, viewer, id)),
         withoutPricesHistory,
       ),
-    getTechnicianFindings: (viewer, id) =>
-      read((tx) => getTechnicianFindings(runtime, tx, viewer, id)),
-    getInstalledParts: (viewer, id) => read((tx) => getInstalledParts(runtime, tx, viewer, id)),
+    // FIX-HO-014 D-2 (OD-W7-09 C): the read in the transaction, the creator step after it closed
+    getTechnicianFindings: async (viewer, id) =>
+      forRequestCreator(
+        runtime,
+        await read((tx) => getTechnicianFindings(runtime, tx, viewer, id)),
+      ),
+    getInstalledParts: async (viewer, id) =>
+      forRequestCreator(runtime, await read((tx) => getInstalledParts(runtime, tx, viewer, id))),
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
-    getServiceOutcome: (viewer, id) => read((tx) => getServiceOutcome(runtime, tx, viewer, id)),
+    getServiceOutcome: async (viewer, id) =>
+      forRequestCreator(runtime, await read((tx) => getServiceOutcome(runtime, tx, viewer, id))),
     // FIX-HO-012 D-2: the status in the transaction, the decision's actor steps after it closed
     getCustomerApprovalStatus: async (viewer, id) =>
       withDecisionRights(
