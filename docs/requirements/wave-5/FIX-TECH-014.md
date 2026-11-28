@@ -1,6 +1,6 @@
 # FIX-TECH-014 - Credential alerts
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 16 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Independent of Service Execution; may start any time after the entry gates (outline G-14).
 **Priority:** P1

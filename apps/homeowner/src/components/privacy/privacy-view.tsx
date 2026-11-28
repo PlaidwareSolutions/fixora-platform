@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import {
@@ -9,6 +10,7 @@ import {
   NOT_FOR_RELEASE,
   STEP_UP_COPY,
 } from '../../lib/privacy/copy';
+import { ROUTES } from '../../lib/routes';
 
 /**
  * The Account / Privacy screen as a pure view (FIX-ID-006 Part A; Homeowner App Specification
@@ -155,6 +157,12 @@ function ConsentSection(props: PrivacyViewProps) {
           );
         })}
       </ul>
+      {/* FIX-HO-017 Part 2 (plan D-18): which notices may reach you is set on its own page */}
+      <p>
+        <Link href={ROUTES.accountPreferences} data-testid="privacy-preferences-link">
+          Notification preferences
+        </Link>
+      </p>
     </section>
   );
 }

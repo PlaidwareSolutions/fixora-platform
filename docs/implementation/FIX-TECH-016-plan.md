@@ -152,3 +152,103 @@ Nothing else of the queue is stored: no photo, signed link, brief, address, name
 | `pnpm typecheck`, `pnpm lint` (0 errors; one pre-existing homeowner warning), `pnpm format:check`, `pnpm test:architecture` (34 passed), `check-planning-docs.mjs` (173 files) | all exit 0 |
 | Browser, technician project, `tech-016` (both specs) and `tech-007`, after rebuilding the app and the E2E API at the merged head | 33 of 33 passed |
 | Integration | not run (no server change, as asked) |
+
+## 10. Part 2: the appointment's en-route and arrival taps refuse offline (G-TECH-016-3, option A)
+
+**Branch / worktree:** `req/FIX-TECH-016-part2-appointment-taps`, `/Users/nawaz/projects/fixora-wt-tech016b`, from `origin/main` at `918770fd` (Part 1, pull request #463, merged). **Server, contract, migration, permission, event, manifest:** none. **Review tier:** STANDARD (presentation; the only stored-data change is a removal: the Wave 4 queued tap is no longer written, and one left on a device is deleted unsent).
+
+**Sources:** the requirement's Parts section (Part 2 and its acceptance criterion); G-TECH-016-3 (ruled A by the lead on 2026-11-27: both taps refuse offline and keep nothing; a tap already queued by the Wave 4 build is dropped, never sent); OD-W5-12 option A ("only the specification's four operation types queue offline"); the requirement's never-queue list; FIX-TECH-005 D5 (withdrawn by this part); Client Experience Standard sections 12 to 14.
+
+### 10.1 Facts from the code (base `918770fd`)
+
+| # | Fact | Where | Consequence |
+| --- | --- | --- | --- |
+| P1 | **The Wave 4 queue:** `begin` computes `offline = isProgress(action) && !isOnline()`, writes the intent with `offline: true, sent: false`, shows the `queued` phase ("queued on this device", "Try sending now") and sends nothing; a `window` `online` listener sends it while the screen is open; the first load sends a stored `sent: false` intent by itself when the device is online, else shows it as queued; `run` calls `store.markSent` first | `components/appointment-detail.tsx` (`isProgress`, `begin`, the `online` effect, the first-load branch `if (!stored.sent)`, `run`) | All of it is removed |
+| P2 | **The store's offline fields:** `ActionIntent.offline` and `.sent`, `markSent`, `begin(..., offline)`; an entry without the fields reads as sent | `lib/action-intents.ts` | The fields and `markSent` are removed; a stored entry with `sent: false` (a Wave 4 queued tap) is never returned and is deleted |
+| P3 | **The display of an offline tap:** `queuedAt` on the `unconfirmed` and `settled` phases, the `queued-refused-note` and `queued-confirmed-note`, the `queued` phase and its announcement | `components/appointment-detail.tsx` | Removed (no tap is made offline any more) |
+| P4 | **The online "lost answer" path is separate:** a send made online whose answer was lost keeps the intent (same key, same body), shows "We could not confirm ...", and is resent only by "Check with Fixora" (FIX-TECH-005 D7) | `run`, `handlers.check`, the first-load `unconfirmed` branch | Unchanged |
+| P5 | **"Accept this job" on the findings screen** refuses offline through the pure `routeAccept` with the copy "This device is offline, so the job was not accepted" / "Nothing was sent and nothing is kept on this device. Accepting needs a connection to Fixora: accept the job when you are back online." | `lib/offline-findings.ts`, `components/findings.tsx` | The wording family for Part 2 |
+| P6 | **Other technician writes while the device says it is offline** (inventory, section 10.4) | every component under `apps/technician/src/components` | Only the job-offer acceptance shares the effect of the Wave 4 queue and is on the never-queue list |
+
+### 10.2 Decisions
+
+| ID | Topic | Adopted option | Rejected alternatives |
+| --- | --- | --- | --- |
+| P2-1 | The two taps offline | "I'm on my way" and "I've arrived" tapped while the device says it is offline send nothing and keep nothing: the decision is the pure `routeAppointmentTap(action, online)` in a new `lib/offline-taps.ts` (`refuse_offline` for `en_route` and `arrived` when offline, else `send`), applied in `begin` BEFORE `store.begin`. The screen shows a `refused_offline` state in place: the appointment and its server-allowed buttons stay, a focused notice says "This device is offline, so you were not marked on your way" (or "... marked as arrived"), "Nothing was sent and nothing is kept on this device. This needs a connection to Fixora: tap it again when you are back online.", announced in the live region | Queueing them on the Part 1 queue (not one of the four types; arrival is on the never-queue list); a disabled button while offline (the device's word is a hint and can change at any moment; the tap is refused only at the tap) |
+| P2-2 | Reconnecting | Nothing is sent when the device comes back: the `online` listener is removed and nothing is held to send. The person taps again online, which is a new tap with a new key | Sending on reconnect (that is the queue) |
+| P2-3 | **A tap queued by the Wave 4 build** (stored with `sent: false`) | Never sent. `readAll` never returns it (so `get`, `begin` and `run` cannot see it) and every write omits it, so the first write of any screen deletes it. The appointment screen also removes the one of its appointment at load through `store.dropQueuedTap(subjectId)` (returns its action, deletes it) and says so: "An earlier version of this app kept your <tap> on this device while it was offline. It was not sent to Fixora and is no longer kept. If it still applies, tap it again." The appointment is then shown as Fixora holds it, with its buttons | Sending it once on upgrade (it would arrive late with the server's time, and is what the ruling forbids); deleting it without a word (the person believed it was waiting) |
+| P2-4 | A Wave 4 tap made offline and already sent (`offline: true, sent: true`) | An ordinary unresolved send: it was sent, so it is "We could not confirm ..." with "Check with Fixora" (same key, same body), as P4. The "you tapped this while offline" note goes with the flag | Dropping it (it may have reached the server; the same-key check is the honest answer) |
+| P2-5 | Online behaviour | Unchanged: a tap online is stored before the send (key and empty body), sent once, pending until the server answers, a lost answer is "not confirmed" and checked with the same key; reschedule and cancel unchanged | |
+| P2-6 | **The job-offer acceptance** (P6, never-queue list: "job acceptance where an offer may have changed") | Refuses offline: the pure `routeOfferResponse(action, online)` (`refuse_offline` for `accept` when offline) is applied before `store.begin`; the screen shows a settled `accept_offline` result in the Part 1 wording ("This device is offline, so the job was not accepted" / "Nothing was sent and nothing is kept on this device. Accepting needs a connection to Fixora: accept the job when you are back online.") with the offer and its buttons. The online path is unchanged. **Corrected by the review fix round (10.7, MAJOR-1):** a stored accept or decline is no longer sent by itself on the next load (FIX-TECH-003 D6's resend on load is withdrawn); it is "not confirmed" and only the person's "Check with Fixora" sends it, with the same key, after reading the offer again and only while it is still offered | Leaving it (today an offline accept is attempted, fails, is kept and is sent by itself the next time the offer is opened: the effect of the Wave 4 queue on a never-queue action) |
+| P2-7 | Everything else found (section 10.4) | Registered, not changed: G-TECH-016-4 | Changing actions not on the never-queue list without a ruling |
+
+### 10.3 Test matrix
+
+| Rule | Tests |
+| --- | --- |
+| Part 2 AC: both taps offline send nothing and keep nothing | Unit `lib/offline-taps.test.ts` (the decision table). Browser **mocked** `tech-005-enroute.spec.ts` "offline taps refuse" (each tap offline: the refusal, zero POSTs, no stored intent; back online and the `online` event: still zero POSTs). Browser **unmocked** `tech-016-appointment-taps.spec.ts` (no `page.route`; `seedVisit`): offline en-route refused, zero POSTs, nothing stored; back online, zero POSTs and the server's appointment unchanged; the same for arrival after a real online en-route |
+| Part 2 AC: a Wave 4 queued tap is dropped, never sent | Unit `action-intents.test.ts` (a `sent: false` entry is never returned, `dropQueuedTap` returns and deletes it, any write deletes all of them, an `offline: true, sent: true` entry reads as an ordinary intent). Mocked and unmocked: a seeded Wave 4 entry, the screen opened online, the notice, zero POSTs, the entry gone, the server unchanged; the next tap online is a new key |
+| Online unchanged | The existing `tech-005` round-trip and lost-answer tests (the second asserts the same key on the check); unmocked: a real online en-route and arrival after the refusals |
+| Offer acceptance offline (P2-6) | Unit `offline-taps.test.ts`; component `job-offer-detail.test.tsx` (the `accept_offline` result); mocked `tech-003` (offline accept: zero POSTs, nothing stored, back online and a reload: zero POSTs); unmocked in `tech-016-appointment-taps.spec.ts` (a real offer stays `OFFERED`) |
+| Pins | `source-scan.test.ts`: the appointment screen has no `online` listener, no `markSent`, no `queued` phase; `routeAppointmentTap(action, isOnline())` precedes `store.begin(` in `begin`; the offer screen's refusal precedes `store.begin(`; the action intent store writes no `offline` or `sent` field |
+
+### 10.4 Inventory of technician writes while the device says it is offline (base `918770fd`)
+
+| Screen and action | Offline today | Never-queue list | Part 2 |
+| --- | --- | --- | --- |
+| Appointment: "I'm on my way", "I've arrived" | Queued, sent on reconnect or next open (FIX-TECH-005 D5) | Arrival yes; en route by the ruling | **Fixed** (P2-1 to P2-4) |
+| Job offer: Accept | Sent, fails, kept, sent by itself the next time the offer is opened (FIX-TECH-003 D6) | Yes ("job acceptance where an offer may have changed") | **Fixed** (P2-6) |
+| Job offer: Decline | As Accept | No | Registered (G-TECH-016-4); **fixed in the review fix round** by the lead's ruling: no offer response is sent without a tap (10.7) |
+| Appointment: Reschedule, Cancel | Sent, fails, kept as "not confirmed", resent only by the person's tap | No | Registered (G-TECH-016-4) |
+| Availability: Save | As Reschedule | No | Registered (G-TECH-016-4) |
+| My jobs: Set the visit time | As Reschedule | No | Registered (G-TECH-016-4) |
+| Invitation acceptance | Sent, fails, nothing auto-resent | No | Registered (G-TECH-016-4) |
+| Findings: Accept this job | Refuses (Part 1 D-9) | Yes | Unchanged |
+| Findings: Save | Queued (Part 1, allowlisted) | No | Unchanged |
+| Scope, scope change, evidence, parts, completion, profile onboarding | Refuse, nothing sent or kept | Scope and completion yes | Unchanged |
+
+### 10.5 Out of scope
+
+Parts 3 and 4; the Sync Center; any server or contract change; the actions registered under G-TECH-016-4.
+
+### 10.6 Implementation record (Part 2)
+
+**Built as planned.** New: `apps/technician/src/lib/offline-taps.ts` (`routeAppointmentTap`, `routeOfferResponse`) and `lib/offline-taps.test.ts`; `tests/e2e/src/specs/tech-016-appointment-taps.spec.ts` (unmocked). Changed: `lib/action-intents.ts` (the `offline` and `sent` fields, `markSent` and `begin`'s offline argument removed; `isQueuedTap`, `dropQueuedTap`; `readAll` skips a Wave 4 queued tap, so every write deletes it), `components/appointment-detail.tsx` (the `queued` phase, `queuedAt`, the review and time notes, `queuedRef`, the self-send at load and the `online` listener removed; the `refused_offline` phase and the `dropped` notice added), `components/job-offer-detail.tsx` (the offline refusal of Accept), their component tests, `lib/action-intents.test.ts`, three test fixtures that carried the removed fields, `lib/source-scan.test.ts` (a Part 2 block), `tech-005-enroute.spec.ts` (the Wave 4 queue tests replaced), `tech-003-accept-decline.spec.ts` (one mocked test), the register (G-TECH-016-3 built, G-TECH-016-4 new), the technician app specification amendment, the requirement's Parts section, a dated note on FIX-TECH-005 D5. No server, contract, generated file, manifest, migration, event or permission changed.
+
+| Check | Result |
+| --- | --- |
+| `pnpm build`, `pnpm typecheck`, `pnpm lint` (0 errors; the one pre-existing homeowner warning), `pnpm format:check`, `pnpm test:architecture` (34 passed), `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs.mjs` (177 files) | all exit 0 |
+| `pnpm test` (and `turbo run test --continue`) | exit 1: 81 of 82 tasks; the one failure is `@fixora/domain-marketplace-fulfillment#test`, the property test `visit-allowance.test.ts` timing out at 5 s under the shared machine's load (the same flake as Part 1); that package alone passes 333 of 333. Technician app: 59 files, 1114 passed, 1 todo |
+| `pnpm test:integration --concurrency=1` (under the mutex, `fixora_test_tech016b`, Redis 13) | exit 0, 57 of 57 tasks |
+| Browser, technician project, `tech-003 tech-004 tech-005 tech-007 tech-016 tech-020 ful-008` (clean build, ports 5640 to 5646, `fixora_test_tech016b_e2e`) | 115 of 115 passed |
+
+**Break-by-hand** (committed tree first; each restored with `git checkout`; the tree was clean after each):
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 the taps refuse offline | `routeAppointmentTap` always `send` | `offline-taps.test.ts` (1) |
+| B2 a Wave 4 queued tap is never returned | `readAll` keeps `sent: false` entries | `action-intents.test.ts` (3) and the source scan (1) |
+| B3 a Wave 4 queued tap is deleted and said so | `dropQueuedTap` a no-op | `action-intents.test.ts` (1); browser `tech-005` and unmocked `tech-016-appointment-taps` Wave 4 tests (1 each) |
+| B4 the refusal comes before anything is stored or sent | the screen reads `true` for the device's word | source scan (1); browser `tech-005` both offline-tap tests and unmocked `tech-016-appointment-taps` first test |
+| B5 accepting an offer refuses offline | `routeOfferResponse` always `send` | `offline-taps.test.ts` (1); browser `tech-003` offline test (the unmocked offer test was skipped in that run because its serial describe stopped at B3's failure) |
+| B6 nothing is sent on reconnect | an `online` listener added to the screen | source scan (1) |
+
+### 10.7 Review fix round (lead review of pull request #477: one MAJOR, two MINORs)
+
+**Rulings recorded:** fixing the offer acceptance belongs in Part 2 (confirmed). G-TECH-016-4, offer responses: no offer response is ever sent without a tap, decline included; the rest of that list stays as registered. Where this section and 10.1 to 10.6 disagree, this section wins.
+
+| Item | Change |
+| --- | --- |
+| MAJOR-1 | `reconcile` (resend on load) is replaced by two pure functions in `lib/offer-actions.ts`: `onLoadStep` (no send variant: `none`, `unconfirmed`, `confirm_accepted`, `confirm_declined`, `clear`) and `onCheckStep` (`send` only while the offer read just now is `OFFERED`). Opening the offer with a stored accept or decline (an older build's offline attempt, or an online send whose answer was lost) shows "We could not confirm ..." with "Check with Fixora" and sends nothing; the check reads the offer again and sends the SAME key only if it is still offered; an accept the server already holds as `ACCEPTED` is confirmed by the read (the assignment as revealed), a decline already `DECLINED` likewise, anything else clears the stored response and shows the server's state, nothing sent. A failed re-read sends nothing and keeps the response. Tests: `offer-actions.test.ts` (stored accept, stored decline, already accepted by this technician, offer gone or changed, nothing stored; no send step on load for any state); `job-offer-detail.test.tsx` (the unconfirmed state on opening takes no focus); source scan (the load effect calls no `run(` or sender; the check reads before it decides and decides before it sends); `tech-003` mocked (a stored decline: nothing on opening, a withdrawn offer cleared unsent on the check, an open one sent once with the same key) and real (AC-3: a reload sends nothing, the check sends the stored key once; a committed accept is confirmed by the read with no POST) |
+| MINOR-2 | A repeated offline refusal moves focus and is announced again: each refusal carries a counter (`seq`) that is part of the focus key (`focusKeyOf`, exported, both screens), and the live-region text toggles a trailing no-break space between refusals so the text changes. Tests: component tests on both screens; `tech-005` (a second offline tap refocuses the refusal and changes the region's raw text) |
+| MINOR-3a | `dropQueuedTap` returns `{action, removed}`; `removed` is false when the device refused the write. The notice then says "It was not sent to Fixora. This device would not let the app remove it, but the app will never send it." The entry is still skipped on every read |
+| MINOR-3b | A Wave 4 queued tap of ANOTHER appointment is deleted silently by any write of any screen (the store writes only what it reads, and it never reads such an entry). Accepted: its appointment says nothing when next opened, and nothing is ever sent |
+| MINOR-3c | The notice is kept on the "not confirmed" state too: the load decision is the pure `loadedDetail(appointment, store)`, which the screen calls as `show(loadedDetail(appointment, store))` |
+| Tests (M8) | The reviewer's mutation M8 (the notice not wired at load) now fails the unit suite: `loadedDetail` is behaviour-tested over a real store on memory storage (3 tests fail under M8, checked by hand). The tap decision is the pure `startTap(store, subjectId, action, payload, online)`, behaviour-tested (an offline progress tap stores nothing; reschedule and cancel unchanged; a different unresolved response blocks); the scans stay |
+
+**Old build still open in a tab (recorded, nothing built).** A tab that loaded the Wave 4 build before this one is deployed keeps running the old code until it is reloaded or closed: it can still send a tap it queued, on the browser's `online` event or when it opens that appointment through in-app navigation. The technician app has no service worker or update prompt (FIX-TECH-015 owns that), so nothing tells such a tab to reload; a full navigation or reload loads the new build, which then deletes any queued tap left in storage unsent. A tap sent by an old tab is the normal route: the server re-checks the actor, the live assignment and the state, and stamps its own time.
+
+**Mutations checked by hand (committed tree, each restored):** M8 (notice not wired in `loadedDetail`): 3 unit failures. Load sends (`onLoadStep` answers send): 2. Check sends whatever the state: 2. `seq` out of the focus key: 1. `removed` always true: 1. Notice left off the unconfirmed state: 1. `startTap` stores before refusing: 2 (unit and scan). Browser: the offer load effect calling `run` for a stored response: `tech-003` mocked MAJOR-1 test and real AC-3 test fail.
+
+**Evidence:** technician unit suite 61 files, 1148 passed, 1 todo; `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture` (34 passed) and `check-planning-docs.mjs` (178 files) all exit 0; browser, technician project, `tech-003 tech-005 tech-016` (both specs), clean build at the merged head, ports 5640 to 5646: 44 of 44 passed.
+
