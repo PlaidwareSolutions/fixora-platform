@@ -12,6 +12,8 @@
 
 > Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
 
+> **Plan note 2026-11-28 (`docs/implementation/FIX-HO-014-plan.md`, D-1).** Built in parts. Part 1 (this branch): the read-only completion page over the request creator's reads of completed work (OD-W7-09 placeholder C), which is the OD-W7-07 placeholder screen. Part 2, the homeowner's sign-off, waits for a reserved identity migration number (G-HO-014-2). Part 3, "report a problem", waits for a decision on the command that records the statement (G-HO-014-1). Part 4, the review request, waits for OD-ENG-001-01. Acceptance criterion 2 is Parts 2 and 3. "Data Changes: None" holds (no migration); the server gains two household read routes and the outcome read is narrowed to the creator, so the review tier is HIGH, not STANDARD.
+
 ## Business Objective
 
 Let the homeowner see the completed work and sign it off or report a problem themselves, replacing the interim in which only a person at Fixora could record sign-off on the homeowner's instruction (OD-W5-09).

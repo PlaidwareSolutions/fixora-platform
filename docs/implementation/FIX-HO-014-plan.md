@@ -86,4 +86,24 @@ Sign-off, report a problem and the review request (Parts 2 to 4); evidence photo
 | H-1 | Part 2 (G-HO-014-2): reserve one identity migration number; the build list is the register entry | the lead |
 | H-2 | Part 3 (G-HO-014-1): a decision on the command that records the homeowner's statement | the lead, the founder if a complaint is chosen (OD-W6-15 option B) |
 | H-3 | FIX-HO-015 (service history) can reuse `forRequestCreator` and `COMPLETED_WORK_STATES` for the same placeholder | FIX-HO-015 |
-| H-4 | FIX-VS-008 can drive the page with `service-work-complete-link`, `completion-findings`, `completion-finding`, `completion-parts`, `completion-part`, `completion-outcome`, `completion-separate`, `completion-signoff`, `completion-not-complete` | FIX-VS-008 |
+| H-4 | FIX-VS-008 can drive the page with `service-work-complete-link`, `completion-findings`, `completion-finding`, `completion-finding-text`, `completion-parts`, `completion-part`, `completion-part-text`, `completion-outcome`, `completion-outcome-text`, `completion-no-outcome`, `completion-separate`, `completion-signoff`, `completion-not-complete` | FIX-VS-008 |
+| H-5 | **No amount on this page, the creator included.** FIX-TECH-021 H-5: no priced approval counts as consent to a charge until the price is shown to the creator at the decision (FIX-HO-013, Wave 6). This page reads no scope or payment route, and the source scan bans every price field the Service Execution reads return (`price`, `base_price`, `proposed_price`, `price_change`, `amount_minor`, `currency`, `total`, `lines`, `amount`) and every payment read in the lane's files; FIX-HO-013 owns where a price is shown | FIX-HO-013 |
+
+## 7. Contradictions with higher-authority sources
+
+- **C-1.** The requirement says "Data Changes: None (client only)" and review tier STANDARD; OD-W7-09 placeholder C needs the creator to read findings and parts, which no household route served. Resolved as the lane brief allows: two additive read routes and the outcome narrowing (no migration), tier HIGH, a dated note on the requirement.
+- **C-2.** The requirement's acceptance criterion 2 (sign-off and "report a problem" confirmed by the server) cannot be met without a migration (G-HO-014-2) and a command no source names (G-HO-014-1); the lane brief says to stop on both. Part 1 meets AC-1, AC-3 and AC-4; AC-2 is Parts 2 and 3.
+
+## 8. Completion record (Part 1)
+
+**Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Review tier proposed: **HIGH** (two household routes, a narrowed household read: authorization and privacy); the screen is presentation.
+
+**Server (Service Execution, additive; no migration).** `application/queries/queries.ts`: `COMPLETED_WORK_STATES`, `CreatorRead`, `forRequestCreator` (the creator step after the transaction), `requireCompletedForHousehold`; `getTechnicianFindings`, `getInstalledParts` and `getServiceOutcome` return the read for the step. `contracts/application.ts` composes them. `apps/api/src/routes/service-execution.ts`: `getTechnicianFindingsAsHomeowner`, `getInstalledPartsAsHomeowner` in the homeowner block. `contracts/api/openapi.yaml` (two paths; the outcome description), regenerated `contracts/generated/api/openapi.json`, `operations.json`, `packages/api-client/src/generated/operations.ts` and `types.ts`.
+
+**Client.** New: `app/service/[requestId]/complete/page.tsx`, `components/service-work/completion-screen.tsx`, `completion-view.tsx`, `lib/service-work/completion.ts`; `load.ts` `loadServiceCompletion`, `completionRefreshes`; `work-status.ts` `workCompleted`. Changed: `work-status.tsx` (the "See the completed work" link), `scope-view.tsx`, `scope-screen.tsx`, `tracking-screens.tsx` (pass the link), `routes.ts`, `pwa/critical.ts` (non-critical, read only). Tests: `completion.test.ts`, `load.test.ts`, `completion-view.test.tsx`, `source-scan.test.ts` (three new scans), `fixtures.test-support.ts`.
+
+**Tests outside the app.** Domain integration `authorization-matrix.integration.test.ts` ("FIX-HO-014 D-2 ...", 4 tests); API integration `service-completion-policy.integration.test.ts` (the creator reads completed work over HTTP; co-owner, member and stranger refused; the creator refused before completion), `service-matrix.integration.test.ts` (40 rows); route unit `service-execution.test.ts` (40 operations). Browser `tests/e2e/src/specs/ho-014-completion-live.spec.ts` (unmocked, `technician` project, 3 tests) and `ho-014-completion-states.spec.ts` (stubbed, contract-guarded, `chromium`, 6 tests); `playwright.config.ts` routes the live spec to the technician project.
+
+**Docs.** This plan; the requirement (IN PROGRESS, the plan note); the Service Execution and Homeowner App Specification amendments of 2026-11-28; the Wave 7 register (G-HO-014-1, G-HO-014-2, a dated note under OD-W7-09).
+
+**Pins (old -> new).** Service Execution routes 38 -> 40; homeowner pages classified 33 -> 34 (one non-critical). Permissions, policies, events, migrations: unchanged.
