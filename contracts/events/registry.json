@@ -1231,7 +1231,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payment_created.v1.schema.json",
+      "examples": "commerce/payment_created.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYMENT_AUTHORIZED",
@@ -1239,7 +1243,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payment_authorized.v1.schema.json",
+      "examples": "commerce/payment_authorized.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYMENT_AUTHORIZATION_FAILED",
@@ -1247,7 +1255,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payment_authorization_failed.v1.schema.json",
+      "examples": "commerce/payment_authorization_failed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYMENT_CAPTURED",
@@ -1255,7 +1267,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payment_captured.v1.schema.json",
+      "examples": "commerce/payment_captured.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "PAYMENT_CAPTURE_FAILED",
@@ -1263,7 +1279,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/payment_capture_failed.v1.schema.json",
+      "examples": "commerce/payment_capture_failed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "REFUND_REQUESTED",
@@ -1271,7 +1291,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/refund_requested.v1.schema.json",
+      "examples": "commerce/refund_requested.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "REFUND_COMPLETED",
@@ -1279,7 +1303,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/refund_completed.v1.schema.json",
+      "examples": "commerce/refund_completed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "DISPUTE_OPENED",
@@ -1343,7 +1371,11 @@
       "owner": "commerce",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "commerce/reconciliation_exception_created.v1.schema.json",
+      "examples": "commerce/reconciliation_exception_created.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "MEMBERSHIP_ACTIVATED",

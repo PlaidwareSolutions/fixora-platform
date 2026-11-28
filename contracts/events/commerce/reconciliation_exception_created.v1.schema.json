@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:reconciliation_exception_created:v1",
+  "title": "fixora.commerce.reconciliation_exception_created payload, version 1",
+  "description": "A provider outcome Commerce could not apply by itself became a reconciliation item a person resolves (OD-W6-25 option A: nothing is corrected automatically); kind is the closed list of the FIX-COM-002 advance. Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reconciliation_item_id",
+    "payment_id",
+    "kind",
+    "difference"
+  ],
+  "properties": {
+    "reconciliation_item_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "PROVIDER_OUTCOME_UNKNOWN",
+        "PROVIDER_NOT_APPLIED",
+        "PROVIDER_CALL_MISMATCH",
+        "PROVIDER_ANSWER_CONFLICT",
+        "PROVIDER_FACT_REFUSED",
+        "PROVIDER_DECLINED",
+        "CONFIRMATION_REQUIRED",
+        "APPLY_CONFLICT",
+        "PROVIDER_CALL_NOT_SENT"
+      ]
+    },
+    "difference": {
+      "type": "object",
+      "description": "The provider-reported amount less the Fixora-recorded one (ADR-0018 M-7 with a sign); zero when the mismatch is not an amount.",
+      "required": [
+        "amount_minor",
+        "currency"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    }
+  }
+}

@@ -7,19 +7,28 @@ import {
   composeCommerceApplication,
 } from '../../contracts/application.js';
 
-/** Review MINOR-3 (G-COM-002-3): a provider is never composed with the pending transition sink. */
-describe('composeCommerceApplication refuses a provider without a transition writer', () => {
+/**
+ * Review MINOR-3 (G-COM-002-3): a provider is never composed with the pending transition sink.
+ * FIX-COM-004 D-13: the outbox is required; without it (and without a test's own sink) the
+ * composition refuses, so no deployable can drop the events silently.
+ */
+describe('composeCommerceApplication: the outbox writer and the provider guard', () => {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
     sink: createMemorySink(),
   });
   const database = { transaction: () => Promise.reject(new Error('no database')) } as never;
+  const outbox = { append: () => Promise.resolve({}) };
   const { providers } = createScriptedPaymentProvider();
 
-  test('providers with the default or the explicit pending sink are refused at start-up', () => {
+  test('no outbox and no sink is refused at start-up, with or without a provider', () => {
+    expect(() => composeCommerceApplication({ database, logger })).toThrow(/outbox is required/);
     expect(() => composeCommerceApplication({ database, logger, providers })).toThrow(
-      /needs a transition writer/,
+      /outbox is required/,
     );
+  });
+
+  test('a provider with the explicit pending sink is refused at start-up', () => {
     expect(() =>
       composeCommerceApplication({
         database,
@@ -30,15 +39,31 @@ describe('composeCommerceApplication refuses a provider without a transition wri
     ).toThrow(/needs a transition writer/);
   });
 
-  test('no provider with the pending sink (every deployable today), and a provider with a writer, compose', () => {
-    expect(() => composeCommerceApplication({ database, logger })).not.toThrow();
-    expect(() =>
-      composeCommerceApplication({
-        database,
-        logger,
-        providers,
-        transitions: { record: () => Promise.resolve() },
-      }),
-    ).not.toThrow();
+  test('the outbox composes the OUTBOX writer, with or without a provider', () => {
+    const app = composeCommerceApplication({ database, logger, outbox });
+    expect(app.transitionSink.kind).toBe('OUTBOX');
+    expect(app.transitionSink).not.toBe(PENDING_TRANSITION_SINK);
+    expect(
+      composeCommerceApplication({ database, logger, outbox, providers }).transitionSink.kind,
+    ).toBe('OUTBOX');
+  });
+
+  test('a test sink composes; the application exposes the seven consumers and the sweep', () => {
+    const app = composeCommerceApplication({
+      database,
+      logger,
+      providers,
+      transitions: { kind: 'TEST', record: () => Promise.resolve() },
+    });
+    expect(app.consumers.map((c) => c.name)).toEqual([
+      'commerce.scope-confirmed',
+      'commerce.scope-change-approved',
+      'commerce.work-completed',
+      'commerce.customer-signed-off',
+      'commerce.claim-opened',
+      'commerce.claim-closed',
+      'commerce.eligibility-block-created',
+    ]);
+    expect(typeof app.jobs.reconcilePayments).toBe('function');
   });
 });

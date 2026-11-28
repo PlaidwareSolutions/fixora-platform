@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payment_captured:v1",
+  "title": "fixora.commerce.payment_captured payload, version 1",
+  "description": "The provider confirmed the capture a named staff member asked for (OD-W6-03 option D; CAPTURE_PENDING to CAPTURED), of exactly the held approved price (OD-COM-001-01 placeholder). Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "payment_id",
+    "work_order_id",
+    "payment_capture_id",
+    "amount",
+    "payment_state"
+  ],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_capture_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "object",
+      "description": "The amount captured (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
+      "required": [
+        "amount_minor",
+        "currency"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "payment_state": {
+      "type": "string",
+      "enum": [
+        "CAPTURED"
+      ]
+    }
+  }
+}

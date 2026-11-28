@@ -20,16 +20,18 @@ const migrations = fileURLToPath(
 const files = readdirSync(migrations).filter(
   (name) =>
     name.endsWith('_commerce-foundation.sql') ||
-    name.endsWith('_commerce-provider-call-intents.sql'),
+    name.endsWith('_commerce-provider-call-intents.sql') ||
+    // FIX-COM-004 Part 1: the records of consumed facts (migration 0081)
+    name.endsWith('_commerce-consumed-facts.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');
 const tables = [...sql.matchAll(/^CREATE TABLE (commerce\.[a-z_]+) \(/gm)].map((m) => m[1] ?? '');
 const commerce = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('commerce.'));
 
 describe('FIX-COM-001 D-14: one deferred retention class per commerce table', () => {
-  test('the two commerce migrations create the fifteen tables', () => {
-    expect(files).toHaveLength(2);
-    expect(tables).toHaveLength(15);
+  test('the three commerce migrations create the seventeen tables', () => {
+    expect(files).toHaveLength(3);
+    expect(tables).toHaveLength(17);
   });
 
   test('every table has exactly one class, and every commerce class names a table of the migration', () => {

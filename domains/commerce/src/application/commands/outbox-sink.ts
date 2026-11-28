@@ -1,0 +1,353 @@
+import { toWire } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+
+import {
+  COMMERCE_PRODUCER,
+  type CommerceEventIdentity,
+  PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZED,
+  PAYMENT_CAPTURED,
+  PAYMENT_CAPTURE_FAILED,
+  PAYMENT_CREATED,
+  type PaymentAuthorizationFailedPayloadV1,
+  type PaymentAuthorizedPayloadV1,
+  type PaymentCaptureFailedPayloadV1,
+  type PaymentCapturedPayloadV1,
+  type PaymentCreatedPayloadV1,
+  RECONCILIATION_EXCEPTION_CREATED,
+  REFUND_COMPLETED,
+  REFUND_REQUESTED,
+  type ReconciliationExceptionCreatedPayloadV1,
+  type RefundCompletedPayloadV1,
+  type RefundRequestedPayloadV1,
+} from '../../contracts/events.js';
+import type {
+  Payment,
+  PaymentRepository,
+  ReconciliationRepository,
+} from '../../domain/aggregates/model.js';
+import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import type {
+  CommerceEventActor,
+  CommerceFact,
+  CommerceOutbox,
+  CommerceOutboxEventInput,
+  TransitionContext,
+  TransitionSink,
+} from '../ports/ports.js';
+
+/**
+ * The transactional outbox writer of FIX-COM-004 Part 1 (plan D-2 to D-4, section 4). It replaces
+ * the pending sink of FIX-COM-002 (D-22). For every transition record and every fact a change hands
+ * over, it reads the saved rows inside the caller's transaction (the `commerce` schema only, through
+ * this domain's own repositories) and appends the event they announce in that same transaction, so a
+ * rolled-back change writes no event and a failing append rolls the change back (never caught here).
+ *
+ * `EVENT_OF_RECORD` is the one table from a record to its event. `NO_EVENT`: section 9 names no
+ * event for it, and none is invented. `BY_FACT`: the event is announced by the fact of the same call,
+ * which carries the child's id; the record without it is a `TypeError`. `PART_2`: the event is not
+ * registered yet (FIX-COM-004 Part 2), so the move is refused rather than left unpublished. A record
+ * the table does not list is a `TypeError` as well.
+ */
+
+export const NO_EVENT = 'NO_EVENT';
+export const BY_FACT = 'BY_FACT';
+export const PART_2 = 'PART_2';
+
+type RecordEntry =
+  | typeof NO_EVENT
+  | typeof PART_2
+  | { readonly by: typeof BY_FACT; readonly fact: CommerceFact['kind'] }
+  | CommerceEventIdentity;
+
+export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.freeze({
+  // a pending ask is no fact of the provider's; section 9 names no event for it
+  'Payment:requestAuthorization': NO_EVENT,
+  'Payment:requestCapture': NO_EVENT,
+  'Payment:confirmAuthorization': Object.freeze({
+    by: BY_FACT,
+    fact: 'AUTHORIZATION_CONFIRMED' as const,
+  }),
+  'Payment:failAuthorization': PAYMENT_AUTHORIZATION_FAILED,
+  'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
+  'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
+  // DISPUTE_OPENED and the payout events are registered with their producers (Part 2)
+  'Payment:openDispute': PART_2,
+  'Payout:markPayoutEligible': PART_2,
+  'Payout:placePayoutHold': PART_2,
+  'Payout:requestPayoutRelease': PART_2,
+  'Payout:confirmPayoutRelease': PART_2,
+  'Payout:failPayoutRelease': PART_2,
+  'Payout:confirmPayoutPaid': PART_2,
+});
+
+/** The event each fact announces. */
+export const EVENT_OF_FACT: Readonly<Record<CommerceFact['kind'], CommerceEventIdentity>> =
+  Object.freeze({
+    PAYMENT_CREATED,
+    AUTHORIZATION_CONFIRMED: PAYMENT_AUTHORIZED,
+    CAPTURE_CONFIRMED: PAYMENT_CAPTURED,
+    CAPTURE_DECLINED: PAYMENT_CAPTURE_FAILED,
+    REFUND_REQUESTED,
+    REFUND_COMPLETED,
+    RECONCILIATION_ITEM_OPENED: RECONCILIATION_EXCEPTION_CREATED,
+  });
+
+export interface SinkReaders {
+  readonly payments: Pick<
+    PaymentRepository,
+    'loadPayment' | 'listAuthorizations' | 'listCaptures' | 'listRefunds'
+  >;
+  readonly reconciliation: Pick<ReconciliationRepository, 'loadReconciliationItem'>;
+}
+
+const missing = (what: string): TypeError =>
+  new TypeError(`commerce outbox writer: the ${what} is not in the transaction`);
+
+function envelope(
+  identity: CommerceEventIdentity,
+  aggregate: { readonly type: string; readonly id: string },
+  actor: CommerceEventActor,
+  at: Date,
+  payload: object,
+): CommerceOutboxEventInput {
+  return Object.freeze({
+    event_type: identity.eventType,
+    event_version: identity.version,
+    producer: COMMERCE_PRODUCER,
+    aggregate_type: aggregate.type,
+    aggregate_id: aggregate.id,
+    occurred_at: at,
+    actor_type: actor.type,
+    actor_id: actor.id,
+    market_id: null,
+    causation_id: null,
+    // a copy as a plain object: the outbox takes a JSON record, not the named payload interface
+    payload: { ...payload },
+  });
+}
+
+const paymentAggregate = (payment: Payment) => ({ type: 'Payment', id: payment.id });
+
+async function paymentOf(readers: SinkReaders, tx: Transaction, id: string): Promise<Payment> {
+  const payment = await readers.payments.loadPayment(tx, id);
+  if (payment === undefined) throw missing('payment');
+  return payment;
+}
+
+/** The event of one fact, from the rows as saved. */
+async function eventOfFact(
+  readers: SinkReaders,
+  tx: Transaction,
+  fact: CommerceFact,
+  actor: CommerceEventActor,
+): Promise<CommerceOutboxEventInput> {
+  if (fact.kind === 'RECONCILIATION_ITEM_OPENED') {
+    const item = await readers.reconciliation.loadReconciliationItem(tx, fact.reconciliationItemId);
+    if (item?.paymentId === undefined || item.paymentId === null) {
+      throw missing('reconciliation item of a payment');
+    }
+    const payload: ReconciliationExceptionCreatedPayloadV1 = {
+      reconciliation_item_id: item.id,
+      payment_id: item.paymentId,
+      kind: item.kind,
+      difference: toWire(item.difference),
+    };
+    return envelope(
+      RECONCILIATION_EXCEPTION_CREATED,
+      { type: 'ReconciliationItem', id: item.id },
+      actor,
+      item.detectedAt,
+      payload,
+    );
+  }
+  const payment = await paymentOf(readers, tx, fact.paymentId);
+  switch (fact.kind) {
+    case 'PAYMENT_CREATED': {
+      const payload: PaymentCreatedPayloadV1 = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        payee_organization_id: payment.payeeOrganizationId,
+        currency: payment.currency,
+        payment_state: 'CREATED',
+      };
+      if (payment.state !== 'CREATED') throw missing('created payment');
+      return envelope(PAYMENT_CREATED, paymentAggregate(payment), actor, payment.createdAt, payload);
+    }
+    case 'AUTHORIZATION_CONFIRMED': {
+      const hold = (await readers.payments.listAuthorizations(tx, payment.id)).find(
+        (a) => a.id === fact.paymentAuthorizationId,
+      );
+      if (hold === undefined || payment.state !== 'AUTHORIZED') throw missing('authorization');
+      const payload: PaymentAuthorizedPayloadV1 = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        payment_authorization_id: hold.id,
+        sequence_number: hold.sequenceNumber,
+        scope_version_id: hold.scopeVersionId,
+        amount: toWire(hold.amount),
+        payment_state: 'AUTHORIZED',
+      };
+      return envelope(PAYMENT_AUTHORIZED, paymentAggregate(payment), actor, hold.authorizedAt, {
+        ...payload,
+      });
+    }
+    case 'CAPTURE_CONFIRMED': {
+      const capture = (await readers.payments.listCaptures(tx, payment.id)).find(
+        (c) => c.id === fact.paymentCaptureId,
+      );
+      if (capture === undefined || payment.state !== 'CAPTURED') throw missing('capture');
+      const payload: PaymentCapturedPayloadV1 = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        payment_capture_id: capture.id,
+        amount: toWire(capture.amount),
+        payment_state: 'CAPTURED',
+      };
+      return envelope(PAYMENT_CAPTURED, paymentAggregate(payment), actor, capture.capturedAt, {
+        ...payload,
+      });
+    }
+    case 'CAPTURE_DECLINED': {
+      const item = await readers.reconciliation.loadReconciliationItem(
+        tx,
+        fact.reconciliationItemId,
+      );
+      if (item?.paymentId !== payment.id || payment.state !== 'CAPTURE_PENDING') {
+        throw missing('declined capture item');
+      }
+      const payload: PaymentCaptureFailedPayloadV1 = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        reconciliation_item_id: item.id,
+        payment_state: 'CAPTURE_PENDING',
+      };
+      return envelope(PAYMENT_CAPTURE_FAILED, paymentAggregate(payment), actor, item.detectedAt, {
+        ...payload,
+      });
+    }
+    case 'REFUND_REQUESTED':
+    case 'REFUND_COMPLETED': {
+      const refund = (await readers.payments.listRefunds(tx, payment.id)).find(
+        (r) => r.id === fact.refundId,
+      );
+      if (refund === undefined) throw missing('refund');
+      if (fact.kind === 'REFUND_REQUESTED') {
+        if (refund.status !== 'REQUESTED') throw missing('requested refund');
+        const payload: RefundRequestedPayloadV1 = {
+          payment_id: payment.id,
+          work_order_id: payment.workOrderId,
+          refund_id: refund.id,
+          amount: toWire(refund.amount),
+        };
+        return envelope(REFUND_REQUESTED, paymentAggregate(payment), actor, refund.requestedAt, {
+          ...payload,
+        });
+      }
+      if (
+        refund.status !== 'COMPLETED' ||
+        refund.completedAt === null ||
+        (payment.state !== 'PARTIALLY_REFUNDED' && payment.state !== 'REFUNDED')
+      ) {
+        throw missing('completed refund');
+      }
+      const payload: RefundCompletedPayloadV1 = {
+        payment_id: payment.id,
+        work_order_id: payment.workOrderId,
+        refund_id: refund.id,
+        amount: toWire(refund.amount),
+        payment_state: payment.state,
+      };
+      return envelope(REFUND_COMPLETED, paymentAggregate(payment), actor, refund.completedAt, {
+        ...payload,
+      });
+    }
+  }
+}
+
+/** The event a record announces by itself, from the payment as saved. */
+async function eventOfRecord(
+  readers: SinkReaders,
+  tx: Transaction,
+  record: TransitionRecord,
+  identity: CommerceEventIdentity,
+  actor: CommerceEventActor,
+): Promise<CommerceOutboxEventInput> {
+  if (identity !== PAYMENT_AUTHORIZATION_FAILED) {
+    throw new TypeError(`commerce outbox writer: no builder for ${identity.constant}`);
+  }
+  const payment = await paymentOf(readers, tx, record.aggregateId);
+  if (payment.state !== 'AUTH_FAILED') throw missing('failed authorization');
+  const payload: PaymentAuthorizationFailedPayloadV1 = {
+    payment_id: payment.id,
+    work_order_id: payment.workOrderId,
+    payment_state: 'AUTH_FAILED',
+  };
+  return envelope(identity, paymentAggregate(payment), actor, payment.stateChangedAt, payload);
+}
+
+/**
+ * The events of one change, in order: each record's (or its fact's), then the facts no record
+ * named. Pure decision over the table; the rows are read in `tx`.
+ */
+export async function eventsOfChange(
+  readers: SinkReaders,
+  tx: Transaction,
+  records: readonly TransitionRecord[],
+  context: TransitionContext,
+): Promise<readonly CommerceOutboxEventInput[]> {
+  const facts = [...context.facts];
+  const used = new Set<number>();
+  const events: CommerceOutboxEventInput[] = [];
+  for (const record of records) {
+    const key = `${record.aggregate}:${record.operation}`;
+    const entry = EVENT_OF_RECORD[key];
+    if (entry === undefined) {
+      throw new TypeError(`the transition ${key} has no entry in the event table (FIX-COM-004 D-3)`);
+    }
+    if (entry === NO_EVENT) continue;
+    if (entry === PART_2) {
+      throw new TypeError(`the transition ${key} announces an event Part 2 registers (D-1)`);
+    }
+    if ('by' in entry) {
+      const index = facts.findIndex(
+        (f, i) =>
+          !used.has(i) &&
+          f.kind === entry.fact &&
+          'paymentId' in f &&
+          f.paymentId === record.aggregateId,
+      );
+      if (index < 0) throw new TypeError(`the transition ${key} arrived without its ${entry.fact}`);
+      used.add(index);
+      const fact = facts[index];
+      if (fact === undefined) throw new TypeError('unreachable');
+      events.push(await eventOfFact(readers, tx, fact, context.actor));
+      continue;
+    }
+    events.push(await eventOfRecord(readers, tx, record, entry, context.actor));
+  }
+  for (const [index, fact] of facts.entries()) {
+    if (used.has(index)) continue;
+    events.push(await eventOfFact(readers, tx, fact, context.actor));
+  }
+  return events;
+}
+
+/** The outbox writer over this domain's own repositories (D-3, D-13). */
+export function createOutboxTransitionSink(deps: {
+  readonly outbox: CommerceOutbox;
+  readonly readers: SinkReaders;
+}): TransitionSink {
+  return Object.freeze({
+    kind: 'OUTBOX' as const,
+    async record(
+      tx: Transaction,
+      records: readonly TransitionRecord[],
+      context: TransitionContext,
+    ): Promise<void> {
+      for (const event of await eventsOfChange(deps.readers, tx, records, context)) {
+        await deps.outbox.append(tx, event);
+      }
+    },
+  });
+}

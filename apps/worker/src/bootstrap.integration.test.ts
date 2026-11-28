@@ -401,6 +401,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-payment-profile-reference',
         // FIX-COM-002 (migration 0071)
         'commerce-provider-call-intent',
+        // FIX-COM-004 Part 1 (migration 0081)
+        'commerce-payout-claim-hold',
+        'commerce-work-order-service-fact',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',

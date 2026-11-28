@@ -26,6 +26,8 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import type {
   ApprovedScopePort,
   ApprovedScopeView,
+  CommerceEventActor,
+  CommerceFact,
   CommercePolicyPort,
   OrganizationMembershipPort,
   PaymentPartiesPort,
@@ -245,15 +247,26 @@ export async function claimOperation(
   return false;
 }
 
-/** Hands the records to the sink in the caller's transaction (every committed move). */
+/**
+ * Hands the records and the facts of one change to the sink in the caller's transaction (every
+ * committed move and every non-move fact, FIX-COM-004 D-3). A failure is never caught: the change
+ * rolls back with it.
+ */
 export async function handOver(
   runtime: CommerceRuntime,
   tx: Transaction,
   operation: string,
   records: readonly TransitionRecord[],
+  actor: CommerceEventActor,
+  facts: readonly CommerceFact[] = [],
 ): Promise<void> {
-  if (records.length > 0) await runtime.transitions.record(tx, records, { operation });
+  if (records.length === 0 && facts.length === 0) return;
+  await runtime.transitions.record(tx, records, { operation, actor, facts });
 }
+
+/** The event actor of a person's command or confirmation. */
+export const personActor = (actor: UserActor): CommerceEventActor =>
+  Object.freeze({ type: 'user' as const, id: actor.userId });
 
 /**
  * The audit row of a person's money command (plan D-18): actor, action, the payment, its state and

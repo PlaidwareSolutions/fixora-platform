@@ -13,6 +13,8 @@ import {
   type CommercePolicyPort,
   type FollowUp,
   type PaymentParties,
+  type CommerceEventActor,
+  type CommerceFact,
   type TransitionSink,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -53,7 +55,12 @@ export interface World {
     string,
     { readonly version: number; readonly values: Record<string, unknown> }
   >;
-  readonly recorded: { records: readonly TransitionRecord[]; operation: string }[];
+  readonly recorded: {
+    records: readonly TransitionRecord[];
+    operation: string;
+    actor: CommerceEventActor;
+    facts: readonly CommerceFact[];
+  }[];
   readonly portCalls: { inTransaction: boolean }[];
   failScope: boolean;
   /** The clock every command and advance reads; tests move it. */
@@ -103,8 +110,14 @@ function policyOf(world: World): CommercePolicyPort {
 
 export function recordingSink(world: World): TransitionSink {
   return {
+    kind: 'TEST',
     record: (_tx, records, context) => {
-      world.recorded.push({ records, operation: context.operation });
+      world.recorded.push({
+        records,
+        operation: context.operation,
+        actor: context.actor,
+        facts: context.facts,
+      });
       return Promise.resolve();
     },
   };

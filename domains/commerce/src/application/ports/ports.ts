@@ -87,18 +87,87 @@ export interface CommercePolicyPort {
 }
 
 /**
- * Where the transition records of a committed move go (plan D-22): the outbox writer of FIX-COM-004
- * later; until then the pending sink, which records nothing. Called in the command's transaction.
+ * Who a Commerce event and audit row name (ADR-0012 R2 to R4): the person whose command or
+ * confirmation it is, or a registered Commerce system actor (FIX-COM-004 D-5).
+ */
+export type CommerceEventActor =
+  | { readonly type: 'user'; readonly id: string }
+  | { readonly type: 'system'; readonly id: string };
+
+/**
+ * The facts a call site holds that are not state moves (FIX-COM-004 D-3): a creation, a hold, a
+ * capture, a refund or a reconciliation item, each by id. The outbox writer reads the saved row by
+ * that id inside the caller's transaction and appends the event it announces.
+ */
+export type CommerceFact =
+  | { readonly kind: 'PAYMENT_CREATED'; readonly paymentId: string }
+  | {
+      readonly kind: 'AUTHORIZATION_CONFIRMED';
+      readonly paymentId: string;
+      readonly paymentAuthorizationId: string;
+    }
+  | {
+      readonly kind: 'CAPTURE_CONFIRMED';
+      readonly paymentId: string;
+      readonly paymentCaptureId: string;
+    }
+  | {
+      readonly kind: 'CAPTURE_DECLINED';
+      readonly paymentId: string;
+      readonly reconciliationItemId: string;
+    }
+  | { readonly kind: 'REFUND_REQUESTED'; readonly paymentId: string; readonly refundId: string }
+  | { readonly kind: 'REFUND_COMPLETED'; readonly paymentId: string; readonly refundId: string }
+  | { readonly kind: 'RECONCILIATION_ITEM_OPENED'; readonly reconciliationItemId: string };
+
+export interface TransitionContext {
+  readonly operation: string;
+  readonly actor: CommerceEventActor;
+  /** The non-move facts of the same change (FIX-COM-004 D-3); empty when there are none. */
+  readonly facts: readonly CommerceFact[];
+}
+
+/**
+ * Where the transition records and facts of a committed change go (FIX-COM-002 plan D-22,
+ * FIX-COM-004 D-3): the outbox writer, which appends each event in the caller's transaction, or a
+ * test's sink. Called in the command's transaction; a failure is never caught, so the change rolls
+ * back with it.
  */
 export interface TransitionSink {
+  /** `OUTBOX` for the writer of FIX-COM-004; `PENDING` for the test-only sink that writes nothing. */
+  readonly kind: 'PENDING' | 'OUTBOX' | 'TEST';
   record(
     tx: Transaction,
     records: readonly TransitionRecord[],
-    context: { readonly operation: string },
+    context: TransitionContext,
   ): Promise<void>;
 }
 
-/** FIX-COM-004 replaces this with the outbox writer; nothing is published in Part 1 (plan D-22). */
+/** Writes nothing: for tests only since FIX-COM-004 (no deployable composes it). */
 export const PENDING_TRANSITION_SINK: TransitionSink = Object.freeze({
+  kind: 'PENDING' as const,
   record: () => Promise.resolve(),
 });
+
+/**
+ * The transactional outbox as Commerce uses it (FIX-COM-004 D-2): the `Outbox` of
+ * `@fixora/platform-outbox`, passed in by the composition root. `append` validates the whole
+ * envelope against the registered contract and inserts it in the caller's transaction.
+ */
+export interface CommerceOutboxEventInput {
+  readonly event_type: string;
+  readonly event_version: number;
+  readonly producer: string;
+  readonly aggregate_type: string;
+  readonly aggregate_id: string;
+  readonly occurred_at: Date;
+  readonly actor_type: 'user' | 'system';
+  readonly actor_id: string;
+  readonly market_id: string | null;
+  readonly causation_id: string | null;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
+export interface CommerceOutbox {
+  append(tx: Transaction, input: CommerceOutboxEventInput): Promise<unknown>;
+}

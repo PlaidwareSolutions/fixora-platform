@@ -601,6 +601,14 @@ export interface IntentRepository {
    */
   lockIntent(tx: Transaction, operationId: string): Promise<ProviderCallIntent | undefined>;
   listIntentsForPayment(tx: Transaction, paymentId: string): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * FIX-COM-004 D-7: the intents the sweep looks at, oldest first: unresolved, with no
+   * reconciliation item, asked before `askedBefore`; at most `limit` (1 to 1000).
+   */
+  listSweepCandidates(
+    tx: Transaction,
+    input: { readonly askedBefore: Date; readonly limit: number },
+  ): Promise<readonly ProviderCallIntent[]>;
   /** Links the open item once; `linked` is false when one was linked already (it is kept). */
   linkReconciliationItem(
     tx: Transaction,
@@ -613,4 +621,69 @@ export interface IntentRepository {
     operationId: string,
     input: { readonly resolution: IntentResolution; readonly resolvedAt: Date },
   ): Promise<{ readonly resolved: boolean; readonly intent: ProviderCallIntent }>;
+}
+
+// FIX-COM-004 Part 1 (plan D-9, D-10): Commerce's records of consumed facts ---------------------
+
+/** The payout hold an open claim places on its work order (OD-W6-16 placeholder; invariant 5). */
+export interface ClaimHold {
+  readonly claimId: string;
+  readonly workOrderId: string;
+  readonly serviceRequestId: string;
+  readonly placedEventId: string | null;
+  readonly placedAt: Date | null;
+  readonly releasedEventId: string | null;
+  readonly releasedAt: Date | null;
+  readonly version: number;
+}
+
+export interface ClaimHoldInput {
+  readonly claimId: string;
+  readonly workOrderId: string;
+  readonly serviceRequestId: string;
+  /** The delivery's `event_id` and its `occurred_at`. */
+  readonly eventId: string;
+  readonly at: Date;
+}
+
+/**
+ * What a delivery did: `PLACED` or `RELEASED` (the change), `ALREADY` (the same fact recorded
+ * before: nothing written), `RELEASED_UNSEEN` (a close of a claim never seen placed: a released row,
+ * so a later open holds nothing), `PLACED_AFTER_RELEASE` (an open that arrived after its close: the
+ * placement recorded, nothing held).
+ */
+export type ClaimHoldChange =
+  | 'PLACED'
+  | 'PLACED_AFTER_RELEASE'
+  | 'RELEASED'
+  | 'RELEASED_UNSEEN'
+  | 'ALREADY';
+
+export const SERVICE_FACT_KINDS = Object.freeze(['WORK_COMPLETED', 'CUSTOMER_SIGNED_OFF'] as const);
+export type ServiceFactKind = (typeof SERVICE_FACT_KINDS)[number];
+
+/** A completion or sign-off fact of Service Execution (FIX-COM-003 D-11's eligibility inputs). */
+export interface ServiceFact {
+  readonly kind: ServiceFactKind;
+  /** The technician completion or the customer sign-off the event names. */
+  readonly subjectId: string;
+  readonly workOrderId: string;
+  readonly eventId: string;
+  readonly occurredAt: Date;
+}
+
+/**
+ * Commerce's records of consumed facts. A conflicting copy (the same claim or subject with another
+ * work order, request or instant) is a `TypeError` naming the record kind, never a value, so the
+ * consumer runner retries and then records the delivery for an operator (FIX-HOME-008 D-5).
+ */
+export interface ConsumedFactRepository {
+  placeClaimHold(tx: Transaction, input: ClaimHoldInput): Promise<ClaimHoldChange>;
+  /** Releases exactly the named claim's hold, never another. */
+  releaseClaimHold(tx: Transaction, input: ClaimHoldInput): Promise<ClaimHoldChange>;
+  /** The holds of a work order still in force (placed, not released), oldest first. */
+  openClaimHoldsOf(tx: Transaction, workOrderId: string): Promise<readonly ClaimHold[]>;
+  loadClaimHold(tx: Transaction, claimId: string): Promise<ClaimHold | undefined>;
+  recordServiceFact(tx: Transaction, input: ServiceFact): Promise<'RECORDED' | 'ALREADY'>;
+  serviceFactsOf(tx: Transaction, workOrderId: string): Promise<readonly ServiceFact[]>;
 }

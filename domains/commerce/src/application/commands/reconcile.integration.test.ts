@@ -413,7 +413,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
         return applyResult(runtime, tx, intent, result, {
           source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
           confirmer: { kind: 'PERSON', userId: job.payerUserId },
-        });
+        }, { actor: { type: 'user', id: job.payerUserId } });
       }),
     );
     expect(error.code).toBe('COMMERCE_ACTOR_NOT_PERMITTED');

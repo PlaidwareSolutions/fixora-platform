@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payment_authorized:v1",
+  "title": "fixora.commerce.payment_authorized payload, version 1",
+  "description": "The provider confirmed a hold of the approved price of a named scope version: the first authorization (the payment becomes AUTHORIZED) or a raised one after an approved scope change (the payment stays AUTHORIZED; sequence_number counts the holds). Applied from the provider's answer to Fixora's own call, or from a recovered outcome a staff member confirmed. Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "payment_id",
+    "work_order_id",
+    "payment_authorization_id",
+    "sequence_number",
+    "scope_version_id",
+    "amount",
+    "payment_state"
+  ],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_authorization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sequence_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amount": {
+      "type": "object",
+      "description": "The amount held (ADR-0018 M-7: a positive whole number of minor units and the ISO 4217 code), exactly as stored.",
+      "required": [
+        "amount_minor",
+        "currency"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "payment_state": {
+      "type": "string",
+      "enum": [
+        "AUTHORIZED"
+      ]
+    }
+  }
+}
