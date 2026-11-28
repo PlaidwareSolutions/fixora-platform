@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:claim_decided:v1",
+  "title": "fixora.trust_risk.claim_decided payload, version 1",
+  "description": "A staff member who did not open the claim decided it (Trust & Risk specification sections 5 and 9; FIX-RISK-009 decisions D-3, D-5 and D-8). One event per decision, appended in the transaction of the move REVIEW -> DECISION; a replay appends none. outcome_code is a member of the approved outcome list of the trust-risk.claim-outcomes policy version policy_version_id names (an upper-case token, never free text). work_order_id and service_request_id are plain references to the Service Execution records the claim is about, so the payout of that work order can be found (FIX-COM-004). Identifiers, governed codes and a status only: never a description, a category, an amount, a party id, media or evidence content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "work_order_id",
+    "service_request_id",
+    "outcome_code",
+    "policy_version_id",
+    "status"
+  ],
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome_code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "policy_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["DECISION"]
+    }
+  }
+}

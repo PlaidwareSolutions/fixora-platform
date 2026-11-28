@@ -28,7 +28,10 @@ export type { FulfillmentContextLookups };
 
 /** Every Supply technician row of a user with its status (D-13: only ACTIVE may act). */
 export function createServiceTechnicianAdapter(
-  supply: Pick<MarketplaceSupplyFacade, 'techniciansOfUser' | 'technicianAffiliation'>,
+  supply: Pick<
+    MarketplaceSupplyFacade,
+    'techniciansOfUser' | 'technicianAffiliation' | 'isTechnicianOfContractor'
+  >,
 ): ServiceTechnicianPort {
   return Object.freeze({
     techniciansOfUser: async (userId: string) =>
@@ -39,10 +42,16 @@ export function createServiceTechnicianAdapter(
           status: row.status,
         }),
       ),
+    // OD-SVC-003-02 review MAJOR-1: any row of the user at the contractor, whatever its status
+    isTechnicianOfContractor: (contractorId: string, userId: string) =>
+      supply.isTechnicianOfContractor(contractorId, userId),
     // FIX-SVC-005 review M1: the row's user whatever its status (the independence rule)
     ownerOfTechnician: async (technicianId: string) => {
       const found = await supply.technicianAffiliation(technicianId);
-      return found === null ? null : Object.freeze({ userId: found.userId });
+      // OD-SVC-003-02 D-5: and the row's contractor (the staff close's independence check)
+      return found === null
+        ? null
+        : Object.freeze({ userId: found.userId, contractorId: found.contractorId });
     },
   });
 }

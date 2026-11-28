@@ -194,6 +194,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
   };
   const executed = { allow: 0, deny: 0 };
   let day = 0;
+  /** OD-SVC-003-02: the close reasons the suite's governed configuration answers (null: none). */
+  let closeReasons: { listName: string; listVersion: number; codes: string[] } | null = null;
 
   const sql = <R extends Record<string, unknown>>(
     text: string,
@@ -206,6 +208,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       serviceExecution: {
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+        closeReasons: { current: () => Promise.resolve(closeReasons) },
       },
     });
     world = new SupplyWorld(a());
@@ -763,6 +766,27 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       body: (s) => ({ expected_version: s.version }),
       allow: { who: ['staff'], status: 200 },
     },
+    // OD-SVC-003-02 (founder round 21): the stranded work orders and their close
+    {
+      operationId: 'listEndedAssignmentWorkOrders',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'CUSTOMER_REJECTED',
+      path: () => '/manage/ended-assignment-work-orders',
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      operationId: 'closeWorkOrderAfterAssignmentEnded',
+      permission: 'work-order.ended-assignment.close',
+      staff: true,
+      method: 'POST',
+      stage: 'CUSTOMER_REJECTED',
+      path: (s) => `/manage/work-orders/${s.workOrderId}/close-after-assignment-ended`,
+      body: (s) => ({ expected_version: s.version, reason_code: 'TEST_REASON_A' }),
+      // the matrix's assignment is live: the specified refusal, never a forced close
+      allow: { who: ['staff'], status: 409, code: 'SERVICE_PRECONDITION_NOT_MET' },
+    },
   ];
 
   const call = (row: Row, s: Seed, kind: Kind) =>
@@ -789,8 +813,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
         (r.access as { permission: { key: string } }).permission.key,
       ]),
     );
-    // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34
-    expect(ROWS).toHaveLength(34);
+    // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36
+    expect(ROWS).toHaveLength(36);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1078,6 +1102,20 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       (await get('listUnconfirmedRejectionPaths', '/manage/unconfirmed-rejection-paths', stale))
         .status,
     ).toBe(200);
+    // OD-SVC-003-02: neither the stranded list nor the close is a power action (OD-HO-001-04 item
+    // 6 lists neither): an older staff session passes the route and meets the command's own answer
+    expect(
+      (await get('listEndedAssignmentWorkOrders', '/manage/ended-assignment-work-orders', stale))
+        .status,
+    ).toBe(200);
+    const rejected = await seed('CUSTOMER_REJECTED');
+    const close = await post(
+      'closeWorkOrderAfterAssignmentEnded',
+      `/manage/work-orders/${rejected.workOrderId}/close-after-assignment-ended`,
+      stale,
+      { expected_version: rejected.version, reason_code: 'TEST_REASON_A' },
+    );
+    expect([close.status, close.code]).toEqual([409, 'SERVICE_PRECONDITION_NOT_MET']);
   });
 
   test('the same Idempotency-Key replays the stored answer once; the same key with another body is refused; one audit row', async () => {
@@ -1421,6 +1459,125 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (34 routes x 14
       );
       expect(other.status).toBe(200);
       expect((await awaiting()).some((row) => row.work_order_id === s.workOrderId)).toBe(false);
+    });
+
+    /** OD-SVC-003-02: every page of the stranded list, as `who` reads it. */
+    interface StrandedRow {
+      work_order_id: string;
+      service_request_id: string;
+      work_order_version: number;
+      rejected_at: string;
+      recorded_path: string | null;
+      assignment_ended_at: string | null;
+      assignment_end_reason: string | null;
+      status: string;
+    }
+    const strandedRows = async (who: Principal = person('staff').principal) => {
+      const rows: StrandedRow[] = [];
+      let after: string | null = null;
+      let codes: unknown;
+      do {
+        const got = await get(
+          'listEndedAssignmentWorkOrders',
+          `/manage/ended-assignment-work-orders${after === null ? '' : `?after=${after}`}`,
+          who,
+        );
+        expect(got.status, JSON.stringify(got.body)).toBe(200);
+        const data = got.data as {
+          work_orders: StrandedRow[];
+          reason_codes: unknown;
+          next_after: string | null;
+        };
+        rows.push(...data.work_orders);
+        codes = data.reason_codes;
+        after = data.next_after;
+      } while (after !== null);
+      return { rows, codes };
+    };
+    /** The homeowner cancels the request during the visit: Fulfillment ends the assignment. */
+    const homeownerCancels = async (r: Seed) => {
+      const got = await post(
+        'cancelServiceRequest',
+        `/service-requests/${r.requestId}/cancel`,
+        person('owner').principal,
+        { reason_code: 'NO_LONGER_NEEDED' },
+      );
+      expect(got.status, JSON.stringify(got.body)).toBe(200);
+    };
+    const closeOver = (r: Seed, who: Principal, version: number | undefined) =>
+      post(
+        'closeWorkOrderAfterAssignmentEnded',
+        `/manage/work-orders/${r.workOrderId}/close-after-assignment-ended`,
+        who,
+        { expected_version: version, reason_code: 'TEST_REASON_A' },
+      );
+
+    test('OD-SVC-003-02 journey: a rejection, then the homeowner cancels mid-visit; the work order is on no other list; an independent person finds it on the stranded list and closes it with the row version and a governed reason; audited, no event; it leaves the list', async () => {
+      const r = await seed('CUSTOMER_REJECTED');
+      expect((await strandedRows()).rows.some((row) => row.work_order_id === r.workOrderId)).toBe(
+        false,
+      );
+      await homeownerCancels(r);
+      // no reason list configured (production today): listed, and every close refused, nothing written
+      closeReasons = null;
+      const first = await strandedRows();
+      expect(first.codes).toBeNull();
+      const row = first.rows.find((x) => x.work_order_id === r.workOrderId);
+      expect(row).toMatchObject({
+        service_request_id: r.requestId,
+        recorded_path: null,
+        assignment_end_reason: 'REQUEST_CANCELLED',
+        status: 'CLOSABLE',
+      });
+      const before = await fingerprint(r);
+      const refused = await closeOver(r, person('staff').principal, row?.work_order_version);
+      expect([refused.status, refused.code]).toEqual([422, 'SERVICE_CLOSE_REASONS_UNCONFIGURED']);
+      expect(await fingerprint(r)).toBe(before);
+      closeReasons = { listName: 'test', listVersion: 1, codes: ['TEST_REASON_A'] };
+      try {
+        expect((await strandedRows()).codes).toEqual(['TEST_REASON_A']);
+        // the request's creator and the work order's technician are refused like strangers
+        for (const who of ['owner', 'tech'] as const) {
+          const got = await closeOver(r, person(who).principal, row?.work_order_version);
+          expect(answer(got), who).toBe(await forbiddenAnswer());
+        }
+        // review MAJOR-1, over the REAL Supply facade: a staff member whose row at the technician's
+        // company is INACTIVE (absent from Supply's working-rows read) is still not independent
+        const formerColleague = await world.staffUser();
+        await sql(
+          "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'INACTIVE')",
+          [randomUUID(), companyA.id, formerColleague.userId],
+        );
+        const colleague = await closeOver(r, formerColleague.principal, row?.work_order_version);
+        expect(answer(colleague)).toBe(await forbiddenAnswer());
+        expect(await fingerprint(r)).toBe(before);
+        const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
+        expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+        expect(workOrderOf(closed).state).toBe('CANCELLED');
+        expect((await strandedRows()).rows.some((x) => x.work_order_id === r.workOrderId)).toBe(
+          false,
+        );
+        const audit = await sql<{ actor_id: string; reason: string; request_id: string | null }>(
+          "SELECT actor_id, reason, request_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'work-order.ended-assignment.close'",
+          [r.workOrderId],
+        );
+        expect(audit).toHaveLength(1);
+        expect(audit[0]).toMatchObject({
+          actor_id: person('staff').userId,
+          reason: 'TEST_REASON_A',
+        });
+        expect(audit[0]?.request_id).not.toBeNull();
+        // section 9 names no event for a cancelled work order (OD-SVC-004-01)
+        const outbox = (text: string) => JSON.parse(text) as { outbox: unknown[] };
+        expect(outbox(await fingerprint(r)).outbox).toEqual(outbox(before).outbox);
+        const lists = await sql<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.audit_events WHERE actor_id = $1 AND action = 'work-order.ended-assignment.list'",
+          [person('staff').userId],
+        );
+        expect(Number(lists[0]?.n)).toBeGreaterThan(0);
+      } finally {
+        closeReasons = null;
+      }
     });
 
     test('a live assignment with no work order (the Wave 4 backfill, FIX-SVC-002 D-4): the person creates it through the staff route, once', async () => {

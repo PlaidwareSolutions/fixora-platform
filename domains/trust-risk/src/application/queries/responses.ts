@@ -6,6 +6,13 @@ import type {
   CreateManualOverrideResult,
   ManualOverrideDto,
 } from '../commands/create-manual-override.js';
+import type {
+  ClaimDto,
+  ClaimEvidenceDto,
+  ClaimEvidenceResult,
+  ClaimResult,
+  ClaimStepDto,
+} from '../commands/claim-commands.js';
 import type { IncidentDto, OpenIncidentResult } from '../commands/open-incident.js';
 import type { ComplaintDto } from '../commands/open-complaint.js';
 import type { RetiredPolicyVersionDto } from '../commands/retire-policy-version.js';
@@ -14,6 +21,8 @@ import type { PolicyDecisionDto } from './get-policy-decision.js';
 import type { RetentionHoldsResult } from './get-retention-holds.js';
 import type { EligibilityBlocksResult } from './get-eligibility-blocks.js';
 import type { OverrideHistoryResult } from './get-override-history.js';
+import type { ClaimDetail } from './get-claim.js';
+import type { ClaimListResult } from './list-claims.js';
 import type { IncidentListResult } from './list-incidents.js';
 import type { ComplaintListResult } from './list-complaints.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
@@ -454,6 +463,108 @@ export interface ComplaintListResponse {
 export function complaintListResponse(result: ComplaintListResult): ComplaintListResponse {
   return Object.freeze({
     complaints: Object.freeze(result.complaints.map(complaintResponse)),
+    truncated: result.truncated,
+  });
+}
+
+/** One claim (FIX-RISK-009 D-9): identifiers, the status, the governed outcome and its list version. */
+export interface ClaimResponse {
+  readonly claim_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly incident_id: string | null;
+  readonly status: string;
+  readonly outcome_code: string | null;
+  readonly outcome_policy_version: string | null;
+  readonly version: number;
+  readonly opened_at: string;
+  readonly updated_at: string;
+}
+
+export function claimResponse(claim: ClaimDto): ClaimResponse {
+  return Object.freeze({
+    claim_id: claim.id,
+    work_order_id: claim.workOrderId,
+    service_request_id: claim.serviceRequestId,
+    incident_id: claim.incidentId,
+    status: claim.status,
+    outcome_code: claim.outcomeCode,
+    outcome_policy_version: claim.outcomePolicyVersion,
+    version: claim.version,
+    opened_at: claim.openedAt,
+    updated_at: claim.updatedAt,
+  });
+}
+
+/** The answer of a claim command: the claim only (a replay is the idempotency record's answer). */
+export function claimCommandResponse(result: ClaimResult): ClaimResponse {
+  return claimResponse(result.claim);
+}
+
+export interface ClaimEvidenceResponse {
+  readonly evidence_id: string;
+  readonly kind: string;
+  readonly reference_id: string;
+  readonly recorded_at: string;
+}
+
+function claimEvidenceResponse(evidence: ClaimEvidenceDto): ClaimEvidenceResponse {
+  return Object.freeze({
+    evidence_id: evidence.id,
+    kind: evidence.kind,
+    reference_id: evidence.referenceId,
+    recorded_at: evidence.recordedAt,
+  });
+}
+
+/** The answer of the evidence route: the claim after the step and the reference recorded. */
+export interface RecordedClaimEvidenceResponse {
+  readonly claim: ClaimResponse;
+  readonly evidence: ClaimEvidenceResponse;
+}
+
+export function recordedClaimEvidenceResponse(
+  result: ClaimEvidenceResult,
+): RecordedClaimEvidenceResponse {
+  return Object.freeze({
+    claim: claimResponse(result.claim),
+    evidence: claimEvidenceResponse(result.evidence),
+  });
+}
+
+export interface ClaimStepResponse {
+  readonly from: string;
+  readonly to: string;
+  readonly at: string;
+}
+
+/** One claim with its evidence references and steps (GetClaim). */
+export interface ClaimDetailResponse {
+  readonly claim: ClaimResponse;
+  readonly evidence: readonly ClaimEvidenceResponse[];
+  readonly steps: readonly ClaimStepResponse[];
+}
+
+export function claimDetailResponse(detail: ClaimDetail): ClaimDetailResponse {
+  return Object.freeze({
+    claim: claimResponse(detail.claim),
+    evidence: Object.freeze(detail.evidence.map(claimEvidenceResponse)),
+    steps: Object.freeze(
+      detail.steps.map((step: ClaimStepDto) =>
+        Object.freeze({ from: step.from, to: step.to, at: step.at }),
+      ),
+    ),
+  });
+}
+
+export interface ClaimListResponse {
+  readonly claims: readonly ClaimResponse[];
+  readonly truncated: boolean;
+}
+
+export function claimListResponse(result: ClaimListResult): ClaimListResponse {
+  return Object.freeze({
+    claims: Object.freeze(result.claims.map(claimResponse)),
     truncated: result.truncated,
   });
 }

@@ -456,6 +456,58 @@ Not a founder decision; a gap for the lead or the owner to assign. OD-W6-04 opti
 
 Not a founder decision. The requirement says a complaint references "the work order, technician or contractor by id". Service Execution's public facade answers a work order's id and its service request, but not the technician or contractor on it, and no public read of Marketplace Supply or Fulfillment answers that for a work order; adding one changes another domain, which this lane does not do, and an id typed by staff could not be verified. **Now:** a complaint is always held against a work order and says whether it is about the job, the technician on it or the contractor on it (`subject_kind`); a complaint about a technician or contractor with no job is not possible, which OD-W6-15 ("against what") may confirm or change. Two consequences (review NOTE-1): `subject_kind` fixes all three options of the open OD-W6-15 question ("against what") in a CHECK of `risk.complaints`, so a narrower answer needs a migration as well as a code change; and `CONTRACTOR` is accepted for any work order without verifying that the work order has a contractor (or a technician), because nothing this domain may read says so. **Remedy:** when a requirement needs the party id (the Operations workbench, or a standing rule under FD-09), add a public read of the work order's technician and organization to the owning domain's facade and store the id as command input; a lead item to assign.
 
+### G-SVC-003-02-1 A cancelled work order's approved price still reaches Commerce (lead item, hand-off to FIX-COM-004 and OD-SVC-004-01; raised by the OD-SVC-003-02 review, NOTE-3)
+
+Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. Commerce reads the authorised price through Service Execution's `getApprovedScopeVersion` (`apps/api/src/composition/commerce.ts`, `createApprovedScopeAdapter`), and that view carries no work-order state. So a work order that is `CANCELLED` (by `ConfirmRejectionPath` with `CANCEL`, by supersession, or by the OD-SVC-003-02 staff close) and that holds a priced approved scope can still have a payment created or authorized, and an existing authorization hold is not released by the cancellation. **Now:** no price is entered from a client and every staff close is refused until the reasons exist (OD-SVC-003-03), so the path is not reachable today. **Remedy (before invited users):** the view states the work order's state (or refuses a terminal one) and Commerce refuses to create or authorize against it; the hold's release on cancellation is FIX-COM-004's with OD-SVC-004-01 (a cancellation fact). Owner: the lead.
+
+### OD-RISK-009-01 The arrows the claim machine lacks (lead, with the founder for the rule; specification amendment; raised by the FIX-RISK-009 plan; links OD-W6-16)
+
+- **Question.** Section 5 draws one chain, `OPEN -> EVIDENCE_GATHERING -> REVIEW -> DECISION -> REMEDIATION -> CLOSED`. May a claim decided with nothing to remedy close from `DECISION` (`DECISION -> CLOSED`), and may a claim in `REVIEW` go back for more evidence (`REVIEW -> EVIDENCE_GATHERING`)?
+- **Why.** FIX-RISK-009 builds the chain as drawn and adds no arrow. Every claim therefore passes `REMEDIATION` (a person starts and closes it, with no content), and no evidence can be added once review starts.
+- **Blocks.** Nothing in Wave 6 (no claim is decided until OD-W6-16's outcome list exists). The claim workbench (FIX-OPSW-009) would want both.
+- **Options.** (A) Add both arrows by dated amendment, each with its own command; which outcomes may skip remediation is OD-W6-16's. (B) Add `DECISION -> CLOSED` only. (C) Keep the chain as drawn.
+- **Recommendation (engineering, labelled).** Decide together with OD-W6-16's outcome list: whether an outcome needs remediation is a property of the outcome, so the arrow follows from the list.
+- **Placeholder until decided (fails closed).** The chain as drawn: every claim passes `REMEDIATION`; evidence only in `OPEN` and `EVIDENCE_GATHERING` (`CLAIM_TRANSITION_INVALID` otherwise).
+
+### OD-RISK-009-02 Does an open claim have any consequence for the technician or contractor (founder; raised by the FIX-RISK-009 plan; links FD-09, OD-W6-16, W6-C6)
+
+- **Question.** Correction W6-C6 had Supply consume `CLAIM_OPENED`. Should an open (or a decided) claim affect a technician's or contractor's standing, eligibility, matching or suspension, and if so, which outcome, after which decision, and who lifts it?
+- **Why.** Supply's specification lists the consumed event but names no consequence; Trust & Risk's business rule says no suspension or eligibility block follows automatically. The consumer is built and does nothing (FIX-RISK-009 D-13).
+- **Blocks.** Any Supply or Trust & Risk effect of a claim on a person. Not the payout hold (Commerce, FIX-COM-004, OD-W6-16).
+- **Options.** (A) No consequence; claims inform people only (the workbench). (B) A person may place an eligibility block by hand when a claim is decided against the technician (the existing `CreateEligibilityBlock` with a new closed reason, founder-named). (C) A governed automatic consequence under FD-09 thresholds.
+- **Recommendation.** None on the rule: it is the founder's (FD-09). Engineering notes that (B) needs no new mechanism beyond a reason code.
+- **Placeholder until decided (fails closed).** Supply's `supply.claim-opened` reads nothing and writes nothing; no block, suspension or matching effect follows a claim.
+
+### OD-RISK-009-03 Who may decide and close a claim: a second person, and whether it is a money action (owner, with the founder for OD-W6-16; raised by the FIX-RISK-009 review, MAJOR-1 and MINOR-6; links OD-W6-08, OD-W6-16)
+
+- **Question.** (1) Must the person who decides a claim differ from the person who opened it? (2) If so, may one person do both in Development, where one engineer may be the only staff member (the ADR-0010 PE-19 shape)? (3) Is deciding a claim, or closing one (which releases its payout hold, FIX-COM-004), a money action under OD-W6-08 option A, with its two factors and sign-in within 15 minutes?
+- **Why.** OD-W6-16 asks "who decides" and is open; OD-W6-08 decided the staff script for money actions but did not decide that a second person is needed for one. FIX-RISK-009 had to apply something, and applied the stricter answer to each.
+- **Consequence of the placeholder.** With one named engineer as the only staff member, every claim stops at REVIEW: that person opened it and cannot decide it. A second staff member is needed to test the decision in any environment.
+- **Blocks.** Nothing in Wave 6 beyond that (no claim is decided until OD-W6-16's outcome list exists).
+- **Options.** (1) A: a second person always (as built). B: a second person, except in Development when the decider is the sole holder of `risk.claim.decide` (PE-19 shape). C: no separation. (3) A: both are money actions (as built). B: only closing. C: neither (staff rules only).
+- **Recommendation (engineering, labelled).** (1) B for Development convenience, A elsewhere; (3) A until the founder says otherwise, since closing releases money.
+- **Placeholder until decided (fails closed).** The opener cannot decide (`CLAIM_DECISION_SEPARATION_REQUIRED`) in every environment; `decideClaim` and `closeClaim` need a sign-in within 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`), as the Commerce capture and refund routes do.
+
+### OD-RISK-009-04 Withdrawing a claim opened by mistake (founder for the rule; lead for the arrow; raised by the FIX-RISK-009 review, MAJOR-2; links OD-W6-16, OD-RISK-009-01, FIX-COM-004)
+
+- **Question.** How does a claim opened in error (a mis-keyed work order, a duplicate) leave the machine?
+- **Why.** Section 5 has no withdrawal arrow. A claim cannot reach REVIEW without evidence, and with no outcome list nothing passes REVIEW, so a mistaken claim stays open for good. Once FIX-COM-004 holds the payout on `CLAIM_OPENED`, a mis-keyed work order blocks a payee's payout, and the only way out would be a table edit, which the Constitution forbids (section 15 rule 7).
+- **Blocks.** Releasing a payout held by a mistaken claim (FIX-COM-004 and later); nothing before FIX-COM-004.
+- **Options.**
+  - (A) An "opened in error" withdrawal: a new arrow from OPEN or EVIDENCE_GATHERING to CLOSED (or a WITHDRAWN state), recorded by a second person, with a fixed reason and `CLAIM_CLOSED` published so the hold is released. Narrow, audited, mechanical; needs a specification amendment, an event decision (reuse `CLAIM_CLOSED` or a new catalogued event) and a migration.
+  - (B) One outcome code of the approved list usable from any state ("withdrawn"). No new arrow for the outcome, but it depends on OD-W6-16's list and still skips states the machine draws, so it needs the arrows anyway.
+  - (C) Nothing until OD-W6-16 is decided. Simplest; until then a mistaken claim keeps any hold FIX-COM-004 places.
+- **Recommendation (engineering, labelled).** A, before FIX-COM-004 places real holds: it does not depend on the outcome list and keeps the two-person check. The founder decides whether withdrawal needs a second person and whether it publishes `CLAIM_CLOSED`.
+- **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open. FIX-COM-004 must know this (hand-off H-2 of FIX-RISK-009).
+
+### G-RISK-009-2 Service Execution's `CLAIM_OPENED` consumer has no builder (engineering gap; raised by the FIX-RISK-009 plan, review NOTE-4)
+
+Service Execution specification section 10 lists `CLAIM_OPENED` as consumed, and `domains/service-execution/src/contracts/events.ts` says it has no producer yet. Correction W6-C6 names a builder for Supply's consumer only; FIX-RISK-009 does not build Service Execution's, and its consumers test pins that nothing there consumes it. **Remedy:** the lead assigns a requirement (or records it as not consumed by amendment), with what it does set by Service Execution's own rules and no invented consequence. Owner: the lead.
+
+### G-RISK-009-1 Media evidence on a claim cannot be referenced yet (engineering gap; raised by the FIX-RISK-009 plan)
+
+The requirement names media ids as claim evidence. Work media live in `service.completion_evidence` (Service Execution) and `diagnosis.media_assets` (Diagnosis); neither public facade answers whether a media id exists, so a reference could not be checked. FIX-RISK-009 records work order and incident references only (`risk.claim_evidence.kind` CHECK: `WORK_ORDER`, `INCIDENT`). **Remedy:** a later requirement adds a facade read on the media owner (whether an id exists and belongs to the claim's work order) and a `MEDIA` kind with its own migration. Owner: the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W2-06 (no estimate figures).** Stands for the AI estimate under every option; OD-W6-04 option A would show technician-confirmed prices only.

@@ -34,6 +34,7 @@ describe('FIX-SUP-001 public contract surface', () => {
     const events = await import('./events.js');
     expect(Object.keys(events).sort()).toEqual(
       [
+        'CLAIM_OPENED_EVENT_TYPE',
         'CONTRACTOR_CREATED',
         'CREDENTIAL_EXPIRED',
         'CREDENTIAL_EXPIRING',
