@@ -164,6 +164,18 @@ describe('FIX-OPS-001 AC-2: the OpsCase repository', () => {
     );
     expect(second.code).toBe('OPERATIONS_CASE_ALREADY_ASSIGNED');
     expect((await inTx((tx) => repo.loadCase(tx, created.id)))?.version).toBe(2);
+    // refused before any statement fails, so the caller's transaction stays usable
+    const usable = await inTx(async (tx) => {
+      const refused = await appRejection(
+        repo.startAssignment(tx, created.id, 2, {
+          assigneeUserId: newId(),
+          assignedByUserId: agent,
+          assignedAt: later(2),
+        }),
+      );
+      return { code: refused.code, loaded: (await repo.loadCase(tx, created.id))?.version };
+    });
+    expect(usable).toEqual({ code: 'OPERATIONS_CASE_ALREADY_ASSIGNED', loaded: 2 });
     expect(await count('ops_assignments', created.id)).toBe(1);
     // the unique index is the last line when the repository check is bypassed
     const raw = await refusal(
