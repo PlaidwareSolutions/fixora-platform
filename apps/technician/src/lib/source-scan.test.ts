@@ -1253,3 +1253,48 @@ describe('FIX-TECH-016 offline queue source scans', () => {
     expect(accept.indexOf(refusal)).toBeLessThan(accept.indexOf('store.begin('));
   });
 });
+
+describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued offline (G-TECH-016-3 option A)', () => {
+  const detail = code(join(SRC, 'components/appointment-detail.tsx'));
+  const offerDetail = code(join(SRC, 'components/job-offer-detail.tsx'));
+  const intents = code(join(SRC, 'lib/action-intents.ts'));
+
+  it('the appointment screen sends nothing on reconnect and holds no queued state', () => {
+    expect(detail).not.toMatch(/addEventListener\(\s*'online'/);
+    expect(detail).not.toMatch(/markSent|queuedRef|queuedAt|'queued'|send-queued/);
+    // the only app-level reconnect trigger is the Part 1 replayer, which sends findings only
+    for (const file of files) {
+      if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
+      expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
+    }
+  });
+
+  it('a progress tap is refused on the device offline word BEFORE anything is stored or sent', () => {
+    const begin = /const begin = useCallback\([\s\S]*?\n {2}\);/.exec(detail)?.[0] ?? '';
+    const refusal = "if (routeAppointmentTap(action, isOnline()) === 'refuse_offline'";
+    expect(begin.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(begin.indexOf(refusal)).toBeLessThan(begin.indexOf('store.begin('));
+    expect(begin.indexOf(refusal)).toBeLessThan(begin.indexOf('run('));
+    // begin passes no offline flag to the store
+    expect(begin).toMatch(/store\.begin\(appointment\.id, action, payload\)/);
+  });
+
+  it('a Wave 4 queued tap is deleted at load, before the stored intent is read', () => {
+    const drop = detail.indexOf('store.dropQueuedTap(appointment.id)');
+    expect(drop).toBeGreaterThan(-1);
+    expect(drop).toBeLessThan(detail.indexOf('const stored = store.get(appointment.id)'));
+  });
+
+  it('the action intent store writes no offline or sent flag and returns no queued tap', () => {
+    expect(intents).not.toMatch(/markSent|offline:|sent:/);
+    expect(intents).toMatch(/if \(!isPlain\(item\) \|\| isQueuedTap\(item\)\) continue;/);
+  });
+
+  it('accepting an offer is refused on the device offline word BEFORE anything is stored or sent', () => {
+    const start = /const start = useCallback\([\s\S]*?\n {2}\);/.exec(offerDetail)?.[0] ?? '';
+    const refusal = "if (routeOfferResponse(action, isOnline()) === 'refuse_offline')";
+    expect(start.indexOf(refusal)).toBeGreaterThan(-1);
+    expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('store.begin('));
+    expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('run('));
+  });
+});

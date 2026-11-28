@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
+import { isOnline } from '../lib/connectivity';
 import {
   type AssignmentView,
   type DetailOffer,
@@ -20,6 +21,7 @@ import {
   settleState,
 } from '../lib/offer-actions';
 import { closedCopy, phaseOf } from '../lib/offers';
+import { routeOfferResponse } from '../lib/offline-taps';
 import { type IntentStore, type OfferAction, deviceIntentStore } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -36,6 +38,11 @@ export type Detail =
       readonly confirmingDecline: boolean;
       /** A refusal to start (another response of this offer is still unresolved on this device). */
       readonly blocked?: boolean;
+      /**
+       * FIX-TECH-016 Part 2 (P2-6): Accept was tapped while the device said it was offline. Nothing
+       * was sent and nothing is kept; the buttons stay for a tap once online.
+       */
+      readonly offline?: boolean;
     }
   | { readonly phase: 'sending'; readonly offer: DetailOffer; readonly action: OfferAction }
   | { readonly phase: 'unconfirmed'; readonly offer: DetailOffer; readonly action: OfferAction }
@@ -285,6 +292,11 @@ const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
+/** FIX-TECH-016 Part 2: the Part 1 wording of an accept refused offline (findings, D-9). */
+const OFFLINE_TITLE = 'This device is offline, so the job was not accepted';
+const OFFLINE_BODY =
+  'Nothing was sent and nothing is kept on this device. Accepting needs a connection to Fixora: accept the job when you are back online.';
+
 export function announcementOf(detail: Detail): string {
   switch (detail.phase) {
     case 'sending':
@@ -300,6 +312,7 @@ export function announcementOf(detail: Detail): string {
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
         : '';
     case 'ready':
+      if (detail.offline === true) return `${OFFLINE_TITLE}. Nothing was sent.`;
       return detail.confirmingDecline
         ? 'Decline this offer? Declining is final for this offer.'
         : '';
@@ -314,7 +327,7 @@ export function takesFocus(detail: Detail): boolean {
     detail.phase === 'sending' ||
     detail.phase === 'unconfirmed' ||
     detail.phase === 'settled' ||
-    (detail.phase === 'ready' && detail.confirmingDecline)
+    (detail.phase === 'ready' && (detail.confirmingDecline || detail.offline === true))
   );
 }
 
@@ -415,6 +428,18 @@ function DetailContent({
               Check with Fixora
             </button>
           </p>
+        </section>
+      ) : null}
+      {detail.phase === 'ready' && detail.offline === true ? (
+        <section
+          className="state"
+          data-state="accept_offline"
+          tabIndex={-1}
+          ref={focusRef}
+          data-testid="offline-refusal"
+        >
+          <h2>{OFFLINE_TITLE}</h2>
+          <p>{OFFLINE_BODY}</p>
         </section>
       ) : null}
       {detail.phase === 'ready' && detail.blocked === true ? (
@@ -590,7 +615,13 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
 
   // the buttons that had focus are gone once a state replaces them: focus moves to the new state
   const focusKey = takesFocus(detail)
-    ? `${detail.phase}:${detail.phase === 'settled' ? detail.settled.kind : ''}`
+    ? `${detail.phase}:${
+        detail.phase === 'settled'
+          ? detail.settled.kind
+          : detail.phase === 'ready' && detail.offline === true
+            ? 'offline'
+            : ''
+      }`
     : '';
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
@@ -600,6 +631,12 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     (action: OfferAction) => {
       const offer = offerRef.current;
       if (offer === undefined || sendingRef.current) return;
+      // FIX-TECH-016 Part 2 (P2-6): accepting is on the never-queue list; offline it is refused
+      // before anything is stored or sent
+      if (routeOfferResponse(action, isOnline()) === 'refuse_offline') {
+        show({ phase: 'ready', offer, confirmingDecline: false, offline: true });
+        return;
+      }
       const intent = store.begin(offer.id, action);
       if (intent === undefined) {
         show({ phase: 'ready', offer, confirmingDecline: false, blocked: true });
