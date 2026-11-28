@@ -5,6 +5,7 @@ import type { SystemActorRegistry } from '@fixora/platform-events';
 import { type Counter, type Logger, defineCounter } from '@fixora/platform-observability';
 
 import type {
+  EmailSendClaimRepository,
   ErasureRepository,
   NotificationRepository,
   OperationRepository,
@@ -25,7 +26,9 @@ import {
   engagementLogContext,
 } from '../../domain/value-objects/log-context.js';
 import type { OperationAggregate } from '../../domain/value-objects/vocabulary.js';
+import type { EmailSwitchOn } from '../../domain/value-objects/email-switch.js';
 import type { ContactFactsPort } from '../ports/contact-facts.js';
+import type { DeliveryAddressPort, EmailChannel } from '../ports/email-channel.js';
 import type { QuietHoursConfigurationPort } from '../ports/quiet-hours.js';
 import type { NoticeRecipientsPort } from '../ports/recipients.js';
 import type { NeedsPersonFlag, TransitionSink } from '../ports/transition-sink.js';
@@ -88,6 +91,26 @@ export interface EngagementRuntime {
   /** Customer & Identity on the decision pool; absent, every send fails closed (S6). */
   readonly contactFacts: ContactFactsPort | undefined;
   readonly quietHours: QuietHoursConfigurationPort;
+  /**
+   * FIX-ENG-006 plan D-4, D-5: the email channel a composition switched on (sender and the owner's
+   * send limits); absent, the channel is off and no hand-off reaches a provider.
+   */
+  readonly emailChannel: EmailChannel | undefined;
+  /** FIX-ENG-006 plan D-10: Customer & Identity's verified address on the decision pool. */
+  readonly deliveryAddress: DeliveryAddressPort | undefined;
+  /** FIX-ENG-006 plan D-9: the spend guard's ledger. */
+  readonly emailSendClaims: EmailSendClaimRepository;
+  /**
+   * FIX-ENG-006 plan D-12 (G-HO-017-2): when the person last changed their preference for a
+   * channel and topic, as Engagement's projection last saw it, or `null`. Read ONLY by
+   * `switch-on-basis.ts`, ONLY for `EMAIL`, and ONLY to refuse: it can never permit a send.
+   */
+  readonly preferenceChangedAt: (
+    tx: Transaction,
+    request: { readonly userId: string; readonly channel: 'EMAIL'; readonly topic: string },
+  ) => Promise<Date | null>;
+  /** The switch-on record (`EMAIL_SWITCH_ON`, `null` on main); a test may pass its own. */
+  readonly emailSwitchOn: EmailSwitchOn | null;
   readonly transitions: TransitionSink;
   readonly logger: Logger;
   readonly counter: Counter;

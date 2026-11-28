@@ -160,7 +160,7 @@ describe('the DTOs carry no recipient, provider reference, source event or addre
 });
 
 describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () => {
-  test('five application errors, owned by FIX-ENG-002, unique across the three lists', () => {
+  test('six application errors, owned by FIX-ENG-002 and FIX-ENG-006, unique across the three lists', () => {
     const all = [...ENGAGEMENT_ERRORS, ...ENGAGEMENT_RULE_ERRORS, ...ENGAGEMENT_APPLICATION_ERRORS];
     expect(new Set(all.map((e) => e.code)).size).toBe(all.length);
     expect(ENGAGEMENT_APPLICATION_ERRORS.map((e) => [e.code, e.status, e.retryable])).toEqual([
@@ -169,9 +169,13 @@ describe('errors, permissions and the sink (plan sections 5 and 6, D-14)', () =>
       ['ENGAGEMENT_PORT_UNAVAILABLE', 503, true],
       ['ENGAGEMENT_ACTOR_NOT_PERMITTED', 403, false],
       ['ENGAGEMENT_TEMPLATE_NOT_CONFIGURED', 422, false],
+      // FIX-ENG-006 plan D-8: an unmatched delivery fact is redelivered by the provider
+      ['ENGAGEMENT_DELIVERY_FACT_UNMATCHED', 409, true],
     ]);
     for (const e of ENGAGEMENT_APPLICATION_ERRORS) {
-      expect(e.owner).toBe('FIX-ENG-002');
+      expect(e.owner).toBe(
+        e.code === 'ENGAGEMENT_DELIVERY_FACT_UNMATCHED' ? 'FIX-ENG-006' : 'FIX-ENG-002',
+      );
       expect(e.message).not.toMatch(/\{|\$/);
     }
   });

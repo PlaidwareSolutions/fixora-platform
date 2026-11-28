@@ -121,6 +121,12 @@ ports:
     provider: service-execution
     operation: GetWorkOrder
     kind: query
+  # FIX-ENG-006 plan D-10 (FIX-ID-008 hand-off H-1): the verified address at the moment of an email
+  # hand-off, on the decision pool; never kept
+  - port: DeliveryAddress
+    provider: customer-identity
+    operation: GetDeliveryAddress
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:
