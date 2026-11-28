@@ -18,7 +18,7 @@ Domains built: Growth and Intelligence (state machines of each specification's s
 
 ## 2. The rows: 15 in the catalog on `main`, 20 once every approved move and row lands
 
-Count check: the catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`: "Total catalog items: 242"), 15 with `wave: 9`: FIX-GROW-001 to 005 (5), FIX-INT-001 to 005 (5), FIX-VS-011 (1), FIX-MGMT-006 to 009 (4). The progress report's Wave 9 total agrees ("Wave 9: Growth and Intelligence | NOT STARTED | 0 / 15", `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` section 3). FIX-MGMT-010 (campaign/growth configuration) and FIX-MGMT-011 (analytics/marketplace-health dashboards) are `wave: 8` in the catalog today; round 23 approved W8-C9 and W8-C10, which move both here, and round 24 moved FIX-MGMT-009 to Wave 10 (section 2.7). This change edits the catalog for Wave 9 (section 8.1): the four new rows of section 2.6 are added (round 25), so this branch holds 19 Wave 9 rows (15 + 4) and 246 in all. The moves of FIX-MGMT-010 and 011 (pull request #447) and FIX-MGMT-009 (pull request #473) land with their own waves' changes; once all three land Wave 9 holds 15 + 2 - 1 + 4 = 20.
+Count check: the catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`: "Total catalog items: 242"), 15 with `wave: 9`: FIX-GROW-001 to 005 (5), FIX-INT-001 to 005 (5), FIX-VS-011 (1), FIX-MGMT-006 to 009 (4). The progress report's Wave 9 total agrees ("Wave 9: Growth and Intelligence | NOT STARTED | 0 / 15", `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` section 3). FIX-MGMT-010 (campaign/growth configuration) and FIX-MGMT-011 (analytics/marketplace-health dashboards) are `wave: 8` in the catalog today; round 23 approved W8-C9 and W8-C10, which move both here, and round 24 moved FIX-MGMT-009 to Wave 10 (section 2.7). Pull request #447 merged on 2026-11-28 (`main` at `e4567cf4`): the catalog on `main` has 248 rows, 17 in Wave 9 (FIX-MGMT-010 and 011 moved here). This change edits the catalog for Wave 9 (section 8.1): the four new rows of section 2.6 are added (round 25), so this branch holds 21 Wave 9 rows (17 + 4) and 252 in all. The move of FIX-MGMT-009 (pull request #473) lands with Wave 10's change; then Wave 9 holds 15 + 2 - 1 + 4 = 20.
 
 "Catalog deps" is the catalog's column. "Real dependencies" come from the specifications, the code on `main` and the merged records. A named predecessor is DONE on `main` unless marked "Wave 7" (READY or IN PROGRESS, not merged), "Wave 8, round 23" (approved in round 23; a draft on branch `docs/wave-8-opening`, pull request #447), "Wave 10" or "new row" (a row of section 8 added in round 25).
 
@@ -220,29 +220,29 @@ Wave 9 may begin now (round 25), with lanes A, B, B' and C beside the running wa
 | W9-C12 | Record that `MAINTENANCE_DUE`, `WARRANTY_EXPIRING` and `REVIEW_SUBMITTED` have no producer: Growth's consumers of them are not built and the hand-off is recorded, as W7-C10 did for payment events | G-8 |
 | W9-C13 | Specification amendments (section 9), recorded as dated notes at planning | A-1 to A-8 |
 
-Counts: the catalog's 15 Wave 9 rows, plus two (W9-C10, round 23), less one (W9-C8, round 24), make 15 + 2 - 1 = 16; the four new rows (W9-C4 to W9-C7) make 16 + 4 = 20. W9-C9 keeps FIX-MGMT-008 in the count. On this branch the catalog goes from 242 to 246 (Wave 9 from 15 to 19); with every pending package merged it holds 242 + 6 (round 23's Wave 8 rows) + 1 (FIX-ECO-006, round 24) + 4 (round 25) + 1 (FIX-PROD-008, round 26) = 254. No ID is reused or renumbered.
+Counts: the catalog's 15 Wave 9 rows, plus two (W9-C10, round 23), less one (W9-C8, round 24), make 15 + 2 - 1 = 16; the four new rows (W9-C4 to W9-C7) make 16 + 4 = 20. W9-C9 keeps FIX-MGMT-008 in the count. On this branch, after the merge of `main` with #447, the catalog goes from 248 to 252 (Wave 9 from 17 to 21); with #473 and #475 merged too it holds 242 + 6 (round 23's Wave 8 rows) + 1 (FIX-ECO-006, round 24) + 4 (round 25) + 1 (FIX-PROD-008, round 26) = 254, Wave 9 20. No ID is reused or renumbered.
 
-### 8.1 The catalog edit in this change, and the textual conflicts it will have
+### 8.1 The catalog edit in this change, and its textual conflicts
 
-This change edits `docs/06-build/master-requirements-catalog.md` and `.yaml`: the header total (242 to 246); the four new rows, each placed after its prefix's last row (FIX-PLAT-010 after FIX-PLAT-008, FIX-DIAG-011 after FIX-DIAG-010, FIX-ENG-007 and 008 after FIX-ENG-006); the dependency columns of FIX-GROW-001 to 005, FIX-INT-001 to 005, FIX-MGMT-006 to 008 and FIX-VS-011, as FIX identifiers only (ADRs, `OD-W9` tokens and the follow-up FIX-GROW-004 Part B stay in the sequence; the Wave 8 convention); and one change-log line. Priorities are the highest of each row's dependants: FIX-PLAT-010 P1 (FIX-MGMT-006), FIX-DIAG-011 P1 (FIX-MGMT-007), FIX-ENG-007 P0 (FIX-VS-011); FIX-ENG-008 has no dependant and keeps P1. It does not touch FIX-MGMT-009 (moved by #473) or FIX-MGMT-010 and 011 (moved by #447). Three dependency cells name rows that exist only on #447 (FIX-SEC-005 in FIX-MGMT-006 to 008) or are moved by it (FIX-MGMT-010 in FIX-VS-011), so this change should merge after #447.
+This change edits `docs/06-build/master-requirements-catalog.md` and `.yaml`: the header total (248 to 252 after the merge of `main` with #447); the four new rows, each placed after its prefix's last row (FIX-PLAT-010 after FIX-PLAT-008, FIX-DIAG-011 after FIX-DIAG-010, FIX-ENG-007 and 008 after FIX-ENG-006); the dependency columns of FIX-GROW-001 to 005, FIX-INT-001 to 005, FIX-MGMT-006 to 008 and FIX-VS-011, as FIX identifiers only (ADRs, `OD-W9` tokens and the follow-up FIX-GROW-004 Part B stay in the sequence; the Wave 8 convention); and one change-log line. Priorities are the highest of each row's dependants: FIX-PLAT-010 P1 (FIX-MGMT-006), FIX-DIAG-011 P1 (FIX-MGMT-007), FIX-ENG-007 P0 (FIX-VS-011); FIX-ENG-008 has no dependant and keeps P1. It does not touch FIX-MGMT-009 (moved by #473) or FIX-MGMT-010 and 011 (moved by #447). Three dependency cells name rows #447 added (FIX-SEC-005 in FIX-MGMT-006 to 008) or moved (FIX-MGMT-010 in FIX-VS-011); #447 is merged, so every named row exists.
 
-Textual conflicts expected (checked with `git merge-tree` on 2026-11-28; every one resolves by keeping both sides):
+Textual conflicts (checked with `git merge-tree` on 2026-11-28; every one resolves by keeping both sides). The #447 ones were met and resolved in this branch's merge of `main` at `e4567cf4`; the others remain until those pull requests merge:
 
 | Against | File | Hunk | Resolution |
 |---|---|---|---|
-| #447 (Wave 8) | `.md` | header total (246 here, 248 there) | the sum of every merged change (254 with all five packages) |
-| #447 | `.md` and `.yaml` | the row after FIX-PLAT-008 (FIX-PLAT-010 here, FIX-PLAT-009 there) | keep both, FIX-PLAT-009 first |
-| #447 | `.md` | FIX-GROW-004 and 005 dependency cells, adjacent to #447's FIX-OPS-001 to 005 cells | keep both sides' cells |
-| #447 | `.md` | FIX-MGMT-006 to 008 cells, adjacent to #447's FIX-MGMT-001 to 005, 010 and 011 cells | keep both sides' cells |
-| #447 | `.md` | the change-log line appended after 2026-11-26 | keep both lines, in date order |
-| #473 (Wave 10) | `.md` | header total (246 here, 243 there) | as above |
+| #447 (Wave 8, merged; resolved) | `.md` | header total | recounted: 252 |
+| #447 (resolved) | `.md` and `.yaml` | the row after FIX-PLAT-008 (FIX-PLAT-010 here, FIX-PLAT-009 there) | both kept, FIX-PLAT-009 first |
+| #447 (resolved) | `.md` | FIX-GROW-004 and 005 dependency cells, adjacent to #447's FIX-OPS-001 to 005 cells | both sides' cells kept |
+| #447 (resolved) | `.md` | FIX-MGMT-006 to 008 cells, adjacent to #447's FIX-MGMT-001 to 005, 010 and 011 cells | both sides' cells kept |
+| #447 (resolved) | `.md` | the change-log line appended after 2026-11-26 | both lines kept, in date order |
+| #473 (Wave 10) | `.md` | header total | recount (253 with #473) |
 | #473 | `.md` | FIX-INT-004 and 005 cells, adjacent to #473's FIX-ECO-001 and 002 cells | keep both |
 | #473 | `.md` | FIX-VS-011's cell, adjacent to #473's FIX-VS-012 cell | keep both |
 | #473 | `.md` | FIX-MGMT-006 to 008 cells, adjacent to #473's FIX-MGMT-009 move | keep both |
 | #473 | `.md` | the change-log line | keep both lines |
 | #475 (Wave 11) | `.md` | header total and the change-log line | as above |
 
-The `.yaml` against #473 and #475 merges cleanly (their hunks are far from these rows); against #447 only the FIX-PLAT-009/010 insertion conflicts.
+The `.yaml` against #473 and #475 merges cleanly (their hunks are far from these rows); against #447 only the FIX-PLAT-009/010 insertion conflicted.
 
 ## 9. Specification amendments (approved with W9-C13 in founder round 25; wording closed at planning)
 
