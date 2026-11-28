@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** unnumbered row (`-`) before sequence 13 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane C (depends only on merged work) and precedes FIX-MGMT-006.
+**Sequence:** unnumbered row (`-`) before sequence 13 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane C (depends only on merged work) and precedes FIX-MGMT-006.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** none (platform)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0012, ADR-0014; OD-W9-18
 **Required reading:** `platform/feature-flags/README.md`; `docs/implementation/FIX-PLAT-007-plan.md` (discrepancies 2 to 6, findings F-3 to F-13); Initial Deployment Specification section 38; Architecture Constitution section 13; API and Contract Specification (`/api/v1/manage/feature-flags`); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Draft written with correction W9-C4 (`docs/execution/wave-9/outline.md` section 8), approved in founder round 25 (2026-11-28) (OD-W9-01 A; `docs/01-business/founder-decisions/founder-round-25.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2.6). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Draft written with correction W9-C4 (`docs/execution/wave-9/outline.md` section 8), approved in founder round 27 (2026-11-28) (OD-W9-01 A; `docs/01-business/founder-decisions/founder-round-27.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2.6). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -20,7 +20,7 @@ Give the flags declared in code a durable, versioned, audited state that authori
 
 1. A `platform.feature_flags` store (Initial Deployment Specification section 38: "can live in PostgreSQL with cached reads") holding versioned flag states in the shape `resolveFlag` reads (`{ flag, version, rules }`).
 2. A PostgreSQL `FlagSource` composed by the API and worker bootstraps; an unreadable store resolves off (FIX-PLAT-007 D-4).
-3. Governed write commands with an expected version, a reason and an audit row; a second staff member, different from the proposer, approves every flag change (founder round 25); only `platform_admin` may write (the operations-agent role holds no flag permission); rollback as a new version.
+3. Governed write commands with an expected version, a reason and an audit row; a second staff member, different from the proposer, approves every flag change (founder round 27); only `platform_admin` may write (the operations-agent role holds no flag permission); rollback as a new version.
 4. Routes `GET /api/v1/manage/feature-flags` and `POST /api/v1/manage/feature-flags/{id}/rollouts` (closes F-10's naming note).
 
 ## Business Rules / Invariants
@@ -34,7 +34,7 @@ The Management screen (FIX-MGMT-006); client delivery of resolved flags (F-13) u
 
 ## Open Decisions
 
-OD-W9-01 (the store itself, approved in founder round 25), OD-W9-18 (adopted A; the second person decided in founder round 25).
+OD-W9-01 (the store itself, approved in founder round 27), OD-W9-18 (adopted A; the second person decided in founder round 27).
 
 ## Tests
 

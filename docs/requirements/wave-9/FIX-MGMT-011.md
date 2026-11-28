@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 12 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Moved here from Wave 8 by correction W8-C10, approved in founder round 23 (2026-11-27) (W9-C10); formerly 30 of 30 in Wave 8.
+**Sequence:** 12 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Moved here from Wave 8 by correction W8-C10, approved in founder round 23 (2026-11-27) (W9-C10); formerly 30 of 30 in Wave 8.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Intelligence (Wave 9, not built); platform metrics (FIX-OBS-003)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-MGMT-001, FIX-SEC-005 (Wave 8, round 23), FIX-INT-002, FIX-INT-005, FIX-OBS-003; OD-W9-15 (Wave 9 outline section 2.4, correction W9-C10; the catalog row keeps the column #447 set)
 **Required reading:** Management App Specification (`docs/03-apps/management-app-specification.md`), sections 4, 5 and 8; Intelligence Domain Specification (`docs/04-domains/12-intelligence.md`); Architecture Constitution section 25; Day-4 target architecture section 30; the FIX-OBS-003 record; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: correction W8-C10 (approved in founder round 23, 2026-11-27) moved this row to Wave 9, and the owner approved the Wave 9 sequence in founder round 25 (2026-11-28).** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` or `OD-W9-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` or `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: correction W8-C10 (approved in founder round 23, 2026-11-27) moved this row to Wave 9, and the owner approved the Wave 9 sequence in founder round 27 (2026-11-28).** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` or `OD-W9-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` or `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (correction W8-C3, approved in founder round 23) is merged and its live proof is recorded.
 
@@ -36,7 +36,7 @@ Staff holding the analytics read permissions the Intelligence rows declare.
 ## Business Rules / Invariants
 
 - Metric definitions are versioned when semantics matter (Constitution section 25 rule 5).
-- No count small enough to identify a person is shown without OD-W8-11; and no count, rate or density is shown at any level until the owner names the minimum group size (OD-W9-15, founder round 25: not named).
+- No count small enough to identify a person is shown without OD-W8-11; and no count, rate or density is shown at any level until the owner names the minimum group size (OD-W9-15, founder round 27: not named).
 
 ## Policy Decisions
 

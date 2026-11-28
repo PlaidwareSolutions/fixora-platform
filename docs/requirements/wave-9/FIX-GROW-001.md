@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 01 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
+**Sequence:** 01 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012
 **Required reading:** Growth & Demand Orchestration Domain Specification (`docs/04-domains/10-growth.md`); Data Architecture Specification; Initial Deployment Specification section 10 (`growth` tables); Day-4 target architecture sections 7.9, 26 and 27; Architecture Constitution sections 24 and 33; ADR-0011, ADR-0012, ADR-0017; the FIX-ENG-001 record (the most recent foundation pattern); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 27 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 27 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

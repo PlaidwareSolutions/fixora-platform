@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 09 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Runs on FIX-GROW-004 Part A; Part B's consumers join its duplicate-delivery battery as Part B lands.
+**Sequence:** 09 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Runs on FIX-GROW-004 Part A; Part B's consumers join its duplicate-delivery battery as Part B lands.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration; Customer & Identity and Trust & Risk through ports
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003
 **Required reading:** Growth & Demand Orchestration Domain Specification sections 13 to 22 (`docs/04-domains/10-growth.md`); Architecture Constitution sections 13, 21, 23 and 24; ADR-0012, ADR-0014; the FIX-ENG-005 and FIX-FUL-005 requirement files (the pattern); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 27 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 27 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -32,7 +32,7 @@ Engineers and reviewers; the actors of the authorization matrix.
 4. Prove the policy integration: no active frequency policy suppresses everyone; a policy version change applies to the next evaluation only; each decision record carries the section 14 fields.
 5. Prove the audit of every staff action (creation, version, validation, approval, schedule, start, pause), with the actor, reason and version, and no message content or contact data in the audit payload.
 6. Prove failure isolation: a failing campaign job never blocks or slows a service request, assignment, work order or payment path; a terminal failure pauses the run and reaches the fallback (OD-W9-24).
-7. Prove the authorization OD-W9-06 decides: only `platform_admin` holds the campaign permissions and the operations-agent role holds none; prove the second-person rule for a campaign send (founder round 25): the proposer can never approve their own send.
+7. Prove the authorization OD-W9-06 decides: only `platform_admin` holds the campaign permissions and the operations-agent role holds none; prove the second-person rule for a campaign send (founder round 27): the proposer can never approve their own send.
 
 ## Business Rules / Invariants
 

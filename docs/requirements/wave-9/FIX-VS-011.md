@@ -2,15 +2,15 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 16 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
+**Sequence:** 16 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration (including the conversion facts, which are Growth's), Engagement, Customer & Identity, Home Intelligence; the producers of the chosen trigger
 **Client applications:** Homeowner/Management (catalog); Homeowner (inbox and preferences, FIX-HO-017) and Management (the campaign screens, FIX-MGMT-010, moved here by W8-C9, approved in founder round 23)
-**Dependencies:** FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-GROW-004 Part B (the named follow-up), FIX-ENG-007 (correction W9-C6, approved in founder round 25), FIX-ID-008, FIX-HO-017, FIX-MGMT-010
+**Dependencies:** FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-GROW-004 Part B (the named follow-up), FIX-ENG-007 (correction W9-C6, approved in founder round 27), FIX-ID-008, FIX-HO-017, FIX-MGMT-010
 **Required reading:** Growth & Demand Orchestration Domain Specification (`docs/04-domains/10-growth.md`); Engagement Domain Specification and its Wave 7 notes; Architecture Constitution section 24; Day-4 target architecture sections 26 and 27; revised roadmap section 16 (Phase J exit gate); FD-14 statement 1; the counsel messaging annex (`docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`); the FIX-VS-010 requirement (the slice pattern with email in test mode); `docs/runbooks/staff-script.md`; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C3, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 27 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C3, approved in founder round 27 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -18,12 +18,12 @@ Prove that a lifecycle campaign built by staff reaches only the homeowners it ma
 
 ## User / Actor
 
-The staff member who builds the campaign, the staff member who approves it (`platform_admin`, OD-W9-06; a second staff member, different from the builder, founder round 25), synthetic homeowners, the system, and the person running the fallback.
+The staff member who builds the campaign, the staff member who approves it (`platform_admin`, OD-W9-06; a second staff member, different from the builder, founder round 27), synthetic homeowners, the system, and the person running the fallback.
 
 ## Preconditions
 
 - Every dependency is DONE and the Wave 9 plan is approved.
-- OD-W9-04 enabled the seasonal maintenance reminder (founder round 25); OD-W9-05 has an active frequency policy or Part 2 runs with test fixtures only.
+- OD-W9-04 enabled the seasonal maintenance reminder (founder round 27); OD-W9-05 has an active frequency policy or Part 2 runs with test fixtures only.
 - Real people are reached only after OD-W9-03, OD-W9-23 and counsel's answers (OD-W9-22); otherwise every run uses synthetic homeowners, test addresses and the provider's test mode.
 - Part 2's email leg needs the Wave 7 email provider choice (OD-W7-15) and FIX-ENG-006 merged; without them Part 2 proves the in-app leg only and the run record says so.
 
@@ -37,7 +37,7 @@ The staff member who builds the campaign, the staff member who approves it (`pla
 
 - Growth decides who, why and when; Engagement decides how (Constitution section 24).
 - If consent or eligibility is uncertain, suppress (Growth section 17); a provider timeout is never recorded as delivered.
-- Nothing carries money (OD-W9-08 A, founder round 25: information only) and no AI writes content or picks recipients (OD-W9-20; Constitution section 24).
+- Nothing carries money (OD-W9-08 A, founder round 27: information only) and no AI writes content or picks recipients (OD-W9-20; Constitution section 24).
 - Campaign failure must not affect service operations (Growth section 17).
 
 ## Policy Decisions

@@ -2,16 +2,16 @@
 
 **Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 07 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). The row is Part A (publication and the producers that exist); the send outcomes from Engagement are the named follow-up `FIX-GROW-004 Part B`, delivered after FIX-ENG-007, so that FIX-ENG-007 depends on this row and this row depends on nothing in FIX-ENG-007 (no row cycle).
+**Sequence:** 07 of 16 (approved, founder round 27 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). The row is Part A (publication and the producers that exist); the send outcomes from Engagement are the named follow-up `FIX-GROW-004 Part B`, delivered after FIX-ENG-007, so that FIX-ENG-007 depends on this row and this row depends on nothing in FIX-ENG-007 (no row cycle).
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration; Diagnosis & AI, Marketplace Supply, Service Execution and Customer & Identity as producers; Engagement as consumer of the send request and producer of the outcome
 **Client applications:** -
 **Dependencies:** FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004
-**Follow-up `FIX-GROW-004 Part B` dependencies:** FIX-GROW-004 Part A, FIX-ENG-007 (correction W9-C6, approved in founder round 25)
+**Follow-up `FIX-GROW-004 Part B` dependencies:** FIX-GROW-004 Part A, FIX-ENG-007 (correction W9-C6, approved in founder round 27)
 **Required reading:** Growth & Demand Orchestration Domain Specification sections 9, 10, 16 and 17 (`docs/04-domains/10-growth.md`); Canonical Event Catalog and Registry; `contracts/events/registry.json`; Engagement Domain Specification Wave 7 notes (published events); ADR-0017; the FIX-ENG-004 record; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 27 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 27 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

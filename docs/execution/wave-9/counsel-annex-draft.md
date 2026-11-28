@@ -2,7 +2,7 @@
 
 | Record | |
 | --- | --- |
-| Prepared | 2026-11-28 (first draft; founder round 25 of 2026-11-28, register OD-W9-22 and OD-W9-21) |
+| Prepared | 2026-11-28 (first draft; founder round 27 of 2026-11-28, register OD-W9-22 and OD-W9-21) |
 | For | The founder's outside counsel (Texas; supplements the Counsel Brief of 2026-11-02/08, the Licensing Annex of 2026-11-08 and the Messaging Annex of 2026-11-24, with which it is to be sent) |
 | From | Fixora engineering, for the founder |
 | Purpose | Eight questions about the promotional messages, referral links, audience selection, staff analytics and AI evaluation records Fixora is building in its Wave 9, and how long these records are kept |
@@ -110,8 +110,8 @@ Each answer is recorded as a founder decision or an amendment to FD-14, and the 
 
 ## Sources
 
-- `docs/execution/wave-9/founder-decisions-needed.md`: OD-W9-03, 04, 07, 09, 14, 15, 21, 22 and their round 25 records
-- `docs/01-business/founder-decisions/founder-round-25.md` (on branch `docs/founder-round-23`)
+- `docs/execution/wave-9/founder-decisions-needed.md`: OD-W9-03, 04, 07, 09, 14, 15, 21, 22 and their round 27 records
+- `docs/01-business/founder-decisions/founder-round-27.md` (on branch `docs/founder-round-23`)
 - `docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md` (M-1, M-2, M-5)
 - `docs/01-business/founder-decisions/counsel-brief-2026-11.md` (state-law item 5, marketing contact)
 - `docs/01-business/founder-decisions/FD-14-retention-consent.md` (statement 1; follow-up F-4)
