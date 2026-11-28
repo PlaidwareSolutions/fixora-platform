@@ -181,11 +181,11 @@ export async function approvedScopeOf(
 /**
  * The work-order states of Service Execution specification section 5 with its amendments, as
  * Commerce recognises them (FIX-COM-004 review MAJOR-1; held equal to the specification by
- * `work-order-states.test.ts`). Only `CANCELLED` refuses a charge: a cancelled work order has no work
- * to pay for (G-SVC-003-02-1). `COMPLETED`, `CUSTOMER_REVIEW` and `CLOSED` do not: capture after
- * completion is the decided path (OD-W6-03: a named staff member presses charge after the work),
- * and whether a payment may still be created, held or raised after completion or close is not
- * decided (OD-COM-004-01; placeholder: not refused, so the decided capture stays reachable).
+ * `work-order-states.test.ts`). `CANCELLED` refuses a charge (a cancelled work order has no work to
+ * pay for, G-SVC-003-02-1) and so does `CLOSED` (OD-COM-004-01, decided by the owner on 2026-11-28:
+ * "Create, hold and capture are allowed through completion and customer review, and refused once
+ * the work order is closed"). `COMPLETED` and `CUSTOMER_REVIEW` pass: capture after completion is
+ * the decided path (OD-W6-03).
  */
 export const WORK_ORDER_STATES_KNOWN: ReadonlySet<string> = new Set([
   'CREATED',
@@ -204,7 +204,16 @@ export const WORK_ORDER_STATES_KNOWN: ReadonlySet<string> = new Set([
   'CUSTOMER_REJECTED',
   'CANCELLED',
 ]);
-export const WORK_ORDER_STATES_REFUSING_CHARGE: ReadonlySet<string> = new Set(['CANCELLED']);
+export const WORK_ORDER_STATES_REFUSING_CHARGE: ReadonlySet<string> = new Set([
+  'CANCELLED',
+  'CLOSED',
+]);
+
+/** The stable reason of each refusing state (`details.reason` of the approved-price refusal). */
+export const WORK_ORDER_REFUSAL_REASONS: Readonly<Record<string, string>> = Object.freeze({
+  CANCELLED: 'WORK_ORDER_CANCELLED',
+  CLOSED: 'WORK_ORDER_CLOSED',
+});
 
 const priceUnavailable = (reason: string): AppError =>
   new AppError(COMMERCE_APPROVED_PRICE_UNAVAILABLE, { details: { reason } });
@@ -225,7 +234,9 @@ export function approvedPriceFrom(
     throw priceUnavailable('WORK_ORDER_STATE_UNKNOWN');
   }
   if (WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)) {
-    throw priceUnavailable('WORK_ORDER_CANCELLED');
+    throw priceUnavailable(
+      WORK_ORDER_REFUSAL_REASONS[view.workOrderState] ?? 'WORK_ORDER_CANCELLED',
+    );
   }
   if (view.current === null) throw priceUnavailable('SCOPE_NOT_CONFIRMED');
   const total: Money | null = view.current.total;

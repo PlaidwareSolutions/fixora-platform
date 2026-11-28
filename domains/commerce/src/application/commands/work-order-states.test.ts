@@ -40,12 +40,17 @@ describe('FIX-COM-004 review MAJOR-1: the work-order state of the approved price
     expect([...WORK_ORDER_STATES_KNOWN].sort()).toEqual([...workOrderStates()].sort());
   });
 
-  test('only CANCELLED refuses a charge', () => {
-    expect([...WORK_ORDER_STATES_REFUSING_CHARGE]).toEqual(['CANCELLED']);
+  test('CANCELLED and CLOSED refuse a charge (OD-COM-004-01, owner 2026-11-28)', () => {
+    expect([...WORK_ORDER_STATES_REFUSING_CHARGE].sort()).toEqual(['CANCELLED', 'CLOSED']);
     expect(reasonOf('CANCELLED')).toBe('WORK_ORDER_CANCELLED');
+    expect(reasonOf('CLOSED')).toBe('WORK_ORDER_CLOSED');
   });
 
-  test.each([...WORK_ORDER_STATES_KNOWN].filter((s) => s !== 'CANCELLED'))(
+  test.each(['COMPLETED', 'CUSTOMER_REVIEW'])('%s passes: capture after completion', (state) => {
+    expect(reasonOf(state)).toBeUndefined();
+  });
+
+  test.each([...WORK_ORDER_STATES_KNOWN].filter((s) => s !== 'CANCELLED' && s !== 'CLOSED'))(
     '%s passes to the price rules',
     (state) => {
       expect(reasonOf(state)).toBeUndefined();

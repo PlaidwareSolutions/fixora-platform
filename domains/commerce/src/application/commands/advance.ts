@@ -659,7 +659,7 @@ async function recordedOutcome(
 /**
  * Re-review N-1: immediately before a call is SENT (none recorded yet, or a re-send of one the
  * provider did not take), the work order must still be chargeable. Its state is read through the
- * approved-scope port, outside any transaction; on `CANCELLED` nothing is sent and the intent is
+ * approved-scope port, outside any transaction; on `CANCELLED` or `CLOSED` (OD-COM-004-01) nothing is sent and the intent is
  * handed to a person and closed (`WORK_ORDER_NOT_CHARGEABLE`); on an unknown or unreadable state, or
  * with no port composed, nothing is sent and the item stays open for a person (fail closed). A call
  * already recorded (answered, unclear, in flight) sends nothing, so its answer is still applied.
@@ -674,14 +674,14 @@ async function withholdIfNotChargeable(
   const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
   const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
   if (!sends) return undefined;
-  let state: 'CHARGEABLE' | 'CANCELLED' | 'UNKNOWN';
+  let state: 'CHARGEABLE' | 'REFUSED' | 'UNKNOWN';
   try {
     const view = await approvedScopeOf(runtime, workOrderId);
     state =
       view === undefined || !WORK_ORDER_STATES_KNOWN.has(view.workOrderState)
         ? 'UNKNOWN'
         : WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)
-          ? 'CANCELLED'
+          ? 'REFUSED'
           : 'CHARGEABLE';
   } catch {
     state = 'UNKNOWN';
@@ -694,7 +694,7 @@ async function withholdIfNotChargeable(
       return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
     }
     return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
-      resolve: state === 'CANCELLED',
+      resolve: state === 'REFUSED',
       actor: run.actor,
     });
   });
