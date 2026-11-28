@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { AppError, isAppError } from '@fixora/platform-errors';
+import { SERVICE_RULE_ERRORS } from '@fixora/domain-service-execution/application';
 import { describe, expect, test } from 'vitest';
 
+import type { ApiRequest } from '../http/router.js';
 import { stubServiceExecutionRoutes } from '../test-support/domains.js';
 import { serviceExecutionRoutes } from './service-execution.js';
 
@@ -61,15 +64,19 @@ const EXPECTED: Record<string, string> = {
   listPendingScopeChanges: 'work-order.staff-read',
   // G-TECH-009-1
   listUnconfirmedRejectionPaths: 'work-order.staff-read',
+  // OD-SVC-003-02 (founder round 21)
+  listEndedAssignmentWorkOrders: 'work-order.staff-read',
+  closeWorkOrderAfterAssignmentEnded: 'work-order.ended-assignment.close',
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the thirty-six operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the thirty-eight operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
-    // FIX-TECH-021 D-2: 34 -> 36 (confirmScopeV2, requestScopeChangeV2)
-    expect(ROUTES).toHaveLength(36);
+    // OD-SVC-003-02: 34 -> 36 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
+    // FIX-TECH-021 D-2: 36 -> 38 (confirmScopeV2, requestScopeChangeV2)
+    expect(ROUTES).toHaveLength(38);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -113,8 +120,8 @@ describe('serviceExecutionRoutes', () => {
     }
     // FIX-TECH-011 D-3: 17 -> 18; FIX-TECH-021 D-2: 18 -> 20
     expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/technician/'))).toHaveLength(20);
-    // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(8);
+    // FIX-SVC-005 F-4: 6 -> 7; G-TECH-009-1: 7 -> 8; OD-SVC-003-02: 8 -> 10
+    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/manage/'))).toHaveLength(10);
   });
 
   test('the creator decision routes need a recent sign-in (OD-W5-05, ADR-0014 decision 2), and so does the staff-recorded sign-off (review M5, the stricter rule)', () => {
@@ -163,5 +170,167 @@ describe('serviceExecutionRoutes', () => {
       'price: body.price ?? null,',
     ]);
     expect(source).toMatch(/const actor = request\.actor/);
+  });
+});
+
+describe('OD-SVC-003-02: the staff close and its staff list', () => {
+  const USER = '00000000-0000-4000-8000-00000000b001';
+  const WORK_ORDER = '00000000-0000-4000-8000-00000000b002';
+  const NOT_PERMITTED = SERVICE_RULE_ERRORS.find((e) => e.code === 'SERVICE_ACTOR_NOT_PERMITTED');
+  const request = (overrides: Partial<ApiRequest>): ApiRequest =>
+    ({
+      method: 'POST',
+      path: '/',
+      params: { workOrderId: WORK_ORDER },
+      query: new URLSearchParams(),
+      header: () => undefined,
+      context: { correlation_id: 'c' },
+      principal: { kind: 'authenticated', identity: { provider: 'fake', subject: 's' } },
+      actor: { kind: 'user', id: USER, status: 'ACTIVE' },
+      authorizer: { name: 'none', decide: () => Promise.resolve({ kind: 'deny' }) },
+      body: {},
+      signal: new AbortController().signal,
+      transaction: {} as never,
+      expectedVersion: 5,
+      ...overrides,
+    }) as ApiRequest;
+  const codeOf = async (work: Promise<unknown>): Promise<string> => {
+    try {
+      await work;
+    } catch (error) {
+      if (isAppError(error)) return error.code;
+      throw error;
+    }
+    throw new Error('expected a refusal');
+  };
+  /** The routes over the stub application with the two entries replaced by recording fakes. */
+  function routesWith(fakes: {
+    close?: (input: Record<string, unknown>) => Promise<unknown>;
+    list?: (viewer: string, after?: string) => Promise<unknown>;
+  }) {
+    const calls: unknown[][] = [];
+    const base = stubServiceExecutionRoutes();
+    const application = {
+      ...base.application,
+      commands: {
+        ...base.application.commands,
+        closeWorkOrderAfterAssignmentEnded: (tx: unknown, input: Record<string, unknown>) => {
+          calls.push(['close', tx, input]);
+          return (fakes.close ?? (() => Promise.resolve({ data: { work_order: {} } })))(input);
+        },
+      },
+      queries: {
+        ...base.application.queries,
+        listWorkOrdersWithEndedAssignment: (viewer: string, after?: string) => {
+          calls.push(['list', viewer, after]);
+          return (fakes.list ?? (() => Promise.resolve({ work_orders: [] })))(viewer, after);
+        },
+      },
+    } as never;
+    const table = new Map(
+      serviceExecutionRoutes({ ...base, application }).map((r) => [r.operationId, r]),
+    );
+    return { calls, table };
+  }
+
+  test('both are staff routes under /manage with the staff rules and no recent sign-in: neither is a power action (OD-HO-001-04 item 6 does not list them)', () => {
+    const close = byId.get('closeWorkOrderAfterAssignmentEnded');
+    const list = byId.get('listEndedAssignmentWorkOrders');
+    expect(close?.path).toBe(
+      '/api/v1/manage/work-orders/:workOrderId/close-after-assignment-ended',
+    );
+    expect(list?.path).toBe('/api/v1/manage/ended-assignment-work-orders');
+    for (const route of [close, list]) {
+      expect(route?.access?.requiredFactors).toBe('multi');
+      expect(route?.access?.sessionAge).toBe('staff');
+      expect(route?.access?.recentAuthentication ?? false).toBe(false);
+      expect(route?.access?.resource).toBeUndefined();
+      expect(route?.access?.organization).toBeUndefined();
+    }
+    expect(close?.method).toBe('POST');
+    expect(close?.concurrency).toBe('expected-version');
+    expect(close?.errors.map((e) => e.code)).toEqual(
+      expect.arrayContaining([
+        'SERVICE_CLOSE_REASONS_UNCONFIGURED',
+        'SERVICE_ASSIGNMENT_NOT_FOUND',
+        'SERVICE_PRECONDITION_NOT_MET',
+        'SERVICE_INVALID_STATE_TRANSITION',
+        'VERSION_CONFLICT',
+      ]),
+    );
+    expect(list?.method).toBe('GET');
+  });
+
+  test('the close hands the command the request actor, the path id, the version and the reason code; never a body actor', async () => {
+    const { calls, table } = routesWith({});
+    await table
+      .get('closeWorkOrderAfterAssignmentEnded')
+      ?.handle(request({ body: { expected_version: 5, reason_code: 'TEST_REASON_A' } }));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[2]).toMatchObject({
+      actor: { type: 'user', userId: USER },
+      workOrderId: WORK_ORDER,
+      expectedVersion: 5,
+      reasonCode: 'TEST_REASON_A',
+    });
+    expect((calls[0]?.[2] as { operationId: string }).operationId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test('a body with another key or a malformed path id is refused before the command runs', async () => {
+    const { calls, table } = routesWith({});
+    const close = table.get('closeWorkOrderAfterAssignmentEnded');
+    expect(
+      await codeOf(
+        Promise.resolve(
+          close?.handle(
+            request({ body: { expected_version: 5, reason_code: 'A', actor: { id: USER } } }),
+          ),
+        ),
+      ),
+    ).toBe('SERVICE_REQUEST_INVALID');
+    expect(
+      await codeOf(
+        Promise.resolve(
+          close?.handle(
+            request({ params: { workOrderId: 'nope' }, body: { reason_code: 'TEST_REASON_A' } }),
+          ),
+        ),
+      ),
+    ).toBe('SERVICE_REQUEST_INVALID');
+    expect(calls).toEqual([]);
+  });
+
+  test("the command's non-participant answer leaves the route as the Authorizer's deny", async () => {
+    if (NOT_PERMITTED === undefined) throw new Error('no SERVICE_ACTOR_NOT_PERMITTED');
+    const { table } = routesWith({ close: () => Promise.reject(new AppError(NOT_PERMITTED)) });
+    expect(
+      await codeOf(
+        Promise.resolve(
+          table
+            .get('closeWorkOrderAfterAssignmentEnded')
+            ?.handle(request({ body: { expected_version: 5, reason_code: 'TEST_REASON_A' } })),
+        ),
+      ),
+    ).toBe('AUTH_FORBIDDEN');
+  });
+
+  test('the list reads as the request actor (its audit row names them) with the cursor; a malformed cursor is refused before the query', async () => {
+    const { calls, table } = routesWith({});
+    const list = table.get('listEndedAssignmentWorkOrders');
+    const after = '00000000-0000-4000-8000-00000000b003';
+    await list?.handle(request({ method: 'GET', query: new URLSearchParams({ after }) }));
+    await list?.handle(request({ method: 'GET' }));
+    expect(calls).toEqual([
+      ['list', USER, after],
+      ['list', USER, undefined],
+    ]);
+    expect(
+      await codeOf(
+        Promise.resolve(
+          list?.handle(request({ method: 'GET', query: new URLSearchParams({ after: 'x' }) })),
+        ),
+      ),
+    ).toBe('SERVICE_REQUEST_INVALID');
+    expect(calls).toHaveLength(2);
   });
 });

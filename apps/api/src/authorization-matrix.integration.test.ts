@@ -175,6 +175,11 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'risk.complaint.open',
     'risk.complaint.advance',
     'risk.complaint.read',
+    // FIX-RISK-009 (0079): the four claim keys, platform_admin only
+    'risk.claim.open',
+    'risk.claim.progress',
+    'risk.claim.decide',
+    'risk.claim.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
@@ -190,6 +195,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
     'work-order.staff-read',
+    // OD-SVC-003-02 (0077): the staff close of a work order stranded after its assignment ended
+    'work-order.ended-assignment.close',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',

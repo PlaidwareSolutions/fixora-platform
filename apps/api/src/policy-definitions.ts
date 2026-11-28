@@ -10,6 +10,8 @@ import {
   complaintCategoriesPolicy,
   incidentReasonsContextSchema,
   incidentReasonsPolicy,
+  claimOutcomesContextSchema,
+  claimOutcomesPolicy,
   technicianComplianceContextSchema,
   technicianCompliancePolicy,
 } from '@fixora/domain-trust-risk';
@@ -38,4 +40,6 @@ export const POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze(
   { definition: incidentReasonsPolicy, contextSchema: incidentReasonsContextSchema },
   // FIX-RISK-008 D-3 (OD-W6-15): the complaint category list, the value of an approved version only
   { definition: complaintCategoriesPolicy, contextSchema: complaintCategoriesContextSchema },
+  // FIX-RISK-009 D-3 (OD-W6-16): the claim outcome list, the value of an approved version only
+  { definition: claimOutcomesPolicy, contextSchema: claimOutcomesContextSchema },
 ]);

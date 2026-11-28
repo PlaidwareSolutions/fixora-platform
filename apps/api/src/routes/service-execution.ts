@@ -10,6 +10,7 @@ import {
   TECHNICIAN_WORK_ORDER_RECORD,
   TECHNICIAN_WORK_ORDER_SCOPE,
   WORK_ORDER_CREATE,
+  WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
@@ -762,6 +763,46 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         return ok(
           (await commands.confirmRejectionPath(transactionOf(request), onWorkOrder(request))).data,
         );
+      },
+    }),
+    // ---- OD-SVC-003-02 (founder round 21): a work order stranded after its assignment ended -----
+    // the staff list the named engineer polls (OD-W5-02 path), audited; the staff read key
+    route({
+      method: 'GET',
+      path: '/manage/ended-assignment-work-orders',
+      operationId: 'listEndedAssignmentWorkOrders',
+      permission: WORK_ORDER_STAFF_READ,
+      audience: 'staff',
+      errors: [REQUEST_INVALID, PORT],
+      handle: async (request) => {
+        const after = request.query.get('after') ?? undefined;
+        if (after !== undefined && !UUID.test(after)) throw requestInvalid(['after']);
+        return ok(
+          await queries.listWorkOrdersWithEndedAssignment(actingUser(request).userId, after),
+        );
+      },
+    }),
+    // the audited close by a person independent of the job, with a governed reason. Not a power
+    // action: OD-HO-001-04 item 6 does not list it, and this route does not extend that list
+    route({
+      method: 'POST',
+      path: '/manage/work-orders/:workOrderId/close-after-assignment-ended',
+      operationId: 'closeWorkOrderAfterAssignmentEnded',
+      permission: WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('SERVICE_ASSIGNMENT_NOT_FOUND'),
+        error('SERVICE_CLOSE_REASONS_UNCONFIGURED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason_code']);
+        const result = await commands.closeWorkOrderAfterAssignmentEnded(transactionOf(request), {
+          ...onWorkOrder(request),
+          reasonCode: body.reason_code,
+        });
+        return ok(result.data);
       },
     }),
   ];

@@ -55,6 +55,10 @@ operations:
     - ProposeComplaintResolution
     - ResolveComplaint
     - CloseComplaint
+    # Amendment 2026-11-27 (FIX-RISK-009)
+    - SubmitClaimForReview
+    - StartClaimRemediation
+    - CloseClaim
   # Section 8
   queries:
     - GetEffectivePolicy
@@ -81,6 +85,8 @@ operations:
     - ListIncidents
     # Amendment 2026-11-27 (FIX-RISK-008)
     - ListComplaints
+    # Amendment 2026-11-27 (FIX-RISK-009)
+    - ListClaims
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

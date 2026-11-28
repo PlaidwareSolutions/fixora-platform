@@ -6954,6 +6954,668 @@ paths:
         - RISK_REQUEST_INVALID
         - RISK_TRANSITION_REASON_REQUIRED
         - RISK_WRITE_REJECTED
+  /api/v1/manage/claims:
+    post:
+      operationId: openClaim
+      summary: 'Open a claim'
+      description: 'OpenClaim (FIX-RISK-009; OD-W6-16 placeholder): a staff member opens a claim of damage, injury or defective work on a work order, optionally naming an incident of that work order. The work order is read from Service Execution. No category, amount or free text is taken (OD-W6-16). Nothing else is read or changed: no block, suspension, hold or notification follows; Commerce holds the payout from CLAIM_OPENED. Audited; publishes CLAIM_OPENED. Staff only. Permission risk.claim.open.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenClaimRequest'
+      responses:
+        '201':
+          description: 'Opened: the claim is OPEN.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_INCIDENT_MISMATCH
+        - CLAIM_INCIDENT_UNKNOWN
+        - CLAIM_WORK_ORDER_UNKNOWN
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: listClaims
+      summary: 'List claims of a work order or in a state'
+      description: 'ListClaims (FIX-RISK-009): the claims of one work order, or the claims in one state (the staff queue), oldest opened first, at most 50; truncated says that more exist. Exactly one of work_order_id and status. Identifiers, the status, the outcome and its list version and times only. The read is audited with a count. Staff only. Permission risk.claim.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: work_order_id
+          in: query
+          required: false
+          description: The work order id; exactly one of work_order_id and status.
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: The claim state; exactly one of work_order_id and status.
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - EVIDENCE_GATHERING
+              - REVIEW
+              - DECISION
+              - REMEDIATION
+              - CLOSED
+      responses:
+        '200':
+          description: 'The claims.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/claims/{claimId}:
+    get:
+      operationId: getClaim
+      summary: 'Read a claim'
+      description: 'GetClaim (FIX-RISK-009): one claim with its evidence references (oldest first) and its steps (in order), and the version label of the outcome list once decided. Never an operation or an actor. The read is audited. Staff only. Permission risk.claim.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The claim.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimDetailResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/claims/{claimId}/evidence:
+    post:
+      operationId: recordClaimEvidence
+      summary: 'Record claim evidence'
+      description: "RecordClaimEvidence (FIX-RISK-009): a staff member adds one evidence reference (a work order, read from Service Execution, or an incident of the claim's own work order) to a claim in OPEN or EVIDENCE_GATHERING; the reference is kept, never a copy. The first reference moves the claim to EVIDENCE_GATHERING. The same reference twice is refused. Audited. Staff only. Permission risk.claim.progress."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimEvidenceRequest'
+      responses:
+        '201':
+          description: 'Recorded.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RecordedClaimEvidenceResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_EVIDENCE_ALREADY_RECORDED
+        - CLAIM_EVIDENCE_REFERENCE_UNKNOWN
+        - CLAIM_INCIDENT_MISMATCH
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+  /api/v1/manage/claims/{claimId}/review:
+    post:
+      operationId: submitClaimForReview
+      summary: 'Submit a claim for review'
+      description: 'SubmitClaimForReview (FIX-RISK-009): moves a claim from EVIDENCE_GATHERING to REVIEW at the version the client read. Audited. Staff only. Permission risk.claim.progress.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/decision:
+    post:
+      operationId: decideClaim
+      summary: 'Decide a claim'
+      description: 'DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. The person who opened the claim may not decide it (a placeholder under OD-RISK-009-03). Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideClaimRequest'
+      responses:
+        '200':
+          description: 'Decided.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_DECISION_SEPARATION_REQUIRED
+        - CLAIM_NOT_FOUND
+        - CLAIM_OUTCOMES_NOT_APPROVED
+        - CLAIM_OUTCOME_NOT_LISTED
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/remediation:
+    post:
+      operationId: startClaimRemediation
+      summary: 'Start the remediation of a claim'
+      description: 'StartClaimRemediation (FIX-RISK-009): moves a decided claim from DECISION to REMEDIATION at the version the client read. Records no remediation content (OD-W6-16). Audited. Staff only. Permission risk.claim.progress.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/close:
+    post:
+      operationId: closeClaim
+      summary: 'Close a claim'
+      description: "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Staff only. Permission risk.claim.progress."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/manage/incidents:
     post:
       operationId: openIncident
@@ -18787,6 +19449,161 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/manage/ended-assignment-work-orders:
+    get:
+      operationId: listEndedAssignmentWorkOrders
+      summary: 'List the work orders stranded after their assignment ended (staff)'
+      description: "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest entry into CUSTOMER_REJECTED first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page. An id that names no work order yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EndedAssignmentWorkOrderListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
+  /api/v1/manage/work-orders/{workOrderId}/close-after-assignment-ended:
+    post:
+      operationId: closeWorkOrderAfterAssignmentEnded
+      summary: 'Close a work order stranded after its assignment ended'
+      description: "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row of any status at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndedAssignmentCloseRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_ASSIGNMENT_NOT_FOUND
+        - SERVICE_CLOSE_REASONS_UNCONFIGURED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -22177,6 +22994,221 @@ components:
               version:
                 type: integer
                 minimum: 1
+    OpenClaimRequest:
+      description: 'The work order and, optionally, an incident of that work order (FIX-RISK-009). No category, amount or free text is taken (OD-W6-16).'
+      type: object
+      required:
+        - work_order_id
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        incident_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    ClaimEvidenceRequest:
+      description: 'One evidence reference (FIX-RISK-009): a work order or an incident by id, never a copy.'
+      type: object
+      required:
+        - kind
+        - reference_id
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - INCIDENT
+        reference_id:
+          type: string
+          format: uuid
+    ClaimStepRequest:
+      description: 'A claim step at the version the client read (FIX-API-004).'
+      type: object
+      required:
+        - expected_version
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+    DecideClaimRequest:
+      description: 'A decision at the version the client read, with an outcome code of the approved list in force (an upper-case token; whether it is listed is checked by the command).'
+      type: object
+      required:
+        - expected_version
+        - outcome_code
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        outcome_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+          maxLength: 64
+    ClaimResponse:
+      description: 'A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor.'
+      type: object
+      required:
+        - claim_id
+        - work_order_id
+        - service_request_id
+        - incident_id
+        - status
+        - outcome_code
+        - outcome_policy_version
+        - version
+        - opened_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        claim_id:
+          type: string
+          format: uuid
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        incident_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        status:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        outcome_code:
+          type:
+            - string
+            - 'null'
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        outcome_policy_version:
+          type:
+            - string
+            - 'null'
+          pattern: '^v[1-9][0-9]*$'
+        version:
+          type: integer
+          minimum: 1
+        opened_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ClaimEvidenceResponse:
+      description: 'One evidence reference of a claim (FIX-RISK-009): its kind, the referenced id and when it was recorded. Never the recorder.'
+      type: object
+      required:
+        - evidence_id
+        - kind
+        - reference_id
+        - recorded_at
+      additionalProperties: false
+      properties:
+        evidence_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - INCIDENT
+        reference_id:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    RecordedClaimEvidenceResponse:
+      description: 'The claim after the evidence was recorded, and the reference (FIX-RISK-009).'
+      type: object
+      required:
+        - claim
+        - evidence
+      additionalProperties: false
+      properties:
+        claim:
+          $ref: '#/components/schemas/ClaimResponse'
+        evidence:
+          $ref: '#/components/schemas/ClaimEvidenceResponse'
+    ClaimStepResponse:
+      description: 'One step of a claim after OPEN (FIX-RISK-009): from, to and when. Never the actor.'
+      type: object
+      required:
+        - from
+        - to
+        - at
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        to:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        at:
+          type: string
+          format: date-time
+    ClaimDetailResponse:
+      description: 'One claim with its evidence references, oldest first, and its steps, in order (FIX-RISK-009).'
+      type: object
+      required:
+        - claim
+        - evidence
+        - steps
+      additionalProperties: false
+      properties:
+        claim:
+          $ref: '#/components/schemas/ClaimResponse'
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceResponse'
+        steps:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/ClaimStepResponse'
+    ClaimListResponse:
+      description: 'The claims of one work order or in one state, oldest opened first (FIX-RISK-009).'
+      type: object
+      required:
+        - claims
+        - truncated
+      additionalProperties: false
+      properties:
+        claims:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ClaimResponse'
+        truncated:
+          type: boolean
     OpenIncidentRequest:
       description: 'The work order, a reason code of the approved list in force (an upper-case token; whether it is listed is checked by the command) and when the incident occurred (an RFC 3339 instant with an offset, not in the future). No free text is taken (FIX-RISK-007).'
       type: object
@@ -25489,6 +26521,72 @@ components:
                 enum: [AWAITING_PERSON, FROZEN_ASSIGNMENT_ENDED, UNKNOWN]
         next_after:
           description: 'The scope change id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
+    EndedAssignmentCloseRequest:
+      description: 'The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet).'
+      type: object
+      required: [expected_version, reason_code]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason_code:
+          description: 'An upper-case code of the governed list of close reasons; a code not on it, or any code while no list is configured, is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED.'
+          type: string
+    EndedAssignmentWorkOrderListResponse:
+      description: 'The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price.'
+      type: object
+      required: [work_orders, reason_codes, next_after]
+      additionalProperties: false
+      properties:
+        work_orders:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                work_order_id,
+                service_request_id,
+                work_order_version,
+                rejected_at,
+                recorded_path,
+                assignment_ended_at,
+                assignment_end_reason,
+                status,
+              ]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              service_request_id: { type: string, format: uuid }
+              work_order_version:
+                description: "The work order's version; send it as expected_version to closeWorkOrderAfterAssignmentEnded."
+                type: integer
+                minimum: 1
+              rejected_at:
+                description: 'When the work order entered CUSTOMER_REJECTED.'
+                type: string
+                format: date-time
+              recorded_path:
+                description: 'RESUME when the technician recorded a resume nobody can confirm any more (the assignment ended); null when no path was recorded.'
+                type: [string, 'null']
+                enum: [RESUME, null]
+              assignment_ended_at:
+                description: 'When Fulfillment ended the assignment; null when it could not be read now.'
+                type: [string, 'null']
+                format: date-time
+              assignment_end_reason:
+                description: "Fulfillment's closed code for why it ended the assignment; null when it could not be read now."
+                type: [string, 'null']
+              status:
+                description: 'CLOSABLE: the facts the close checks about the work order hold now. UNKNOWN: a fact could not be read now, or Marketplace Supply does not know the technician row or Fulfillment the request (nobody can be proved independent of the job).'
+                type: string
+                enum: [CLOSABLE, UNKNOWN]
+        reason_codes:
+          description: 'The reason codes the close accepts now; null while none is configured (OD-SVC-003-03).'
+          type: [array, 'null']
+          items: { type: string }
+        next_after:
+          description: 'The work order id to pass as after for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
     RejectionPathViewResponse:

@@ -26,6 +26,14 @@ import { createClearEligibilityBlock } from './clear-eligibility-block.js';
 import { createCreateEligibilityBlock } from './create-eligibility-block.js';
 import { createCreateManualOverride } from './create-manual-override.js';
 import { createCreatePolicyVersion } from './create-policy-version.js';
+import {
+  createCloseClaim,
+  createDecideClaim,
+  createOpenClaim,
+  createRecordClaimEvidence,
+  createStartClaimRemediation,
+  createSubmitClaimForReview,
+} from './claim-commands.js';
 import { createOpenIncident } from './open-incident.js';
 import { createOpenComplaint } from './open-complaint.js';
 import { createAdvanceComplaint } from './advance-complaint.js';
@@ -39,7 +47,9 @@ import type { DeclaredPolicies } from '../../domain/value-objects/declared-polic
 import { createGetEffectivePolicy } from '../queries/get-effective-policy.js';
 import { createGetEligibilityBlockSubject } from '../queries/get-eligibility-block-subject.js';
 import { createGetEligibilityBlocks } from '../queries/get-eligibility-blocks.js';
+import { createGetClaim } from '../queries/get-claim.js';
 import { createGetIncident } from '../queries/get-incident.js';
+import { createListClaims } from '../queries/list-claims.js';
 import { createListIncidents } from '../queries/list-incidents.js';
 import { createGetComplaint } from '../queries/get-complaint.js';
 import { createListComplaints } from '../queries/list-complaints.js';
@@ -237,6 +247,24 @@ export function operations(observability: Observed, options: OperationOptions) {
     }),
     getComplaint: createGetComplaint(base),
     listComplaints: createListComplaints(base),
+    // FIX-RISK-009: the six claim commands (over the repository's real outbox) and the two reads
+    openClaim: createOpenClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    recordClaimEvidence: createRecordClaimEvidence({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    submitClaimForReview: createSubmitClaimForReview({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    decideClaim: createDecideClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    startClaimRemediation: createStartClaimRemediation({
+      ...base,
+      outbox: options.outbox ?? repositoryOutbox(),
+    }),
+    closeClaim: createCloseClaim({ ...base, outbox: options.outbox ?? repositoryOutbox() }),
+    getClaim: createGetClaim(base),
+    listClaims: createListClaims(base),
   };
 }
 

@@ -204,8 +204,10 @@ describe('the API and its OpenAPI contract', () => {
     // getPaymentAsStaff)
     // FIX-ID-008: +2 (getContactAddresses, setContactAddress)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
+    // OD-SVC-003-02: +2 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
+    // FIX-RISK-009: +8 (the six claim commands, getClaim, listClaims)
     // FIX-TECH-021 D-2: +2 (confirmScopeV2, requestScopeChangeV2)
-    expect(published).toBe(246);
+    expect(published).toBe(256);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -213,7 +215,8 @@ describe('the API and its OpenAPI contract', () => {
     const risk = ROUTES.filter((route) => route.access?.permission.owner === 'trust-risk');
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
-    expect(risk).toHaveLength(24);
+    // FIX-RISK-009: +8 (the claim routes)
+    expect(risk).toHaveLength(32);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);

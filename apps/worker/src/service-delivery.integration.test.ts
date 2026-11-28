@@ -332,6 +332,7 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
                 : [],
             ),
           ownerOfTechnician: () => Promise.resolve(null),
+          isTechnicianOfContractor: () => Promise.resolve(false),
         },
       });
       const inTx = <T>(work: (tx: Transaction) => Promise<T>) =>

@@ -31,6 +31,8 @@ export type {
   CompletionRequirementDto,
   CurrentScopeDto,
   CustomerApprovalStatusDto,
+  EndedAssignmentStatus,
+  EndedAssignmentWorkOrderListDto,
   EvidenceLimitsDto,
   InstalledPartDto,
   InstalledPartsDto,

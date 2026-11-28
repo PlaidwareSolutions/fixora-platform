@@ -207,3 +207,16 @@ No member case was added to the homeowner browser specs: no existing spec drives
 | Under the mutex: `apps/api` `bootstrap`, `service-routes`, `service-matrix` | 3 files, 67 passed (before and after the S6 fix) |
 
 Not run in this round: the whole-repository integration suite, the homeowner chromium specs, the pwa project, PostgreSQL 18. The unit and browser rows above were run before the S6 fix; the fix touches only `withDecisionRights`, whose unit file (6 passed) and the Service Execution unit suite (331 passed) were rerun after it.
+
+### 9.4 Merge of `origin/main` 7f1d5554 (FIX-RISK-009 claims with the OD-SVC-003-02 staff close)
+
+Conflicts kept both sides: `api.contract.test.ts` (published 256 = 254 + 2), `bootstrap.integration.test.ts` (started routes 259 = 257 + 2), `routes/service-execution.test.ts` (Service Execution routes 38, technician 20, `/manage` 10), `service-matrix.integration.test.ts` (38 rows), the Service Execution specification (the staff-close amendment, then this one) and `application.test-support.ts` (both `TEST_PRICE` and the staff close's `WORKING_STATUSES`, `UNCLAIMED_CONTRACTOR`, `CLOSE_REASONS`). The staff close's own tests needed no change for D-1: its domain integration and unit tests reach a confirmed scope through `proving.test-support.ts`'s `stage()`, which already sends `TEST_PRICE`, and its HTTP journey in `service-matrix` uses the matrix seed, which already confirms and requests through the v2 operations with `MATRIX_PRICE`; every suite below passed unchanged.
+
+| Check | Result |
+| --- | --- |
+| `pnpm contracts:generate`, `contracts:validate` | OK, 259 operations |
+| `pnpm build`, `db:validate`, `typecheck`, `lint`, `format:check` | 55/55; 79 migrations; 91/91; 93/93; clean |
+| `test:architecture`, `test:contract` | 34 passed; 49/49 |
+| Unit: Service Execution / `apps/api` / technician | 372 / 1199 / 1105 (1 todo) passed |
+| Under the mutex: the whole Service Execution integration suite | 20 files, 255 passed |
+| Under the mutex: `apps/api` `bootstrap`, `service-routes`, `service-matrix`, `authorization-matrix`, `commerce-routes`, `risk-claim-routes`, `risk-complaint-routes` | 7 files, 103 passed |

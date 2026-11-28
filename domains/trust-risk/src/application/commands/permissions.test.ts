@@ -32,7 +32,7 @@ const REQUEST = {
 } as never;
 
 describe('the Trust & Risk permissions (D3)', () => {
-  test('are twenty-two declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
+  test('are twenty-six declared keys owned by trust-risk, in the <resource>.<action> grammar', () => {
     expect(PERMISSION_TABLE.map((row) => row.key)).toEqual([
       'policy-version.create',
       'policy-version.validate',
@@ -56,6 +56,10 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.complaint.open',
       'risk.complaint.advance',
       'risk.complaint.read',
+      'risk.claim.open',
+      'risk.claim.progress',
+      'risk.claim.decide',
+      'risk.claim.read',
     ]);
     for (const row of PERMISSION_TABLE) {
       expect(isPermissionDefinition(row.permission)).toBe(true);
@@ -80,9 +84,13 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.complaint.open',
       'risk.complaint.advance',
       'risk.complaint.read',
+      'risk.claim.open',
+      'risk.claim.progress',
+      'risk.claim.decide',
+      'risk.claim.read',
     ]);
     expect(TRUST_RISK_PERMISSIONS).toEqual(PERMISSION_TABLE.map((row) => row.permission));
-    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(22);
+    expect(new Set(TRUST_RISK_PERMISSIONS.map((permission) => permission.key)).size).toBe(26);
   });
 
   test('name resource types in the identity.permissions grammar, or none (R17)', () => {
@@ -109,6 +117,10 @@ describe('the Trust & Risk permissions (D3)', () => {
       'risk.complaint.open',
       'risk.complaint.advance',
       'risk.complaint.read',
+      'risk.claim.open',
+      'risk.claim.progress',
+      'risk.claim.decide',
+      'risk.claim.read',
     ]);
   });
 

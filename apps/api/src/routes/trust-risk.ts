@@ -7,6 +7,20 @@ import {
   COMPLAINT_READ,
   COMPLAINT_TRANSITION_INVALID,
   COMPLAINT_WORK_ORDER_UNKNOWN,
+  CLAIM_DECIDE,
+  CLAIM_DECISION_SEPARATION_REQUIRED,
+  CLAIM_EVIDENCE_ALREADY_RECORDED,
+  CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
+  CLAIM_INCIDENT_MISMATCH,
+  CLAIM_INCIDENT_UNKNOWN,
+  CLAIM_NOT_FOUND,
+  CLAIM_OPEN,
+  CLAIM_OUTCOMES_NOT_APPROVED,
+  CLAIM_OUTCOME_NOT_LISTED,
+  CLAIM_PROGRESS,
+  CLAIM_READ,
+  CLAIM_TRANSITION_INVALID,
+  CLAIM_WORK_ORDER_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
@@ -143,7 +157,8 @@ export interface TrustRiskRoutesOptions {
    * Built by the bootstrap over Service Execution's facade on the decision pool (FIX-RISK-007 D-7):
    * the work order and service request ids an incident names, or `undefined` for an unknown work
    * order; a rejection is a failed read and the route fails closed. The complaint open route reads
-   * the same facts through it (FIX-RISK-008 D-10).
+   * the same facts through it (FIX-RISK-008 D-10), and so do the claim open and evidence routes
+   * (FIX-RISK-009 D-6).
    */
   readonly incidentWorkOrder: IncidentWorkOrderReader;
   /** The deployment environment from configuration (`APP_ENV`). */
@@ -398,6 +413,210 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
       if (isAppError(error) && error.code === AUTH_FORBIDDEN.code) throw new AppError(notFound);
       throw error;
     }
+  }
+
+  /**
+   * FIX-RISK-009 D-6 (ADR-0011 S4, S6, P1): the work order a claim or an evidence reference names,
+   * read from Service Execution's facade on the decision pool before the command; `unknown` is the
+   * caller's refusal, a rejected, mismatched or malformed answer fails closed, and nothing is written.
+   */
+  async function workOrderFacts(
+    workOrderId: string,
+    unknown: () => AppError,
+  ): Promise<{ readonly workOrderId: string; readonly serviceRequestId: string }> {
+    let facts: Awaited<ReturnType<IncidentWorkOrderReader>>;
+    try {
+      facts = await incidentWorkOrder(workOrderId);
+    } catch (error) {
+      throw unavailable('work-order', error);
+    }
+    if (facts === undefined) throw unknown();
+    if (
+      !isRecord(facts) ||
+      facts.workOrderId !== workOrderId ||
+      typeof facts.serviceRequestId !== 'string'
+    ) {
+      throw unavailable('work-order', new Error('the work order answer is malformed'));
+    }
+    return facts;
+  }
+
+  /** The claim steps without content share their errors (D-2, D-7). */
+  const CLAIM_STEP_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+    RISK_REQUEST_INVALID,
+    CLAIM_NOT_FOUND,
+    VERSION_CONFLICT,
+    CLAIM_TRANSITION_INVALID,
+    RISK_ACTOR_NOT_PERMITTED,
+    RISK_WRITE_REJECTED,
+  ]);
+
+  /** FIX-RISK-009 D-15: the eight claim routes; staff only, not power actions. */
+  function claimRoutes(): RouteDefinition[] {
+    const claimId = (request: ApiRequest): string =>
+      requests.id(request.params.claimId, 'claim_id');
+    const step = (
+      path: string,
+      operationId: string,
+      command: 'submitClaimForReview' | 'startClaimRemediation' | 'closeClaim',
+    ): RouteDefinition =>
+      route({
+        method: 'POST',
+        path: `/claims/:claimId/${path}`,
+        operationId,
+        permission: CLAIM_PROGRESS,
+        versioned: true,
+        // review MINOR-6: closing a claim releases its payout hold (FIX-COM-004); whether that is a
+        // money action under OD-W6-08 A is OD-RISK-009-03, so the stricter rule applies meanwhile
+        ...(command === 'closeClaim' ? { powerAction: true } : {}),
+        errors: CLAIM_STEP_ERRORS,
+        handle: async (request) => {
+          const id = claimId(request);
+          requests.claimStep(request.body);
+          return ok(
+            await commands[command](transactionOf(request), {
+              claimId: id,
+              expectedVersion: expectedVersionOf(request),
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+          );
+        },
+      });
+    return [
+      route({
+        method: 'POST',
+        path: '/claims',
+        operationId: 'openClaim',
+        // OD-W6-16 placeholder: staff only; not on the OD-HO-001-04 item 6 power-action list
+        permission: CLAIM_OPEN,
+        errors: [
+          RISK_REQUEST_INVALID,
+          CLAIM_WORK_ORDER_UNKNOWN,
+          CLAIM_INCIDENT_UNKNOWN,
+          CLAIM_INCIDENT_MISMATCH,
+          RISK_INPUT_SOURCE_UNAVAILABLE,
+          RISK_ACTOR_NOT_PERMITTED,
+          RISK_WRITE_REJECTED,
+        ],
+        handle: async (request) => {
+          const body = requests.openClaim(request.body);
+          const facts = await workOrderFacts(
+            body.workOrderId,
+            () => new AppError(CLAIM_WORK_ORDER_UNKNOWN),
+          );
+          return ok(
+            await commands.openClaim(transactionOf(request), {
+              workOrderId: facts.workOrderId,
+              serviceRequestId: facts.serviceRequestId,
+              incidentId: body.incidentId,
+              // each handler run is one operation; a replay of the request is the idempotency
+              // record's (FIX-API-003), never a second handler run
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+            201,
+          );
+        },
+      }),
+      route({
+        method: 'POST',
+        path: '/claims/:claimId/evidence',
+        operationId: 'recordClaimEvidence',
+        permission: CLAIM_PROGRESS,
+        errors: [
+          RISK_REQUEST_INVALID,
+          CLAIM_NOT_FOUND,
+          CLAIM_TRANSITION_INVALID,
+          CLAIM_EVIDENCE_REFERENCE_UNKNOWN,
+          CLAIM_INCIDENT_MISMATCH,
+          CLAIM_EVIDENCE_ALREADY_RECORDED,
+          RISK_INPUT_SOURCE_UNAVAILABLE,
+          RISK_ACTOR_NOT_PERMITTED,
+          RISK_WRITE_REJECTED,
+        ],
+        handle: async (request) => {
+          const id = claimId(request);
+          const body = requests.claimEvidence(request.body);
+          // a work order reference is checked here through the facade; an incident by the command
+          if (body.kind === 'WORK_ORDER') {
+            await workOrderFacts(
+              body.referenceId,
+              () =>
+                new AppError(CLAIM_EVIDENCE_REFERENCE_UNKNOWN, { details: { kind: 'WORK_ORDER' } }),
+            );
+          }
+          return ok(
+            await commands.recordClaimEvidence(transactionOf(request), {
+              claimId: id,
+              kind: body.kind,
+              referenceId: body.referenceId,
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+            201,
+          );
+        },
+      }),
+      step('review', 'submitClaimForReview', 'submitClaimForReview'),
+      route({
+        method: 'POST',
+        path: '/claims/:claimId/decision',
+        operationId: 'decideClaim',
+        permission: CLAIM_DECIDE,
+        versioned: true,
+        // review MINOR-6: a placeholder under OD-RISK-009-03 (is deciding a money action under
+        // OD-W6-08 A?), not a founder extension of the power-action list: a sign-in within 15 minutes
+        powerAction: true,
+        errors: [
+          ...CLAIM_STEP_ERRORS,
+          CLAIM_DECISION_SEPARATION_REQUIRED,
+          CLAIM_OUTCOMES_NOT_APPROVED,
+          CLAIM_OUTCOME_NOT_LISTED,
+          RISK_INPUT_SOURCE_UNAVAILABLE,
+        ],
+        handle: async (request) => {
+          const id = claimId(request);
+          const body = requests.decideClaim(request.body);
+          return ok(
+            await commands.decideClaim(transactionOf(request), {
+              claimId: id,
+              expectedVersion: expectedVersionOf(request),
+              outcomeCode: body.outcomeCode,
+              operationId: crypto.randomUUID(),
+              actor: actingUser(request),
+            }),
+          );
+        },
+      }),
+      step('remediation', 'startClaimRemediation', 'startClaimRemediation'),
+      step('close', 'closeClaim', 'closeClaim'),
+      route({
+        method: 'GET',
+        path: '/claims/:claimId',
+        operationId: 'getClaim',
+        permission: CLAIM_READ,
+        errors: [RISK_REQUEST_INVALID, CLAIM_NOT_FOUND],
+        // D-9: the read is audited in its own transaction
+        handle: async (request) =>
+          ok(await queries.getClaim({ claimId: claimId(request), actor: actingUser(request) })),
+      }),
+      route({
+        method: 'GET',
+        path: '/claims',
+        operationId: 'listClaims',
+        permission: CLAIM_READ,
+        errors: [RISK_REQUEST_INVALID],
+        // D-9: one work order's claims or one state's queue, oldest first; audited with a count
+        handle: async (request) =>
+          ok(
+            await queries.listClaims({
+              filter: requests.claimQuery(request.query),
+              actor: actingUser(request),
+            }),
+          ),
+      }),
+    ];
   }
 
   return [
@@ -885,5 +1104,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
           }),
         ),
     }),
+    // FIX-RISK-009 D-15
+    ...claimRoutes(),
   ];
 }
