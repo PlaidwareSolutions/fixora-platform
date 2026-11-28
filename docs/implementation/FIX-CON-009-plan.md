@@ -190,3 +190,10 @@ Break by hand (each committed first, restored after): a missing closed key read 
 | No earlier counts after a failed re-read | the last report kept in a ref and shown on a failure | browser "a failed \"Count again\" shows the error, and none of the earlier counts" |
 
 **Not changed:** no server code, contract, permission, migration, event or configuration key. No founder, legal or commercial value; no new register entry. Review note n3 of Part 1 (for a one-technician company the company figure is in effect that person's figure) is unchanged by the screen, which adds no breakdown and names no one; it is OD-W5-15's grant as decided and is left to the lead.
+
+### P2-5. Checks (head `e2ad9d23` plus this record; database `fixora_test_con009b`, Redis database 12, E2E on ports 5630 to 5636 and `fixora_test_con009b_e2e`)
+
+- `pnpm build` exit 0 (55 tasks); `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate` and `check-planning-docs.mjs` all exit 0.
+- `pnpm test --continue`: 81 of 82 tasks; the one failure is `domain-marketplace-fulfillment`'s property test `visit-allowance.test.ts` timing out at 5 s under the full parallel run (the known one of section 9); the package alone passes 333 of 333. Contractor app 237 passed.
+- `pnpm test:integration --concurrency=1 --continue` under the mutex: 56 of 57 tasks (api 812 passed and 1 todo, every domain and worker suite passing); `platform-database` failed in that run (`cannot drop schema commerce because other objects depend on it`, and two 5 s timeouts) and passed 57 of 57 when re-run alone under the mutex on a freshly created database. This part changes no server, migration or database code.
+- Browser: `con-009-jobs-states` and `con-012` 47 passed, with `con-001` 18 passed (chromium); `con-009-jobs-live` 4 passed and, with `tech-020-my-jobs` (the default `seedOffers` path), 8 passed (technician project, `--no-deps`). The whole `pnpm test:e2e` was not run.
