@@ -307,13 +307,15 @@ describe('FIX-SVC-008: technician-confirmed equipment facts through the real rou
       const keys = await harness.remainingKeys();
       if (keys.length > 0) await connection.client.del(...keys);
       await publisher.publish(published);
-      await until(async () =>
-        sink.records.some(
-          (r) =>
-            r.message === 'event consumer' &&
-            r.event_id === published.event_id &&
-            r.consumer === PART_INSTALLED_EQUIPMENT_FACTS_CONSUMER &&
-            r.outcome !== 'applied',
+      await until(() =>
+        Promise.resolve(
+          sink.records.some(
+            (r) =>
+              r.message === 'event consumer' &&
+              r.event_id === published.event_id &&
+              r.consumer === PART_INSTALLED_EQUIPMENT_FACTS_CONSUMER &&
+              r.outcome !== 'applied',
+          ),
         ),
       );
       expect(await facts()).toBe(3);

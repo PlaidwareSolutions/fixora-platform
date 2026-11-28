@@ -17,6 +17,7 @@ import {
   runWithContext,
 } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -277,23 +278,11 @@ const ledgerOf = async (partId: string) =>
     )
   )[0];
 
-interface AuditRow extends QueryRow {
-  readonly action: string;
-  readonly actor_type: string;
-  readonly actor_id: string;
-  readonly resource_type: string;
-  readonly resource_id: string;
-  readonly reason: string | null;
-  readonly after_summary: unknown;
-}
-/** The consumer's audit rows naming a part (in `after_summary`). */
-const auditsOf = (partId: string) =>
-  rows<AuditRow>(
-    `SELECT action, actor_type, actor_id::text, resource_type, resource_id, reason, after_summary
-       FROM platform.audit_events
-      WHERE actor_id = $1 AND after_summary->>'installed_part_id' = $2
-      ORDER BY occurred_at, audit_id`,
-    [CONSUMER_ID, partId],
+/** The consumer's audit rows naming a part (in `after_summary`), in recording order. */
+const auditsOf = async (partId: string) =>
+  (await readAuditEvents(db(), { actorId: CONSUMER_ID })).filter(
+    (row) =>
+      (row.after_summary as { installed_part_id?: string } | null)?.installed_part_id === partId,
   );
 
 const confirmedEvents = async (propertyId: string) =>
@@ -627,7 +616,7 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     const changed = {
       ...event,
       payload: {
-        ...(event.payload as Record<string, unknown>),
+        ...(event.payload),
         equipment_id: home.otherEquipmentId,
       },
     } as EventEnvelope;
@@ -649,17 +638,17 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     const home = await newHome();
     const requestId = await link(home.propertyId);
     const good = part({ requestId, equipmentId: home.equipmentId });
-    const payload = good.payload as Record<string, unknown>;
+    const payload = good.payload;
     const poisons: EventEnvelope[] = [
-      { ...good, payload: { ...payload, equipment_id: 'not-a-uuid' } } as EventEnvelope,
-      { ...good, payload: { ...payload, serial_number: 42 } } as EventEnvelope,
-      { ...good, actor_type: 'system', actor_id: CONSUMER_ID } as EventEnvelope,
-      { ...good, event_version: 3 } as EventEnvelope,
+      { ...good, payload: { ...payload, equipment_id: 'not-a-uuid' } },
+      { ...good, payload: { ...payload, serial_number: 42 } },
+      { ...good, actor_type: 'system', actor_id: CONSUMER_ID },
+      { ...good, event_version: 3 },
     ];
     for (const poison of poisons) {
       const error = await rejection(markerless(poison));
       expect(error).toBeInstanceOf(TypeError);
-      expect(String((error as Error).message)).not.toContain('SN-EXAMPLE-0001');
+      expect((error as Error).message).not.toContain('SN-EXAMPLE-0001');
     }
     expect(await ledgerOf(partIdOf(good))).toBeUndefined();
     expect(await factsOf(home.equipmentId)).toEqual([]);
@@ -679,11 +668,9 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     );
     const differs = part({ requestId, equipmentId: home.equipmentId, serial: 'NEEDLE-SERIAL-78' });
     await deliver(differs);
-    const audits = await rows<{ text: string }>(
-      `SELECT coalesce(after_summary::text, '') || coalesce(reason, '') AS text
-         FROM platform.audit_events WHERE actor_id = $1`,
-      [CONSUMER_ID],
-    );
+    const audits = (await readAuditEvents(db(), { actorId: CONSUMER_ID })).map((row) => ({
+      text: JSON.stringify([row.after_summary, row.reason]),
+    }));
     const ledger = await rows<{ text: string }>(
       'SELECT row_to_json(r)::text AS text FROM home.part_equipment_fact_records r',
     );

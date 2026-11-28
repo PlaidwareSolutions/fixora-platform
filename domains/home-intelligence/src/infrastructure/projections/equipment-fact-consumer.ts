@@ -441,7 +441,7 @@ export function createEquipmentFactConsumer(options: EquipmentFactConsumerOption
           auditRegistry,
         );
       }
-      if (needsPerson && outcome.reason !== null) {
+      if (needsPerson) {
         await audit(
           tx,
           {

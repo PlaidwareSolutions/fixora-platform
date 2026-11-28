@@ -7,6 +7,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { runWithContext } from '@fixora/platform-observability';
 import { createOutbox } from '@fixora/platform-outbox';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -75,17 +76,22 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
     return id;
   }
 
-  const counts = async (workOrderId: string) =>
-    (
+  /** The technician's part-record audit rows of a work order. */
+  const partAudits = async (party: Party, workOrderId: string) =>
+    (await readAuditEvents(db(), { actorId: party.technicianUserId })).filter(
+      (row) => row.action === 'work-order.part.record' && row.resource_id === workOrderId,
+    );
+  const counts = async (party: Party, workOrderId: string) => ({
+    parts: (
       await handle.inTx((tx) =>
-        tx.query<{ parts: string; audits: string }>(
-          `SELECT (SELECT count(*) FROM service.installed_parts WHERE work_order_id = $1)::text AS parts,
-                  (SELECT count(*) FROM platform.audit_events
-                    WHERE action = 'work-order.part.record' AND resource_id = $1::text)::text AS audits`,
+        tx.query<{ n: string }>(
+          'SELECT count(*)::text AS n FROM service.installed_parts WHERE work_order_id = $1',
           [workOrderId],
         ),
       )
-    ).rows[0];
+    ).rows[0]?.n,
+    audits: (await partAudits(party, workOrderId)).length,
+  });
   const partEvents = async (partId: string) =>
     (await readOutboxEvents(db(), { aggregateId: partId })).filter(
       (row) => row.event_type === 'fixora.service_execution.part_installed',
@@ -151,16 +157,10 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
     });
 
     // D-14: the audit row names the equipment, never a make, model or serial number
-    const audits = await handle.inTx((tx) =>
-      tx.query<{ text: string }>(
-        `SELECT coalesce(after_summary::text, '') AS text FROM platform.audit_events
-          WHERE action = 'work-order.part.record' AND resource_id = $1`,
-        [id],
-      ),
-    );
-    expect(audits.rows).toHaveLength(1);
-    expect(audits.rows[0]?.text).toContain(EQUIPMENT);
-    expect(audits.rows[0]?.text).not.toContain('NEEDLE');
+    const audits = await partAudits(party, id);
+    expect(audits).toHaveLength(1);
+    expect(JSON.stringify(audits[0]?.after_summary)).toContain(EQUIPMENT);
+    expect(JSON.stringify(audits)).not.toContain('NEEDLE');
   });
 
   test('a part that names no equipment stores and publishes null', async () => {
@@ -189,7 +189,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
     const id = await inProgress(party);
-    const before = await counts(id);
+    const before = await counts(party, id);
     for (const extra of [
       { equipmentId: OTHER, propertyEquipmentIds: [EQUIPMENT] },
       { equipmentId: EQUIPMENT, propertyEquipmentIds: [] },
@@ -217,7 +217,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
         expect(JSON.stringify(error)).not.toContain('NEEDLE');
       }
       expect(details, JSON.stringify(extra)).toEqual({ fields: ['equipment_id'] });
-      expect(await counts(id)).toEqual(before);
+      expect(await counts(party, id)).toEqual(before);
     }
   });
 
@@ -225,7 +225,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
     fresh();
     const party = seedAssignment(world, { appointmentState: 'ARRIVED' });
     const id = await inProgress(party);
-    const before = await counts(id);
+    const before = await counts(party, id);
     expect(
       await codeOf(
         inTx((tx) =>
@@ -238,10 +238,10 @@ describe('FIX-SVC-008: the equipment a part was fitted to', () => {
             installedAt: new Date(),
             equipmentId: OTHER,
             propertyEquipmentIds: [EQUIPMENT],
-          } as never),
+          }),
         ),
       ),
     ).toBe('SERVICE_ACTOR_NOT_PERMITTED');
-    expect(await counts(id)).toEqual(before);
+    expect(await counts(party, id)).toEqual(before);
   });
 });
