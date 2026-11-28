@@ -27,7 +27,6 @@ interface HoldRow extends QueryRow {
   readonly placed_at: Date | null;
   readonly released_event_id: string | null;
   readonly released_at: Date | null;
-  readonly version: number;
 }
 
 interface FactRow extends QueryRow {
@@ -39,7 +38,7 @@ interface FactRow extends QueryRow {
 }
 
 const HOLD_COLUMNS =
-  'claim_id, work_order_id, service_request_id, placed_event_id, placed_at, released_event_id, released_at, version';
+  'claim_id, work_order_id, service_request_id, placed_event_id, placed_at, released_event_id, released_at';
 const FACT_COLUMNS = 'kind, subject_id, work_order_id, event_id, occurred_at';
 
 const toHold = (row: HoldRow): ClaimHold =>
@@ -51,7 +50,6 @@ const toHold = (row: HoldRow): ClaimHold =>
     placedAt: row.placed_at,
     releasedEventId: row.released_event_id,
     releasedAt: row.released_at,
-    version: row.version,
   });
 
 const toFact = (row: FactRow): ServiceFact =>
@@ -121,7 +119,7 @@ export function createConsumedFactRepository(): ConsumedFactRepository {
       await write(
         tx,
         `UPDATE commerce.payout_claim_holds
-           SET placed_event_id = $2, placed_at = $3, version = version + 1, updated_at = now()
+           SET placed_event_id = $2, placed_at = $3, updated_at = now()
            WHERE claim_id = $1 AND placed_event_id IS NULL`,
         [input.claimId, input.eventId, input.at],
       );
@@ -154,7 +152,7 @@ export function createConsumedFactRepository(): ConsumedFactRepository {
       await write(
         tx,
         `UPDATE commerce.payout_claim_holds
-           SET released_event_id = $2, released_at = $3, version = version + 1, updated_at = now()
+           SET released_event_id = $2, released_at = $3, updated_at = now()
            WHERE claim_id = $1 AND released_event_id IS NULL`,
         [input.claimId, input.eventId, input.at],
       );

@@ -37,35 +37,29 @@ describe('FIX-COM-004: commerce.payout_claim_holds and commerce.work_order_servi
     const { claimId } = await placed();
     expect(
       await refused(
-        'UPDATE commerce.payout_claim_holds SET work_order_id = $2, version = version + 1 WHERE claim_id = $1',
+        'UPDATE commerce.payout_claim_holds SET work_order_id = $2 WHERE claim_id = $1',
         [claimId, newId()],
       ),
     ).toBe('payout_claim_holds_identity_fixed');
   });
 
-  test('a placement is written once; a release is written once; every change raises the version', async () => {
+  test('a placement is written once; a release is written once', async () => {
     const { claimId } = await placed();
     expect(
       await refused(
-        'UPDATE commerce.payout_claim_holds SET placed_event_id = $2, version = version + 1 WHERE claim_id = $1',
+        'UPDATE commerce.payout_claim_holds SET placed_event_id = $2 WHERE claim_id = $1',
         [claimId, newId()],
       ),
     ).toBe('payout_claim_holds_placed_fixed');
-    expect(
-      await refused(
-        'UPDATE commerce.payout_claim_holds SET released_event_id = $2, released_at = now() WHERE claim_id = $1',
-        [claimId, newId()],
-      ),
-    ).toBe('payout_claim_holds_version_step');
     await inTx((tx) =>
       tx.query(
-        'UPDATE commerce.payout_claim_holds SET released_event_id = $2, released_at = now(), version = version + 1 WHERE claim_id = $1',
+        'UPDATE commerce.payout_claim_holds SET released_event_id = $2, released_at = now() WHERE claim_id = $1',
         [claimId, newId()],
       ),
     );
     expect(
       await refused(
-        'UPDATE commerce.payout_claim_holds SET released_event_id = $2, version = version + 1 WHERE claim_id = $1',
+        'UPDATE commerce.payout_claim_holds SET released_event_id = $2 WHERE claim_id = $1',
         [claimId, newId()],
       ),
     ).toBe('payout_claim_holds_released_fixed');

@@ -31,8 +31,6 @@ CREATE TABLE commerce.payout_claim_holds (
   -- the CLAIM_CLOSED delivery that released it and its occurred_at
   released_event_id uuid CONSTRAINT payout_claim_holds_released_event_key UNIQUE,
   released_at timestamptz,
-  version integer NOT NULL DEFAULT 1 CONSTRAINT payout_claim_holds_version_check
-    CHECK (version >= 1),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT payout_claim_holds_placed_shape_check
@@ -71,10 +69,6 @@ BEGIN
       OR NEW.released_at IS DISTINCT FROM OLD.released_at) THEN
     RAISE EXCEPTION 'commerce.payout_claim_holds a release is written once'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'payout_claim_holds_released_fixed';
-  END IF;
-  IF NEW.version IS DISTINCT FROM OLD.version + 1 THEN
-    RAISE EXCEPTION 'commerce.payout_claim_holds every change raises the version by one'
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'payout_claim_holds_version_step';
   END IF;
   RETURN NEW;
 END;

@@ -634,7 +634,6 @@ export interface ClaimHold {
   readonly placedAt: Date | null;
   readonly releasedEventId: string | null;
   readonly releasedAt: Date | null;
-  readonly version: number;
 }
 
 export interface ClaimHoldInput {

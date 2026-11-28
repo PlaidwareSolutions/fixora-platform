@@ -91,7 +91,14 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     ).map((r) => r.table_name);
     // FIX-COM-002 adds the provider-call intents (migration 0071), a record of what was asked
     expect(tables.sort()).toEqual(
-      [...Object.values(ENTITY_TABLES), 'aggregate_operations', 'provider_call_intents'].sort(),
+      [
+        ...Object.values(ENTITY_TABLES),
+        'aggregate_operations',
+        'provider_call_intents',
+        // FIX-COM-004 Part 1 (migration 0081): the records of consumed facts
+        'payout_claim_holds',
+        'work_order_service_facts',
+      ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
   });
@@ -329,10 +336,13 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(15);
+    // FIX-COM-004 Part 1: the two records of consumed facts (migration 0081)
+    expect(comments).toHaveLength(17);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
-        row.name === 'aggregate_operations' ? /^INTERNAL:/ : /^CONFIDENTIAL:/,
+        row.name === 'aggregate_operations' || row.name === 'work_order_service_facts'
+          ? /^INTERNAL:/
+          : /^CONFIDENTIAL:/,
       );
     }
     const columnComments = await rows<{ name: string; comment: string | null }>(
@@ -561,6 +571,26 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'reconciliation_item_id',
         'created_at',
         'updated_at',
+      ],
+      // FIX-COM-004 Part 1 (migration 0081): references and instants only
+      payout_claim_holds: [
+        'claim_id',
+        'work_order_id',
+        'service_request_id',
+        'placed_event_id',
+        'placed_at',
+        'released_event_id',
+        'released_at',
+        'created_at',
+        'updated_at',
+      ],
+      work_order_service_facts: [
+        'kind',
+        'subject_id',
+        'work_order_id',
+        'event_id',
+        'occurred_at',
+        'created_at',
       ],
     };
     const byTable = new Map<string, string[]>();

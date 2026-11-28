@@ -2,7 +2,7 @@ import { type Money, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
-import { getContext } from '@fixora/platform-observability';
+import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
   type PaymentCallRequest,
@@ -653,6 +653,19 @@ export async function advancePaymentIntent(
   runtime: CommerceRuntime,
   operationId: string,
   options: AdvanceOptions = {},
+): Promise<AdvanceOutcome> {
+  // FIX-COM-004 D-6: the audit row and the events of an applied answer carry a correlation; an
+  // advance called outside any unit of work (a test, a bare script) runs in a fresh one
+  if (getContext() !== undefined) return advanceInContext(runtime, operationId, options);
+  return runWithContext({ correlation_id: runtime.newId() }, () =>
+    advanceInContext(runtime, operationId, options),
+  );
+}
+
+async function advanceInContext(
+  runtime: CommerceRuntime,
+  operationId: string,
+  options: AdvanceOptions,
 ): Promise<AdvanceOutcome> {
   const database = requireDatabase(runtime);
   const recordOnly = options.recordOnly === true;
