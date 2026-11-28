@@ -291,7 +291,7 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     // registered schema, in the transaction of its change: the payer's creation, then the hold
     // applied after the commit by the registered provider-answer actor
     const events = (await sql(
-      `SELECT event_type, actor_type, actor_id::text AS actor_id, payload
+      `SELECT event_type, actor_type, actor_id::text AS actor_id, payload_json AS payload
          FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY recorded_at, event_type`,
       [paymentId],
     )) as { event_type: string; actor_type: string; actor_id: string; payload: unknown }[];
