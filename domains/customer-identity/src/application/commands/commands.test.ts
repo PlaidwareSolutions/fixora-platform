@@ -825,6 +825,14 @@ describe('Consent, terms and preference commands (D6, D11; AC-06, AC-08)', () =>
 });
 
 describe('Role and property access commands (D2, D10; AC-09)', () => {
+  const homeownerRole = {
+    id: ROLE_ID,
+    key: 'homeowner',
+    kind: 'customer' as const,
+    scopeType: 'platform' as const,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
   const platformRole = {
     id: ROLE_ID,
     key: 'platform_admin',
@@ -895,7 +903,7 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
 
   test('AssignRole and RevokeRole: the runner, the reason and the role key in the audit row', async () => {
     const { store, calls } = fakeStore({
-      findRoleByKey: () => Promise.resolve(platformRole),
+      findRoleByKey: () => Promise.resolve(homeownerRole),
       runAssignRole: () =>
         Promise.resolve(
           changed(
@@ -916,7 +924,7 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
       loadAssignmentFacts: () =>
         Promise.resolve({
           userId: OTHER_USER_ID,
-          roleKey: 'platform_admin',
+          roleKey: 'homeowner',
           scopeType: 'platform',
           scopeId: null,
         }),
@@ -927,7 +935,7 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
       assignRole(runtime, tx, {
         actor: ACTOR,
         userId: OTHER_USER_ID,
-        body: { role_key: 'platform_admin', scope: { type: 'platform' }, reason: 'On-call admin' },
+        body: { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'On-call admin' },
       }),
     );
     expect(calls[1]?.args[1]).toEqual({
@@ -939,7 +947,7 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
     expect(assigned.data).toEqual({
       role_assignment_id: GRANT_ID,
       user_id: OTHER_USER_ID,
-      role_key: 'platform_admin',
+      role_key: 'homeowner',
       scope: { type: 'platform' },
     });
     const revoked = await inContext(() =>
@@ -955,9 +963,42 @@ describe('Role and property access commands (D2, D10; AC-09)', () => {
       ['identity.role_assignment.revoke', 'Rotation'],
     ]);
     expect(summary(audits()[0]?.[6])).toMatchObject({
-      role_key: 'platform_admin',
+      role_key: 'homeowner',
       scope_type: 'platform',
     });
+  });
+
+  // FIX-ID-009 D-14 (OD-W8-04 B): a staff role is changed only by ApproveRoleChange
+  test('AssignRole and RevokeRole refuse a staff role before any write: IDENTITY_SECOND_PERSON_REQUIRED', async () => {
+    const { store, calls } = fakeStore({
+      findRoleByKey: () => Promise.resolve(platformRole),
+      loadAssignmentFacts: () =>
+        Promise.resolve({
+          userId: OTHER_USER_ID,
+          roleKey: 'platform_admin',
+          scopeType: 'platform',
+          scopeId: null,
+        }),
+    });
+    const { runtime } = testRuntime(store);
+    const { tx, audits } = fakeTransaction();
+    const assign = await appError(
+      assignRole(runtime, tx, {
+        actor: ACTOR,
+        userId: OTHER_USER_ID,
+        body: { role_key: 'platform_admin', scope: { type: 'platform' }, reason: 'r' },
+      }),
+    );
+    const revoke = await appError(
+      revokeRole(runtime, tx, { actor: ACTOR, assignmentId: GRANT_ID, body: { reason: 'r' } }),
+    );
+    expect([assign.code, revoke.code]).toEqual([
+      'IDENTITY_SECOND_PERSON_REQUIRED',
+      'IDENTITY_SECOND_PERSON_REQUIRED',
+    ]);
+    expect(calls.map((call) => call.member)).not.toContain('runAssignRole');
+    expect(calls.map((call) => call.member)).not.toContain('runRevokeRole');
+    expect(audits()).toEqual([]);
   });
 
   test('GrantPropertyAccess: privileged by body, system by a listed actor; an unknown household is a 404', async () => {

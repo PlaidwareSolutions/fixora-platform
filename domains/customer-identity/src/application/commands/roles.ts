@@ -5,6 +5,7 @@ import { isRecord } from '@fixora/shared-types';
 import type { RoleScope } from '../../domain/aggregates/role-catalog.js';
 import {
   IDENTITY_ROLE_NOT_FOUND,
+  IDENTITY_SECOND_PERSON_REQUIRED,
   IDENTITY_ROLE_SCOPE_NOT_ALLOWED,
 } from '../../domain/errors/identity-errors.js';
 import { isSnakeKey } from '../../domain/value-objects/identifiers.js';
@@ -87,58 +88,87 @@ export function assignRole(
       const role = await runtime.store.findRoleByKey(tx, body.role_key as string);
       if (role === undefined) throw new AppError(IDENTITY_ROLE_NOT_FOUND);
       if (scope.type !== role.scopeType) throw new AppError(IDENTITY_ROLE_SCOPE_NOT_ALLOWED);
-      const result = await runtime.store.runAssignRole(tx, {
+      // FIX-ID-009 D-14 (OD-W8-04 B): a staff role is changed only by ApproveRoleChange
+      if (role.kind === 'staff') throw new AppError(IDENTITY_SECOND_PERSON_REQUIRED);
+      return applyRoleAssignment(runtime, tx, {
         actor,
         userId,
-        roleId: role.id,
-        // the runner refuses a scope id on `platform`, a missing one elsewhere, and `organization`
+        role,
         scope: scope as RoleScope,
-      });
-      if (result.outcome === 'refused') throw result.error;
-      const assignmentId = result.state.id;
-      const scopeId = scope.id ?? null;
-      await audit(runtime, tx, {
-        actor: { type: 'user', id: actor.userId },
-        action: 'identity.role_assignment.assign',
-        resource: { type: 'role_assignment', id: assignmentId },
         reason,
-        before: { ...result.audit.before },
-        after: {
-          ...result.audit.after,
+      });
+    },
+  );
+}
+
+/**
+ * The assignment itself (FIX-ID-002 D2), shared by `AssignRole` and `ApproveRoleChange`
+ * (FIX-ID-009 D-12): the runner, its audit row and `ROLE_ASSIGNED`, in the caller's transaction,
+ * with `actor` as the acting user. The caller has validated the input and the role.
+ */
+export async function applyRoleAssignment(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly userId: string;
+    readonly role: { readonly id: string; readonly key: string };
+    readonly scope: RoleScope;
+    readonly reason: string;
+  },
+): Promise<CommandResult<RoleAssignmentDto>> {
+  const { actor, userId, role, reason } = input;
+  const scope: { readonly type: string; readonly id?: string } = input.scope;
+  const result = await runtime.store.runAssignRole(tx, {
+    actor,
+    userId,
+    roleId: role.id,
+    // the runner refuses a scope id on `platform`, a missing one elsewhere, and `organization`
+    scope: input.scope,
+  });
+  if (result.outcome === 'refused') throw result.error;
+  const assignmentId = result.state.id;
+  const scopeId = scope.id ?? null;
+  await audit(runtime, tx, {
+    actor: { type: 'user', id: actor.userId },
+    action: 'identity.role_assignment.assign',
+    resource: { type: 'role_assignment', id: assignmentId },
+    reason,
+    before: { ...result.audit.before },
+    after: {
+      ...result.audit.after,
+      user_id: userId,
+      role_key: role.key,
+      scope_type: scope.type,
+      scope_id: scopeId,
+    },
+  });
+  const data: RoleAssignmentDto = Object.freeze({
+    role_assignment_id: assignmentId,
+    user_id: userId,
+    role_key: role.key,
+    scope: Object.freeze(scope.id === undefined ? { type: scope.type } : { ...scope }),
+  });
+  return appendCommandEvents(
+    runtime,
+    tx,
+    { type: 'user', id: actor.userId },
+    {
+      outcome: 'created',
+      aggregateId: assignmentId,
+      data,
+      event: {
+        eventType: 'ROLE_ASSIGNED',
+        aggregateType: 'role_assignment',
+        aggregateId: assignmentId,
+        facts: {
+          role_assignment_id: assignmentId,
           user_id: userId,
           role_key: role.key,
           scope_type: scope.type,
           scope_id: scopeId,
         },
-      });
-      const data: RoleAssignmentDto = Object.freeze({
-        role_assignment_id: assignmentId,
-        user_id: userId,
-        role_key: role.key,
-        scope: Object.freeze(scope.id === undefined ? { type: scope.type } : { ...scope }),
-      });
-      return appendCommandEvents(
-        runtime,
-        tx,
-        { type: 'user', id: actor.userId },
-        {
-          outcome: 'created',
-          aggregateId: assignmentId,
-          data,
-          event: {
-            eventType: 'ROLE_ASSIGNED',
-            aggregateType: 'role_assignment',
-            aggregateId: assignmentId,
-            facts: {
-              role_assignment_id: assignmentId,
-              user_id: userId,
-              role_key: role.key,
-              scope_type: scope.type,
-              scope_id: scopeId,
-            },
-          },
-        },
-      );
+      },
     },
   );
 }
@@ -176,40 +206,65 @@ export function revokeRole(
       const reason = readReason(readBody(input.body, ['reason']));
       // D3: the revocation event names the assignment's user, role and scope, read before the change
       const existing = await runtime.store.loadAssignmentFacts(tx, assignmentId);
-      const result = await runtime.store.runRevokeRole(tx, { actor, assignmentId });
-      if (result.outcome === 'refused') throw result.error;
-      await audit(runtime, tx, {
-        actor: { type: 'user', id: actor.userId },
-        action: 'identity.role_assignment.revoke',
-        resource: { type: 'role_assignment', id: assignmentId },
-        reason,
-        before: { ...result.audit.before },
-        after: { ...result.audit.after },
-      });
-      if (existing === undefined)
-        throw new Error('RevokeRole: a revoked assignment was not readable');
-      return appendCommandEvents(
-        runtime,
-        tx,
-        { type: 'user', id: actor.userId },
-        {
-          outcome: 'changed',
-          aggregateId: assignmentId,
-          data: Object.freeze({ role_assignment_id: assignmentId, state: 'revoked' as const }),
-          event: {
-            eventType: 'ROLE_REVOKED',
-            aggregateType: 'role_assignment',
-            aggregateId: assignmentId,
-            facts: {
-              role_assignment_id: assignmentId,
-              user_id: existing.userId,
-              role_key: existing.roleKey,
-              scope_type: existing.scopeType,
-              scope_id: existing.scopeId,
-            },
-          },
+      // FIX-ID-009 D-14 (OD-W8-04 B): a staff role is changed only by ApproveRoleChange
+      if (
+        existing !== undefined &&
+        (await runtime.store.findRoleByKey(tx, existing.roleKey))?.kind === 'staff'
+      ) {
+        throw new AppError(IDENTITY_SECOND_PERSON_REQUIRED);
+      }
+      return applyRoleRevocation(runtime, tx, { actor, assignmentId, reason, existing });
+    },
+  );
+}
+
+/**
+ * The revocation itself (FIX-ID-002 D2, D3), shared by `RevokeRole` and `ApproveRoleChange`
+ * (FIX-ID-009 D-12): the runner, its audit row and `ROLE_REVOKED`, in the caller's transaction.
+ * `existing` is the assignment's facts read before the change.
+ */
+export async function applyRoleRevocation(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  input: {
+    readonly actor: UserActor;
+    readonly assignmentId: string;
+    readonly reason: string;
+    readonly existing: Awaited<ReturnType<CommandRuntime['store']['loadAssignmentFacts']>>;
+  },
+): Promise<CommandResult<RevokedRoleAssignmentDto>> {
+  const { actor, assignmentId, reason, existing } = input;
+  const result = await runtime.store.runRevokeRole(tx, { actor, assignmentId });
+  if (result.outcome === 'refused') throw result.error;
+  await audit(runtime, tx, {
+    actor: { type: 'user', id: actor.userId },
+    action: 'identity.role_assignment.revoke',
+    resource: { type: 'role_assignment', id: assignmentId },
+    reason,
+    before: { ...result.audit.before },
+    after: { ...result.audit.after },
+  });
+  if (existing === undefined) throw new Error('RevokeRole: a revoked assignment was not readable');
+  return appendCommandEvents(
+    runtime,
+    tx,
+    { type: 'user', id: actor.userId },
+    {
+      outcome: 'changed',
+      aggregateId: assignmentId,
+      data: Object.freeze({ role_assignment_id: assignmentId, state: 'revoked' as const }),
+      event: {
+        eventType: 'ROLE_REVOKED',
+        aggregateType: 'role_assignment',
+        aggregateId: assignmentId,
+        facts: {
+          role_assignment_id: assignmentId,
+          user_id: existing.userId,
+          role_key: existing.roleKey,
+          scope_type: existing.scopeType,
+          scope_id: existing.scopeId,
         },
-      );
+      },
     },
   );
 }

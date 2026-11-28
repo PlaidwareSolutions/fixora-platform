@@ -28,7 +28,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the thirty-two definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006', () => {
+  test('the thirty-five definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006, three of FIX-ID-009', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -63,6 +63,9 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_DELETION_REQUEST_NOT_CANCELLABLE',
       'IDENTITY_EXPORT_UNAVAILABLE',
       'IDENTITY_EXPORT_NOT_FOUND',
+      'IDENTITY_SECOND_PERSON_REQUIRED',
+      'IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND',
+      'IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED',
     ]);
     IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);
@@ -75,7 +78,9 @@ describe('FIX-ID-001 identity errors', () => {
               ? 'FIX-ID-002'
               : index < 28
                 ? 'FIX-ID-007'
-                : 'FIX-ID-006',
+                : index < 32
+                  ? 'FIX-ID-006'
+                  : 'FIX-ID-009',
       );
       expect(definition.retryable).toBe(false);
     });

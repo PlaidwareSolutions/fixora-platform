@@ -75,6 +75,8 @@ describe('FIX-ID-003 D10 constraint translation', () => {
         ...organization,
         'role_assignments_scope_id_check',
         'organization_memberships_organization_id_user_id_key',
+        // FIX-ID-009: a second open proposal of the same staff role change
+        'role_change_requests_open_key',
       ].sort(),
     );
   });
