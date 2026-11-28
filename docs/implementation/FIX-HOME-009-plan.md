@@ -157,3 +157,29 @@ Built on `req/FIX-HOME-009-warranty-maintenance` from `eb8aa516`, not pushed. **
 ### Validation (local PostgreSQL 16 `fixora_test_home009`, Redis database 2; integration under the mutex with `0080` renamed to `0075` locally, never committed)
 
 See the lane report for commands and counts. Known and not this branch's: `db:validate` reports `MIGRATION_VERSION_GAP` for `0080` until renumbered; `contracts:validate`, the API contract test and the policy-definition history test compare against `origin/main`, which other sessions advanced (FIX-RISK-008 complaints) after this branch was cut, so they report removals this branch never made (`--baseline eb8aa516` passes).
+
+## 9. Review fix round (2026-11-27, draft PR #469; independent HIGH review, changes requested)
+
+The lead merged `main` in at `03ed231e` (migration `0080` is now contiguous on this branch; the lead renumbers it to `0081` after the next merge of `main`, where `0080` is taken).
+
+| Finding | Change |
+| --- | --- |
+| M-1 (MAJOR, FD-13 statement 1) | D-21: the four record writes refuse a staff grant (ADR-0012 R17 (b)) with 403 `AUTH_FORBIDDEN` through the resource function `householdRecordProperty`, which reads the decision's allowing grant; only the household path (R17 (a)) writes. Reads unchanged. The matrix's record group answers the admin 403 (on a fixture and on an id with no row alike, so no existence oracle); provider A's admin allowance now names a staff grant as the real Authorizer does (`STAFF_GRANT` fixture in `test-support/home-api.ts`). Unit tests in `routes/home.test.ts`. Specification amendment and contract descriptions say so. No ADR change: the grant is on the decision for the caller's rules (ADR-0012 note of 2026-11-09) |
+| m-1 | "entered by your household", not "you entered this": D-4, H-1, the `record-queries.ts` comment, the specification's section 8 bullet and the contract's `source_type` description. No actor field added |
+| m-2 | The concurrency test asserts a lock waiter was seen (`waiting > 0`) before the first correction commits |
+| m-3 | A description may hold line feeds; every other control character (carriage return included) is refused, in the validator (`isMaintenanceDescription`) and the migration CHECK (`[\x01-\x09\x0b-\x1f\x7f-\x9f]`). The contract description says so. The provider name stays single-line. Tests: unit (`records.test.ts`) and integration (a multiline description is stored and read back; `\r`, `\t`, BEL and NEL are refused) |
+| n-1 | A page and its successors are one statement (`LEFT JOIN` on the unique supersession key); `successorsOf` removed |
+| n-2 | The append-only test matches the trigger's own message (`<table> keeps recorded history: <op> is not permitted`) |
+| Item 7 | `record-queries.test.ts` pins the mappers' exact key sets (the reviewer's B3a break now fails a unit test) |
+| Item 8 | G-HOME-009-3: the free text may hold third parties' personal data (a contractor's name or phone number) |
+
+### Break-by-hand (this round; each committed first, broken, the suite run, restored with `git checkout`)
+
+| Break | Suite | Result |
+| --- | --- | --- |
+| R1 staff re-allowed on the record writes | `home-matrix.integration.test.ts` (both providers) | 6 failed (the admin row, the archived cells, AC-03) |
+| R2 (B9b again) the lost-race refusal removed | domain integration | failed (the concurrency test, now with a lock waiter asserted) |
+| R3 the unique-key conflict clause removed from the maintenance insert | domain integration | failed (the concurrency test): the unique successor key is what refuses the losing correction |
+| R4 carriage return accepted in a description | `records.test.ts` | failed |
+| R5 the migration CHECK refuses line feeds again | domain integration | failed (the multiline description is refused by the database) |
+| R6 (B3a) `coverage_state` added by the warranty mapper | `record-queries.test.ts` | failed |
