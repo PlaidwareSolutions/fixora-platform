@@ -5,7 +5,7 @@
 **Decision rule:** the owner auto-adopts recommended options on mechanics. No founder, legal or commercial value is set or invented.
 **Binding sources:** OD-W5-15 (decided 2026-11-16, founder round 17, option A: counts and statuses of the organization's own assignments and completed work only; no rates, scores, rankings, comparisons or amounts; never another organization's data); Contractor App Specification sections 4 (`/contractor/jobs`), 7, 8 (assignments and jobs are Fulfillment and Service Execution reads) and 17 (organization-scoped, no unnecessary customer personal data); ADR-0011 (S2 facades, P1 decision pool, T2 no shared transaction), ADR-0012 (R9 organization resolved from the resource, R10 opaque role keys, R11 only Customer & Identity writes identity rows, R17 permission seeds); FIX-CON-008 plan (contractor app conventions); FIX-FUL-007 plan (the visit read model); FIX-SVC-002 and FIX-SVC-005 plans (the work-order reads).
 
-**State:** Part 1 built (section 7). B-1 was ruled by the lead on 2026-11-27: option (1), the new key `contractor.job-report.read`, held by `contractor_admin` only, seeded by migration 0070 (`0070_identity-contractor-job-report-permission.sql`; built as the reserved 0076, renumbered 0068 by the lead, then 0070 when FIX-RISK-007 took 0068 and 0069). Staff are refused for now: a staff grant, if wanted, comes with the Wave 8 Operations work and is not decided here. Part 2 (the screen) waits for the lead.
+**State:** Part 1 built (section 7) and merged (#453); Part 2 (the screen) built on `req/FIX-CON-009-part2-screen` (section "Part 2", P2-4). B-1 was ruled by the lead on 2026-11-27: option (1), the new key `contractor.job-report.read`, held by `contractor_admin` only, seeded by migration 0070 (`0070_identity-contractor-job-report-permission.sql`; built as the reserved 0076, renumbered 0068 by the lead, then 0070 when FIX-RISK-007 took 0068 and 0069). Staff are refused for now: a staff grant, if wanted, comes with the Wave 8 Operations work and is not decided here. Part 2 (the screen) waits for the lead.
 
 ## 1. Check before building
 
@@ -164,3 +164,29 @@ FIX-RISK-007 took migrations 0068 and 0069, so this migration is renumbered to i
 | A technician-role person sees no entry and the forbidden state without a request | Unit: `org-context.test.ts` (`offersSection`, `navFor`). Browser: both specs count requests to the report path (zero), and the live spec shows the real server refusing that technician (403) |
 
 Break by hand (each committed first, restored after): a missing closed key read as zero; an unknown key dropped; the nav row offered to `technician`; the earlier counts kept after a failed re-read.
+
+### P2-4. Implementation record (Part 2)
+
+**What existed:** the Part 1 read and its generated client operation, the real job report route in the E2E composition, the contractor app's menu table, gate, `useLoad` and state view, the contract check of mocked bodies (`checkMockedAnswer`), `seedContractorAdmin` and `seedVisit`. **What was added:**
+
+| Area | Change |
+| --- | --- |
+| Decisions | NEW `apps/contractor/src/lib/job-report.ts`: `END_REASON_LABEL` (4) and `WORK_ORDER_STATE_LABEL` (15), keyed by the OpenAPI enums in the contract's order; `readJobReport` (P2-D4, P2-D5: every closed key required, unknown keys kept as "Unknown status" rows, the company id, the instant and every count checked; `nothingYet`); `readAtText` (UTC, an impossible calendar date refused); `jobReportDisplay` (P2-D6) |
+| Screen | NEW `apps/contractor/src/components/job-report.tsx` (`JobReportView`: two captioned tables with column and row headers; `JobReportRefused`; the container reading `getContractorJobReport` through `useLoad`, "Count again"; funnel `job_report_viewed`, error report `job_report_unreadable`); NEW `app/jobs/page.tsx` under `Protected`; `.counts` table styles in `globals.css` |
+| Menu and route | `ROUTES.jobs` (`/jobs`); `NAV` row `Jobs` for `contractor_admin` only; `FUNNEL_EVENTS` gains `job_report_viewed` |
+| Harness | `seedOffers` and `seedVisit` take an optional `contractorId` (default unchanged); `playwright.config.ts` runs `con-009-*-live` in the `technician` project and keeps it out of `chromium` |
+| Specs | NEW `tests/e2e/src/specs/con-009-jobs-live.spec.ts` (unmocked: signed-out redirect with no call; the administrator reaches Jobs from the menu and the screen equals the real route's answer for a company with one live assignment and one created work order, one read; a fresh company's zeros with the plain line; the company's technician has no entry, is told it is not available, makes no report request, and the real route answers them 403 `AUTH_FORBIDDEN`). NEW `con-009-jobs-states.spec.ts` (mocked, every 2xx body held to the contract: held loading; all zeros; 503 then retry (two reads); the 500 of the bound with its reference and no count; a failed "Count again" with no earlier count; 403 "not available"; an unknown key (`deliberate`) as its own row; a missing key (`servesMalformedOnPurpose`) as an error; a technician-role member with no request), axe on each. `con-001` menu list and `con-012` baseline (the screen at 320 and 1280 px with 20 rows, and refused) gain the entry |
+| Docs | Contractor App Specification amendment of 2026-11-27 (section 5, Jobs); `apps/contractor/README.md`; the requirement (Part 2 delivered, every criterion met); G-CON-009-1 (how the screen shows the bound's 500) |
+
+**Tests:** `job-report.test.ts` 19, `job-report.test.tsx` 5, `org-context.test.ts` one new case (contractor app 237 in all); browser `con-009-jobs-states` 9, `con-009-jobs-live` 4, `con-001` and `con-012` passing with the new entry (47 in the chromium run of `con-009-jobs-states` and `con-012`; 18 with `con-001`).
+
+**Break by hand** (each committed first, restored after):
+
+| Rule | Broken | Failed |
+| --- | --- | --- |
+| A missing closed key is never a zero | a missing known key read as `0` in `rowsOf` | unit "refuses an answer with a closed key missing", "refuses a count from the prototype" |
+| An unknown key is never dropped | the unknown-key loop skipped every key | unit "keeps a key from a newer server as its own unknown row", "refuses an unknown key with no count" |
+| The entry is the administrator's only | the `Jobs` row offered to `technician` | unit "lists only entries that name the role", "offers the job report to the administrator only" |
+| No earlier counts after a failed re-read | the last report kept in a ref and shown on a failure | browser "a failed \"Count again\" shows the error, and none of the earlier counts" |
+
+**Not changed:** no server code, contract, permission, migration, event or configuration key. No founder, legal or commercial value; no new register entry. Review note n3 of Part 1 (for a one-technician company the company figure is in effect that person's figure) is unchanged by the screen, which adds no breakdown and names no one; it is OD-W5-15's grant as decided and is left to the lead.
