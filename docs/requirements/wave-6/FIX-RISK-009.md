@@ -1,6 +1,6 @@
 # FIX-RISK-009 - Trust & Risk: claims
 
-**Status:** IN PROGRESS (plan and build on `req/FIX-RISK-009-claims`, `docs/implementation/FIX-RISK-009-plan.md`)
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 07 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before FIX-COM-004, which consumes its events (W6-C2 reverses the catalog's FIX-COM-004 dependency).
 **Priority:** P0
