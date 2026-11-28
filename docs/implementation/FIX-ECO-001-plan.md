@@ -138,12 +138,71 @@ Registered in `docs/execution/wave-10/founder-decisions-needed.md`. Nothing is i
 
 ## 8. Break-by-hand record
 
-To be filled at the end of implementation.
+Each rule was broken once by a scripted one-edit mutation of the named file (the migration, a repository, a vocabulary, `public.ts` or the retention registry), the named suite was run on local PostgreSQL 16 against `fixora_test_eco001`, it failed, and the file was restored (the tree matched the committed content afterwards; `git status` clean). **35 of 35 caught.** Rows 1 to 27 ran inside one integration slot; rows 28 to 35 are unit suites. In rows 2 and 4 a second test also failed (the seeded-row count), because the mutated schema let the probe rows commit.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Partner key unique removed | `partner-repository.integration` |
+| 2 | Variable-name prefix loosened (a platform secret name accepted) | `schema.integration` |
+| 3 | Variable name no longer unique | `integration-repository.integration` |
+| 4 | Endpoint URL query allowed | `schema.integration` |
+| 5 | Outbound-reference-names-an-endpoint CHECK removed | `integration-repository.integration` |
+| 6 | Reference may name an endpoint of another integration | `integration-repository.integration` |
+| 7 | Credential retirement rewritable | `integration-repository.integration` |
+| 8 | Adapter key no longer fixed by the integration guard | `integration-repository.integration` |
+| 9 | Another domain event (WORK_COMPLETED) admitted as an entitlement key (OD-W10-04) | `delivery-and-entitlement.integration` |
+| 10 | Two current entitlements per partner and key allowed | `delivery-and-entitlement.integration` |
+| 11 | Delivery entitlement key no longer bound to the partner and event type | `delivery-and-entitlement.integration` |
+| 12 | One delivery per event per endpoint removed | `delivery-and-entitlement.integration` |
+| 13 | Revocation CHECK removed | `delivery-and-entitlement.integration` |
+| 14 | A PROPERTY subject admitted on external identifiers (G-12) | `external-records.integration` |
+| 15 | Maps-once-per-source key removed | `external-records.integration` |
+| 16 | Identifier sync time may move back | `external-records.integration` |
+| 17 | An organization of another partner mappable | `external-records.integration` |
+| 18 | Checkpoint sync order removed | `external-records.integration` |
+| 19 | A signing_secret column on integrations (invariant 5) | `schema.integration` |
+| 20 | A jsonb column on integrations (invariant 5) | `schema.integration` |
+| 21 | Delivery DELETE guard removed | `delivery-and-entitlement.integration` |
+| 22 | A version column on catalogue references | `schema.integration` |
+| 23 | A property_id column on external identifiers (OD-W10-04) | `schema.integration` |
+| 24 | Endpoint written without the integration compare-and-set | `integration-repository.integration` |
+| 25 | Retirement ownership no longer checked before the version | `integration-repository.integration` |
+| 26 | Idempotent delivery create without ON CONFLICT | `delivery-and-entitlement.integration` |
+| 27 | Catalogue sync applies an older sync | `external-records.integration` |
+| 28 | Variable-name input check loosened | `checks` |
+| 29 | WORK_COMPLETED added to ENTITLEMENT_KEYS | `vocabulary` |
+| 30 | A repository exported from public.ts | `public.contract` |
+| 31 | Transaction check dropped from loadCheckpoint | `transaction-required` |
+| 32 | Checkpoint retention class classification differs from its table comment | `retention` |
+| 33 | A repository statement reads identity.users | `boundary` |
+| 34 | An api_key column in the migration (static scan) | `secret-columns` |
+| 35 | Ecosystem retention classes no longer blocked by OD-W10-07 | `retention` |
+
+Not broken by hand: the log-needle test (it passes only while no repository logs row content, which it asserts); the D-25 upgrade case (an end-to-end proof, not a single rule).
 
 ## 9. Validation (real numbers)
 
-To be filled at the end of implementation.
+Run on the branch head with local PostgreSQL 16 (`fixora_test_eco001`); no Redis is used by this requirement. **Numbering stand-ins:** `0082` to `0093` do not exist on this branch and `db:validate` refuses a gap (`MIGRATION_VERSION_GAP`), so every check that reads the migration set ran with twelve local, uncommitted stand-ins (`00NN_local-stand-in.sql`, owner `home-intelligence`, each restating the `home.maintenance_records` table comment word for word: a no-op), deleted afterwards. On the branch alone `db:validate` fails until the lead renumbers `0094` at merge.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | lockfile up to date (the domain importer edited by hand, mirroring Engagement's) |
+| `pnpm build` | 55 of 55 tasks successful |
+| `pnpm typecheck` | 91 of 91 tasks successful |
+| `pnpm lint` | 93 of 93 tasks successful (workspace validation, secret scan and every package); one pre-existing warning in `homeowner-web`, untouched. A first run found one secret-scanner hit on a probe value in the schema suite, replaced (`1546dbc0`) |
+| `pnpm format:check` | all files pass |
+| `pnpm test:architecture` | 37 of 37 tasks; architecture suite 34 tests passed |
+| `pnpm test` | 82 of 83 tasks successful; the one failure was `@fixora/domain-marketplace-fulfillment` (untouched by this branch), a property test that timed out at 5 s under a load average near 70; rerun alone, 26 files, 333 tests passed. `@fixora/domain-ecosystem`: 9 files, 59 tests passed |
+| `pnpm test:contract` | 50 of 50 tasks; ecosystem 5 tests, retention 4 tests passed |
+| `pnpm contracts:validate` | OK, 266 operations, unchanged |
+| `pnpm events:validate` | OK, 182 catalogued event types, 119 registered contracts, unchanged |
+| `pnpm db:validate` | OK, 94 migrations (0001..0094), with the stand-ins |
+| `check-planning-docs.mjs` | OK (181 files) |
+| Ecosystem integration (real PostgreSQL) | 5 files, 39 tests passed |
+| `platform/database` `migrations-gate.integration.test.ts` | 11 tests passed, the D-25 case included (run with `--testTimeout=90000 --hookTimeout=180000`; a first run with the default 5 s timeout timed out under a load average near 40 and the later cases cascaded) |
+| `platform/retention` unit | 7 files, 61 tests passed |
+| Not run | the other `platform/database` integration files; `apps/worker` `bootstrap.integration.test.ts` (its pin changed: the eleven ecosystem classes added to `deferred_classes`; CI runs it); the repository-wide `pnpm test:integration` (not run locally by rule; CI is the full gate); PostgreSQL 18 (CI) |
 
 ## 10. Completion
 
-To be filled at the end of implementation.
+Built under founder round 24 (OD-W10-01 A, OD-W10-02 A). Review tier HIGH (storage, privacy, secrets, retention). DONE only by the reconciliation after merge to `main`. At merge: the lead renumbers `0094` to the next free number (file name, header line, the `testing.ts` comments, the README, the three amendment notes and this record); after merge the migration applies on Development and Staging before the workers start, and the worker logs eleven more deferred classes at start-up. No route, no Railway variable, no permission, no event, no job, no partner. Owner action: none now; under G-ECO-001-1 the owner later sets each `INTEGRATION_SECRET_*` variable at the lead's cue (FIX-ECO-002 / FIX-ECO-006).
