@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+
+import type { FindingIntent } from './finding-intents';
+import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from './offline-findings';
+import type { OfflineOperation } from './offline-queue';
+import type { ReplayResult } from './offline-replay';
+
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const F1 = '11111111-1111-4111-8111-111111111111';
+
+const operation: OfflineOperation = {
+  operation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+  operation_type: 'service.record_finding',
+  operation_version: 1,
+  entity_type: 'WorkOrder',
+  entity_id: WORK_ORDER,
+  expected_entity_version: 5,
+  created_at: '2030-01-05T15:00:00.000Z',
+  payload: {
+    expected_version: 5,
+    description: 'Queued words',
+    observed_at: '2030-01-05T15:00:00.000Z',
+    supersedes_finding_id: F1,
+  },
+  subject_id: REQUEST,
+  owner_id: 'u1',
+  correlation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+  status: 'QUEUED',
+};
+const intent = { idempotencyKey: 'k' } as unknown as FindingIntent;
+const result = (
+  replay: ReplayResult['replay'],
+  settled: ReplayResult['settled'],
+): ReplayResult => ({
+  operationId: operation.operation_id,
+  subjectId: REQUEST,
+  operation,
+  replay,
+  settled,
+});
+const EMPTY = { text: '', correcting: null };
+
+describe('FIX-TECH-016 D-5, D-6: where a Save goes', () => {
+  it('offline with nothing unresolved: queued, never sent', () => {
+    expect(routeSave({ online: false, held: undefined, queued: undefined })).toEqual({
+      kind: 'queue',
+    });
+  });
+  it('online with nothing unresolved: the FIX-TECH-007 send', () => {
+    expect(routeSave({ online: true, held: undefined, queued: undefined })).toEqual({
+      kind: 'send',
+    });
+  });
+  it('a queued finding of the job blocks a new one, online or offline', () => {
+    for (const online of [true, false]) {
+      expect(routeSave({ online, held: undefined, queued: operation })).toEqual({
+        kind: 'blocked',
+        operation,
+      });
+    }
+  });
+  it('an unresolved online send is shown first, offline too', () => {
+    expect(routeSave({ online: false, held: intent, queued: operation })).toEqual({
+      kind: 'pending',
+      intent,
+    });
+  });
+});
+
+describe('FIX-TECH-016 D-9: accepting is not allowlisted', () => {
+  it('offline it is refused; online it is sent', () => {
+    expect(routeAccept(false)).toBe('refuse_offline');
+    expect(routeAccept(true)).toBe('send');
+  });
+});
+
+describe('M16, MINOR-1: what goes back into the form after a replay', () => {
+  it('a conflict puts the queued words AND the correction back into an empty form', () => {
+    expect(shownAfterReplay(result('CONFLICT', { kind: 'changed' }), EMPTY)).toEqual({
+      kind: 'settled',
+      settled: { kind: 'changed' },
+      words: { text: 'Queued words', correcting: F1 },
+    });
+    expect(draftOfQueued(operation)).toEqual({ text: 'Queued words', correcting: F1 });
+  });
+  it('a refusal does the same', () => {
+    const shown = shownAfterReplay(result('REJECTED', { kind: 'forbidden' }), EMPTY);
+    expect(shown.kind === 'settled' ? shown.words : undefined).toEqual({
+      text: 'Queued words',
+      correcting: F1,
+    });
+  });
+  it('the person’s newer words are never overwritten', () => {
+    const shown = shownAfterReplay(result('CONFLICT', { kind: 'changed' }), {
+      text: 'Newer',
+      correcting: null,
+    });
+    expect(shown.kind === 'settled' ? shown.words : 'x').toBeNull();
+  });
+  it('a committed finding returns nothing to the form', () => {
+    expect(shownAfterReplay(result('COMMITTED', { kind: 'saved' }), EMPTY)).toEqual({
+      kind: 'settled',
+      settled: { kind: 'saved' },
+      words: null,
+    });
+  });
+  it('no definite answer: still queued, with how the last try ended', () => {
+    expect(shownAfterReplay(result('RETRYABLE_FAILURE', { kind: 'unconfirmed' }), EMPTY)).toEqual({
+      kind: 'queued',
+      lastTry: 'unconfirmed',
+    });
+    expect(shownAfterReplay(result('RETRYABLE_FAILURE', { kind: 'not_delivered' }), EMPTY)).toEqual(
+      { kind: 'queued', lastTry: 'not_delivered' },
+    );
+  });
+});

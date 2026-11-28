@@ -33,6 +33,10 @@ import {
 } from '@fixora/domain-trust-risk';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  createServiceExecutionFacade,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
 import {
   composeEngagementApplication,
@@ -61,7 +65,7 @@ import {
   BUNDLED_MIGRATION_TABLES,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { SYSTEM_ACTORS, findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import {
   NOOP_TELEMETRY,
   createLogger,
@@ -91,6 +95,8 @@ import {
 } from '../composition/fulfillment.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
+import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -102,7 +108,9 @@ import {
   supplyApplicationOptions,
 } from '../composition/supply.js';
 import {
+  SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
+  createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -342,6 +350,17 @@ async function grantPlatformAdmin(database: Database, subject: string): Promise<
       [subject],
     );
     return known.rows.length;
+  });
+}
+
+/** FIX-HO-017 D-12: the registered user behind a provider subject, if any. */
+async function userOfSubject(database: Database, subject: string): Promise<string | undefined> {
+  return database.transaction(async (tx) => {
+    const found = await tx.query(
+      'SELECT user_id FROM identity.auth_identity_references WHERE subject = $1',
+      [subject],
+    );
+    return (found.rows[0] as { user_id?: string } | undefined)?.user_id;
   });
 }
 
@@ -603,7 +622,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     telemetry: NOOP_TELEMETRY,
     serviceVersion: IDENTITY.service_version,
     // as the bootstrap (FIX-FUL-002): the decided values of these three Fulfillment policies may be read
-    decidedValuesPolicies: FULFILLMENT_DECIDED_VALUE_POLICIES,
+    // FIX-TECH-012: and the completion evidence policy of Service Execution, as the bootstrap
+    decidedValuesPolicies: [
+      ...FULFILLMENT_DECIDED_VALUE_POLICIES,
+      ...SERVICE_DECIDED_VALUE_POLICIES,
+    ],
   });
   // No version of an onboarding step policy is active here, so the REAL step gate answers "undetermined"
   // and every step confirmation fails closed. A test may switch the gate to a fixture "allow" through
@@ -773,6 +796,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let schedulingFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-FUL-006: the FIXTURE booking-blocks version activated with it, retired with it. */
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
+  /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
+  let completionFixture: { readonly id: string; readonly version: number } | undefined;
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -793,6 +818,20 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       return made.block.id;
     });
 
+  // FIX-ENG-002: the Engagement application of the routes, as the bootstrap; FIX-HO-017 D-12: the
+  // control server delivers notices through the same instance (`POST /engagement/notices`)
+  const engagementApplication = composeEngagementApplication({
+    database,
+    logger,
+    outbox, // FIX-ENG-004 D-3, as the bootstrap
+    contactFacts: createEngagementContactFactsAdapter(identityFacade),
+  });
+  // FIX-CON-009: the lookups of a Fulfillment instance on the decision pool (P1), for the job report
+  const reportFulfillment = composeFulfillmentApplication({
+    database: decisionDatabase,
+    logger,
+    outbox,
+  });
   const authorizer = createE2eAuthorizer({
     real: composition.authorizer,
     profileOf: (subject) => provider.profileOf(subject),
@@ -810,12 +849,18 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             listServiceRegions: () => homeGeography.listServiceRegions(),
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
-          engagement: {
-            application: composeEngagementApplication({
-              database,
-              logger,
-              outbox, // FIX-ENG-004 D-3, as the bootstrap
-              contactFacts: createEngagementContactFactsAdapter(identityFacade),
+          engagement: { application: engagementApplication },
+          // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
+          contractorJobReport: {
+            contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            readJobReport: composeContractorJobReport({
+              technicianIdsOfContractor: (contractorId) =>
+                fulfillmentSupply.technicianIdsOfContractor(contractorId),
+              assignmentCountsOfTechnicians: (ids) =>
+                reportFulfillment.lookups.assignmentCountsOfTechnicians(ids),
+              countWorkOrdersOfTechnicians: createServiceExecutionWorkOrderCounts({
+                database: decisionDatabase,
+              }).countWorkOrdersOfTechnicians,
             }),
           },
           // FIX-SVC-002: the Service Execution routes over the real application (FIX-TECH-010: with the
@@ -837,6 +882,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
                 allowedContentTypes: ['image/jpeg', 'image/png'],
                 maxSizeBytes: 100_000,
               },
+              // FIX-TECH-012: the production completion policy adapter over the real Trust & Risk
+              // facade, as the bootstrap; no version is active until a spec activates a FIXTURE one
+              policy: createServicePolicyAdapter(trustRiskFacade),
             }),
             requestProperty: async (serviceRequestId) =>
               (await fulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,
@@ -874,6 +922,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             overrideScope,
+            // FIX-RISK-007 D-7: as the bootstrap, Service Execution's facade on the decision pool
+            incidentWorkOrder: createIncidentWorkOrderReader(
+              createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,
           },
@@ -1133,6 +1185,38 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 204, {});
           return;
         }
+        // FIX-TECH-012: a FIXTURE completion evidence version (test data, NOT OD-W5-08's list, which is
+        // not supplied: one verified after-work photo), authored through Trust & Risk's own commands
+        // with the two-person rule; until a spec calls this every completion is refused as unconfigured
+        if (request.method === 'POST' && url.pathname === '/service/completion-policy') {
+          completionFixture ??= await activateVersion('service.completion-evidence', {
+            minimumBeforeCount: 0,
+            minimumAfterCount: 1,
+            minimumScopeChangeCount: 0,
+            minimumCompletionCount: 0,
+          });
+          send(response, 204, {});
+          return;
+        }
+        // FIX-TECH-012: retires it through the lifecycle command (idempotent)
+        if (request.method === 'POST' && url.pathname === '/service/completion-policy/retire') {
+          const active = completionFixture;
+          if (active !== undefined) {
+            await inContext(() =>
+              database.transaction((tx) =>
+                risk.retirePolicyVersion(tx, {
+                  versionId: active.id,
+                  expectedVersion: active.version,
+                  reason: 'E2E fixture policy',
+                  actor: policyApprover,
+                }),
+              ),
+            );
+          }
+          completionFixture = undefined;
+          send(response, 204, {});
+          return;
+        }
         // FIX-FUL-007 review m7: retires the fixture version through the lifecycle command, so a later
         // spec does not inherit an active scheduling version (idempotent: nothing active, nothing done)
         if (request.method === 'POST' && url.pathname === '/fulfillment/scheduling-policy/retire') {
@@ -1291,6 +1375,71 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           } finally {
             jobClockOffsetMs = 0;
           }
+          return;
+        }
+        // FIX-HO-017 D-12: one in-app notice of a catalogue type for the registered user behind a
+        // fixture token, created, queued and delivered through the real Engagement commands as the
+        // registered send job's system actor, so the real recheck (suppression, the real ContactFacts
+        // adapter's consent and preference) decides it. Answers the notice id and its state:
+        // `DELIVERED`, or `QUEUED` when the recheck withheld it.
+        if (request.method === 'POST' && url.pathname === '/engagement/notices') {
+          const body = (await readJson(request)) as {
+            token?: unknown;
+            notification_type?: unknown;
+            related_record_id?: unknown;
+          };
+          const subject =
+            typeof body.token === 'string' ? provider.subjectOf(body.token) : undefined;
+          const userId = subject === undefined ? undefined : await userOfSubject(database, subject);
+          if (
+            userId === undefined ||
+            typeof body.notification_type !== 'string' ||
+            typeof body.related_record_id !== 'string'
+          ) {
+            send(response, 400, {});
+            return;
+          }
+          const sender = SYSTEM_ACTORS.entries.find(
+            (e) => e.key === 'engagement.send-notification',
+          );
+          if (sender === undefined)
+            throw new Error('engagement.send-notification is not registered');
+          const actor = { type: 'system' as const, id: sender.actor_id };
+          const notificationType = body.notification_type;
+          const relatedRecordId = body.related_record_id;
+          const created = await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.createNotification(tx, {
+                actor,
+                recipientUserId: userId,
+                notificationType,
+                channel: 'IN_APP',
+                relatedRecordId,
+                sourceEventId: randomUUID(),
+              }),
+            ),
+          );
+          const notificationId = created.aggregateId;
+          await inContext(() =>
+            database.transaction((tx) =>
+              engagementApplication.commands.queueNotification(tx, {
+                actor,
+                operationId: randomUUID(),
+                notificationId,
+              }),
+            ),
+          );
+          const sent = await inContext(() =>
+            engagementApplication.deliverInApp({
+              actor,
+              operationId: randomUUID(),
+              notificationId,
+            }),
+          );
+          send(response, 201, {
+            notification_id: notificationId,
+            state: sent.data.notification.state,
+          });
           return;
         }
         // FIX-VS-004 Part 2a: the worker's Fulfillment consumers on or off (off by default)

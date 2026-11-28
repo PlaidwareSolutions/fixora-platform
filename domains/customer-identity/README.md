@@ -49,8 +49,18 @@ aggregate in `src/infrastructure/repositories/` (FIX-ID-001 D5):
 - **Profile** (D7). `user_profiles` holds no personal field in Wave 1, because no Wave 1 flow uses a
   name, e-mail address or phone number; contact fields arrive with the first flow that uses them,
   each with its purpose. No provider claim, credential or token is stored (R1).
+- **Contact addresses** (FIX-ID-008). `contact_addresses` holds a user's own email address for
+  delivery with its state (`UNVERIFIED`, `VERIFIED`), one per channel, written by
+  `runSetContactAddress` and `runVerifyContactAddress` (`contactAddressRepository`) under the user
+  lock. `SetContactAddress` (route `PUT /api/v1/me/contact-addresses/{channel}`) answers the state
+  only; `GetContactAddresses` returns the address to its owner; the facade's `getDeliveryAddress`
+  answers it only to Engagement's two delivery actors, only when `VERIFIED` and the account is
+  `ACTIVE`. `VerifyContactAddress` has no production actor until OD-ID-008-01 names a verifier. The
+  address is never in a log line, an audit row, an event or an error; it is in the privacy export
+  and deleted by the erasure.
 - **Erasure** (D10; FD-14 statements 2 and 3). `erasePersonalData` locks the user row `FOR UPDATE`,
-  deletes the profile, the identity references and the communication preferences, and keeps the
+  deletes the profile, the identity references, the communication preferences and (FIX-ID-008)
+  the contact addresses, and keeps the
   User row as an anonymous id with `erased_at` set; consent and terms history, memberships, grants
   and assignments stay as references to it, and no statement leaves `identity`, so audit rows are
   untouched. Erasure is final: every personal-data write (`addIdentityReference`, `ensureProfile`,
@@ -278,7 +288,7 @@ The production predicate must decide how held users leave the batch; nothing pub
 
 ## Account erasure under ADR-0017 (FIX-ID-006 Part B)
 
-`USER_DELETION_DUE` (published by `AccountDeletionWorkflow` for a `DUE` request) is consumed by `customer-identity.deletion-due`, which records one intent in `identity.deletion_intents` (migration `0050`) and publishes `ACCOUNT_ERASURE_REQUESTED`. Trust & Risk's `trust-risk.identity-deletion-requested` and sweep decide (the veto window `trust-risk.deletion-veto-window` is enforced there, never here); `customer-identity.deletion-cleared`, `.deletion-vetoed` and `.deletion-reopened` apply the answer to the intent and move the request (`HELD` on a veto, back to `DUE` on a re-open). `runErasureHardDeletePass` (`customer-identity.hard-delete`, exposed on the worker object, scheduled by no composition) erases only a cleared intent past its window through `EraseUserPersonalData`, then marks the intent `DELETED` and the request `COMPLETED`. The old consumer that asked a hold port then erased is retired; `createCustomerIdentityWorker` still accepts and ignores `retentionHolds`.
+`USER_DELETION_DUE` (published by `AccountDeletionWorkflow` for a `DUE` request) is consumed by `customer-identity.deletion-due`, which records one intent in `identity.deletion_intents` (migration `0050`) and publishes `ACCOUNT_ERASURE_REQUESTED`. Trust & Risk's `trust-risk.identity-deletion-requested` and sweep decide (the veto window `trust-risk.deletion-veto-window` is enforced there, never here); `customer-identity.deletion-cleared`, `.deletion-vetoed` and `.deletion-reopened` apply the answer to the intent and move the request (`HELD` on a veto, back to `DUE` on a re-open). `runErasureHardDeletePass` (`customer-identity.hard-delete`, exposed on the worker object, scheduled by no composition) erases only a cleared intent past its window through `EraseUserPersonalData`, then marks the intent `DELETED` and the request `COMPLETED`. Since FIX-ID-008 the erasure transaction also deletes the person's HTTP idempotency records through `forgetHttpRecordsOf` of `@fixora/platform-idempotency` (G-ID-008-1), with the identity references read before the erase. The old consumer that asked a hold port then erased is retired; `createCustomerIdentityWorker` still accepts and ignores `retentionHolds`.
 
 ## Privacy export (FIX-ID-006 Part C)
 

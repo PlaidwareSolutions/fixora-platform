@@ -51,7 +51,8 @@ const LEDGER_ROWS_SQL =
   'SELECT version, name, checksum, applied_at::text AS applied_at FROM "platform"."schema_versions" ORDER BY version';
 const LOCK_HOLDERS_SQL = `
   SELECT count(*)::int AS holders FROM pg_catalog.pg_locks
-  WHERE locktype = 'advisory' AND classid = $1::oid AND objid = $2::oid AND objsubid = 2`;
+  WHERE locktype = 'advisory' AND classid = $1::oid AND objid = $2::oid AND objsubid = 2
+    AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())`;
 const SEQUENCE_INCREMENT_SQL =
   'SELECT increment_by::int AS increment FROM pg_catalog.pg_sequences WHERE schemaname = $1 AND sequencename = $2';
 

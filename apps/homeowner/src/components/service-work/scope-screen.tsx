@@ -60,7 +60,12 @@ function ScopeScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'none' ? <ScopeNoWorkOrder /> : null}
       {data.kind === 'unreadable' ? <ScopeUnreadable onRetry={retry} /> : null}
       {data.kind === 'scope' ? (
-        <ScopeDetails view={data.view} stale={state.stale} onRetry={retry} />
+        <ScopeDetails
+          view={data.view}
+          stale={state.stale}
+          onRetry={retry}
+          changeHref={ROUTES.serviceScopeChange(requestId)}
+        />
       ) : null}
       <p>
         <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="scope-request-link">

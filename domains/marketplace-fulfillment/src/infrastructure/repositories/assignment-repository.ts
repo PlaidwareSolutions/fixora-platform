@@ -21,6 +21,8 @@ import {
 } from '../../domain/value-objects/checks.js';
 import { FULFILLMENT_ADMISSION_WITHDRAWN } from '../../domain/errors/fulfillment-rule-errors.js';
 import {
+  ASSIGNMENT_END_REASONS,
+  type AssignmentEndReason,
   RECORDABLE_END_REASONS,
   isAssignmentEndReason,
 } from '../../domain/value-objects/vocabulary.js';
@@ -65,6 +67,12 @@ const toAssignment = (row: AssignmentRow): Assignment =>
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   });
+
+/**
+ * FIX-CON-009 review m3: the most technician rows one count names, an engineering bound on the input
+ * like `assertLimit`'s 1,000 (not a product value). A longer list is refused, never truncated.
+ */
+export const MAX_COUNTED_TECHNICIANS = 1000;
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM fulfillment.assignments WHERE id = $1`;
 const UPDATE_SQL = `UPDATE fulfillment.assignments SET ended_at = $2, end_reason = $4, updated_at = now(),
@@ -149,6 +157,40 @@ export function createAssignmentRepository(): AssignmentRepository {
         [[...ids]],
       );
       return new Map(rows.map((row) => [row.id, toAssignment(row)]));
+    },
+
+    async countAssignmentsOfTechnicians(tx: Transaction, technicianIds) {
+      const operation = 'countAssignmentsOfTechnicians';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) &&
+          technicianIds.length <= MAX_COUNTED_TECHNICIANS &&
+          technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        `an array of at most ${String(MAX_COUNTED_TECHNICIANS)} lowercase uuids`,
+      );
+      const ended = Object.fromEntries(ASSIGNMENT_END_REASONS.map((r) => [r, 0])) as Record<
+        AssignmentEndReason,
+        number
+      >;
+      let live = 0;
+      if (technicianIds.length > 0) {
+        // FIX-CON-009: one grouped statement; an ended row with no stored reason (the pre-deploy
+        // window of 0061) is the vocabulary's UNRECORDED, never dropped
+        const { rows } = await tx.query<{ reason: string | null; n: string }>(
+          `SELECT CASE WHEN ended_at IS NULL THEN NULL ELSE coalesce(end_reason, 'UNRECORDED') END AS reason,
+                  count(*)::text AS n
+           FROM fulfillment.assignments WHERE technician_id = ANY($1::uuid[]) GROUP BY 1`,
+          [[...new Set(technicianIds)]],
+        );
+        for (const row of rows) {
+          if (row.reason === null) live = Number(row.n);
+          else if (isAssignmentEndReason(row.reason)) ended[row.reason] = Number(row.n);
+          else throw new TypeError(`${operation}: unknown end reason ${row.reason}`);
+        }
+      }
+      return Object.freeze({ live, ended: Object.freeze(ended) });
     },
 
     async listLiveAssignmentsForTechnicians(tx: Transaction, technicianIds, limit, afterId) {

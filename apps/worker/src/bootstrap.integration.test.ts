@@ -269,7 +269,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(messages).toContain('fixora-worker started: outbox dispatcher running');
     expect(
       sink.records.find((r) => r.message === 'fixora-worker started: outbox dispatcher running'),
-    ).toMatchObject({ declared_policies: 13 }); // FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
+    ).toMatchObject({ declared_policies: 18 }); // FIX-RISK-009 D-3 the claim outcome list; FIX-RISK-008 D-3 the complaint category list; FIX-COM-002 the fee and refund policies; FIX-RISK-007 D-2 the incident reason list; FIX-FUL-006 the booking blocks; FIX-SVC-002 review M4 the completion evidence policy; FIX-DIAG-002 D-8 safety check; FIX-RISK-013 D-2 technician compliance; FIX-FUL-002 matching, scheduling, eligibility freshness; FIX-DIAG-008 deletion veto window; FIX-VS-003 Part 2b the five onboarding step policies
     expect(messages).toContain('fixora-worker scheduler running');
     // FIX-SUP-004: the Supply consumers and the three Supply jobs are composed
     expect(
@@ -279,6 +279,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'supply.policy-version-activated',
         'supply.eligibility-block-created',
         'supply.eligibility-block-cleared',
+        // FIX-RISK-009 D-13 (W6-C6): Supply's CLAIM_OPENED consumer, which records nothing
+        'supply.claim-opened',
         // FIX-FUL-004: the five Fulfillment consumers
         'fulfillment.technician-suspended',
         'fulfillment.eligibility-block-created',
@@ -301,6 +303,12 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // FIX-HOME-008 D-15: the five completed-work learning consumers
+        'home-intelligence.service-requested',
+        'home-intelligence.work-completed',
+        'home-intelligence.technician-finding-recorded',
+        'home-intelligence.part-installed',
+        'home-intelligence.service-outcome-recorded',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -319,6 +327,8 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(sink.records.find((r) => r.message === 'fixora-worker scheduler running')).toMatchObject(
       {
         jobs: expect.arrayContaining([
+          // FIX-RISK-009 D-12: the report-only claim monitor
+          'trust-risk-claim-sla-monitor',
           'supply-credential-expiration-scan',
           'supply-insurance-expiration-scan',
           'supply-eligibility-recalculation',
@@ -389,6 +399,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-reconciliation-item',
         'commerce-provider-event',
         'commerce-customer-payment-profile-reference',
+        // FIX-COM-002 (migration 0071)
+        'commerce-provider-call-intent',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
@@ -400,9 +412,26 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-review',
         // FIX-ENG-004 D-12 (the key class active since FIX-ENG-004 D-13)
         'engagement-erasure-intent',
+        // FIX-RISK-007 D-12: the incident record, deferred (OD-RISK-007-01)
+        'risk-incident',
+        // FIX-RISK-008 D-15: the complaint records, deferred (OD-RISK-008-03)
+        'risk-complaint',
+        'risk-complaint-transition',
+        // FIX-RISK-009 D-14: the claim records, deferred (OD-W6-14)
+        'risk-claim',
+        'risk-claim-evidence',
+        'risk-claim-transition',
         // FIX-COM-006 D-12: the provider-call record of ADR-0019, deferred (OD-W6-14)
         'payment-provider-call',
         'payment-provider-call-amount',
+        // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
+        'home-service-request-link',
+        'home-service-history-entry',
+        'home-service-history-finding',
+        'home-installed-part-projection',
+        'home-service-history-outcome',
+        // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
+        'identity-contact-address',
       ],
     });
     const finished = sink.records.find(

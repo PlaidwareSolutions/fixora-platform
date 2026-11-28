@@ -69,6 +69,13 @@ import {
   updateCommunicationPreference,
 } from '../application/commands/communication-preference.js';
 import {
+  CONTACT_ADDRESS_SET,
+  type SetContactAddressInput,
+  type VerifyContactAddressInput,
+  setContactAddress,
+  verifyContactAddress,
+} from '../application/commands/contact-addresses.js';
+import {
   CONSENT_GRANT,
   CONSENT_WITHDRAW,
   type ConsentCommandInput,
@@ -155,6 +162,10 @@ import {
   COMMUNICATION_PREFERENCE_READ,
   getCommunicationPreferences,
 } from '../application/queries/communication-preferences.js';
+import {
+  CONTACT_ADDRESS_READ,
+  getContactAddresses,
+} from '../application/queries/contact-addresses.js';
 import {
   ACCOUNT_DELETION_READ,
   getAccountDeletionStatus,
@@ -295,6 +306,14 @@ export type {
   DeletionRequestDto,
 } from '../application/commands/account-deletion-request.js';
 export type { CommunicationPreferencesDto } from '../application/queries/communication-preferences.js';
+export type {
+  ContactAddressStateDto,
+  SetContactAddressInput,
+  VerifiedContactAddressDto,
+  VerifyContactAddressInput,
+} from '../application/commands/contact-addresses.js';
+export { VERIFY_CONTACT_ADDRESS_SYSTEM_ACTOR_KEYS } from '../application/commands/contact-addresses.js';
+export type { ContactAddressesDto } from '../application/queries/contact-addresses.js';
 export {
   ACCOUNT_CLOSE,
   ACCOUNT_DELETION_CANCEL,
@@ -310,6 +329,8 @@ export {
   CONSENT_GRANT,
   CONSENT_READ,
   CONSENT_WITHDRAW,
+  CONTACT_ADDRESS_READ,
+  CONTACT_ADDRESS_SET,
   GRANT_PROPERTY_ACCESS_SYSTEM_ACTOR_KEYS,
   HOUSEHOLD_CREATE,
   HOUSEHOLD_INVITATION_ACCEPT,
@@ -360,6 +381,8 @@ export const IDENTITY_PERMISSIONS: readonly IdentityPermission[] = Object.freeze
   TERMS_ACCEPT,
   COMMUNICATION_PREFERENCE_READ,
   COMMUNICATION_PREFERENCE_UPDATE,
+  CONTACT_ADDRESS_READ,
+  CONTACT_ADDRESS_SET,
   HOUSEHOLD_CREATE,
   HOUSEHOLD_READ,
   HOUSEHOLD_MEMBER_LIST,
@@ -467,6 +490,16 @@ export interface CustomerIdentityCommands {
     UpdateCommunicationPreferenceInput,
     Awaited<ReturnType<typeof updateCommunicationPreference>>
   >;
+  /** `SetContactAddress` (FIX-ID-008): the acting user's own address; the DTO carries none. */
+  readonly setContactAddress: Command<
+    SetContactAddressInput,
+    Awaited<ReturnType<typeof setContactAddress>>
+  >;
+  /** `VerifyContactAddress` (FIX-ID-008): system actor only, no route, no production key yet. */
+  readonly verifyContactAddress: Command<
+    VerifyContactAddressInput,
+    Awaited<ReturnType<typeof verifyContactAddress>>
+  >;
   readonly assignRole: Command<AssignRoleCommandInput, Awaited<ReturnType<typeof assignRole>>>;
   readonly revokeRole: Command<RevokeRoleCommandInput, Awaited<ReturnType<typeof revokeRole>>>;
   readonly grantPropertyAccess: Command<
@@ -532,6 +565,8 @@ export interface CustomerIdentityQueries {
   readonly getCommunicationPreferences: (
     userId: string,
   ) => ReturnType<typeof getCommunicationPreferences>;
+  /** `GetContactAddresses` (FIX-ID-008): the acting user's own addresses and their state. */
+  readonly getContactAddresses: (userId: string) => ReturnType<typeof getContactAddresses>;
   /** `GetOrganizationMemberships` (specification section 8): the user's own active memberships. */
   readonly getOrganizationMemberships: (
     userId: string,
@@ -602,6 +637,8 @@ export function createCustomerIdentityApplication(
     withdrawConsent: (tx, input) => withdrawConsent(runtime, tx, input),
     acceptTerms: (tx, input) => acceptTerms(runtime, tx, input),
     updateCommunicationPreference: (tx, input) => updateCommunicationPreference(runtime, tx, input),
+    setContactAddress: (tx, input) => setContactAddress(runtime, tx, input),
+    verifyContactAddress: (tx, input) => verifyContactAddress(runtime, tx, input),
     assignRole: (tx, input) => assignRole(runtime, tx, input),
     revokeRole: (tx, input) => revokeRole(runtime, tx, input),
     grantPropertyAccess: (tx, input) => grantPropertyAccess(runtime, tx, input),
@@ -630,6 +667,7 @@ export function createCustomerIdentityApplication(
     getConsentHistory: (userId) => getConsentHistory(database, userId),
     getAccountDeletionStatus: (userId) => getAccountDeletionStatus(database, userId),
     getCommunicationPreferences: (userId) => getCommunicationPreferences(database, userId),
+    getContactAddresses: (userId) => getContactAddresses(database, userId),
     getOrganizationMemberships: (userId) => getOrganizationMemberships(database, userId),
     listOrganizationMembers: (organizationId) => listOrganizationMembers(database, organizationId),
   };

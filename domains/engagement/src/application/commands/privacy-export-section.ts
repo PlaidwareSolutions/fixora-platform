@@ -6,6 +6,7 @@ import type { PrivacyExportStorage } from '@fixora/platform-storage';
 
 import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
 import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
+import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
 import { actorIdOf } from './consumers.js';
 import type { EngagementRuntime } from './runtime.js';
 
@@ -18,7 +19,12 @@ import type { EngagementRuntime } from './runtime.js';
  * review requests: identifiers, closed codes, flags and instants. Never another person's record, a
  * provider reference (adapter metadata, invariant 5), template wording, a reason text or an address.
  * Idempotent: the storage refuses to overwrite an object that exists, and a retry rewrites nothing.
- * Customer & Identity's assembly collects the object (its expected-section list names `engagement`).
+ * FIX-ENG-005 F-2: a redelivery that reaches the handler without the platform marker (the
+ * FIX-ENG-004 house test) writes nothing and no second audit row: the section is held by an
+ * operation key derived from the consumer and the export, claimed in the transaction of its audit row
+ * (the `recordNeedsPerson` shape of `consumers.ts`), so an export the cleanup already removed is
+ * never written again. Customer & Identity's assembly collects the object (its expected-section list
+ * names `engagement`).
  */
 export const PRIVACY_EXPORT_CONSUMER = 'engagement.privacy-export';
 export const PRIVACY_EXPORT_SECTION = 'engagement';
@@ -51,6 +57,16 @@ export function createPrivacyExportConsumer(
       }
       const exportId = payload.export_id.toLowerCase();
       const userId = payload.user_id.toLowerCase();
+      const { recorded } = await runtime.operations.recordOperation(
+        tx,
+        {
+          type: 'Notification',
+          id: derivedOperationId(PRIVACY_EXPORT_CONSUMER, exportId, 'subject'),
+        },
+        derivedOperationId(PRIVACY_EXPORT_CONSUMER, exportId, 'section'),
+        'WritePrivacyExportSection',
+      );
+      if (!recorded) return 'skipped';
       const records = await runtime.erasures.readUserRecords(tx, userId);
       const bytes = new TextEncoder().encode(
         JSON.stringify(

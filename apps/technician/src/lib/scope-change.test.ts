@@ -64,6 +64,11 @@ function scripted(...answers: ApiResult<unknown>[]) {
 }
 const session = { withRenewal: <T>(run: () => Promise<T>) => run() } as never;
 
+/** A request body's price (test data). */
+const PRICE_BODY = {
+  lines: [{ kind: 'LABOR' as const, amount: { amount_minor: 14550, currency: 'USD' } }],
+  total: { amount_minor: 14550, currency: 'USD' },
+};
 const PRICE = {
   total: { amount_minor: 12550, currency: 'USD' },
   lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
@@ -97,9 +102,11 @@ const current = (extra: Record<string, unknown> = {}) => ({
   work_order_version: 6,
   can_confirm_scope: false,
   can_start_work: false,
-  can_request_scope_change: true,
+  can_request_scope_change: false,
   can_record_rejection_path: false,
   rejection_path: null,
+  can_confirm_scope_with_price: false,
+  can_request_scope_change_with_price: true,
   ...extra,
 });
 const history = (changes: unknown[] = [], extra: Record<string, unknown> = {}) => ({
@@ -123,7 +130,7 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
   it('reads the two server answers, every change with the server word, and the recorded path', () => {
     const answer = parseScopeChange(
       current({
-        can_request_scope_change: false,
+        can_request_scope_change_with_price: false,
         can_record_rejection_path: false,
         rejection_path: recorded(),
       }),
@@ -138,7 +145,13 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
       {
         id: CHANGE,
         status: 'rejected',
-        proposed: { id: V2, number: 2, text: 'Scope 2', recordedAt: '2030-01-05T15:00:00Z' },
+        proposed: {
+          id: V2,
+          number: 2,
+          text: 'Scope 2',
+          recordedAt: '2030-01-05T15:00:00Z',
+          price: null,
+        },
         baseNumber: 1,
         requestedAt: '2030-01-05T16:00:00Z',
         decidedAt: '2030-01-05T17:00:00Z',
@@ -173,7 +186,7 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
   it('only the exact boolean true (with a usable version) offers a command', () => {
     for (const value of ['true', 1, {}, null, undefined, false]) {
       const answer = parseScopeChange(
-        current({ can_request_scope_change: value, can_record_rejection_path: value }),
+        current({ can_request_scope_change_with_price: value, can_record_rejection_path: value }),
         history(),
         WORK_ORDER,
       );
@@ -191,9 +204,16 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
     );
     expect(noVersion.kind === 'changes' && noVersion.view.canRequest).toBe(false);
     expect(noVersion.kind === 'changes' && noVersion.view.canRecordPath).toBe(false);
+    // FIX-TECH-021 D-4: the unpriced statement is never a gate
+    const unpriced = parseScopeChange(
+      current({ can_request_scope_change: true, can_request_scope_change_with_price: false }),
+      history(),
+      WORK_ORDER,
+    );
+    expect(unpriced.kind === 'changes' && unpriced.view.canRequest).toBe(false);
   });
 
-  it('D-10: a priced version and a priced change are read without their money', () => {
+  it('FIX-TECH-021 D-9: a priced version and a priced change are read with their prices, exactly', () => {
     const answer = parseScopeChange(
       current({ current: version(V1, 1, { price: PRICE }) }),
       history([change('PENDING')], {
@@ -201,7 +221,14 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
       }),
       WORK_ORDER,
     );
-    expect(JSON.stringify(answer)).not.toMatch(/12550|USD|LABOR|price|total/i);
+    expect(answer.kind === 'changes' && answer.view.changes[0]?.proposed.price?.total).toEqual({
+      amountMinor: 12550n,
+      currency: 'USD',
+    });
+    expect(answer.kind === 'changes' && answer.view.scope.current?.price?.total).toEqual({
+      amountMinor: 12550n,
+      currency: 'USD',
+    });
   });
 
   it('a change or a recorded path naming something the read does not hold is unreadable as a whole', () => {
@@ -264,6 +291,8 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
         'can_request_scope_change',
         'can_record_rejection_path',
         'rejection_path',
+        // FIX-TECH-021 D-4
+        'can_request_scope_change_with_price',
       ]),
     );
   });
@@ -295,7 +324,7 @@ describe('the reads and the poll (D-2, D-6)', () => {
 
   it('polls only while a change waits and nothing is being sent, at the inbox interval', () => {
     const waiting = parseScopeChange(
-      current({ pending_change: change('PENDING'), can_request_scope_change: false }),
+      current({ pending_change: change('PENDING'), can_request_scope_change_with_price: false }),
       history([change('PENDING')]),
       WORK_ORDER,
     );
@@ -346,7 +375,7 @@ describe('the request settle table (plan section 3)', () => {
       'conflict',
       'SERVICE_PRECONDITION_NOT_MET',
       { precondition: 'PRICE_REQUIRED' },
-      'request_not_here',
+      'request_invalid',
     ],
     ['key_reused', 'IDEMPOTENCY_KEY_REUSED', {}, 'request_key_reused'],
     ['conflict', 'SERVICE_IDEMPOTENCY_MISMATCH', {}, 'request_key_reused'],
@@ -374,6 +403,15 @@ describe('the request settle table (plan section 3)', () => {
         }),
       ),
     ).toEqual({ kind: 'request_invalid', fields: ['work_description'] });
+    // FIX-TECH-021 D-10: the price paths, in words; PRICE_REQUIRED is a price not taken
+    expect(
+      settleRequest(answerOf('validation', 'SERVICE_REQUEST_INVALID', { fields: ['price.total'] })),
+    ).toEqual({ kind: 'request_invalid', fields: ['price_total'] });
+    expect(
+      settleRequest(
+        answerOf('conflict', 'SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
+      ),
+    ).toEqual({ kind: 'request_invalid', fields: ['price'] });
     expect(
       settleRequest(answerOf('validation', 'SERVICE_REQUEST_INVALID', { fields: 'x' })),
     ).toEqual({ kind: 'request_invalid', fields: [] });
@@ -387,7 +425,6 @@ describe('the request settle table (plan section 3)', () => {
     for (const kind of [
       'request_forbidden',
       'request_pending',
-      'request_not_here',
       'request_conflict',
       'request_key_reused',
       'request_refused',
@@ -434,10 +471,11 @@ describe('the sends (D-8, D-10)', () => {
     store.begin(REQUEST, OWNER, WORK_ORDER, 'request', {
       expected_version: 6,
       work_description: 'Clear the line and replace the trap.',
+      price: PRICE_BODY,
     }) as { intent: ScopeChangeIntent }
   ).intent;
 
-  it('calls requestScopeChange with the stored words and version and key; a retried timeout keeps all three', async () => {
+  it('FIX-TECH-021 D-8: calls requestScopeChangeV2 with the stored words, price, version and key; a retried timeout keeps all four', async () => {
     const { api, seen } = scripted(
       { ok: false, failure: { kind: 'timeout', correlationId: 'x' } },
       ok({ work_order: { id: WORK_ORDER } }),
@@ -446,13 +484,17 @@ describe('the sends (D-8, D-10)', () => {
       sleep: () => Promise.resolve(),
     });
     expect(outcome.ok).toBe(true);
-    expect(SCOPE_CHANGE_OPERATIONS).toEqual(['requestScopeChange', 'recordRejectionPathChoice']);
-    expect(seen.map((s) => s.operation)).toEqual(['requestScopeChange', 'requestScopeChange']);
+    expect(SCOPE_CHANGE_OPERATIONS).toEqual(['requestScopeChangeV2', 'recordRejectionPathChoice']);
+    expect(seen.map((s) => s.operation)).toEqual(['requestScopeChangeV2', 'requestScopeChangeV2']);
     for (const call of seen) {
-      // OD-W5-04 (D-10): the words and the version only, never a money field
+      // FIX-TECH-021 D-8: the words, the version and the stored price, always; no other field
       expect(call.input).toEqual({
         params: { workOrderId: WORK_ORDER },
-        body: { expected_version: 6, work_description: 'Clear the line and replace the trap.' },
+        body: {
+          expected_version: 6,
+          work_description: 'Clear the line and replace the trap.',
+          price: PRICE_BODY,
+        },
         idempotencyKey: request.idempotencyKey,
         correlationId: request.correlationId,
       });

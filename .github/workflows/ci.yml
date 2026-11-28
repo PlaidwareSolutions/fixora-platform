@@ -41,7 +41,11 @@ jobs:
     # gremlin. One job, no added parallelism; the cap only bounds a hung run.
     # 40 stopped fitting on 2026-11-24 (main run 45430345423: a slow runner took 40 min where the
     # same suites take 33); raised as the Wave 4 to 7 suites land.
-    timeout-minutes: 60
+    # 60 stopped fitting on 2026-11-28 (run 46085308947 on #461: every step passed, 570 browser
+    # tests among them, and the job was cancelled at 60:00 as the last step ended; pull request runs
+    # that day took 53 to 58 min: integration 26, browser 17, lint 6). The cap still only bounds a
+    # hung run; shortening the run itself is a separate change.
+    timeout-minutes: 75
     services:
       postgres:
         image: postgres:16
