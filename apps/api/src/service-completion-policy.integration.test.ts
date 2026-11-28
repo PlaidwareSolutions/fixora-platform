@@ -207,6 +207,62 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       refusedNone.status,
       (refusedNone.body as { error: { code: string } }).error.code,
     ]).toEqual([422, 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED']);
+    // FIX-SVC-007 D-4 to D-6: the refusal left one record, read by staff through the audited list;
+    // the same Idempotency-Key retried is one attempt (one more record), and only staff may read
+    const refusedRecords = async () => {
+      const rows: Record<string, unknown>[] = [];
+      let after: string | null = null;
+      do {
+        const page = await a().call({
+          operationId: 'listRefusedCompletions',
+          method: 'GET',
+          path: `/api/v1/manage/refused-completions${after === null ? '' : `?after=${after}`}`,
+          principal: staff.principal,
+        });
+        expect(page.status, JSON.stringify(page.body)).toBe(200);
+        const body = (
+          page.body as {
+            data: { refused_completions: Record<string, unknown>[]; next_after: string | null };
+          }
+        ).data;
+        rows.push(...body.refused_completions);
+        after = body.next_after;
+      } while (after !== null);
+      return rows.filter((row) => row.work_order_id === id);
+    };
+    expect(await refusedRecords()).toEqual([
+      expect.objectContaining({
+        service_request_id: requestId,
+        technician_id: technicianId,
+        work_order_version: version,
+        work_order_state: 'IN_PROGRESS',
+        refusal_code: 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED',
+        basis: 'NO_ACTIVE_VERSION',
+        policy_decision_id: null,
+      }),
+    ]);
+    const attemptKey = randomUUID();
+    for (let i = 0; i < 2; i += 1) {
+      const retried = await a().call({
+        operationId: 'completeWork',
+        method: 'POST',
+        path: `/api/v1/technician/work-orders/${id}/complete`,
+        principal: technician.principal,
+        key: attemptKey,
+        body: { expected_version: version },
+      });
+      expect(retried.status).toBe(422);
+    }
+    expect(await refusedRecords()).toHaveLength(2);
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listRefusedCompletions',
+        method: 'GET',
+        path: '/api/v1/manage/refused-completions',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
     await activate({
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
@@ -278,5 +334,7 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       [id],
     );
     expect(rows).toHaveLength(1);
+    // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
+    expect(await refusedRecords()).toHaveLength(2);
   });
 });

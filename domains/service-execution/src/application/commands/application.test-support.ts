@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Database, Transaction } from '@fixora/platform-database';
-import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { type Logger, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
@@ -216,6 +216,10 @@ export function composeFor(
     readonly outbox?: Outbox;
     /** FIX-SVC-005: a policy port of the suite's own (the policy-version shapes) instead of the world's. */
     readonly policy?: ServicePolicyPort;
+    /** FIX-SVC-007 D-5: where refused completions are recorded (absent: not recorded, logged). */
+    readonly refusalDatabase?: Pick<Database, 'transaction'>;
+    /** A logger of the suite's own, to read what was logged. */
+    readonly logger?: Logger;
   } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
@@ -231,7 +235,8 @@ export function composeFor(
   });
   return composeServiceApplication({
     database,
-    logger: TEST_LOGGER(),
+    ...(options.refusalDatabase === undefined ? {} : { refusalDatabase: options.refusalDatabase }),
+    logger: options.logger ?? TEST_LOGGER(),
     fulfillment: fulfillmentOf(world),
     technicians: {
       // as Supply's `techniciansOfUser`: the WORKING rows only (ACTIVE and SUSPENDED)

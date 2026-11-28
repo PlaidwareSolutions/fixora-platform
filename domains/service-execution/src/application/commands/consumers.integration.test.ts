@@ -128,6 +128,16 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
     );
   const asTech = (party: Party, workOrderId: string, extra: Record<string, unknown> = {}) =>
     ({ actor: user(party.technicianUserId), operationId: op(), workOrderId, ...extra }) as never;
+  /** FIX-SVC-007 D-2: the needs-person records of an assignment (the rows staff read). */
+  const needsPersonOf = async (assignmentId: string) =>
+    (
+      await db().transaction((tx) =>
+        tx.query(
+          'SELECT kind, reason_code, assignment_id, work_order_id, source_event_id FROM service.needs_person_records WHERE assignment_id = $1',
+          [assignmentId],
+        ),
+      )
+    ).rows;
 
   test('the two consumers are declared for version 1, each under a registered consumer actor of the same name; nothing consumes PAYMENT_AUTHORIZED or CLAIM_OPENED (D-9)', () => {
     fresh();
@@ -234,6 +244,16 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
         resource_type: 'assignment',
         reason: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
       });
+      // FIX-SVC-007 D-2: one record beside the audit row, naming the event and no work order
+      expect(await needsPersonOf(second.assignmentId)).toEqual([
+        {
+          kind: 'CREATION_NEEDS_PERSON',
+          reason_code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
+          assignment_id: second.assignmentId,
+          work_order_id: null,
+          source_event_id: event.event_id,
+        },
+      ]);
       // a redelivery is a duplicate: never looped on, never a second record
       expect((await deliver(consumer, event)).outcome).toBe('duplicate');
       expect(
@@ -252,6 +272,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
           second.assignmentId,
         ),
       ).toHaveLength(1);
+      expect(await needsPersonOf(second.assignmentId)).toHaveLength(1);
     });
 
     test('review item 2: two assignments of one request race; the loser is retried (its transaction is aborted), never acknowledged in it, then recorded once', async () => {
@@ -334,6 +355,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
           ended.assignmentId,
         ),
       ).toEqual([]);
+      expect(await needsPersonOf(ended.assignmentId)).toEqual([]);
       const closed = seedAssignment(world);
       const fact = world.assignments.get(closed.assignmentId);
       if (fact === undefined) throw new Error('seed');
@@ -343,6 +365,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
         result: 'skipped',
       });
       expect(await workOrdersOf(closed.requestId)).toEqual([]);
+      expect(await needsPersonOf(closed.assignmentId)).toEqual([]);
     });
 
     test('an unknown assignment is recorded for a person; Fulfillment down is retried, never acknowledged', async () => {
@@ -361,6 +384,10 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
           ghost.assignmentId,
         ),
       ).toHaveLength(1);
+      // FIX-SVC-007 D-2: and one record with the code a person acts on
+      expect(await needsPersonOf(ghost.assignmentId)).toMatchObject([
+        { kind: 'CREATION_NEEDS_PERSON', reason_code: 'SERVICE_ASSIGNMENT_NOT_FOUND' },
+      ]);
       const down = seedAssignment(world);
       world.failFulfillment = true;
       const event = assigned(down);
@@ -469,11 +496,22 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       expect(
         await auditRows(TECHNICIAN_ARRIVED_CONSUMER, NEEDS_PERSON_ACTIONS.visitNotReached, id),
       ).toHaveLength(1);
+      // FIX-SVC-007 D-2: one record naming the work order and the event
+      expect(await needsPersonOf(party.assignmentId)).toEqual([
+        {
+          kind: 'VISIT_NOT_REACHED',
+          reason_code: 'VISIT_NOT_REACHED',
+          assignment_id: party.assignmentId,
+          work_order_id: id,
+          source_event_id: event.event_id,
+        },
+      ]);
       // the marker gone: the operation key holds, no second record
       expect(await redeliverWithoutMarker(consumer, event)).toBe('skipped');
       expect(
         await auditRows(TECHNICIAN_ARRIVED_CONSUMER, NEEDS_PERSON_ACTIONS.visitNotReached, id),
       ).toHaveLength(1);
+      expect(await needsPersonOf(party.assignmentId)).toHaveLength(1);
     });
 
     test('no work order for the request and technician: nothing to do; Fulfillment down is retried', async () => {

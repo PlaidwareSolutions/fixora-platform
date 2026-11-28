@@ -396,3 +396,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether campaigns and marketplace analytics were meant to ship before the Growth and Intelligence domains (W8-C9, W8-C10).
 - Whether an AI review is an Operations case or stays a Diagnosis queue (OD-W8-15).
 - Whether the Management console may create markets before an expansion decision (OD-W8-09, deferred).
+
+## 5. Engineering gaps raised by plans
+
+- **G-SVC-007-1 (lead; engineering, canonical event registry; raised by `docs/implementation/FIX-SVC-007-plan.md`, D-11).** OD-W8-14 A opens a case for the Service Execution needs-person records "once their owning domains publish an event for them", and FIX-OPS-004 must not read another schema. FIX-SVC-007 builds the records (`service.needs_person_records`, `service.refused_completions`) and their staff lists, but no event for either is in the canonical registry (`docs/05-platform/canonical-event-registry.yaml`, `contracts/events/registry.json`), and a lane may not invent one. **Needed:** the event name(s) and payloads (ids and closed codes only) registered, then Service Execution appends them through the outbox in the transaction that writes each record. **Placeholder:** no event; the records are read through `listNeedsPersonRecords` and `listRefusedCompletions` (the OD-W8-14 placeholder: "until then stays where it is today"). Blocks the FIX-OPS-004 consumers of these two sources only.
