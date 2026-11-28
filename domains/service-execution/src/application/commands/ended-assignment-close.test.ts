@@ -469,7 +469,9 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       'SCHEDULED',
       'CREATED',
     ] as const) {
-      const { code, result, log } = await run(stage({ workOrder: workOrder(state, { version: 4 }) }));
+      const { code, result, log } = await run(
+        stage({ workOrder: workOrder(state, { version: 4 }) }),
+      );
       expect(code, state).toBe('OK');
       expect((result?.data.work_order as { state: string }).state, state).toBe('CANCELLED');
       const audit = JSON.parse(writes(log)[3]?.slice('WRITE audit '.length) ?? '{}') as {
@@ -503,7 +505,11 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       expect(audit.after.reason_list_version).toBe('provisional-2026-11-28');
     }
     // a code not on it, the old example codes included, is refused and nothing is written
-    for (const code of ['TEST_REASON_A', 'ASSIGNMENT_TAKEN_OVER', 'HOMEOWNER_CANCELLED_DURING_VISIT']) {
+    for (const code of [
+      'TEST_REASON_A',
+      'ASSIGNMENT_TAKEN_OVER',
+      'HOMEOWNER_CANCELLED_DURING_VISIT',
+    ]) {
       const refused = await run(stage({ reasons: list }), { reasonCode: code });
       expect(refused.code, code).toBe('SERVICE_CLOSE_REASONS_UNCONFIGURED');
       expect(writes(refused.log)).toEqual([]);

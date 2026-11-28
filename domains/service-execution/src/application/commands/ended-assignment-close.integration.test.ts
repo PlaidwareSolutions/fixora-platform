@@ -336,9 +336,10 @@ describe('OD-SVC-003-02: the staff close of a work order stranded after its assi
       const audit = (await readAuditEvents(db(), { actorId: STAFF })).filter(
         (r) => r.resource_id === s.workOrderId && r.action === 'work-order.ended-assignment.close',
       );
-      expect(audit.map((r) => r.before_summary), from).toEqual([
-        { state: from, version: row?.work_order_version },
-      ]);
+      expect(
+        audit.map((r) => r.before_summary),
+        from,
+      ).toEqual([{ state: from, version: row?.work_order_version }]);
       expect(await children(s.workOrderId), from).toBe(kept.get(s.workOrderId));
     }
     expect(mine(await listed(), all)).toEqual([]);

@@ -13,7 +13,11 @@ import {
   codeOf,
   workOrder,
 } from './fixtures.test-support.js';
-import { IN_WORK_CLOSABLE_STATES, STAFF_CLOSABLE_STATES, SUPERSEDABLE_STATES } from './transitions.js';
+import {
+  IN_WORK_CLOSABLE_STATES,
+  STAFF_CLOSABLE_STATES,
+  SUPERSEDABLE_STATES,
+} from './transitions.js';
 import { cancelAfterAssignmentEnded, closeAfterAssignmentEnded } from './work-order-operations.js';
 
 /**

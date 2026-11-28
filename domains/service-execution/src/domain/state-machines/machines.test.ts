@@ -102,7 +102,9 @@ describe('the work-order machine is exactly specification section 5 as amended',
 
   test('the amendments add exactly the seven supersession arrows (2026-11-24, OD-SVC-003-01 option N) and the three in-work staff-close arrows (2026-11-28, OD-SVC-003-05 option A), all into CANCELLED', () => {
     expect([...amendmentEdges()].sort()).toEqual(
-      [...SUPERSEDABLE_STATES, ...IN_WORK_CLOSABLE_STATES].map((from) => `${from}>CANCELLED`).sort(),
+      [...SUPERSEDABLE_STATES, ...IN_WORK_CLOSABLE_STATES]
+        .map((from) => `${from}>CANCELLED`)
+        .sort(),
     );
     expect([...IN_WORK_CLOSABLE_STATES]).toEqual([
       'IN_PROGRESS',

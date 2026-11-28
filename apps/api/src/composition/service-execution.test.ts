@@ -142,7 +142,9 @@ describe('the Service Execution composition', () => {
 
   test('founder round 25: the bootstrap composes the provisional close reasons and the property-access port over the decision-pool facade', async () => {
     const source = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
-    const service = source.slice(source.indexOf('const serviceExecution = composeServiceApplication({'));
+    const service = source.slice(
+      source.indexOf('const serviceExecution = composeServiceApplication({'),
+    );
     const deps = service.slice(0, service.indexOf('});'));
     expect(deps).toMatch(/propertyAccess: createServicePropertyAccessAdapter\(identityFacade\),/);
     expect(deps).toMatch(/closeReasons: PROVISIONAL_CLOSE_REASONS,/);

@@ -133,9 +133,10 @@ describe('withEndedAssignmentStatus', () => {
       'ACCEPTED',
     ] as const) {
       const list = await withEndedAssignmentStatus(runtimeOf({}), pageOf(workOrder(state)));
-      expect(list.work_orders.map((r) => [r.state, r.status, r.recorded_path]), state).toEqual([
-        [state, 'CLOSABLE', null],
-      ]);
+      expect(
+        list.work_orders.map((r) => [r.state, r.status, r.recorded_path]),
+        state,
+      ).toEqual([[state, 'CLOSABLE', null]]);
     }
   });
 
