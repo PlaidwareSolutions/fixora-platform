@@ -263,7 +263,8 @@ describe('FIX-OPS-001 AC-2: the ManualAction repository', () => {
   });
 
   test('what is proposed, on what, why and by whom is fixed', async () => {
-    const proposed = await inTx((tx) => proposeAction(tx));
+    const opsCase = await inTx((tx) => createCase(tx));
+    const proposed = await inTx((tx) => proposeAction(tx, { opsCaseId: opsCase.id }));
     for (const set of [
       "action_kind = 'OTHER_KIND'",
       "target_type = 'WORK_ORDER'",
