@@ -12,6 +12,10 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
+    },
+    "./staff-session": {
+      "types": "./dist/staff-session.d.ts",
+      "default": "./dist/staff-session.js"
     }
   },
   "files": [

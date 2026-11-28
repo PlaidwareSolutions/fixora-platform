@@ -1,0 +1,653 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { BearerCredential } from '../credential.js';
+import { STAFF_SESSION_MAX_AGE_MS } from '../recent.js';
+import { BEARER_RENEW_MS, PENDING_SIGN_IN_MS, createStaffSessionLayer } from './layer.js';
+import type { ProviderSession, ServerSignInProvider } from './port.js';
+import { createSessionStore } from './store.js';
+
+const ORIGIN = 'https://ops.example.test';
+const API = 'https://api.example.test';
+const COOKIE = '__Host-fixora-ops';
+const EMAIL = 'staff@example.test';
+const CODE = '123456';
+const TOTP = '246810';
+const SECRET = 'TOTPSECRETFIXTURE';
+const RECOVERY = 'rcv-1111-2222';
+
+let clock = 1_000_000_000_000;
+let issued = 0;
+
+function providerSession(startedAt = clock): ProviderSession {
+  issued += 1;
+  return {
+    subject: 'user-test-1',
+    sessionToken: new BearerCredential('session-token-fixture'),
+    bearer: new BearerCredential(`jwt-fixture-${String(issued)}`),
+    startedAt,
+  };
+}
+
+interface FakeProvider extends ServerSignInProvider {
+  readonly calls: string[];
+  send: 'known' | 'unknown' | 'failed';
+  confirm: 'ok' | 'invalid' | 'expired';
+  refreshAnswer: 'active' | 'ended' | 'failed';
+  startedAt: number | undefined;
+}
+
+function fakeProvider(): FakeProvider {
+  const fake: FakeProvider = {
+    name: 'fake',
+    calls: [],
+    send: 'known',
+    confirm: 'ok',
+    refreshAnswer: 'active',
+    startedAt: undefined,
+    sendEmailCode(email) {
+      fake.calls.push(`send ${email}`);
+      if (fake.send === 'failed')
+        return Promise.resolve({ kind: 'failed', reason: 'rate_limited' });
+      return Promise.resolve(
+        fake.send === 'unknown'
+          ? { kind: 'sent' }
+          : { kind: 'sent', attempt: new BearerCredential('method-fixture') },
+      );
+    },
+    confirmEmailCode(attempt, code) {
+      fake.calls.push(`confirm ${attempt.reveal()} ${code}`);
+      if (fake.confirm !== 'ok') return Promise.resolve({ kind: 'failed', reason: fake.confirm });
+      return Promise.resolve({
+        kind: 'signed_in',
+        session: providerSession(fake.startedAt ?? clock),
+      });
+    },
+    refresh(token) {
+      fake.calls.push(`refresh ${token.reveal()}`);
+      if (fake.refreshAnswer === 'ended') return Promise.resolve({ kind: 'ended' });
+      if (fake.refreshAnswer === 'failed')
+        return Promise.resolve({ kind: 'failed', reason: 'unavailable' });
+      return Promise.resolve({ kind: 'active', session: providerSession(fake.startedAt ?? clock) });
+    },
+    secondFactorStatus(subject) {
+      fake.calls.push(`status ${subject}`);
+      return Promise.resolve('not_enrolled');
+    },
+    startEnrolment(subject) {
+      fake.calls.push(`enrol ${subject}`);
+      return Promise.resolve({
+        kind: 'started',
+        enrolment: { secret: SECRET, recoveryCodes: [RECOVERY] },
+      });
+    },
+    authenticateTotp(subject, token, code) {
+      fake.calls.push(`totp ${subject} ${token.reveal()} ${code}`);
+      if (code !== TOTP) return Promise.resolve({ kind: 'failed', reason: 'invalid' });
+      return Promise.resolve({
+        kind: 'signed_in',
+        session: providerSession(fake.startedAt ?? clock),
+      });
+    },
+    revoke(token) {
+      fake.calls.push(`revoke ${token.reveal()}`);
+      return Promise.resolve(true);
+    },
+  };
+  return fake;
+}
+
+interface Upstream {
+  readonly requests: { url: string; method: string; headers: Headers; body: string | undefined }[];
+  answer: { status: number; body: string; headers?: Record<string, string> };
+}
+
+function setup() {
+  const provider = fakeProvider();
+  const upstream: Upstream = {
+    requests: [],
+    answer: { status: 200, body: '{"data":{"reviews":[]},"meta":{}}' },
+  };
+  const fetchStub = vi.fn((url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    upstream.requests.push({
+      url,
+      method: init?.method ?? 'GET',
+      headers,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+    return Promise.resolve(
+      new Response(upstream.answer.status === 204 ? null : upstream.answer.body, {
+        status: upstream.answer.status,
+        headers: {
+          'content-type': 'application/json',
+          'x-request-id': 'req-1',
+          'set-cookie': 'upstream=1',
+          'x-internal': 'secret-ish',
+          ...upstream.answer.headers,
+        },
+      }),
+    );
+  });
+  const store = createSessionStore({ now: () => clock });
+  const layer = createStaffSessionLayer({
+    provider,
+    origin: ORIGIN,
+    cookieName: COOKIE,
+    apiOrigin: API,
+    operations: [
+      { method: 'GET', path: '/api/v1/me' },
+      { method: 'GET', path: '/api/v1/manage/diagnostic-reviews' },
+      { method: 'POST', path: '/api/v1/manage/diagnostic-reviews/{reviewId}/start' },
+    ],
+    store,
+    fetch: fetchStub as unknown as typeof fetch,
+    now: () => clock,
+  });
+  return { provider, upstream, store, layer, fetchStub };
+}
+
+type Setup = ReturnType<typeof setup>;
+
+function post(path: string, body: unknown, cookie?: string, headers: Record<string, string> = {}) {
+  return new Request(`${ORIGIN}${path}`, {
+    method: 'POST',
+    headers: {
+      origin: ORIGIN,
+      'content-type': 'application/json',
+      ...(cookie === undefined ? {} : { cookie: `${COOKIE}=${cookie}` }),
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function get(path: string, cookie?: string, headers: Record<string, string> = {}) {
+  return new Request(`${ORIGIN}${path}`, {
+    headers: { ...(cookie === undefined ? {} : { cookie: `${COOKIE}=${cookie}` }), ...headers },
+  });
+}
+
+function cookieOf(response: Response): { value: string; maxAge: number } | undefined {
+  const header = response.headers.get('set-cookie');
+  if (header === null) return undefined;
+  const match = new RegExp(
+    `^${COOKIE}=([^;]*); Path=/; Max-Age=(\\d+); Secure; HttpOnly; SameSite=Strict$`,
+  ).exec(header);
+  if (match === null) throw new Error(`unexpected set-cookie: ${header}`);
+  return { value: match[1] ?? '', maxAge: Number(match[2]) };
+}
+
+async function signIn(s: Setup): Promise<string> {
+  const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+  const pending = cookieOf(sent)?.value ?? '';
+  const confirmed = await s.layer.session(
+    post('/session/email-code/confirm', { code: CODE }, pending),
+  );
+  expect(await confirmed.json()).toEqual({ outcome: 'signed_in' });
+  return cookieOf(confirmed)?.value ?? '';
+}
+
+beforeEach(() => {
+  clock = 1_000_000_000_000;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('sign-in through the layer (FIX-SEC-005 D3 to D5)', () => {
+  it('sends the code, keeps a pending entry and sets a ten-minute cookie', async () => {
+    const s = setup();
+    const response = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    expect(await response.json()).toEqual({ outcome: 'code_sent' });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(cookieOf(response)?.maxAge).toBe(PENDING_SIGN_IN_MS / 1000);
+    expect(s.provider.calls).toEqual([`send ${EMAIL}`]);
+  });
+
+  it('confirms the code into a session under a new key whose cookie ends with the staff limit', async () => {
+    const s = setup();
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const pending = cookieOf(sent)?.value ?? '';
+    const confirmed = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, pending),
+    );
+    const session = cookieOf(confirmed);
+    expect(session?.value).not.toBe(pending);
+    expect(session?.maxAge).toBe(STAFF_SESSION_MAX_AGE_MS / 1000);
+    expect(s.store.get(pending)).toBeUndefined();
+    expect(s.store.get(session?.value ?? '')?.kind).toBe('session');
+  });
+
+  it('a session the provider started earlier gets only the time left of the staff limit', async () => {
+    const s = setup();
+    s.provider.startedAt = clock - 2 * 3_600_000;
+    const key = await signIn(s);
+    const state = await s.layer.session(get('/session', key));
+    expect(cookieOf(state)?.maxAge).toBe((STAFF_SESSION_MAX_AGE_MS - 2 * 3_600_000) / 1000);
+  });
+
+  it('a session already past the staff limit is refused, revoked and no cookie is kept', async () => {
+    const s = setup();
+    s.provider.startedAt = clock - STAFF_SESSION_MAX_AGE_MS;
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const confirmed = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, cookieOf(sent)?.value),
+    );
+    expect(await confirmed.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+    expect(confirmed.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(s.provider.calls.at(-1)).toBe('revoke session-token-fixture');
+    expect(s.store.size).toBe(0);
+  });
+
+  it('an unknown address gets the same answer, and its code fails without asking the provider', async () => {
+    const s = setup();
+    s.provider.send = 'unknown';
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    expect(await sent.json()).toEqual({ outcome: 'code_sent' });
+    const confirmed = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, cookieOf(sent)?.value),
+    );
+    expect(await confirmed.json()).toEqual({ outcome: 'failed', reason: 'invalid' });
+    expect(s.provider.calls).toEqual([`send ${EMAIL}`]);
+  });
+
+  it('a malformed code or address never reaches the provider', async () => {
+    const s = setup();
+    const bad = await s.layer.session(post('/session/email-code', { email: 'no-at-sign' }));
+    expect(await bad.json()).toEqual({ outcome: 'failed', reason: 'invalid' });
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const pending = cookieOf(sent)?.value;
+    for (const code of ['12345', '1234567', 'abcdef', ' 123456']) {
+      const answer = await s.layer.session(post('/session/email-code/confirm', { code }, pending));
+      expect(await answer.json(), code).toEqual({ outcome: 'failed', reason: 'invalid' });
+    }
+    expect(s.provider.calls).toEqual([`send ${EMAIL}`]);
+  });
+
+  it('a wrong code keeps the attempt; an expired one ends it and removes the cookie', async () => {
+    const s = setup();
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const pending = cookieOf(sent)?.value ?? '';
+    s.provider.confirm = 'invalid';
+    const wrong = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, pending),
+    );
+    expect(await wrong.json()).toEqual({ outcome: 'failed', reason: 'invalid' });
+    expect(s.store.get(pending)?.kind).toBe('pending');
+    s.provider.confirm = 'expired';
+    const expired = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, pending),
+    );
+    expect(await expired.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+    expect(expired.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(s.store.get(pending)).toBeUndefined();
+  });
+
+  it('a pending attempt ends after ten minutes', async () => {
+    const s = setup();
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    clock += PENDING_SIGN_IN_MS;
+    const late = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, cookieOf(sent)?.value),
+    );
+    expect(await late.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+  });
+
+  it('a new send over a live session revokes and forgets the old session', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    await s.layer.session(post('/session/email-code', { email: EMAIL }, key));
+    expect(s.store.get(key)).toBeUndefined();
+    expect(s.provider.calls).toContain('revoke session-token-fixture');
+  });
+
+  it("the state is the provider's answer: signed in, ended (cookie removed) or unavailable", async () => {
+    const s = setup();
+    expect(await (await s.layer.session(get('/session'))).json()).toEqual({ state: 'signed_out' });
+    const key = await signIn(s);
+    const live = await s.layer.session(get('/session', key));
+    const body = (await live.json()) as { state: string; person: string };
+    expect(body.state).toBe('signed_in');
+    expect(body.person).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(body)).not.toContain('user-test-1');
+    s.provider.refreshAnswer = 'failed';
+    const down = await s.layer.session(get('/session', key));
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual({ state: 'unavailable' });
+    expect(s.store.get(key)?.kind).toBe('session');
+    s.provider.refreshAnswer = 'ended';
+    const ended = await s.layer.session(get('/session', key));
+    expect(await ended.json()).toEqual({ state: 'signed_out' });
+    expect(ended.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(s.store.get(key)).toBeUndefined();
+  });
+
+  it('a session past the staff limit is gone from the store', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    clock += STAFF_SESSION_MAX_AGE_MS;
+    const state = await s.layer.session(get('/session', key));
+    expect(await state.json()).toEqual({ state: 'signed_out' });
+    expect(state.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+});
+
+describe('the second factor through the layer', () => {
+  it('status, enrolment and the code act on the server-held session', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    expect(await (await s.layer.session(get('/session/second-factor', key))).json()).toEqual({
+      status: 'not_enrolled',
+    });
+    const started = await s.layer.session(post('/session/second-factor/enrolment', {}, key));
+    expect(await started.json()).toEqual({
+      outcome: 'started',
+      enrolment: { secret: SECRET, recovery_codes: [RECOVERY] },
+    });
+    expect(started.headers.get('cache-control')).toBe('no-store');
+    const wrong = await s.layer.session(
+      post('/session/second-factor/challenge', { code: '111111' }, key),
+    );
+    expect(await wrong.json()).toEqual({ outcome: 'failed', reason: 'invalid' });
+    const ok = await s.layer.session(
+      post('/session/second-factor/enrolment/confirm', { code: TOTP }, key),
+    );
+    expect(await ok.json()).toEqual({ outcome: 'verified' });
+    expect(s.provider.calls).toContain(`totp user-test-1 session-token-fixture ${TOTP}`);
+  });
+
+  it('the factor does not move the session end', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    clock += 3_600_000;
+    s.provider.startedAt = clock; // a provider answer must never extend the end
+    await s.layer.session(post('/session/second-factor/challenge', { code: TOTP }, key));
+    const state = await s.layer.session(get('/session', key));
+    expect(cookieOf(state)?.maxAge).toBe((STAFF_SESSION_MAX_AGE_MS - 3_600_000) / 1000);
+  });
+
+  it('without a session every factor step is refused and the provider is not asked', async () => {
+    const s = setup();
+    expect(await (await s.layer.session(get('/session/second-factor'))).json()).toEqual({
+      status: 'unknown',
+    });
+    for (const path of [
+      '/session/second-factor/enrolment/confirm',
+      '/session/second-factor/challenge',
+    ]) {
+      const answer = await s.layer.session(post(path, { code: TOTP }));
+      expect(await answer.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+    }
+    const enrol = await s.layer.session(post('/session/second-factor/enrolment', {}));
+    expect(await enrol.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+    expect(s.provider.calls).toEqual([]);
+  });
+});
+
+describe('sign-out (AC-12)', () => {
+  it('revokes at the provider, forgets the session and removes the cookie', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const out = await s.layer.session(post('/session/sign-out', {}, key));
+    expect(await out.json()).toEqual({ outcome: 'signed_out', revoked: true });
+    expect(out.headers.get('set-cookie')).toBe(
+      `${COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict`,
+    );
+    expect(s.store.get(key)).toBeUndefined();
+    expect(s.provider.calls.at(-1)).toBe('revoke session-token-fixture');
+  });
+});
+
+describe('the CSRF control (AC-12, D6)', () => {
+  const foreign = [
+    { origin: 'https://evil.example' },
+    { origin: ORIGIN, 'sec-fetch-site': 'cross-site' },
+    { origin: ORIGIN, 'sec-fetch-site': 'same-site' },
+  ];
+
+  it('refuses every state-changing session route from another origin, or without one, and changes nothing', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const calls = s.provider.calls.length;
+    const paths = [
+      '/session/email-code',
+      '/session/email-code/confirm',
+      '/session/second-factor/enrolment',
+      '/session/second-factor/enrolment/confirm',
+      '/session/second-factor/challenge',
+      '/session/sign-out',
+    ];
+    for (const path of paths) {
+      for (const headers of foreign) {
+        const answer = await s.layer.session(post(path, { email: EMAIL }, key, headers));
+        expect(answer.status, `${path} ${JSON.stringify(headers)}`).toBe(403);
+        expect(answer.headers.get('set-cookie')).toBeNull();
+      }
+      const noOrigin = new Request(`${ORIGIN}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: `${COOKIE}=${key}` },
+        body: '{}',
+      });
+      expect((await s.layer.session(noOrigin)).status, path).toBe(403);
+    }
+    expect(s.provider.calls.length).toBe(calls);
+    expect(s.store.get(key)?.kind).toBe('session');
+  });
+
+  it('refuses a body that is not JSON, too large, or with other keys', async () => {
+    const s = setup();
+    const form = new Request(`${ORIGIN}/session/email-code`, {
+      method: 'POST',
+      headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' },
+      body: `email=${EMAIL}`,
+    });
+    expect((await s.layer.session(form)).status).toBe(400);
+    const large = post('/session/email-code', { email: 'a'.repeat(5000) });
+    expect((await s.layer.session(large)).status).toBe(400);
+    const extra = post('/session/email-code', { email: EMAIL, createUser: true });
+    expect((await s.layer.session(extra)).status).toBe(400);
+    expect(s.provider.calls).toEqual([]);
+  });
+
+  it('answers an unknown path 404 and a wrong method 400', async () => {
+    const s = setup();
+    expect((await s.layer.session(get('/session/other'))).status).toBe(404);
+    expect((await s.layer.session(get('/session/sign-out'))).status).toBe(400);
+    expect((await s.layer.session(get('/sessionx'))).status).toBe(404);
+  });
+});
+
+describe('the forwarder (AC-11, D8, D14)', () => {
+  it('adds the server-held bearer and forwards only the declared headers', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const response = await s.layer.forward(
+      get('/api/v1/manage/diagnostic-reviews?limit=5', key, {
+        authorization: 'Bearer from-the-browser',
+        'x-correlation-id': 'c-1',
+        'x-fixora-client': 'operations-web',
+        'x-other': 'dropped',
+      }),
+    );
+    expect(response.status).toBe(200);
+    const sent = s.upstream.requests[0];
+    expect(sent?.url).toBe(`${API}/api/v1/manage/diagnostic-reviews?limit=5`);
+    expect(sent?.headers.get('authorization')).toMatch(/^Bearer jwt-fixture-\d+$/);
+    expect(sent?.headers.get('cookie')).toBeNull();
+    expect(sent?.headers.get('x-other')).toBeNull();
+    expect(sent?.headers.get('x-correlation-id')).toBe('c-1');
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(response.headers.get('x-internal')).toBeNull();
+    expect(response.headers.get('x-request-id')).toBe('req-1');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('without a session the request goes without a bearer, and the API answers for itself', async () => {
+    const s = setup();
+    await s.layer.forward(
+      get('/api/v1/me', undefined, { authorization: 'Bearer from-the-browser' }),
+    );
+    expect(s.upstream.requests[0]?.headers.get('authorization')).toBeNull();
+  });
+
+  it('forwards a declared command with its body and key', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    s.upstream.answer = {
+      status: 200,
+      body: '{"data":{},"meta":{}}',
+      headers: { 'idempotency-replayed': 'true' },
+    };
+    const response = await s.layer.forward(
+      post('/api/v1/manage/diagnostic-reviews/r-1/start', { version: 2 }, key, {
+        'idempotency-key': 'k-1',
+      }),
+    );
+    expect(response.headers.get('idempotency-replayed')).toBe('true');
+    expect(s.upstream.requests[0]?.body).toBe('{"version":2}');
+    expect(s.upstream.requests[0]?.headers.get('idempotency-key')).toBe('k-1');
+  });
+
+  it('refuses an operation the app does not call, and a foreign origin, before anything is sent', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    for (const path of [
+      '/api/v1/manage/users/u-1/suspend',
+      '/api/v1/me/../manage',
+      '/api/v2/me',
+      '/other',
+    ]) {
+      const answer = await s.layer.forward(post(path, {}, key));
+      expect(answer.status, path).toBe(404);
+    }
+    expect((await s.layer.forward(post('/api/v1/me', {}, key))).status).toBe(404); // GET only
+    const foreign = await s.layer.forward(
+      post('/api/v1/manage/diagnostic-reviews/r-1/start', {}, key, {
+        origin: 'https://evil.example',
+      }),
+    );
+    expect(foreign.status).toBe(403);
+    expect(s.upstream.requests).toEqual([]);
+  });
+
+  it('refuses an oversized body locally', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const answer = await s.layer.forward(
+      post('/api/v1/manage/diagnostic-reviews/r-1/start', { notes: 'x'.repeat(70 * 1024) }, key),
+    );
+    expect(answer.status).toBe(400);
+    expect(s.upstream.requests).toEqual([]);
+  });
+
+  it('renews the bearer once it is older than the bound, and only then', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    await s.layer.forward(get('/api/v1/me', key));
+    clock += BEARER_RENEW_MS - 1;
+    await s.layer.forward(get('/api/v1/me', key));
+    expect(s.provider.calls.filter((c) => c.startsWith('refresh'))).toHaveLength(0);
+    clock += 1;
+    await Promise.all([
+      s.layer.forward(get('/api/v1/me', key)),
+      s.layer.forward(get('/api/v1/me', key)),
+    ]);
+    expect(s.provider.calls.filter((c) => c.startsWith('refresh'))).toHaveLength(1);
+    const bearers = s.upstream.requests.map((r) => r.headers.get('authorization'));
+    expect(bearers[0]).toBe(bearers[1]);
+    expect(bearers[2]).not.toBe(bearers[1]);
+  });
+
+  it('a renewal that finds the session ended forwards without a bearer and removes the cookie', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    clock += BEARER_RENEW_MS;
+    s.provider.refreshAnswer = 'ended';
+    const answer = await s.layer.forward(get('/api/v1/me', key));
+    expect(s.upstream.requests[0]?.headers.get('authorization')).toBeNull();
+    expect(answer.headers.get('set-cookie')).toContain('Max-Age=0');
+  });
+
+  it('AUTH_SESSION_TOO_OLD from the API ends the session here, revokes it and removes the cookie', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    s.upstream.answer = {
+      status: 401,
+      body: '{"error":{"code":"AUTH_SESSION_TOO_OLD","message":"x","retryable":false}}',
+    };
+    const answer = await s.layer.forward(get('/api/v1/manage/diagnostic-reviews', key));
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get('set-cookie')).toContain('Max-Age=0');
+    expect(s.store.get(key)).toBeUndefined();
+    expect(s.provider.calls.at(-1)).toBe('revoke session-token-fixture');
+    const state = await s.layer.session(get('/session', key));
+    expect(await state.json()).toEqual({ state: 'signed_out' });
+  });
+
+  it('another 401 leaves the session for the browser to renew', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    s.upstream.answer = {
+      status: 401,
+      body: '{"error":{"code":"AUTH_MULTI_FACTOR_REQUIRED","message":"x","retryable":false}}',
+    };
+    const answer = await s.layer.forward(get('/api/v1/manage/diagnostic-reviews', key));
+    expect(answer.headers.get('set-cookie')).toBeNull();
+    expect(s.store.get(key)?.kind).toBe('session');
+  });
+
+  it('an unreachable or redirecting API is a retryable 503 in the API envelope', async () => {
+    const s = setup();
+    s.fetchStub.mockImplementationOnce(() =>
+      Promise.reject(new Error('connect refused api.example.test')),
+    );
+    const down = await s.layer.forward(get('/api/v1/me'));
+    expect(down.status).toBe(503);
+    const body = (await down.json()) as { error: { code: string; retryable: boolean } };
+    expect(body.error).toMatchObject({ code: 'API_NOT_READY', retryable: true });
+    expect(JSON.stringify(body)).not.toContain('api.example.test');
+    s.upstream.answer = { status: 302, body: '' };
+    expect((await s.layer.forward(get('/api/v1/me'))).status).toBe(503);
+  });
+});
+
+describe('no session material leaves the server (AC-15 of FIX-SEC-004, D13)', () => {
+  it('writes nothing to the console and returns no token, code or address in any answer', async () => {
+    const methods = ['log', 'info', 'warn', 'error', 'debug'] as const;
+    const spies = methods.map((m) => vi.spyOn(console, m).mockImplementation(() => undefined));
+    const s = setup();
+    const bodies: string[] = [];
+    const record = async (response: Response) => {
+      bodies.push(await response.clone().text(), JSON.stringify([...response.headers]));
+      return response;
+    };
+    const sent = await record(await s.layer.session(post('/session/email-code', { email: EMAIL })));
+    const pending = cookieOf(sent)?.value;
+    const confirmed = await record(
+      await s.layer.session(post('/session/email-code/confirm', { code: CODE }, pending)),
+    );
+    const key = cookieOf(confirmed)?.value;
+    await record(await s.layer.session(get('/session', key)));
+    await record(
+      await s.layer.session(post('/session/second-factor/challenge', { code: TOTP }, key)),
+    );
+    await record(await s.layer.forward(get('/api/v1/me', key)));
+    s.provider.refreshAnswer = 'failed';
+    await record(await s.layer.session(get('/session', key)));
+    await record(await s.layer.session(post('/session/sign-out', {}, key)));
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    const all = bodies.join('\n');
+    for (const secret of [
+      EMAIL,
+      CODE,
+      TOTP,
+      'session-token-fixture',
+      'jwt-fixture',
+      'method-fixture',
+      'user-test-1',
+    ]) {
+      expect(all, secret).not.toContain(secret);
+    }
+  });
+});
