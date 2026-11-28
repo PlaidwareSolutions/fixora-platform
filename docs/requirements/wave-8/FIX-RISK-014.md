@@ -1,6 +1,6 @@
 # FIX-RISK-014 - Trust & Risk: staff routes for eligibility blocks, override history, policy version lists and the policy preview
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) before sequence 07 of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Needed by FIX-OPSW-007, FIX-MGMT-004 (the version list) and FIX-MGMT-005 (the preview as simulation).
 **Priority:** P0
