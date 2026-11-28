@@ -1042,14 +1042,11 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
-            // a test-only transition writer, so the provider guard (review MINOR-3) admits the fake;
-            // FIX-COM-004 composes the outbox writer in the deployables
+            // FIX-COM-004 D-13: the harness's real outbox, as the bootstrap composes it
+            outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : {
-                  providers: options.commerce.providers,
-                  transitions: { record: () => Promise.resolve() },
-                }),
+              : { providers: options.commerce.providers }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),

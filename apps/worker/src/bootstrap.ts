@@ -98,6 +98,7 @@ import {
 } from '@fixora/platform-storage';
 
 import { workerHealthSection, workerHealthSettingsFrom } from './config.js';
+import { createCommerceWorker } from './commerce-worker.js';
 import { createConsumerRouter } from './consumers.js';
 import {
   accountDeletionSection,
@@ -567,6 +568,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
         });
+        // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
+        // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
+        const commerce = createCommerceWorker({ database, logger, telemetry, outbox });
         // FIX-ID-006 Part C: each contributing domain writes its own section of a requested export
         const exportSection =
           privacyExport === undefined
@@ -593,6 +597,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...engagement.erasureConsumers,
           // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
           ...createServiceHistoryConsumers(),
+          // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
+          ...commerce.consumers,
         ];
         const router = createConsumerRouter({
           database,
@@ -658,6 +664,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           // FIX-ENG-004 D-9, D-10: the first in-app send (and the stale-SENT check), and the retry
           engagement.sendNotificationJob,
           engagement.retryDeliveryJob,
+          // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only; never calls a provider)
+          commerce.reconcilePaymentsJob,
           redispatchJob,
         ];
         const scheduler = createScheduler({
