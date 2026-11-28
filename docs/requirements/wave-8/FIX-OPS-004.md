@@ -1,6 +1,6 @@
 # FIX-OPS-004 - Operations: canonical events and consumers
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 8 - Operations Hardening
 **Sequence:** 04 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: Part A (producers merged today), Part B (Commerce and claims, Wave 6).
 **Priority:** P0
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004; Part B: FIX-COM-004, FIX-RISK-009 (Wave 6)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 9, 10, 16, 17, 20; Canonical Event Catalog and `contracts/events/registry.json`; Day-4 target architecture sections 29 and 40; the FIX-ENG-004 and FIX-SVC-004 records; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -33,7 +33,7 @@ System actors: the consumers and the jobs, each a registered system actor.
 2. Part A consumers: `HUMAN_REVIEW_REQUESTED` (Diagnosis; whether it opens a case or only feeds the AI review tile is OD-W8-15), `MANUAL_DISPATCH_REQUIRED` (Fulfillment), `CREDENTIAL_REJECTED` (Supply), `NOTIFICATION_FAILED` (Engagement), and any further registered signal OD-W8-14 confirms (for example `SAFETY_ESCALATED`, `TECHNICIAN_SUSPENDED`, `CREDENTIAL_EXPIRED`). Each creates or links one case per subject and kind, deduplicated by `consumeOnce` (FIX-EVT-004).
 3. Part B consumers: `PAYMENT_CAPTURE_FAILED`, `PAYOUT_FAILED` (Commerce), `CLAIM_OPENED` (Trust & Risk), when their producers merge.
 4. Jobs of section 16: `QueueRouting` (assigns a queue, never a person, OD-W8-15); `TimelineProjection` (OD-W8-18); `SLAMonitor` and `StaleCaseReminder` exist and compute nothing while no target is set (OD-W8-05).
-5. Each job defines idempotency, retryability, timeout, backoff and terminal failure (section 16); a terminal failure writes `platform.job_failures` and is visible to staff through FIX-PLAT-009 (proposed).
+5. Each job defines idempotency, retryability, timeout, backoff and terminal failure (section 16); a terminal failure writes `platform.job_failures` and is visible to staff through FIX-PLAT-009.
 
 ## Business Rules / Invariants
 

@@ -1,18 +1,18 @@
 # FIX-OPSW-015 - Accessibility/security baseline
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 8 - Operations Hardening
 **Sequence:** 27 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Last in lane B: it audits the screens that exist.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** none (client baseline)
 **Client applications:** Operations
-**Dependencies:** FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005 (proposed), FIX-OBS-002
+**Dependencies:** FIX-OPSW-002, FIX-OPSW-003, FIX-OPSW-004, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-010, FIX-OPSW-011, FIX-OPSW-012, FIX-OPSW-013, FIX-OPSW-014, FIX-SEC-005, FIX-OBS-002
 **Required reading:** Operations App Specification (`docs/03-apps/operations-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/operations/README.md`; the FIX-OPSW-001 and FIX-OPSW-005 records (`docs/implementation/FIX-OPSW-001-plan.md`, `docs/implementation/FIX-OPSW-005-plan.md`); specification sections 15 to 17, 20 to 22; Client Experience Standard (accessibility and security sections); ADR-0013, ADR-0015; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
-> **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
+> **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (correction W8-C3, approved in founder round 23) is merged and its live proof is recorded.
 
 ## Business Objective
 

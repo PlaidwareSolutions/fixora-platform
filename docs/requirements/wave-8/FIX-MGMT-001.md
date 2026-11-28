@@ -1,20 +1,20 @@
 # FIX-MGMT-001 - Privileged authentication/session shell
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 8 - Operations Hardening
 **Sequence:** 06 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). First in lane C; may start beside lane A (OD-W8-02).
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** Customer & Identity (current user and permissions)
 **Client applications:** Management
-**Dependencies:** FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005, ADR-0013, ADR-0014, ADR-0015; live: FIX-SEC-005 (proposed, W8-C3); a management role: OD-0012-3 (ADR-0012, via OD-W8-03)
+**Dependencies:** FIX-OPSW-001, FIX-SEC-002, FIX-SEC-004, FIX-ID-005, ADR-0013, ADR-0014, ADR-0015; live: FIX-SEC-005 (approved, W8-C3); a management role: OD-0012-3 (ADR-0012, via OD-W8-03)
 **Required reading:** Management App Specification (`docs/03-apps/management-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/management/README.md`; the FIX-OPSW-001 record (the gate pattern); `docs/requirements/wave-2/FIX-OPSW-001.md`, `docs/requirements/wave-2/FIX-SEC-004.md` and their records; ADR-0013 (with the amendment of 2026-11-07, option C), ADR-0014, ADR-0015; `platform/security/edge/baseline.json`; `docs/runbooks/staff-second-factor.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **READY for planning: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, approved in founder round 23 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
-> **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
+> **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (correction W8-C3, approved in founder round 23) is merged and its live proof is recorded.
 
-> **Rule R-1 applies to this application too** (ADR-0015 covers `management-web`): the shell may be built and proven on stubs, but no administrator uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
+> **Rule R-1 applies to this application too** (ADR-0015 covers `management-web`): the shell may be built and proven on stubs, but no administrator uses real data in it before FIX-SEC-005 (correction W8-C3, approved in founder round 23) is merged and its live proof is recorded.
 
 ## Business Objective
 
@@ -91,7 +91,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - Every Management screen (later rows).
-- The backend-for-frontend (FIX-SEC-005, proposed).
+- The backend-for-frontend (FIX-SEC-005).
 - Hostnames and Cloudflare Access (OD-W8-13).
 
 ## Hand-offs Carried In
