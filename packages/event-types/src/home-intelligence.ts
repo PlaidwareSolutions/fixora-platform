@@ -117,3 +117,29 @@ export interface HomeWaitlistDeletionRequestedPayloadV1 {
   readonly reason: WaitlistDeletionReasonV1;
   readonly requested_at: string;
 }
+
+/**
+ * `WARRANTY_RECORDED` (FIX-HOME-009 D-12; FD-13 option A): a homeowner's warranty entry or its
+ * correction. Identifiers and closed values only: never the provider name, a date or a coverage state.
+ */
+export interface WarrantyRecordedPayloadV1 {
+  readonly warranty_id: string;
+  readonly property_id: string;
+  readonly subject: FactSubjectV1;
+  readonly source_type: 'USER_PROVIDED';
+  readonly status: 'REPORTED';
+  readonly supersedes_warranty_id: string | null;
+}
+
+/**
+ * `MAINTENANCE_COMPLETED` (FIX-HOME-009 D-12; OD-W7-05 placeholder): a homeowner's maintenance record
+ * or its correction. Identifiers and closed values only: never the description, the date or a due state.
+ */
+export interface MaintenanceCompletedPayloadV1 {
+  readonly maintenance_record_id: string;
+  readonly property_id: string;
+  readonly subject: FactSubjectV1;
+  readonly source_type: 'USER_PROVIDED';
+  readonly status: 'REPORTED';
+  readonly supersedes_maintenance_record_id: string | null;
+}

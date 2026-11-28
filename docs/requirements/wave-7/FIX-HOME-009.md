@@ -1,8 +1,8 @@
 # FIX-HOME-009 - Home Intelligence: warranty and maintenance records
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 14 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C6 in founder round 19. Carries FD-13; blocks no row but FIX-HO-016.
+**Sequence:** 15 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C6 in founder round 19. Carries FD-13; blocks no row but FIX-HO-016.
 **Priority:** P1
 **Owner:** home-intelligence
 **Participating domains:** Home Intelligence

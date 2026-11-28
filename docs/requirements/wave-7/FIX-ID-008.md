@@ -2,7 +2,7 @@
 
 **Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 06 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C8 in founder round 19.
+**Sequence:** 06 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C8 in founder round 19.
 **Priority:** P1
 **Owner:** customer-identity
 **Participating domains:** Customer & Identity

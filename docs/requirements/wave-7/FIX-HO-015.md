@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 11 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
+**Sequence:** 11 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Home Intelligence through the API
