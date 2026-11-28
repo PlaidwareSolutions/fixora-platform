@@ -282,7 +282,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       await inTx((tx) => ops().createBlock.handle(tx, input));
       const other = { type: 'user', id: randomUUID() };
       const error = await appRejection(
-        inTx((tx) => ops().createBlock.handle(tx, { ...input, actor: other } as never)),
+        inTx((tx) => ops().createBlock.handle(tx, { ...input, actor: other })),
       );
       expect(error.code).toBe(RISK_WRITE_REJECTED.code);
       expect(await rowsOf(subjectId)).toHaveLength(1);
