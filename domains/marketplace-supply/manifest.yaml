@@ -77,6 +77,8 @@ operations:
     - ListContractorCredentials
     - ListClaimableTechnicians
     - ListTradesWithSkills
+    # FIX-TECH-014: the technician's own credential status and eligibility
+    - GetMyCredentialStatus
   # Section 16
   jobs:
     - CredentialExpirationScan

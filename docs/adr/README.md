@@ -8,7 +8,7 @@ Approved/proposed Fixora ADRs belong here. Material architecture changes must no
 | [ADR-0011](ADR-0011-cross-domain-call-pattern.md) | Cross-domain call pattern | Accepted 2026-11-02 |
 | [ADR-0012](ADR-0012-role-vocabulary.md) | Role vocabulary | Accepted 2026-11-02 |
 | [ADR-0013](ADR-0013-browser-session-transport.md) | Browser session transport | Accepted 2026-11-03 |
-| [ADR-0014](ADR-0014-authentication-time-and-recent-sign-in.md) | Authentication time, factors and recent sign-in | Accepted 2026-11-03 |
+| [ADR-0014](ADR-0014-authentication-time-and-recent-sign-in.md) | Authentication time, factors and recent sign-in | Accepted 2026-11-03; amendment of 2026-11-27 (contact address verified by the sign-in proof, OD-ID-008-01 option A) Proposed |
 | [ADR-0015](ADR-0015-staff-edge-access.md) | Staff web application edge access | Accepted 2026-11-08 |
 | [ADR-0018](ADR-0018-money-representation.md) | Money representation | Accepted 2026-11-24 |
 | [ADR-0019](ADR-0019-provider-call-idempotency.md) | Provider-call idempotency and unknown outcomes (OD-W6-24) | Accepted 2026-11-25 by the owner, with PC-5a option B (a person confirms); drafted by FIX-COM-006 |

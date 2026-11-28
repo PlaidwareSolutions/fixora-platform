@@ -1,6 +1,7 @@
 'use client';
 
 import { type ApiFailure, classifyFailure, createCorrelation } from '@fixora/api-client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -20,6 +21,7 @@ import {
 import { type InboxItem, type ReadAnswer, shownItems } from '../../lib/notifications/read';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
+import { ROUTES } from '../../lib/routes';
 import { POLL } from '../../lib/status/polling';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
@@ -292,6 +294,12 @@ export function InboxPage() {
         {INBOX_WORDS.heading}
       </h1>
       <p>{INBOX_WORDS.intro}</p>
+      {/* FIX-HO-017 Part 2 (plan D-18): the choices are on their own page */}
+      <p>
+        <Link href={ROUTES.accountPreferences} data-testid="inbox-preferences-link">
+          {INBOX_WORDS.preferences}
+        </Link>
+      </p>
       <InboxScreen />
     </Protected>
   );

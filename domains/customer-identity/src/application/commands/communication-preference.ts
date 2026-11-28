@@ -44,6 +44,18 @@ export const COMMUNICATION_PREFERENCE_UPDATE = declareIdentityPermission({
   description: "Set one of one's own communication preferences (UpdateCommunicationPreference).",
 });
 
+/**
+ * The command's input rule for the choice it names (FIX-HO-017 Part 2, plan D-16 step 2): the fields
+ * that make a channel and topic invalid, empty when the command accepts them. The query that states
+ * `can_enable` asks this same rule.
+ */
+export function invalidPreferenceKey(channel: unknown, topic: unknown): string[] {
+  const invalid: string[] = [];
+  if (!isSnakeKey(channel)) invalid.push('channel');
+  if (typeof topic !== 'string' || !COMMUNICATION_TOPICS.includes(topic)) invalid.push('topic');
+  return invalid;
+}
+
 export interface UpdateCommunicationPreferenceInput {
   readonly actor: UserActor;
   readonly channel: string;
@@ -72,11 +84,7 @@ export function updateCommunicationPreference(
       }
       const actor = assertUserActor(input.actor, 'UpdateCommunicationPreference');
       const body = readBody(input.body, ['enabled']);
-      const invalid: string[] = [];
-      if (!isSnakeKey(input.channel)) invalid.push('channel');
-      if (typeof input.topic !== 'string' || !COMMUNICATION_TOPICS.includes(input.topic)) {
-        invalid.push('topic');
-      }
+      const invalid = invalidPreferenceKey(input.channel, input.topic);
       if (typeof body.enabled !== 'boolean') invalid.push('enabled');
       if (invalid.length > 0) throw requestInvalid(invalid);
       const result = await runtime.store.runSetCommunicationPreference(tx, {

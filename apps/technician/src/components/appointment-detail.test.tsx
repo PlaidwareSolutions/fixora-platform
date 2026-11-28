@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
-import { type Detail, DetailBody, announcementOf, takesFocus } from './appointment-detail';
+import { createActionIntentStore } from '../lib/action-intents';
+import {
+  type Detail,
+  DetailBody,
+  announcementOf,
+  focusKeyOf,
+  loadedDetail,
+  startTap,
+  takesFocus,
+} from './appointment-detail';
 
 const appt = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   id: 'a1',
@@ -145,10 +154,6 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(announcementOf(ready())).toBe('');
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
-    // a stored tap sent by itself on load had no action by the technician: no focus move
-    expect(
-      takesFocus({ phase: 'sending', appointment: appt(), action: 'en_route', initial: true }),
-    ).toBe(false);
     // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not
     expect(takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel' })).toBe(true);
     expect(
@@ -210,83 +215,93 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     expect(out).toContain('rel="noopener noreferrer"');
     expect(out).toContain('Fixora does not read or send your location');
   });
-  it('a queued tap says plainly it is queued, with its original UTC time, and is not confirmed', () => {
-    const detail: Detail = {
-      phase: 'queued',
-      appointment: appt(),
-      action: 'en_route',
-      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
-    };
-    const out = html(detail);
-    expect(out).toContain('data-state="queued"');
-    expect(out).toContain('queued on this device');
-    expect(out).toContain('Sat, Jan 5, 2:00 PM UTC');
-    expect(out).toContain('not been sent');
-    expect(out).toContain('not confirmed');
-    // sent only with this screen open, or when it is next opened: never claimed beyond that
-    expect(out).toContain('back online with this screen open, or the next time you open it');
-    expect(out).not.toMatch(/data-state="(en_route|arrived)"/);
-    expect(announcementOf(detail)).toContain('queued on this device');
-    expect(takesFocus(detail)).toBe(true);
-    expect(takesFocus({ ...detail, initial: true })).toBe(false);
-  });
-  it('a stale queued tap that the server refused is shown for review, never as a success', () => {
-    const settled: Settled = { kind: 'not_allowed', appointment: appt({ state: 'CANCELLED' }) };
-    const out = html({
-      phase: 'settled',
-      appointment: appt(),
-      settled,
-      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
-    });
-    expect(out).toContain('Fixora does not allow that step now');
-    expect(out).toContain('data-testid="queued-refused-note"');
-    expect(out).toContain('It was not merged');
-    expect(out).toContain('Cancelled.');
-    expect(out).not.toContain('Fixora confirmed it');
-  });
-  it('every refusal kind of a queued tap carries the review note, and no success kind does', () => {
-    const queuedAt = Date.parse('2030-01-05T14:00:00Z');
-    const kinds: Settled[] = [
-      { kind: 'forbidden' },
-      { kind: 'invalid' },
-      { kind: 'limit' },
-      { kind: 'overlap' },
-      { kind: 'window_invalid' },
-      { kind: 'changed', appointment: appt() },
-      { kind: 'reread' },
-      { kind: 'precondition' },
-      { kind: 'not_allowed' },
-    ];
-    for (const settled of kinds) {
-      const out = html({ phase: 'settled', appointment: appt(), settled, queuedAt });
-      expect(out, settled.kind).toContain('data-testid="queued-refused-note"');
-      expect(out, settled.kind).toContain('It was not merged');
-      const without = html({ phase: 'settled', appointment: appt(), settled });
-      expect(without, settled.kind).not.toContain('queued-refused-note');
+  it('FIX-TECH-016 Part 2: a progress tap refused offline says nothing was sent or kept, keeps the buttons, and is announced', () => {
+    for (const [action, words] of [
+      ['en_route', 'This device is offline, so you were not marked on your way'],
+      ['arrived', 'This device is offline, so you were not marked as arrived'],
+    ] as const) {
+      const detail: Detail = {
+        phase: 'refused_offline',
+        appointment: appt({ allowed: ['MARK_EN_ROUTE', 'MARK_ARRIVED'] }),
+        action,
+        seq: 1,
+      };
+      const out = html(detail);
+      expect(out, action).toContain('data-state="refused_offline"');
+      expect(out, action).toContain(words);
+      expect(out, action).toContain('Nothing was sent and nothing is kept on this device.');
+      expect(out, action).toContain('tap it again when you are back online');
+      // nothing is promised for later and nothing is claimed as pending or confirmed
+      expect(out, action).not.toMatch(
+        /queued|will be sent|is sent when|not confirmed|Fixora confirmed/i,
+      );
+      // the server-allowed buttons stay, for a tap once online
+      expect(out, action).toContain('data-testid="en-route"');
+      expect(out, action).toContain('data-testid="arrived"');
+      expect(announcementOf(detail), action).toBe(`${words}. Nothing was sent.`);
+      expect(takesFocus(detail), action).toBe(true);
     }
-    const ok = html({
-      phase: 'settled',
-      appointment: appt(),
-      settled: { kind: 'en_route', appointment: appt({ state: 'EN_ROUTE' }) },
-      queuedAt,
-    });
-    expect(ok).not.toContain('queued-refused-note');
   });
-  it('a confirmed queued tap says the server recorded it when it received it', () => {
-    const out = html({
-      phase: 'settled',
-      appointment: appt(),
-      settled: {
-        kind: 'en_route',
-        appointment: appt({ state: 'EN_ROUTE', allowed: ['MARK_ARRIVED'] }),
-      },
-      queuedAt: Date.parse('2030-01-05T14:00:00Z'),
+  it('FIX-TECH-016 Part 2: a tap the Wave 4 build had queued is said to be deleted unsent', () => {
+    const dropped = (action: 'en_route' | 'arrived', removed = true): Detail => ({
+      phase: 'ready',
+      appointment: appt({ allowed: ['MARK_ARRIVED'] }),
+      form: 'none',
+      dropped: { action, removed },
     });
-    expect(out).toContain('Marked en route. Fixora confirmed it.');
-    expect(out).toContain('data-testid="queued-confirmed-note"');
-    expect(out).toContain('which may be later');
-    // the arrival is offered only because the confirmed response allows it
+    const out = html(dropped('arrived'));
+    expect(out).toContain('data-testid="queued-tap-dropped"');
+    expect(out).toContain('your &quot;I&#x27;ve arrived&quot; tap');
+    expect(out).toContain('It was not sent to Fixora and is no longer kept.');
     expect(out).toContain('data-testid="arrived"');
+    expect(html(ready())).not.toContain('queued-tap-dropped');
+    expect(html(dropped('en_route'))).toContain('your &quot;I&#x27;m on my way&quot; tap');
+    // review MINOR-3a: a delete the device refused is not claimed
+    const kept = html(dropped('arrived', false));
+    expect(kept).toContain('It was not sent to Fixora.');
+    expect(kept).toContain('would not let the app remove it, but the app will never send it');
+    expect(kept).not.toContain('no longer kept');
+    // review MINOR-3c: the notice stays on the "not confirmed" state too
+    const unconfirmed = html({
+      phase: 'unconfirmed',
+      appointment: appt(),
+      action: 'cancel',
+      initial: true,
+      dropped: { action: 'en_route', removed: true },
+    });
+    expect(unconfirmed).toContain('data-testid="queued-tap-dropped"');
+    expect(unconfirmed).toContain('We could not confirm your cancellation');
+  });
+  it('review MINOR-2: a repeated offline refusal moves focus and is announced again', () => {
+    const refused = (seq: number): Detail => ({
+      phase: 'refused_offline',
+      appointment: appt({ allowed: ['MARK_EN_ROUTE'] }),
+      action: 'en_route',
+      seq,
+    });
+    expect(focusKeyOf(refused(2))).not.toBe(focusKeyOf(refused(1)));
+    expect(focusKeyOf(refused(3))).not.toBe(focusKeyOf(refused(2)));
+    expect(announcementOf(refused(2))).not.toBe(announcementOf(refused(1)));
+    expect(announcementOf(refused(3))).not.toBe(announcementOf(refused(2)));
+    expect(announcementOf(refused(2)).trim()).toBe(announcementOf(refused(1)));
+    expect(focusKeyOf(ready())).toBe('');
+  });
+
+  it('no state of the screen says a tap is queued on this device', () => {
+    const states: Detail[] = [
+      ready(appt({ allowed: ['MARK_EN_ROUTE'] })),
+      { phase: 'sending', appointment: appt(), action: 'en_route' },
+      { phase: 'unconfirmed', appointment: appt(), action: 'arrived' },
+      { phase: 'settled', appointment: appt(), settled: { kind: 'not_allowed' } },
+      {
+        phase: 'settled',
+        appointment: appt(),
+        settled: { kind: 'en_route', appointment: appt({ state: 'EN_ROUTE' }) },
+      },
+    ];
+    for (const detail of states) {
+      expect(html(detail), detail.phase).not.toMatch(/queued|while offline|Try sending now/i);
+    }
   });
   it('each refusal code reads in its own words with no reason it does not prove', () => {
     const precondition = html({
@@ -304,5 +319,99 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     );
     const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'en_route' });
     expect(lost).toContain('en-route mark');
+  });
+});
+
+const memoryStorage = (initial: string | null = null) => {
+  let value = initial;
+  return {
+    getItem: () => value,
+    setItem: (_key: string, next: string) => {
+      value = next;
+    },
+    raw: () => value,
+  };
+};
+const wave4 = (subjectId: string, extra: readonly Record<string, unknown>[] = []) =>
+  JSON.stringify({
+    version: 1,
+    intents: [
+      {
+        subjectId,
+        action: 'arrived',
+        idempotencyKey: '11111111-1111-4111-8111-111111111111',
+        correlationId: '22222222-2222-4222-8222-222222222222',
+        payload: {},
+        createdAt: 1,
+        offline: true,
+        sent: false,
+      },
+      ...extra,
+    ],
+  });
+
+describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pure decisions)', () => {
+  it('on opening, a Wave 4 queued tap of this appointment is deleted and named on the ready state', () => {
+    const storage = memoryStorage(wave4('a1'));
+    const store = createActionIntentStore(storage, { now: () => 2 });
+    const detail = loadedDetail(appt(), store);
+    expect(detail).toMatchObject({ phase: 'ready', dropped: { action: 'arrived', removed: true } });
+    expect(storage.raw()).not.toContain('11111111-1111-4111-8111-111111111111');
+    expect(loadedDetail(appt(), store)).toEqual(ready());
+  });
+  it('a refused delete is named as not removed, and the tap is still never returned', () => {
+    const value = wave4('a1');
+    const store = createActionIntentStore(
+      {
+        getItem: () => value,
+        setItem: () => {
+          throw new Error('quota');
+        },
+      },
+      { now: () => 2 },
+    );
+    expect(loadedDetail(appt(), store)).toMatchObject({
+      phase: 'ready',
+      dropped: { action: 'arrived', removed: false },
+    });
+    expect(store.get('a1')).toBeUndefined();
+  });
+  it('a stored unresolved send shows "not confirmed" (never sent on opening) and keeps the notice', () => {
+    const cancel = {
+      subjectId: 'a2',
+      action: 'cancel',
+      idempotencyKey: '33333333-3333-4333-8333-333333333333',
+      correlationId: '44444444-4444-4444-8444-444444444444',
+      payload: { reason_code: 'X' },
+      createdAt: 1,
+    };
+    const store = createActionIntentStore(memoryStorage(wave4('a2', [cancel])), { now: () => 2 });
+    expect(loadedDetail(appt({ id: 'a2' }), store)).toEqual({
+      phase: 'unconfirmed',
+      appointment: appt({ id: 'a2' }),
+      action: 'cancel',
+      initial: true,
+      dropped: { action: 'arrived', removed: true },
+    });
+  });
+  it('another appointment is not named; nothing stored is a plain ready state', () => {
+    const store = createActionIntentStore(memoryStorage(wave4('other')), { now: () => 2 });
+    expect(loadedDetail(appt(), store)).toEqual(ready());
+  });
+  it('a progress tap offline is refused BEFORE anything is stored; online it is stored and sent', () => {
+    for (const action of ['en_route', 'arrived'] as const) {
+      const storage = memoryStorage();
+      const store = createActionIntentStore(storage, { now: () => 1 });
+      expect(startTap(store, 'a1', action, {}, false)).toBe('refused_offline');
+      expect(storage.raw()).toBeNull();
+      expect(store.get('a1')).toBeUndefined();
+      expect(startTap(store, 'a1', action, {}, true)).toBe('send');
+      expect(store.get('a1')).toMatchObject({ action });
+    }
+  });
+  it('reschedule and cancel are unchanged offline (G-TECH-016-4); a different unresolved response blocks', () => {
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
+    expect(startTap(store, 'a1', 'cancel', { reason_code: 'X' }, false)).toBe('send');
+    expect(startTap(store, 'a1', 'reschedule', {}, true)).toBe('blocked');
   });
 });
