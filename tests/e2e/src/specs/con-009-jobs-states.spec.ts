@@ -253,7 +253,8 @@ test('AC: a failed "Count again" shows the error, and none of the earlier counts
   await page.getByRole('button', { name: 'Count again' }).click();
   await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
   await expect(counts(page)).toHaveCount(0);
-  await expect(page.getByTestId('report-read-at')).toHaveCount(0);
+  // the live region stays, empty: no earlier read time is shown
+  await expect(page.getByTestId('report-read-at')).toHaveText('');
   expect(calls).toBe(2);
   await checkAccessibility();
 });
@@ -367,13 +368,16 @@ test('review MINOR-1: the screen reports job_report_viewed once, with exactly ki
   page,
 }) => {
   const reports: unknown[] = [];
-  page.on('console', async (message) => {
-    const [label, value] = message.args();
-    if (label === undefined || value === undefined) return;
-    if ((await label.jsonValue()) === '[fixora report]') reports.push(await value.jsonValue());
-  });
   await mock(page, 'contractor_admin', (route) => answer(route, 200, BUSY));
   await signIn(page);
+  // listened to from the dashboard on, so no earlier page's handles are read after it has gone
+  page.on('console', (message) => {
+    const [label, value] = message.args();
+    if (label === undefined || value === undefined) return;
+    void (async () => {
+      if ((await label.jsonValue()) === '[fixora report]') reports.push(await value.jsonValue());
+    })().catch(() => undefined);
+  });
   await page.goto('/jobs');
   await expect(counts(page)).toHaveCount(20);
   await page.getByRole('button', { name: 'Count again' }).click();
