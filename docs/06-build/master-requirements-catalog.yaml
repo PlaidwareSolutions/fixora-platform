@@ -1275,7 +1275,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-001, FIX-SEC-003, ADR-0011, ADR-0017'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-002
@@ -1284,7 +1284,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-001
+  deps: 'FIX-ECO-001, FIX-ECO-003, FIX-ECO-006, FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-003
@@ -1302,7 +1302,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-002,FIX-EVT-002
+  deps: 'FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-005
@@ -1311,7 +1311,16 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-002
+  deps: 'FIX-ECO-002, FIX-ECO-004, FIX-ECO-006, FIX-ID-005, FIX-RISK-002'
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-006
+  title: 'Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport (W10-C3)'
+  category: Platform
+  wave: 10
+  owner: platform
+  clients: '-'
+  deps: 'FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001'
   priority: P0
   status: PLANNED
 - id: FIX-VS-001
@@ -1419,7 +1428,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: Management
-  deps: FIX-ECO-001
+  deps: 'FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004'
   priority: P0
   status: PLANNED
 - id: FIX-HO-001
@@ -2118,10 +2127,10 @@ requirements:
 - id: FIX-MGMT-009
   title: Partner/integration administration
   category: Client
-  wave: 9
+  wave: 10
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-ECO-002, FIX-ECO-005, FIX-MGMT-001, FIX-SEC-004, ADR-0014, ADR-0015'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-010
