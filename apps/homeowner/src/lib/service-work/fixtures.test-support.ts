@@ -42,6 +42,9 @@ export const currentScope = (
   can_request_scope_change: false,
   can_record_rejection_path: false,
   rejection_path: null,
+  // FIX-TECH-021 D-4: contract-shaped; never true for a household viewer
+  can_confirm_scope_with_price: false,
+  can_request_scope_change_with_price: false,
 });
 export const history = (versions: unknown[], current: string | null) => ({
   work_order_id: WO,

@@ -98,6 +98,9 @@ import {
   listUnconfirmedRejectionPaths,
   listWorkOrdersForServiceRequest,
   withDecisionRights,
+  withPriceVisibility,
+  withoutPricesCurrent,
+  withoutPricesHistory,
   withLiveness,
   withRejectionPathLiveness,
 } from '../application/queries/queries.js';
@@ -111,9 +114,11 @@ import { scopeChangeRepository } from '../infrastructure/repositories/scope-chan
 import { workOrderRepository } from '../infrastructure/repositories/work-order-repository.js';
 import { isUuid } from '../domain/value-objects/checks.js';
 import type {
+  CurrentScopeDto,
   CustomerApprovalStatusDto,
   EndedAssignmentWorkOrderListDto,
   PendingScopeChangeListDto,
+  ScopeHistoryDto,
   UnconfirmedRejectionPathListDto,
 } from '../domain/aggregates/dto.js';
 
@@ -276,14 +281,8 @@ export interface ServiceApplication {
   /** Each query runs in its own transaction on the request pool. */
   readonly queries: {
     readonly getWorkOrder: (viewer: WorkOrderViewer, id: string) => ReturnType<typeof getWorkOrder>;
-    readonly getCurrentScope: (
-      viewer: WorkOrderViewer,
-      id: string,
-    ) => ReturnType<typeof getCurrentScope>;
-    readonly getScopeHistory: (
-      viewer: WorkOrderViewer,
-      id: string,
-    ) => ReturnType<typeof getScopeHistory>;
+    readonly getCurrentScope: (viewer: WorkOrderViewer, id: string) => Promise<CurrentScopeDto>;
+    readonly getScopeHistory: (viewer: WorkOrderViewer, id: string) => Promise<ScopeHistoryDto>;
     readonly getTechnicianFindings: (
       viewer: WorkOrderViewer,
       id: string,
@@ -420,8 +419,20 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
   };
   const queries: ServiceApplication['queries'] = Object.freeze({
     getWorkOrder: (viewer, id) => read((tx) => getWorkOrder(runtime, tx, viewer, id)),
-    getCurrentScope: (viewer, id) => read((tx) => getCurrentScope(runtime, tx, viewer, id)),
-    getScopeHistory: (viewer, id) => read((tx) => getScopeHistory(runtime, tx, viewer, id)),
+    // FIX-TECH-021 review MAJOR-1 (OD-SVC-006-03 C): the read in the transaction, then who sees
+    // the price, after it closed
+    getCurrentScope: async (viewer, id) =>
+      withPriceVisibility(
+        runtime,
+        await read((tx) => getCurrentScope(runtime, tx, viewer, id)),
+        withoutPricesCurrent,
+      ),
+    getScopeHistory: async (viewer, id) =>
+      withPriceVisibility(
+        runtime,
+        await read((tx) => getScopeHistory(runtime, tx, viewer, id)),
+        withoutPricesHistory,
+      ),
     getTechnicianFindings: (viewer, id) =>
       read((tx) => getTechnicianFindings(runtime, tx, viewer, id)),
     getInstalledParts: (viewer, id) => read((tx) => getInstalledParts(runtime, tx, viewer, id)),

@@ -353,7 +353,15 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
       });
       await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech()));
       await inTx((tx) =>
-        app.commands.confirmScope(tx, { ...asTech(), workDescription: 'Clear the line.' }),
+        // FIX-TECH-021 D-1: every scope carries a price (TEST DATA)
+        app.commands.confirmScope(tx, {
+          ...asTech(),
+          workDescription: 'Clear the line.',
+          price: {
+            lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+            total: { amount_minor: 12550, currency: 'USD' },
+          },
+        }),
       );
       const stateOf = async () =>
         (

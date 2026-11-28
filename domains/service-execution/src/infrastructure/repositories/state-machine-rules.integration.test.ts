@@ -16,6 +16,7 @@ import {
 import type { ServiceActor } from '../../domain/state-machines/common.js';
 import { confirmEvidenceUpload } from '../../domain/state-machines/evidence-operations.js';
 import type { ScopeHistory } from '../../domain/state-machines/scope.js';
+import { wouldBeScopePrice } from '../../domain/value-objects/price.js';
 import {
   acceptWorkOrder,
   approveScopeChange,
@@ -101,7 +102,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
       actor: techOf(w),
       basedOnScopeVersionId: null,
       workDescription: 'Clear the condensate line.',
-      price: null,
+      price: wouldBeScopePrice(),
       scope: await scopeOf(tx, w.id),
     });
     const { scopeVersion } = await repo.appendScopeVersion(
@@ -132,7 +133,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
       actor: techOf(w0),
       basedOnScopeVersionId: (await repo.listScopeVersions(tx, w0.id)).at(-1)?.id ?? null,
       workDescription: 'Also replace the trap.',
-      price: null,
+      price: wouldBeScopePrice(),
       scope: await scopeOf(tx, w0.id),
     });
     const { scopeVersion } = await repo.appendScopeVersion(
@@ -372,7 +373,7 @@ describe('FIX-SVC-003: the state machine on real rows', () => {
           actor: techOf(w0),
           basedOnScopeVersionId: (await repo.listScopeVersions(tx, w0.id)).at(-1)?.id ?? null,
           workDescription: 'Also replace the trap.',
-          price: null,
+          price: wouldBeScopePrice(),
           scope: await scopeOf(tx, w0.id),
         });
         await repo.appendScopeVersion(tx, w0.id, proposal.expectedVersion, proposal.input);

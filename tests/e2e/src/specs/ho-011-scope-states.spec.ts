@@ -221,6 +221,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
           can_request_scope_change: false,
           can_record_rejection_path: false,
           rejection_path: null,
+          // FIX-TECH-021 D-4: required by the contract; never true for a household viewer
+          can_confirm_scope_with_price: false,
+          can_request_scope_change_with_price: false,
         },
       });
     },

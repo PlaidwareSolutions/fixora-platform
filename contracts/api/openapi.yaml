@@ -17341,7 +17341,8 @@ paths:
     post:
       operationId: confirmScope
       summary: 'Confirm the scope'
-      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The optional price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version; once a version of the work order is priced every later one must be (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is confirmScopeV2, whose contract requires the price."
+      deprecated: true
       security:
         - bearerAuth: []
       parameters:
@@ -17433,11 +17434,108 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/technician/work-orders/{workOrderId}/scope/confirm/v2:
+    post:
+      operationId: confirmScopeV2
+      summary: 'Confirm the scope with its price'
+      description: "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricedScopeDescriptionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/technician/work-orders/{workOrderId}/scope-changes:
     post:
       operationId: requestScopeChange
       summary: 'Request a scope change'
-      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves; after a priced version a proposal without a price is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is requestScopeChangeV2, whose contract requires the price."
+      deprecated: true
       security:
         - bearerAuth: []
       parameters:
@@ -17460,6 +17558,102 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ScopeDescriptionRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/technician/work-orders/{workOrderId}/scope-changes/v2:
+    post:
+      operationId: requestScopeChangeV2
+      summary: 'Request a scope change with its price'
+      description: "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricedScopeDescriptionRequest'
       responses:
         '201':
           description: 'Created.'
@@ -26288,9 +26482,19 @@ components:
         total:
           $ref: '#/components/schemas/PositiveMoney'
     ScopeDescriptionRequest:
-      description: 'The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on.'
+      description: 'The body of the retired confirmScope and requestScopeChange: the work authorised, in words, and the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. Since FIX-TECH-021 (OD-SVC-006-02 option B) a body without a price is refused (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED); PricedScopeDescriptionRequest is the body of their successors.'
       type: object
       required: [expected_version, work_description]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        work_description: { type: string, minLength: 1, maxLength: 4000 }
+        price:
+          $ref: '#/components/schemas/ScopePriceRequest'
+    PricedScopeDescriptionRequest:
+      description: 'The work authorised, in words, and the technician-confirmed price, which is required (FIX-TECH-021, OD-SVC-006-02 option B; ADR-0018 amounts); the server computes which version it is based on.'
+      type: object
+      required: [expected_version, work_description, price]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
@@ -26599,7 +26803,7 @@ components:
         created_at: { type: string, format: date-time }
         price:
           type: [object, 'null']
-          description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+          description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
           required: [total, lines]
           additionalProperties: false
           properties:
@@ -26750,7 +26954,7 @@ components:
         rejection_path:
           $ref: '#/components/schemas/RejectionPathChoiceResponse'
     CurrentScopeResponse:
-      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps)."
+      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps)."
       type: object
       required:
         [
@@ -26764,6 +26968,8 @@ components:
           can_request_scope_change,
           can_record_rejection_path,
           rejection_path,
+          can_confirm_scope_with_price,
+          can_request_scope_change_with_price,
         ]
       additionalProperties: false
       properties:
@@ -26791,7 +26997,7 @@ components:
             created_at: { type: string, format: date-time }
             price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -26831,13 +27037,13 @@ components:
           type: integer
           minimum: 1
         can_confirm_scope:
-          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps. Since FIX-TECH-021 every version must carry a price, so this is always false; can_confirm_scope_with_price states what confirmScopeV2 accepts."
           type: boolean
         can_start_work:
           description: "True only for the work order's technician while StartWork would be accepted now for a valid body at work_order_version, by the command's own step; the command's answer stays final."
           type: boolean
         can_request_scope_change:
-          description: "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06, and once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          description: "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps. Since FIX-TECH-021 every version must carry a price, so this is always false; can_request_scope_change_with_price states what requestScopeChangeV2 accepts."
           type: boolean
         can_record_rejection_path:
           description: "True only for the work order's technician while RecordRejectionPathChoice would be accepted now for a valid body at work_order_version, by the command's own steps (after a rejection, until a path is recorded); the command's answer stays final."
@@ -26854,6 +27060,12 @@ components:
             choice: { type: string }
             chosen_at: { type: string, format: date-time }
             confirmed_at: { type: [string, 'null'], format: date-time }
+        can_confirm_scope_with_price:
+          description: "FIX-TECH-021 D-4: true only for the work order's technician while confirmScopeV2 (ConfirmScope with a valid price) would be accepted now for a valid body at work_order_version, by the command's own steps; the command's answer stays final."
+          type: boolean
+        can_request_scope_change_with_price:
+          description: "FIX-TECH-021 D-4: true only for the work order's technician while requestScopeChangeV2 (RequestScopeChange with a valid price) would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06); the command's answer stays final."
+          type: boolean
     ScopeHistoryResponse:
       description: 'Every scope version and change of a work order, oldest first, and which version is current.'
       type: object
@@ -27053,7 +27265,7 @@ components:
             proposed_work_description: { type: string }
             base_price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -27067,7 +27279,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             proposed_price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -27081,7 +27293,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             price_change:
               type: [object, 'null']
-              description: 'The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced.'
+              description: "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced, and for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [amount_minor, currency]
               additionalProperties: false
               properties:

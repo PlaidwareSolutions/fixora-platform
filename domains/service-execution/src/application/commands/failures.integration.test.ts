@@ -26,6 +26,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import {
   type Readers,
@@ -382,7 +383,7 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
         'confirmScope',
         'TECH_REVIEW',
         (s, id) => ({
-          ...techInput(s.party, s.workOrderId, { workDescription: 'Clear it.' }),
+          ...techInput(s.party, s.workOrderId, { workDescription: 'Clear it.', price: TEST_PRICE }),
           operationId: id,
         }),
       ],
@@ -395,7 +396,7 @@ describe('FIX-SVC-005: failure shapes, the retry battery and the pending list', 
         'requestScopeChange',
         'IN_PROGRESS',
         (s, id) => ({
-          ...techInput(s.party, s.workOrderId, { workDescription: 'And more.' }),
+          ...techInput(s.party, s.workOrderId, { workDescription: 'And more.', price: TEST_PRICE }),
           operationId: id,
         }),
       ],

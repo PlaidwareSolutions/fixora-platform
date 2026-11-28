@@ -19,6 +19,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import {
   type Readers,
@@ -188,14 +189,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
     {
       command: 'confirmScope',
       stage: 'TECH_REVIEW',
-      input: () => ({ workDescription: 'Clear the line.' }),
+      input: () => ({ workDescription: 'Clear the line.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     { command: 'startWork', stage: 'ARRIVED', input: () => ({}), allow: { assignee: 'OK' } },
     {
       command: 'requestScopeChange',
       stage: 'IN_PROGRESS',
-      input: () => ({ workDescription: 'And the trap.' }),
+      input: () => ({ workDescription: 'And the trap.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     {

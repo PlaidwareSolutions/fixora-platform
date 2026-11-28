@@ -171,7 +171,14 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       return response;
     };
     await step('acceptWorkOrder', '/accept');
-    await step('confirmScope', '/scope/confirm', { work_description: 'Clear the line.' });
+    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+    await step('confirmScopeV2', '/scope/confirm/v2', {
+      work_description: 'Clear the line.',
+      price: {
+        lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
+        total: { amount_minor: 12550, currency: 'USD' },
+      },
+    });
     await step('startWork', '/start');
     const complete = () =>
       call('completeWork', `/technician/work-orders/${id}/complete`, technician.principal, {
