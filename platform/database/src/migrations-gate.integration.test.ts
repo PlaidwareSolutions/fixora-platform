@@ -44,7 +44,10 @@ import {
  * after it, and the `service` schema is created empty. Since FIX-ENG-001 (D-25) it proves the same
  * for the engagement foundation: a Wave 5 Service Execution aggregate and a Customer & Identity
  * preference written below the `engagement-foundation` file read back unchanged after it, and the
- * `engagement` schema is created empty. Fails closed without the variable; nothing is skipped.
+ * `engagement` schema is created empty. Since FIX-ECO-001 (D-25) it proves the same for the
+ * ecosystem foundation: a Wave 7 homeowner warranty and an Engagement template written below the
+ * `ecosystem-foundation` file read back unchanged after it, and the `ecosystem` schema is created
+ * empty. Fails closed without the variable; nothing is skipped.
  */
 const SCHEMAS = APPROVED_SCHEMAS.map((schema) => schema.name);
 const UNSET =
@@ -708,6 +711,100 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            FROM information_schema.tables WHERE table_schema = 'engagement'`,
         ),
       ).toEqual([{ tables: '9', rows: '0' }]);
+      await db().awaitMigrations({ waitMs: 0 });
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  test('FIX-ECO-001 D-25: a Wave 7 homeowner warranty and an Engagement template stored before the ecosystem foundation survive it, with nothing pending and no drift', async () => {
+    const internals = handleInternals(db());
+    if (internals === undefined) throw new Error('the handle has no internals');
+    const bundled = await readMigrationDirectory(defaultMigrationsDirectory());
+    const foundation = bundled.files.findIndex((file) =>
+      file.fileName.endsWith('_ecosystem-foundation.sql'),
+    );
+    expect(foundation).toBeGreaterThan(0);
+    const before = bundled.files.slice(0, foundation);
+    const scratch = await mkdtemp(join(tmpdir(), 'fixora-migrations-before-ecosystem-'));
+    const bare = createDatabaseTestAdmin(db(), {
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    try {
+      for (const file of before) await copyFile(file.path, join(scratch, file.fileName));
+      await ta().tearDown();
+      await bare.setUp();
+      const run = (mode: 'apply' | 'plan', directory?: string) =>
+        runMigrations({ driver: internals.driver, log: internals.log, mode, directory });
+      const first = await run('apply', scratch);
+      expect(first.applied.map((row) => row.version)).toEqual(before.map((file) => file.version));
+      expect(await ta().rows("SELECT to_regclass('ecosystem.partners') IS NULL AS absent")).toEqual(
+        [{ absent: true }],
+      );
+
+      // the latest merged data, written by raw SQL: a homeowner's warranty on a property (Wave 7,
+      // FIX-HOME-009) and an Engagement message template (Wave 7, FIX-ENG-001)
+      const ids = {
+        property: randomUUID(),
+        warranty: randomUUID(),
+        actor: randomUUID(),
+        template: randomUUID(),
+      };
+      const statements: readonly (readonly [string, readonly (string | null)[]])[] = [
+        [
+          "INSERT INTO home.properties (id, household_id, status) VALUES ($1, $2, 'ACTIVE')",
+          [ids.property, randomUUID()],
+        ],
+        [
+          `INSERT INTO home.warranties (id, property_id, subject_type, provider_name, source_type,
+             actor_type, actor_id) VALUES ($1, $2, 'property', 'Example Home Warranty', 'USER_PROVIDED', 'user', $3)`,
+          [ids.warranty, ids.property, ids.actor],
+        ],
+        [
+          `INSERT INTO engagement.message_templates (id, template_key, channel)
+           VALUES ($1, 'UPGRADE_PROBE', 'IN_APP')`,
+          [ids.template],
+        ],
+      ];
+      for (const [sql, params] of statements) await ta().rows(sql, params);
+      const snapshot = async () => ({
+        properties: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM home.properties t WHERE id = $1',
+          [ids.property],
+        ),
+        warranties: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM home.warranties t WHERE id = $1',
+          [ids.warranty],
+        ),
+        message_templates: await ta().rows(
+          'SELECT to_jsonb(t) AS row FROM engagement.message_templates t WHERE id = $1',
+          [ids.template],
+        ),
+      });
+      const stored = await snapshot();
+
+      const upgrade = await run('apply');
+      expect(upgrade.applied.map((row) => row.version)).toEqual(
+        bundled.files.slice(foundation).map((file) => file.version),
+      );
+      const plan = await run('plan');
+      expect(plan.ledger_version).toBe(newest);
+      expect(plan.pending).toEqual([]);
+      expect(plan.applied).toEqual([]);
+      expect(await snapshot()).toEqual(stored);
+      // the ecosystem schema is created empty: nothing is seeded, backfilled or copied from a home
+      expect(
+        await ta().rows<{ tables: string; rows: string }>(
+          `SELECT count(*)::text AS tables,
+                  ((SELECT count(*) FROM ecosystem.partners)
+                   + (SELECT count(*) FROM ecosystem.integrations)
+                   + (SELECT count(*) FROM ecosystem.partner_entitlements)
+                   + (SELECT count(*) FROM ecosystem.external_identifiers)
+                   + (SELECT count(*) FROM ecosystem.external_catalog_refs))::text AS rows
+           FROM information_schema.tables WHERE table_schema = 'ecosystem'`,
+        ),
+      ).toEqual([{ tables: '11', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
