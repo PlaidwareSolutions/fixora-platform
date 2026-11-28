@@ -1,6 +1,6 @@
 # FIX-HO-017 - Notifications/preferences
 
-**Status:** Part 2 built, IN PROGRESS
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 13 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Needs no Wave 5 row: it may follow FIX-ENG-005 directly.
 **Priority:** P1
