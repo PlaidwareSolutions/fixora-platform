@@ -47,7 +47,7 @@ export function rawNetworkImportRule(scan: ScanResult): Violation[] {
       pkg.dir === INTEGRATIONS_PORT_DIR &&
       path.startsWith(`${pkg.dir}/src/`) &&
       !INTEGRATIONS_NETWORK_MODULES.has(path) &&
-      !/\.test\.ts$/.test(path) &&
+      !path.endsWith('.test.ts') &&
       !path.startsWith(`${pkg.dir}/src/test-support/`);
     if (!inDomain && !inIntegrations) continue;
     violations.push(
