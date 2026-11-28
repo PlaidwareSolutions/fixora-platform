@@ -68,8 +68,6 @@ const stored = (
   correlationId: '22222222-2222-4222-8222-222222222222',
   payload,
   createdAt: 1,
-  offline: false,
-  sent: true,
 });
 
 /** A storage double: what the device store would hold. */

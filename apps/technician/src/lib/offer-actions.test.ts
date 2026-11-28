@@ -12,7 +12,8 @@ import {
   commandBody,
   loadAssignment,
   loadOffer,
-  reconcile,
+  onCheckStep,
+  onLoadStep,
   resolvesIntent,
   sendAccept,
   sendDecline,
@@ -274,24 +275,39 @@ describe('an offer the server reads as ACCEPTED (m5: one path for load and 409 r
   });
 });
 
-describe('reconciling a stored intent against the server on load (D6.4)', () => {
-  it('resends while the offer is open, and an accept also when the server already says ACCEPTED', () => {
-    expect(reconcile({ action: 'accept' }, 'OFFERED')).toBe('resend');
-    expect(reconcile({ action: 'decline' }, 'OFFERED')).toBe('resend');
-    expect(reconcile({ action: 'accept' }, 'ACCEPTED')).toBe('resend');
-  });
-  it('a decline the server already holds is confirmed', () => {
-    expect(reconcile({ action: 'decline' }, 'DECLINED')).toBe('confirm_declined');
-  });
-  it('an intent against any other state is cleared and the server state is shown', () => {
-    for (const state of ['EXPIRED', 'WITHDRAWN', 'ACCEPTED', 'DECLINED', 'NEW']) {
-      if (state === 'ACCEPTED') expect(reconcile({ action: 'decline' }, state)).toBe('clear');
-      else if (state === 'DECLINED') expect(reconcile({ action: 'accept' }, state)).toBe('clear');
-      else expect(reconcile({ action: 'accept' }, state)).toBe('clear');
+describe('a stored offer response against the server (D6.4; FIX-TECH-016 Part 2 review MAJOR-1)', () => {
+  const STATES = ['OFFERED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN', 'LOST', 'NEW'];
+  it('on opening, nothing is ever sent: there is no send step, whatever is stored and whatever the state', () => {
+    for (const action of ['accept', 'decline'] as const) {
+      for (const state of STATES) {
+        expect(onLoadStep({ action }, state).kind, `${action} ${state}`).not.toBe('send');
+      }
     }
   });
-  it('no intent changes nothing', () => {
-    expect(reconcile(undefined, 'OFFERED')).toBe('none');
-    expect(reconcile(undefined, 'ACCEPTED')).toBe('none');
+  it('a stored accept or decline of an open offer is "not confirmed" on opening, sent only on the tap', () => {
+    expect(onLoadStep({ action: 'accept' }, 'OFFERED')).toEqual({ kind: 'unconfirmed' });
+    expect(onLoadStep({ action: 'decline' }, 'OFFERED')).toEqual({ kind: 'unconfirmed' });
+    expect(onCheckStep({ action: 'accept' }, 'OFFERED')).toEqual({ kind: 'send' });
+    expect(onCheckStep({ action: 'decline' }, 'OFFERED')).toEqual({ kind: 'send' });
+  });
+  it('an offer this technician already accepted confirms a stored accept by the read, and sends nothing', () => {
+    expect(onLoadStep({ action: 'accept' }, 'ACCEPTED')).toEqual({ kind: 'confirm_accepted' });
+    expect(onCheckStep({ action: 'accept' }, 'ACCEPTED')).toEqual({ kind: 'confirm_accepted' });
+    expect(onLoadStep({ action: 'decline' }, 'DECLINED')).toEqual({ kind: 'confirm_declined' });
+    expect(onCheckStep({ action: 'decline' }, 'DECLINED')).toEqual({ kind: 'confirm_declined' });
+  });
+  it('an offer that changed or is gone clears the stored response and is never sent, on opening or on the tap', () => {
+    for (const state of ['EXPIRED', 'WITHDRAWN', 'LOST', 'NEW']) {
+      for (const action of ['accept', 'decline'] as const) {
+        expect(onLoadStep({ action }, state), `${action} ${state}`).toEqual({ kind: 'clear' });
+        expect(onCheckStep({ action }, state), `${action} ${state}`).toEqual({ kind: 'clear' });
+      }
+    }
+    expect(onCheckStep({ action: 'decline' }, 'ACCEPTED')).toEqual({ kind: 'clear' });
+    expect(onCheckStep({ action: 'accept' }, 'DECLINED')).toEqual({ kind: 'clear' });
+  });
+  it('no stored response changes nothing', () => {
+    expect(onLoadStep(undefined, 'OFFERED')).toEqual({ kind: 'none' });
+    expect(onLoadStep(undefined, 'ACCEPTED')).toEqual({ kind: 'none' });
   });
 });

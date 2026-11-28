@@ -12,6 +12,7 @@ import { getCommunicationPreferences } from './communication-preferences.js';
 import { getCurrentUserContext, resolveActor } from './current-user.js';
 import { findPropertyAccessGrantHolder } from './property-access.js';
 import { createCustomerIdentityFacade } from '../../contracts/public.js';
+import { SELECT_PERMISSION_FOR_AUTHORIZATION_SQL } from '../../infrastructure/repositories/authorization-repository.js';
 import {
   SELECT_EFFECTIVE_PERMISSION_KEYS_SQL,
   SELECT_ACTIVE_MEMBERSHIPS_OF_USER_SQL,
@@ -104,6 +105,8 @@ function userRows(status: string, erasedAt: Date | null = null): Rows {
       { household_id: HOUSEHOLD_ID, household_role: 'owner' },
     ],
     [SELECT_EFFECTIVE_PERMISSION_KEYS_SQL]: [{ key: 'consent.grant' }, { key: 'household.create' }],
+    // FIX-HO-017 Part 2 review MINOR-1: the update key is unknown here, so step 1 refuses
+    [SELECT_PERMISSION_FOR_AUTHORIZATION_SQL]: [],
   };
 }
 
@@ -149,13 +152,21 @@ describe('FIX-ID-002 queries (D4, D16)', () => {
   });
 
   test('GetCommunicationPreferences sorts by channel then topic, bytewise', async () => {
-    const { database } = fakeDatabase(userRows('ACTIVE'));
+    const { database, transactions } = fakeDatabase(userRows('ACTIVE'));
     expect(await getCommunicationPreferences(database, USER_ID)).toEqual({
       preferences: [
         { channel: 'email', topic: 'marketing', enabled: true },
         { channel: 'sms', topic: 'marketing', enabled: false },
       ],
+      // FIX-HO-017 Part 2 D-13 to D-16: one choice per switched-on channel and topic, none set, and
+      // without communication-preference.update (step 1) nothing can be switched on
+      choices: [
+        { channel: 'in_app', topic: 'account_notices', enabled: false, can_enable: false },
+        { channel: 'in_app', topic: 'marketing', enabled: false, can_enable: false },
+        { channel: 'in_app', topic: 'service_updates', enabled: false, can_enable: false },
+      ],
     });
+    expect(transactions()).toBe(1);
   });
 
   test('the grant holder lookup refuses a malformed id with the request code', async () => {
