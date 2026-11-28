@@ -9,6 +9,7 @@ const OVERRIDE = 'FIX-RISK-012';
 const INCIDENT = 'FIX-RISK-007';
 const COMPLAINT = 'FIX-RISK-008';
 const CLAIM = 'FIX-RISK-009';
+const STAFF_ROUTES = 'FIX-RISK-014';
 
 /**
  * The stable errors of the Trust & Risk domain. FIX-RISK-001 (decisions D3 and D11) defined the
@@ -309,6 +310,20 @@ export const ELIGIBILITY_BLOCK_TRANSITION_INVALID = defineError({
   message: 'The eligibility block cannot make this change from its current state.',
   owner: ELIGIBILITY,
   description: 'details.from is the block status and details.operation is clear.',
+});
+
+/**
+ * The technician or contractor a staff block names is not known to Marketplace Supply (FIX-RISK-014
+ * decision D-4): the create route reads the subject from Supply's facade before the command, and an
+ * unknown subject is refused with nothing written. A failed read is `RISK_INPUT_SOURCE_UNAVAILABLE`.
+ */
+export const ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN = defineError({
+  code: 'ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'The technician or contractor was not found.',
+  owner: STAFF_ROUTES,
 });
 
 /**
@@ -643,6 +658,7 @@ export const RISK_ERRORS = Object.freeze([
   RISK_INPUT_SOURCE_UNAVAILABLE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
+  ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,

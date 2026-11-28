@@ -95,6 +95,7 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
         ops().createBlock.handle(tx, {
           subject: { type: 'technician', id: technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: newUser(),
         }),

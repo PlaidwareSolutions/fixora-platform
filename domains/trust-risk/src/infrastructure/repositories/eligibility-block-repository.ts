@@ -135,7 +135,10 @@ function sameBlock(stored: EligibilityBlockAggregate, input: NewEligibilityBlock
     stored.reasonCode === input.reasonCode &&
     stored.sourceEvent?.id === input.sourceEvent?.id &&
     stored.sourceEvent?.type === input.sourceEvent?.type &&
-    stored.causeId === input.causeId
+    stored.causeId === input.causeId &&
+    // FIX-RISK-014 D-5: an operation id stored by another actor is not a replay
+    stored.createdBy.type === input.createdBy.type &&
+    stored.createdBy.id === input.createdBy.id
   );
 }
 

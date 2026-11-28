@@ -46,6 +46,7 @@ describe('FIX-RISK-010 the block state reader against a real PostgreSQL', () => 
       ops().createBlock.handle(tx, {
         subject: { type, id },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: USER,
       }),
@@ -138,6 +139,7 @@ describe('FIX-RISK-010 the block state reader against a real PostgreSQL', () => 
       await ops().createBlock.handle(tx, {
         subject: { type: 'technician', id: technicianId },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: USER,
       });

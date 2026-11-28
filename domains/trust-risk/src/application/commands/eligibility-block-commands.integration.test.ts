@@ -18,6 +18,8 @@ import {
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
+  RISK_TRANSITION_REASON_REQUIRED,
+  RISK_WRITE_REJECTED,
 } from '../../domain/errors/risk-errors.js';
 import { createDeclaredPolicies } from '../../domain/value-objects/declared-policies.js';
 import { USER } from '../../domain/value-objects/fixtures.test-support.js';
@@ -76,6 +78,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
   const manual = (subjectId: string, change: Record<string, unknown> = {}) => ({
     subject: { type: 'technician', id: subjectId },
     reasonCode: 'MANUAL_STAFF_BLOCK',
+    reason: 'Blocked by staff for this test',
     operationId: randomUUID(),
     actor: USER,
     ...change,
@@ -162,7 +165,11 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(audit[0]).toMatchObject({
         action: 'risk.eligibility-block.create',
         resource_type: 'eligibility_block',
+        // FIX-RISK-014 D-3: the person's reason is in the audit row, and only there
+        reason: 'Blocked by staff for this test',
       });
+      expect(JSON.stringify(block)).not.toContain('Blocked by staff');
+      expect(JSON.stringify(events[0]?.payload_json)).not.toContain('Blocked by staff');
       expect(audit[0]?.after_summary).toEqual({
         status: 'ACTIVE',
         reasonCode: 'MANUAL_STAFF_BLOCK',
@@ -231,6 +238,57 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(await rowsOf(subjectId)).toEqual([]);
     });
 
+    // FIX-RISK-014 D-3: a person's reason is required, checked before any write
+    test.each([
+      ['no reason', { reason: undefined }],
+      ['a blank reason', { reason: '   ' }],
+      ['a reason with a control character', { reason: 'line\u0007bell' }],
+      ['a reason that is not text', { reason: 42 }],
+    ])(
+      'refuses a person with %s as RISK_TRANSITION_REASON_REQUIRED and writes nothing',
+      async (_name, change) => {
+        const subjectId = randomUUID();
+        const audits = (await readAuditEvents(db(), { actorId: USER.id })).length;
+        const error = await appRejection(
+          inTx((tx) => ops().createBlock.handle(tx, manual(subjectId, change) as never)),
+        );
+        expect(error.code).toBe(RISK_TRANSITION_REASON_REQUIRED.code);
+        expect(await rowsOf(subjectId)).toEqual([]);
+        expect(await readAuditEvents(db(), { actorId: USER.id })).toHaveLength(audits);
+      },
+    );
+
+    test('the credential consumer needs no reason, and its audit row carries none', async () => {
+      const subjectId = randomUUID();
+      const { block } = await inTx((tx) =>
+        ops().createBlock.handle(
+          tx,
+          manual(subjectId, {
+            reasonCode: 'CREDENTIAL_EXPIRED',
+            causeId: randomUUID(),
+            actor: CONSUMER,
+            reason: undefined,
+          }) as never,
+        ),
+      );
+      const audit = await auditOf(block.id, CONSUMER_ID);
+      expect(audit).toHaveLength(1);
+      expect(audit[0]?.reason).toBeNull();
+    });
+
+    test('D-5: an operation id stored by another person is RISK_WRITE_REJECTED, nothing written', async () => {
+      const subjectId = randomUUID();
+      const input = manual(subjectId);
+      await inTx((tx) => ops().createBlock.handle(tx, input));
+      const other = { type: 'user', id: randomUUID() };
+      const error = await appRejection(
+        inTx((tx) => ops().createBlock.handle(tx, { ...input, actor: other } as never)),
+      );
+      expect(error.code).toBe(RISK_WRITE_REJECTED.code);
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+      expect(await readAuditEvents(db(), { actorId: other.id })).toEqual([]);
+    });
+
     test('a failing audit write or outbox append rolls the block back', async () => {
       const subjectId = randomUUID();
       await expect(
@@ -255,6 +313,8 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       const lines = JSON.stringify(view.sink.records);
       expect(lines).toContain('MANUAL_STAFF_BLOCK');
       expect(lines).not.toContain(subjectId);
+      // FIX-RISK-014 D-3: never the reason text
+      expect(lines).not.toContain('Blocked by staff');
     });
   });
 
