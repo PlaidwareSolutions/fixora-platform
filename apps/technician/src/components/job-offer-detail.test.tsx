@@ -2,7 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { DetailOffer } from '../lib/offer-actions';
-import { type Detail, DetailBody, announcementOf, takesFocus } from './job-offer-detail';
+import {
+  type Detail,
+  DetailBody,
+  announcementOf,
+  focusKeyOf,
+  takesFocus,
+} from './job-offer-detail';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const offer = (over: Partial<DetailOffer> = {}): DetailOffer => ({
@@ -60,6 +66,33 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(html({ phase: 'ready', offer: offer(), confirmingDecline: false })).not.toContain(
       'accept_offline',
     );
+  });
+
+  it('review MINOR-2: a repeated offline refusal moves focus and is announced again', () => {
+    const refused = (seq: number): Detail => ({
+      phase: 'ready',
+      offer: offer(),
+      confirmingDecline: false,
+      offline: true,
+      seq,
+    });
+    expect(focusKeyOf(refused(2))).not.toBe(focusKeyOf(refused(1)));
+    expect(announcementOf(refused(2))).not.toBe(announcementOf(refused(1)));
+    expect(announcementOf(refused(3))).not.toBe(announcementOf(refused(2)));
+  });
+
+  it('review MAJOR-1: a stored response shown on opening is "not confirmed", offers the check, and takes no focus', () => {
+    const detail: Detail = {
+      phase: 'unconfirmed',
+      offer: offer(),
+      action: 'decline',
+      initial: true,
+    };
+    const out = html(detail);
+    expect(out).toContain('We could not confirm your decline');
+    expect(out).toContain('Check with Fixora');
+    expect(takesFocus(detail)).toBe(false);
+    expect(takesFocus({ phase: 'unconfirmed', offer: offer(), action: 'accept' })).toBe(true);
   });
 
   it('decline asks one confirmation with no reason and no text field', () => {

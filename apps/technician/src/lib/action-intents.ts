@@ -69,6 +69,12 @@ interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
+/** A Wave 4 queued tap found for a subject: its action, and whether the device let it be deleted. */
+export interface DroppedTap {
+  readonly action: 'en_route' | 'arrived';
+  readonly removed: boolean;
+}
+
 export type Begun =
   | { readonly kind: 'intent'; readonly intent: ActionIntent }
   /** A DIFFERENT action or payload for this subject is still unresolved: nothing is started. */
@@ -80,9 +86,10 @@ export interface ActionIntentStore {
   begin(subjectId: string, action: ActionKind, payload: Payload): Begun;
   /**
    * Deletes, unsent, a tap the Wave 4 build queued offline for this subject (FIX-TECH-016 Part 2) and
-   * returns its action so the screen can say so; undefined when there is none.
+   * says which and whether the delete was written (review MINOR-3: a refused write leaves it stored,
+   * still never returned and never sent); undefined when there is none.
    */
-  dropQueuedTap(subjectId: string): ActionKind | undefined;
+  dropQueuedTap(subjectId: string): DroppedTap | undefined;
   /** Removes the intent: the server answered definitively. */
   resolve(subjectId: string): void;
 }
@@ -141,7 +148,10 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
 }
 
 /** The action of a Wave 4 queued tap stored for this subject, if any (never its key or body). */
-function queuedTapOf(storage: StorageLike | undefined, subjectId: string): ActionKind | undefined {
+function queuedTapOf(
+  storage: StorageLike | undefined,
+  subjectId: string,
+): 'en_route' | 'arrived' | undefined {
   if (storage === undefined) return undefined;
   try {
     const raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
@@ -163,12 +173,15 @@ function queuedTapOf(storage: StorageLike | undefined, subjectId: string): Actio
   return undefined;
 }
 
-function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): void {
-  if (storage === undefined) return;
+/** Whether the write was accepted by the device. */
+function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): boolean {
+  if (storage === undefined) return false;
   try {
     storage.setItem(ACTION_INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
+    return true;
   } catch {
     // storage full or blocked: the intent lives in memory only
+    return false;
   }
 }
 
@@ -215,12 +228,12 @@ export function createActionIntentStore(
       ]);
       return { kind: 'intent', intent };
     },
-    dropQueuedTap(subjectId: string): ActionKind | undefined {
+    dropQueuedTap(subjectId: string): DroppedTap | undefined {
       const queued = queuedTapOf(storage, subjectId);
       if (queued === undefined) return undefined;
       // the write keeps only what readAll returns, so every Wave 4 queued tap goes, never sent
-      writeAll(storage, readAll(storage, now()));
-      return queued;
+      const written = writeAll(storage, readAll(storage, now()));
+      return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
     resolve(subjectId: string) {
       memory.delete(subjectId);

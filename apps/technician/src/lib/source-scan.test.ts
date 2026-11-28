@@ -1317,18 +1317,46 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
 
   it('a progress tap is refused on the device offline word BEFORE anything is stored or sent', () => {
     const begin = /const begin = useCallback\([\s\S]*?\n {2}\);/.exec(detail)?.[0] ?? '';
-    const refusal = "if (routeAppointmentTap(action, isOnline()) === 'refuse_offline'";
-    expect(begin.indexOf(refusal)).toBeGreaterThan(-1);
-    expect(begin.indexOf(refusal)).toBeLessThan(begin.indexOf('store.begin('));
-    expect(begin.indexOf(refusal)).toBeLessThan(begin.indexOf('run('));
-    // begin passes no offline flag to the store
-    expect(begin).toMatch(/store\.begin\(appointment\.id, action, payload\)/);
+    // the decision is startTap (behaviour-tested in appointment-detail.test.tsx); begin stores nothing itself
+    const step = 'startTap(store, appointment.id, action, payload, isOnline())';
+    expect(begin.indexOf(step)).toBeGreaterThan(-1);
+    expect(begin.indexOf(step)).toBeLessThan(begin.indexOf('run('));
+    expect(begin).not.toMatch(/store\.begin\(/);
+    const start = /export function startTap\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
+    expect(
+      start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'"),
+    ).toBeGreaterThan(-1);
+    expect(start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'")).toBeLessThan(
+      start.indexOf('store.begin(subjectId, action, payload)'),
+    );
   });
 
-  it('a Wave 4 queued tap is deleted at load, before the stored intent is read', () => {
-    const drop = detail.indexOf('store.dropQueuedTap(appointment.id)');
-    expect(drop).toBeGreaterThan(-1);
-    expect(drop).toBeLessThan(detail.indexOf('const stored = store.get(appointment.id)'));
+  it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
+    expect(detail).toMatch(/show\(loadedDetail\(appointment, store\)\);/);
+    const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
+    expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
+      loader.indexOf('store.get(appointment.id)'),
+    );
+    const load =
+      /loadAppointment\(api, appointmentId[\s\S]*?\}, \[api, session, reporter, appointmentId/.exec(
+        detail,
+      )?.[0] ?? '';
+    expect(load.length).toBeGreaterThan(0);
+    expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
+  });
+
+  it('review MAJOR-1: opening an offer never sends a stored response; only the check sends it, after a re-read', () => {
+    const load =
+      /loadOffer\(api, offerId[\s\S]*?\}, \[api, session, reporter, offerId/.exec(
+        offerDetail,
+      )?.[0] ?? '';
+    expect(load.length).toBeGreaterThan(0);
+    expect(load).toMatch(/onLoadStep\(stored, offer\.state\)/);
+    expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
+    const check = /check: \(\) => \{[\s\S]*?\n {4}\},/.exec(offerDetail)?.[0] ?? '';
+    expect(check.indexOf('loadOffer(')).toBeGreaterThan(-1);
+    expect(check.indexOf('onCheckStep(')).toBeGreaterThan(check.indexOf('loadOffer('));
+    expect(check.indexOf('run(')).toBeGreaterThan(check.indexOf('onCheckStep('));
   });
 
   it('the action intent store writes no offline or sent flag and returns no queued tap', () => {

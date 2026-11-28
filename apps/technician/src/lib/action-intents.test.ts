@@ -204,12 +204,15 @@ describe('no tap is queued offline any more (FIX-TECH-016 Part 2, G-TECH-016-3 o
     const store = createActionIntentStore(storage, { now: () => 2 });
     expect(store.dropQueuedTap('a2')).toBeUndefined();
     expect(storedSubjects(storage.raw())).toEqual(['a1', 'a2']);
-    expect(store.dropQueuedTap('a1')).toBe('en_route');
+    expect(store.dropQueuedTap('a1')).toEqual({ action: 'en_route', removed: true });
     expect(storedSubjects(storage.raw())).toEqual(['a2']);
     expect(storage.raw()).not.toContain(KEY_A);
     expect(store.dropQueuedTap('a1')).toBeUndefined();
     const arrived = memoryStorage(wave4({ action: 'arrived' }));
-    expect(createActionIntentStore(arrived, { now: () => 2 }).dropQueuedTap('a1')).toBe('arrived');
+    expect(createActionIntentStore(arrived, { now: () => 2 }).dropQueuedTap('a1')).toEqual({
+      action: 'arrived',
+      removed: true,
+    });
   });
   it('any write of any screen deletes every Wave 4 queued tap', () => {
     const storage = memoryStorage(wave4());

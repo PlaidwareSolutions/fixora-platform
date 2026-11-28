@@ -11,7 +11,8 @@ import {
   type DetailOffer,
   type Settled,
   loadOffer,
-  reconcile,
+  onCheckStep,
+  onLoadStep,
   resolvesIntent,
   sendAccept,
   sendDecline,
@@ -43,9 +44,17 @@ export type Detail =
        * was sent and nothing is kept; the buttons stay for a tap once online.
        */
       readonly offline?: boolean;
+      /** The count of offline refusals on this screen (review MINOR-2: a repeat is announced and focused again). */
+      readonly seq?: number;
     }
   | { readonly phase: 'sending'; readonly offer: DetailOffer; readonly action: OfferAction }
-  | { readonly phase: 'unconfirmed'; readonly offer: DetailOffer; readonly action: OfferAction }
+  | {
+      readonly phase: 'unconfirmed';
+      readonly offer: DetailOffer;
+      readonly action: OfferAction;
+      /** Shown from a stored response on opening (review MAJOR-1): it does not take focus. */
+      readonly initial?: boolean;
+    }
   | {
       readonly phase: 'settled';
       readonly offer: DetailOffer | undefined;
@@ -312,7 +321,8 @@ export function announcementOf(detail: Detail): string {
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
         : '';
     case 'ready':
-      if (detail.offline === true) return `${OFFLINE_TITLE}. Nothing was sent.`;
+      if (detail.offline === true)
+        return `${OFFLINE_TITLE}. Nothing was sent.${(detail.seq ?? 1) % 2 === 0 ? '\u00a0' : ''}`;
       return detail.confirmingDecline
         ? 'Decline this offer? Declining is final for this offer.'
         : '';
@@ -321,11 +331,23 @@ export function announcementOf(detail: Detail): string {
   }
 }
 
+/** The key whose change moves focus to the new state; empty when the state takes none. */
+export function focusKeyOf(detail: Detail): string {
+  if (!takesFocus(detail)) return '';
+  return `${detail.phase}:${
+    detail.phase === 'settled'
+      ? detail.settled.kind
+      : detail.phase === 'ready' && detail.offline === true
+        ? `offline:${String(detail.seq ?? 1)}`
+        : ''
+  }`;
+}
+
 /** Whether a state replaced the action buttons and so should take focus. */
 export function takesFocus(detail: Detail): boolean {
+  if (detail.phase === 'unconfirmed') return detail.initial !== true;
   return (
     detail.phase === 'sending' ||
-    detail.phase === 'unconfirmed' ||
     detail.phase === 'settled' ||
     (detail.phase === 'ready' && (detail.confirmingDecline || detail.offline === true))
   );
@@ -499,6 +521,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const live = useRef(true);
   const sendingRef = useRef(false);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
+  /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
+  const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   const route = '/offers/[offerId]';
@@ -572,18 +596,20 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       offerRef.current = offer;
       reporter.report({ kind: 'funnel', name: 'job_offer_opened', route });
       setNowMs(Date.now());
+      // FIX-TECH-016 Part 2 review MAJOR-1: a stored response is never sent by itself; only the
+      // person's "Check with Fixora" sends it, after the offer is read again
       const stored = store.get(offer.id);
-      const decision = reconcile(stored, offer.state);
-      if (decision === 'resend' && stored !== undefined) {
-        await run(offer, stored.action, stored);
+      const step = onLoadStep(stored, offer.state);
+      if (step.kind === 'unconfirmed' && stored !== undefined) {
+        show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
         return;
       }
-      if (decision === 'confirm_declined') {
+      if (step.kind === 'confirm_declined') {
         store.resolve(offer.id);
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
       }
-      if (decision === 'clear') store.resolve(offer.id);
+      if (step.kind === 'confirm_accepted' || step.kind === 'clear') store.resolve(offer.id);
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
       } else if (offer.state === 'ACCEPTED') {
@@ -614,15 +640,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   }, []);
 
   // the buttons that had focus are gone once a state replaces them: focus moves to the new state
-  const focusKey = takesFocus(detail)
-    ? `${detail.phase}:${
-        detail.phase === 'settled'
-          ? detail.settled.kind
-          : detail.phase === 'ready' && detail.offline === true
-            ? 'offline'
-            : ''
-      }`
-    : '';
+  const focusKey = focusKeyOf(detail);
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
@@ -634,7 +652,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       // FIX-TECH-016 Part 2 (P2-6): accepting is on the never-queue list; offline it is refused
       // before anything is stored or sent
       if (routeOfferResponse(action, isOnline()) === 'refuse_offline') {
-        show({ phase: 'ready', offer, confirmingDecline: false, offline: true });
+        refusalsRef.current += 1;
+        show({
+          phase: 'ready',
+          offer,
+          confirmingDecline: false,
+          offline: true,
+          seq: refusalsRef.current,
+        });
         return;
       }
       const intent = store.begin(offer.id, action);
@@ -662,12 +687,43 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       const offer = offerRef.current;
       if (offer !== undefined) show({ phase: 'ready', offer, confirmingDecline: false });
     },
-    // "Check with Fixora": the same stored key, so the server returns the prior result
+    // "Check with Fixora": the offer is read again first; the stored response is sent with the SAME
+    // key only if the server still offers it (review MAJOR-1), else the server's state is shown
     check: () => {
       const offer = offerRef.current;
       const stored = offer === undefined ? undefined : store.get(offer.id);
-      if (offer !== undefined && stored !== undefined) void run(offer, stored.action, stored);
-      else setAttempt((n) => n + 1);
+      if (offer === undefined || stored === undefined || sendingRef.current) {
+        setAttempt((n) => n + 1);
+        return;
+      }
+      void (async () => {
+        const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
+        if (!again.ok) {
+          // nothing was sent; the stored response stays for the next tap
+          show({ phase: 'unconfirmed', offer, action: stored.action });
+          return;
+        }
+        offerRef.current = again.data;
+        const step = onCheckStep(stored, again.data.state);
+        if (step.kind === 'send') {
+          await run(again.data, stored.action, stored);
+          return;
+        }
+        store.resolve(offer.id);
+        if (step.kind === 'confirm_declined') {
+          show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
+        } else if (step.kind === 'confirm_accepted') {
+          show({
+            phase: 'settled',
+            offer: again.data,
+            settled: await settleAcceptedRead(api, again.data, createCorrelation().correlationId),
+          });
+        } else if (again.data.state === 'OFFERED') {
+          show({ phase: 'ready', offer: again.data, confirmingDecline: false });
+        } else {
+          show({ phase: 'settled', offer: again.data, settled: settleState(again.data.state) });
+        }
+      })();
     },
     reload: () => {
       show({ phase: 'loading' });
