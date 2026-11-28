@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 25 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-RISK-007 (Wave 5) and FIX-RISK-008, 009 (Wave 6).
+**Sequence:** 25 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-RISK-007 (Wave 5) and FIX-RISK-008, 009 (Wave 6).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Trust & Risk (incidents, complaints, claims); Operations (cases)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-RISK-007 (Wave 5), FIX-RISK-008, FIX-RISK-009 (Wave 6), FIX-OPS-004 (Part B), FIX-OPSW-010
 **Required reading:** Operations App Specification (`docs/03-apps/operations-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/operations/README.md`; the FIX-OPSW-001 and FIX-OPSW-005 records (`docs/implementation/FIX-OPSW-001-plan.md`, `docs/implementation/FIX-OPSW-005-plan.md`); journey 5 ("Handle Complaint/Claim"); Day-4 journey 8; Trust & Risk Domain Specification; `docs/requirements/wave-6/FIX-RISK-008.md`, `FIX-RISK-009.md`; `docs/requirements/wave-5/FIX-RISK-007.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
 
@@ -26,6 +26,7 @@ Staff with the Trust & Risk complaint and claim permissions those rows declare.
 
 - Every dependency is DONE.
 - OD-W6-15 and OD-W6-16 decided or their placeholders accepted (staff-only, no consequence; an open claim holds payout).
+- OD-W8-04 decided in founder round 23 (2026-11-27) (B): a second person only for policy version approval and staff role changes and, above an amount not yet named, money; a complaint or claim action that is not on that list is one person with a recorded reason. OD-W8-06 decided (A): evidence only on an explicit logged reveal.
 
 ## Primary Flow
 

@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 21 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`).
+**Sequence:** 21 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Customer & Identity
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-MGMT-001, FIX-ID-009 (proposed, W8-C5)
 **Required reading:** Management App Specification (`docs/03-apps/management-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/management/README.md`; the FIX-OPSW-001 record (the gate pattern); journey 6 ("Administer Privileged Access"); ADR-0012 (R6, R9 to R12, R16 to R19, the role table, OD-0012-3); ADR-0014; `docs/implementation/staff-grant-authorization-plan.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
 
@@ -25,7 +25,7 @@ Staff holding `role.assign`, `role.revoke`, `user.suspend`, `user.reinstate`, `u
 ## Preconditions
 
 - Every dependency is DONE.
-- OD-W8-03 decided or its placeholder accepted (`platform_admin` only).
+- OD-W8-03 decided in founder round 23 (2026-11-27) (B): `platform_admin` and `ops_agent` (platform scope, seeded by FIX-ID-009); `ops_agent` holds no role-change or account-closure action. OD-W8-04 decided (B): a staff role change (assign or revoke) needs a second person who did not propose it, enforced by the server (the row that adds the server rule is set at planning, FIX-ID-009 the candidate); account closure is one person with a recorded reason and a fresh sign-in.
 
 ## Primary Flow
 

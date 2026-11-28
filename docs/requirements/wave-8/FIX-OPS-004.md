@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 04 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`). Two parts: Part A (producers merged today), Part B (Commerce and claims, Wave 6).
+**Sequence:** 04 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: Part A (producers merged today), Part B (Commerce and claims, Wave 6).
 **Priority:** P0
 **Owner:** operations
 **Participating domains:** Operations; producers Diagnosis & AI, Marketplace Fulfillment, Marketplace Supply, Engagement (Part A), Commerce and Trust & Risk (Part B)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-OPS-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-DIAG-004, FIX-FUL-004, FIX-SUP-004, FIX-ENG-004; Part B: FIX-COM-004, FIX-RISK-009 (Wave 6)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 9, 10, 16, 17, 20; Canonical Event Catalog and `contracts/events/registry.json`; Day-4 target architecture sections 29 and 40; the FIX-ENG-004 and FIX-SVC-004 records; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -23,8 +23,8 @@ System actors: the consumers and the jobs, each a registered system actor.
 ## Preconditions
 
 - FIX-OPS-002 is DONE.
-- OD-W8-14 decided or its placeholder accepted (which signals open a case).
-- OD-W8-05 has its placeholder (no SLA target).
+- OD-W8-14 decided in founder round 23 (2026-11-27) (A): every failure that today ends in "a person must act" opens a case (the seven events of section 10 as their producers exist, `SAFETY_ESCALATED`, `TECHNICIAN_SUSPENDED` with open work, `CREDENTIAL_EXPIRED`, the needs-person records once their owners publish an event); one case per subject and kind, no count threshold.
+- OD-W8-05 decided (B, age only): no SLA target until the FD-15 values are named.
 - Part B: FIX-COM-004 and FIX-RISK-009 DONE (Wave 6).
 
 ## Primary Flow

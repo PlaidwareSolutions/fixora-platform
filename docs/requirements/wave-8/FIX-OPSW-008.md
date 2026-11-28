@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 26 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-COM-002, 004, 005 (Wave 6). Required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
+**Sequence:** 26 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-COM-002, 004, 005 (Wave 6). Required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Commerce; Operations (cases)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-COM-002, FIX-COM-004, FIX-COM-005 (Wave 6), FIX-OPS-004 (Part B), FIX-OPSW-011
 **Required reading:** Operations App Specification (`docs/03-apps/operations-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/operations/README.md`; the FIX-OPSW-001 and FIX-OPSW-005 records (`docs/implementation/FIX-OPSW-001-plan.md`, `docs/implementation/FIX-OPSW-005-plan.md`); journey 4 ("Resolve Payment Exception"); Commerce Domain Specification; Architecture Constitution section 15; `docs/01-business/founder-decisions/founder-round-18.md`; `docs/requirements/wave-6/FIX-COM-002.md`, `FIX-COM-005.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
 
@@ -20,12 +20,12 @@ Give staff the small payment screen OD-W6-08 option B requires before real money
 
 ## User / Actor
 
-Staff holding the Commerce staff permissions; a second person where OD-W8-04 requires one.
+Staff holding the Commerce staff permissions (`platform_admin`; `ops_agent` holds no money action, OD-W8-03); a second person where OD-W8-04 requires one.
 
 ## Preconditions
 
 - Every dependency is DONE.
-- OD-W8-04 decided or its placeholder accepted (a second person for every money action).
+- OD-W8-04 decided in founder round 23 (2026-11-27) (B): a second person for policy version approval and staff role changes; for money, a second person above an amount the founder names before real money moves (Wave 11). **The amount is not named**: until it is, test money only and every money action needs a second person (fail closed).
 
 ## Primary Flow
 
@@ -77,7 +77,7 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 ## Acceptance Criteria
 
 - [ ] No screen control sets a financial state directly; every action is a server command.
-- [ ] With OD-W8-04 on its placeholder, a money action needs a second person (server refusal shown).
+- [ ] While no money amount is named (OD-W8-04), a money action needs a second person (server refusal shown).
 
 ## Tests
 

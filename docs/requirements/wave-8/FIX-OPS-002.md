@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 03 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`).
+**Sequence:** 03 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P0
 **Owner:** operations
 **Participating domains:** Operations; Customer & Identity (operator permission); each owning domain through a declared port for its manual-action kinds
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-OPS-001, FIX-OPS-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014; staff-close kind: OD-SVC-003-02 follow-up (Wave 5, not merged)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 7, 8, 11, 13 to 15, 20; API and Contract Specification (`docs/05-platform/api-contract-specification.md`); ADR-0011 (ports), ADR-0012 (R11, R16, R17), ADR-0014 (staff factors, recent sign-in); `apps/api/src/staff-routes.test.ts` (`STAFF_SESSION_RULES`, `POWER_ACTIONS`); the FIX-ENG-002 and FIX-SVC-002 records; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -23,7 +23,7 @@ Staff (today `platform_admin`; the roles of OD-W8-03 once seeded); system actors
 ## Preconditions
 
 - FIX-OPS-001 and FIX-OPS-003 are DONE.
-- OD-W8-03 (roles) decided or its placeholder accepted before the plan names permission holders.
+- OD-W8-03 decided in founder round 23 (2026-11-27) (B): the Operations permissions are held by `platform_admin` and by `ops_agent` (cases, queues, dispatch, credential reviews; no money, policy, role-change or account-closure action) once FIX-ID-009 seeds it; OD-W8-04 decided (B): a second person for policy version approval and staff role changes.
 - OD-W8-17 (manual-action kinds) decided or its placeholder accepted.
 
 ## Primary Flow

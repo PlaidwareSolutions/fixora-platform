@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 01 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`). First and alone in `domains/operations`: it sets the package layout.
+**Sequence:** 01 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). First and alone in `domains/operations`: it sets the package layout.
 **Priority:** P0
 **Owner:** operations
 **Participating domains:** Operations
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 1 to 6, 12, 13, 18; Data Architecture Specification (`docs/05-platform/data-architecture.md`); Initial Deployment Specification section on the `operations` schema (`ops_cases`, `ops_queues`, `ops_assignments`, `ops_escalations`, `internal_notes`, `manual_actions`, `slas`, `runbook_references`); `domains/operations/manifest.yaml`; the FIX-ENG-001 and FIX-SVC-001 records (the foundation pattern); ADR-0011, ADR-0012, ADR-0017; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -23,7 +23,7 @@ None directly; later rows act through the repositories (staff through FIX-OPS-00
 ## Preconditions
 
 - Every dependency is DONE (they are, on `main`).
-- OD-W8-01 and OD-W8-02 decided (the wave is open and may start).
+- OD-W8-01 and OD-W8-02 decided in founder round 23 (2026-11-27) (A and A): the wave is open and group 1 may start.
 - OD-W8-12 has its placeholder: every table takes a deferred retention class.
 
 ## Primary Flow

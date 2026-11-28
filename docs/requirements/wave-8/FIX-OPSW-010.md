@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 14 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`).
+**Sequence:** 14 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Operations
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-OPS-002, FIX-OPS-003, FIX-OPS-005, FIX-OPSW-002
 **Required reading:** Operations App Specification (`docs/03-apps/operations-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/operations/README.md`; the FIX-OPSW-001 and FIX-OPSW-005 records (`docs/implementation/FIX-OPSW-001-plan.md`, `docs/implementation/FIX-OPSW-005-plan.md`); Operations Domain Specification sections 5 to 7, 18; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
 
@@ -25,7 +25,7 @@ Staff with the case permissions; the assignee and other staff of the queue.
 ## Preconditions
 
 - Every dependency is DONE.
-- OD-W8-07 (notes) decided or its placeholder accepted (no note can be written).
+- OD-W8-07 decided in founder round 23 (2026-11-27) (A): free-text notes, staff only, never shown to customers, under a deferred retention class (no period named); whether notes go into a privacy export waits for counsel (OD-W8-12 annex).
 
 ## Primary Flow
 
@@ -78,7 +78,7 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 - [ ] Every case command is reachable from the workspace and confirmed by the server before the screen shows it done.
 - [ ] A stale version refetches and shows the current state.
-- [ ] With OD-W8-07 on its placeholder the note control is absent and the server refuses a note.
+- [ ] A note is written as free text, is never returned by any customer-facing route, and carries the deferred retention class.
 
 ## Tests
 

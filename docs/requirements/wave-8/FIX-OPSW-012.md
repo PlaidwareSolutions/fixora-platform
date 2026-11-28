@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 18 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`).
+**Sequence:** 18 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`).
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Platform (audit read, proposed FIX-PLAT-009); Operations (manual-action history)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-PLAT-009 (proposed, W8-C4), FIX-OPS-002, FIX-OPSW-011
 **Required reading:** Operations App Specification (`docs/03-apps/operations-app-specification.md`); Client Experience Standard (`docs/03-apps/client-experience-standard.md`); `apps/operations/README.md`; the FIX-OPSW-001 and FIX-OPSW-005 records (`docs/implementation/FIX-OPSW-001-plan.md`, `docs/implementation/FIX-OPSW-005-plan.md`); Architecture Constitution section 21; `platform/audit/src/index.ts`; the FIX-SEC-003 record; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 > **Rule R-1 applies** (`apps/operations/README.md`): this screen may be built, merged and proven on stubs, as FIX-OPSW-005 was, but no staff member uses real data in it before FIX-SEC-005 (proposed, correction W8-C3) is merged and its live proof is recorded.
 
@@ -20,12 +20,12 @@ Show staff the audit trail of a case, a manual action and the record a case conc
 
 ## User / Actor
 
-Staff allowed to read audit by OD-W8-08.
+Administrators (`platform_admin`) only (OD-W8-08 A, founder round 23 (2026-11-27)).
 
 ## Preconditions
 
 - Every dependency is DONE.
-- OD-W8-08 decided or its placeholder accepted (no audit read route).
+- OD-W8-08 decided in founder round 23 (2026-11-27) (A): administrators only, every audit read itself logged.
 
 ## Primary Flow
 
@@ -35,7 +35,7 @@ Staff allowed to read audit by OD-W8-08.
 ## Business Rules / Invariants
 
 - Audit records are append-oriented and never edited (Constitution section 21).
-- Reading audit is itself audited where OD-W8-08 says so.
+- Every audit read is itself audited (OD-W8-08 A).
 
 ## Policy Decisions
 

@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 8 - Operations Hardening
-**Sequence:** 24 of 30 (PROPOSED; see `docs/execution/wave-8/execution-sequence.md`). Two parts: CI, then browsers and Staging with real sign-in.
+**Sequence:** 24 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Two parts: CI, then browsers and Staging with real sign-in.
 **Priority:** P0
 **Owner:** operations
 **Participating domains:** Operations; Marketplace Fulfillment, Marketplace Supply and Engagement as producers and owning domains
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-OPS-001, FIX-OPS-002, FIX-OPS-003, FIX-OPS-004, FIX-OPS-005, FIX-OPSW-002, FIX-OPSW-006, FIX-OPSW-010, FIX-OPSW-011; FIX-SEC-005 (proposed, W8-C3)
 **Required reading:** Operations Domain Specification (`docs/04-domains/11-operations.md`), sections 6, 17, 20; revised roadmap section 4.13; Architecture Constitution section 19; the FIX-VS-003 and FIX-VS-004 records (the slice pattern and the Staging runs with real sign-in); `docs/runbooks/staff-script.md`; `docs/execution/wave-8/outline.md`; `docs/execution/wave-8/founder-decisions-needed.md`
 
-> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the Wave 8 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 8 outline (`docs/execution/wave-8/outline.md`). **DRAFT: the owner approved the Wave 8 sequence in founder round 23 (2026-11-27); this draft moves to READY for planning when the catalog edit of that approval merges, as the Wave 3 to Wave 7 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W8-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W8-nn` stub in `docs/execution/wave-8/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -23,7 +23,7 @@ A staff member (two, where OD-W8-04 asks for a second person), the system actors
 ## Preconditions
 
 - Every dependency is DONE and the Wave 8 plan is approved.
-- OD-W8-14 decided (the scenarios are cases of confirmed sources).
+- OD-W8-14 decided in founder round 23 (2026-11-27) (A): the scenarios are cases of sources whose producers exist; one case per subject and kind.
 - OD-W8-13 owner actions done for Staging (hostname, Cloudflare Access, allow-lists).
 
 ## Primary Flow
