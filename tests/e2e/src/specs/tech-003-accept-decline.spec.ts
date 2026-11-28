@@ -240,6 +240,64 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts).toHaveLength(1);
   });
 
+  test('FIX-TECH-016 review MAJOR-1: a stored decline is never sent on opening; the check re-reads the offer and sends the SAME key only while it is still offered', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let state = 'OFFERED';
+    await mockDetail(page, {
+      read: (route) => answer(route, 200, { data: offer(state) }),
+      decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
+    });
+    const seed = async (): Promise<void> => {
+      await page.evaluate(
+        ([key, offerId]) => {
+          localStorage.setItem(
+            key,
+            JSON.stringify({
+              version: 1,
+              intents: [
+                {
+                  offerId,
+                  action: 'decline',
+                  idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                  correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                  createdAt: Date.now(),
+                },
+              ],
+            }),
+          );
+        },
+        [INTENTS_KEY, OFFER] as const,
+      );
+    };
+    await page.goto(`/offers/${OFFER}`);
+    await seed();
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'We could not confirm your decline',
+    );
+    await page.waitForTimeout(1_000); // a send on opening would have gone out by now
+    expect(posts).toEqual([]);
+    // the offer changed at Fixora meanwhile: the check reads it, sends nothing, and drops the response
+    state = 'WITHDRAWN';
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(posts).toEqual([]);
+    expect(await storedIntents(page)).toEqual([]);
+    // still offered: the check sends the SAME key, once
+    state = 'OFFERED';
+    await seed();
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    expect(posts).toEqual([]);
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.locator('[data-state="declined"]')).toBeVisible();
+    expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
+  });
+
   test('lost race: its own state, never merged, with a way back to the inbox', async ({
     page,
     signInAs,
@@ -566,7 +624,7 @@ test.describe
     await context.close();
   });
 
-  test('AC-3: pending survives a reload; the request that never reached the server is resent with the stored key and runs once', async ({
+  test('AC-3: pending survives a reload, sends nothing by itself (FIX-TECH-016 review MAJOR-1); the check resends the stored key and runs once', async ({
     browser,
   }) => {
     const world = await seedOffers(1);
@@ -588,10 +646,16 @@ test.describe
     expect(rows.assignments).toBe(0);
     expect(rows.offers.map((o) => o.state)).toEqual(['OFFERED']);
 
-    // reload with the network back: the stored key is resent and reconciles
+    // reload with the network back: the stored response is "not confirmed" and NOT sent by itself
     await page.unroute(acceptOf(offerId));
     const before = posts.length;
     await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText('not final');
+    await page.waitForTimeout(1_000); // a send on opening would have gone out by now
+    expect(posts.slice(before)).toEqual([]);
+    expect((await fulfillmentRows(world.requestId)).assignments).toBe(0);
+    // the person checks: the offer is read again, still open, so the SAME key is sent once
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     expect(posts.slice(before).map((p) => p.key)).toEqual([stored[0]?.idempotencyKey]);
     expect(await storedIntents(page)).toEqual([]);
@@ -600,13 +664,14 @@ test.describe
     await context.close();
   });
 
-  test('AC-3: pending survives a reload; the request that DID commit returns the prior result, one assignment', async ({
+  test('AC-3: pending survives a reload; the request that DID commit is confirmed by the read, nothing sent again, one assignment', async ({
     browser,
   }) => {
     const world = await seedOffers(1);
     const offerId = world.offers[0]?.offerId ?? '';
     const context = await browser.newContext();
     const page = await signInContext(context, world.offers[0]?.technician.token ?? '');
+    const posts = recordPosts(page);
     // every answer is lost after the server committed the first
     await page.route(acceptOf(offerId), async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
@@ -619,9 +684,11 @@ test.describe
     await expect(page.getByText('Accepted. Fixora confirmed it.')).toHaveCount(0);
     expect((await fulfillmentRows(world.requestId)).assignments).toBe(1); // the server has it
     await page.unroute(acceptOf(offerId));
+    const before = posts.length;
     await page.reload();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
     await expect(page.getByTestId('assignment-area')).toHaveText('99701');
+    expect(posts.slice(before)).toEqual([]);
     expect(await storedIntents(page)).toEqual([]);
     expect((await fulfillmentRows(world.requestId)).assignments).toBe(1);
     await context.close();

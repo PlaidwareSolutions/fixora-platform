@@ -513,6 +513,13 @@ test.describe('FIX-TECH-016 Part 2: both taps refuse offline; nothing is queued 
       await expect(page.locator('[data-state="queued"]')).toHaveCount(0);
       // the server's buttons stay, for a tap once online
       await expect(page.getByTestId(tap)).toBeVisible();
+      // review MINOR-2: a second tap offline moves focus back to the refusal and announces it again
+      const said = await page.getByTestId('live-region').textContent();
+      await page.getByTestId(tap).click();
+      await expect(refused).toBeFocused();
+      // the raw text changes (a no-break space toggles), so the region is announced again
+      await expect.poll(() => page.getByTestId('live-region').textContent()).not.toBe(said);
+      await expect(page.getByTestId('live-region')).toContainText(refusal);
       expect(posts).toEqual([]);
       expect(await storedIntents(page)).toEqual([]);
       await checkAccessibility();
