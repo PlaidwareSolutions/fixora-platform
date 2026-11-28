@@ -334,14 +334,10 @@ describe('FIX-RISK-009 the claim routes', () => {
       }
     });
 
-    test('the opener may not decide; a stale version is VERSION_CONFLICT; nothing is written', async () => {
+    // the opener's refusal is a Production rule since founder round 25: see the production describe
+    test('a stale version is VERSION_CONFLICT; a missing one EXPECTED_VERSION_REQUIRED; nothing is written', async () => {
       const id = claim.claim_id as string;
       const before = await counts(a());
-      const self = await post('decideClaim', `${PATH}/${id}/decision`, opener, {
-        expected_version: 3,
-        outcome_code: 'TEST_OUTCOME_A',
-      });
-      expect([self.status, self.code]).toEqual([409, 'CLAIM_DECISION_SEPARATION_REQUIRED']);
       const stale = await post('decideClaim', `${PATH}/${id}/decision`, decider, {
         expected_version: 2,
         outcome_code: 'TEST_OUTCOME_A',
@@ -446,5 +442,135 @@ describe('FIX-RISK-009 the claim routes', () => {
         expect([bad.status, bad.code], query).toEqual([400, 'RISK_REQUEST_INVALID']);
       }
     });
+
+    test('founder round 25 (OD-RISK-009-03): on a staging composition the opener may decide', async () => {
+      const [row] = await a().admin.rows<{ id: string }>(
+        'INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id) VALUES ($1, $2, $3) RETURNING id',
+        [randomUUID(), randomUUID(), randomUUID()],
+      );
+      const id = await toReview(a(), opener, row?.id ?? '');
+      const decided = await post('decideClaim', `${PATH}/${id}/decision`, opener, {
+        expected_version: 3,
+        outcome_code: 'TEST_OUTCOME_A',
+      });
+      expect([decided.status, decided.data.status]).toEqual([200, 'DECISION']);
+      expect(
+        (await auditRows(a(), id)).filter((entry) => entry.action === 'risk.claim.decide'),
+      ).toEqual([expect.objectContaining({ actor_id: openerId })]);
+    });
+  });
+});
+
+/** Opens a claim on `workOrderId` as `principal`, records the work order as evidence, submits it. */
+async function toReview(
+  api: IdentityApi,
+  principal: Principal,
+  workOrderId: string,
+): Promise<string> {
+  const call = (operationId: string, path: string, body: unknown) =>
+    api.call({ operationId, method: 'POST', path, principal, body });
+  const opened = await call('openClaim', PATH, { work_order_id: workOrderId });
+  expect(opened.status).toBe(201);
+  const id = opened.data.claim_id as string;
+  const gathered = await call('recordClaimEvidence', `${PATH}/${id}/evidence`, {
+    kind: 'WORK_ORDER',
+    reference_id: workOrderId,
+  });
+  expect(gathered.status).toBe(201);
+  const review = await call('submitClaimForReview', `${PATH}/${id}/review`, {
+    expected_version: 2,
+  });
+  expect([review.status, review.data.status]).toEqual([200, 'REVIEW']);
+  return id;
+}
+
+/*
+ * Founder round 25 (2026-11-28) on a production composition (APP_ENV production; the rule an unset
+ * or unknown value also gets): the opener may not decide (OD-RISK-009-03), and a policy version
+ * holding TEST_ values is refused at approval (the TEST lists stay out of Production).
+ */
+describe('founder round 25: the Production rules over the real pipeline', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let opener: Principal;
+  let decider: Principal;
+  let author: Principal;
+  let approver: Principal;
+  let workOrderId = '';
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      declared: createDeclaredPolicies([
+        { definition: claimOutcomesPolicy, contextSchema: claimOutcomesContextSchema },
+      ]),
+      environment: 'production',
+    });
+    const first = await adminUser(a());
+    opener = first.principal;
+    const second = await adminUser(a());
+    decider = second.principal;
+    author = (await adminUser(a())).principal;
+    approver = (await adminUser(a())).principal;
+    await assignPlatform(a(), first.userId);
+    await assignPlatform(a(), second.userId);
+    const [row] = await a().admin.rows<{ id: string }>(
+      'INSERT INTO service.work_orders (service_request_id, assignment_id, technician_id) VALUES ($1, $2, $3) RETURNING id',
+      [randomUUID(), randomUUID(), randomUUID()],
+    );
+    workOrderId = row?.id ?? '';
+    a().authorizer.useReal();
+  });
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('the opener deciding is CLAIM_DECISION_SEPARATION_REQUIRED and writes nothing; another person reaches the list check', async () => {
+    const id = await toReview(a(), opener, workOrderId);
+    const before = await counts(a());
+    const call = (principal: Principal) =>
+      a().call({
+        operationId: 'decideClaim',
+        method: 'POST',
+        path: `${PATH}/${id}/decision`,
+        principal,
+        body: { expected_version: 3, outcome_code: 'TEST_OUTCOME_A' },
+      });
+    const self = await call(opener);
+    expect([self.status, self.code]).toEqual([409, 'CLAIM_DECISION_SEPARATION_REQUIRED']);
+    const other = await call(decider);
+    expect([other.status, other.code]).toEqual([422, 'CLAIM_OUTCOMES_NOT_APPROVED']);
+    expect(await counts(a())).toEqual(before);
+  });
+
+  test('a TEST_ list is POLICY_TEST_VALUES_NOT_PERMITTED at approval and stays VALIDATED', async () => {
+    admins(a(), [author, approver]);
+    try {
+      const validated = await walk(a(), author, approver, claimOutcomesPolicy.name, {
+        until: 'VALIDATED',
+        body: { scope: {}, values: { outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] } },
+      });
+      const before = await counts(a());
+      const approved = await a().call({
+        operationId: 'approvePolicyVersion',
+        method: 'POST',
+        path: `/api/v1/manage/policy-versions/${validated.policy_version_id as string}/approve`,
+        principal: approver,
+        body: { expected_version: validated.version, reason: 'Production approval attempt' },
+      });
+      expect([approved.status, approved.code]).toEqual([422, 'POLICY_TEST_VALUES_NOT_PERMITTED']);
+      expect(JSON.stringify(approved)).not.toContain('TEST_CLAIM_OUTCOME_A');
+      expect(await counts(a())).toEqual(before);
+      const [stored] = await a().admin.rows<{ state: string }>(
+        'SELECT state FROM risk.policy_versions WHERE id = $1',
+        [validated.policy_version_id as string],
+      );
+      expect(stored?.state).toBe('VALIDATED');
+    } finally {
+      a().authorizer.useReal();
+    }
   });
 });

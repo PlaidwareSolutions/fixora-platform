@@ -1,0 +1,30 @@
+/**
+ * The deployment environment rules of founder round 25 (2026-11-28; FIX-RISK-009 plan section 12,
+ * R25-1). Two rules are relaxed in Development and Staging only:
+ *
+ * - OD-RISK-009-03: one person may open and decide the same claim (`DecideClaim`);
+ * - the TEST lists of OD-W5-14, OD-W6-15 and OD-W6-16: a policy version holding a value that begins
+ *   `TEST_` may be approved (`ApprovePolicyVersion`).
+ *
+ * The environment is the configured `APP_ENV` (`@fixora/platform-config`), composed into the Trust &
+ * Risk routes by the api bootstrap and passed by the route as command input, as the approve route
+ * passes it for OD-0010-1. No request field or header reaches it, so a client can neither read nor
+ * set it. **Fail closed:** anything other than exactly `development` or `staging` (`production`, an
+ * unset value, another spelling or letter case, any other type) keeps the Production rule.
+ */
+export function relaxesProductionRules(environment: unknown): boolean {
+  return environment === 'development' || environment === 'staging';
+}
+
+/** The prefix that marks a test value (the owner's decision on the TEST lists, 2026-11-28). */
+export const TEST_VALUE_PREFIX = 'TEST_';
+
+/** True when a policy version value, or any entry of a list value, begins with `TEST_`. */
+export function holdsTestValue(conditions: Readonly<Record<string, unknown>>): boolean {
+  return Object.values(conditions).some((value) =>
+    typeof value === 'string'
+      ? value.startsWith(TEST_VALUE_PREFIX)
+      : Array.isArray(value) &&
+        value.some((entry) => typeof entry === 'string' && entry.startsWith(TEST_VALUE_PREFIX)),
+  );
+}

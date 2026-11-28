@@ -59,6 +59,7 @@ const CONTRACT: readonly (readonly [string, string, number, boolean, string])[] 
   ['CLAIM_DECISION_SEPARATION_REQUIRED', 'CONFLICT', 409, false, 'FIX-RISK-009'],
   ['CLAIM_OUTCOMES_NOT_APPROVED', 'POLICY', 422, false, 'FIX-RISK-009'],
   ['CLAIM_OUTCOME_NOT_LISTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
+  ['POLICY_TEST_VALUES_NOT_PERMITTED', 'VALIDATION', 422, false, 'FIX-RISK-009'],
 ];
 
 describe('the Trust & Risk error contract', () => {

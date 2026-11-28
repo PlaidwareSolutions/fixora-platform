@@ -292,6 +292,67 @@ describe('approve (PE-19)', () => {
     );
   });
 
+  // founder round 25 (2026-11-28): TEST lists are activated in Development and Staging only
+  const withTest = (conditions: Record<string, unknown>) =>
+    versionIn('VALIDATED', { conditions: conditions as PolicyVersionAggregate['conditions'] });
+
+  test.each([['production', 'production']])(
+    '%s: a version with a TEST_ list entry or string is POLICY_TEST_VALUES_NOT_PERMITTED, no value echoed',
+    (_name, environment) => {
+      for (const conditions of [
+        { outcomeCodes: ['TEST_CLAIM_OUTCOME_A', 'TEST_CLAIM_OUTCOME_B'] },
+        { outcomeCodes: ['REAL_LOOKING', 'TEST_HIDDEN'] },
+        { label: 'TEST_LABEL' },
+      ]) {
+        const error = appError(() =>
+          approve(withTest(conditions), {
+            ...input,
+            environment: environment as 'production',
+          }),
+        );
+        expect(error.code).toBe('POLICY_TEST_VALUES_NOT_PERMITTED');
+        expect(error.status).toBe(422);
+        expect(JSON.stringify(error)).not.toMatch(/TEST_CLAIM|TEST_HIDDEN|TEST_LABEL|REAL_LOOKING/);
+      }
+    },
+  );
+
+  test.each([undefined, 'local', 'Staging', ''])(
+    'an unset or unknown environment (%s) approves nothing (fail closed, before the test values)',
+    (environment) => {
+      expect(() =>
+        approve(withTest({ outcomeCodes: ['TEST_A'] }), {
+          ...input,
+          environment: environment as 'production',
+        }),
+      ).toThrow(TypeError);
+    },
+  );
+
+  test.each(['development', 'staging'] as const)(
+    '%s: a version with TEST_ values is approved',
+    (environment) => {
+      const { changes } = approve(withTest({ outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] }), {
+        ...input,
+        environment,
+      });
+      expect(changes[0]).toMatchObject({ state: 'APPROVED' });
+    },
+  );
+
+  test('in Production a version with no TEST_ value is approved', () => {
+    const { changes } = approve(withTest({ outcomeCodes: ['A_TEST_B', 'TESTX'] }), input);
+    expect(changes[0]).toMatchObject({ state: 'APPROVED' });
+  });
+
+  test('separation of duties is checked before the test values', () => {
+    expect(
+      appError(() =>
+        approve(withTest({ outcomeCodes: ['TEST_A'] }), { ...input, approver: CREATOR }),
+      ).code,
+    ).toBe('POLICY_APPROVAL_SEPARATION_REQUIRED');
+  });
+
   test('approving a DRAFT is a transition fault (validation cannot be skipped)', () => {
     expect(appError(() => approve(versionIn('DRAFT'), input)).details).toEqual({
       from: 'DRAFT',

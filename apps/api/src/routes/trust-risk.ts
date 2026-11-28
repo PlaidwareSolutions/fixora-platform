@@ -35,6 +35,7 @@ import {
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_DECISION_READ,
   POLICY_EFFECTIVE_WINDOW_INVALID,
@@ -466,8 +467,8 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         operationId,
         permission: CLAIM_PROGRESS,
         versioned: true,
-        // review MINOR-6: closing a claim releases its payout hold (FIX-COM-004); whether that is a
-        // money action under OD-W6-08 A is OD-RISK-009-03, so the stricter rule applies meanwhile
+        // OD-RISK-009-03 (3), decided in founder round 25 (2026-11-28): closing a claim releases its
+        // payout hold (FIX-COM-004) and needs a sign-in within 15 minutes in every environment
         ...(command === 'closeClaim' ? { powerAction: true } : {}),
         errors: CLAIM_STEP_ERRORS,
         handle: async (request) => {
@@ -565,8 +566,8 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         operationId: 'decideClaim',
         permission: CLAIM_DECIDE,
         versioned: true,
-        // review MINOR-6: a placeholder under OD-RISK-009-03 (is deciding a money action under
-        // OD-W6-08 A?), not a founder extension of the power-action list: a sign-in within 15 minutes
+        // OD-RISK-009-03 (3), decided in founder round 25 (2026-11-28): deciding a claim needs a
+        // sign-in within 15 minutes in every environment
         powerAction: true,
         errors: [
           ...CLAIM_STEP_ERRORS,
@@ -583,6 +584,9 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
               claimId: id,
               expectedVersion: expectedVersionOf(request),
               outcomeCode: body.outcomeCode,
+              // OD-RISK-009-03 (founder round 25): the configured APP_ENV decides whether the
+              // opener may decide; never a request field (the body parser admits none)
+              environment,
               operationId: crypto.randomUUID(),
               actor: actingUser(request),
             }),
@@ -697,6 +701,8 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         ...VERSION_COMMAND_ERRORS,
         RISK_TRANSITION_REASON_REQUIRED,
         POLICY_APPROVAL_SEPARATION_REQUIRED,
+        // founder round 25: a version with TEST_ values is approved in Development and Staging only
+        POLICY_TEST_VALUES_NOT_PERMITTED,
         RISK_INPUT_SOURCE_UNAVAILABLE,
       ],
       handle: async (request) => {

@@ -16,11 +16,13 @@ import type {
 } from '../aggregates/policy-version-repository.js';
 import {
   POLICY_NOT_DECLARED,
+  POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_VERSION_IMMUTABLE,
   POLICY_VERSION_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
 } from '../errors/risk-errors.js';
 import type { ActorReference } from '../value-objects/actor-reference.js';
+import { holdsTestValue, relaxesProductionRules } from '../value-objects/deployment-environment.js';
 import { validDate } from '../value-objects/identifiers.js';
 import { type LifecycleActorOptions, permittedActor } from './actor-permissions.js';
 import { activationWindow, predecessorClose } from './effective-window.js';
@@ -309,7 +311,10 @@ export interface ApproveInput {
 
 /**
  * `VALIDATED -approve-> APPROVED` (PE-19; D6): separation of duties with the OD-0010-1
- * Development exception (`separationOfDuties`) and a reason; the approval pair is written.
+ * Development exception (`separationOfDuties`) and a reason; then, founder round 25 (2026-11-28,
+ * the TEST lists), a version holding a value that begins `TEST_` is refused outside Development and
+ * Staging (`POLICY_TEST_VALUES_NOT_PERMITTED`; an unset or unknown environment is Production); the
+ * approval pair is written.
  */
 export function approve(
   version: PolicyVersionAggregate,
@@ -324,6 +329,9 @@ export function approve(
     approverIsSoleHolder: input.approverIsSoleHolder,
     reason: input.reason,
   });
+  if (!relaxesProductionRules(input.environment) && holdsTestValue(version.conditions)) {
+    throw new AppError(POLICY_TEST_VALUES_NOT_PERMITTED);
+  }
   const approval = policyVersionApproval({ approvedBy: actor, approvedAt: at }, options.registry);
   return transition(
     [{ ...unchanged(version), state: after, approval, stateChangedAt: at }],

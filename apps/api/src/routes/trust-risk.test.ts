@@ -1118,7 +1118,7 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
     }
   });
 
-  test('review MINOR-6: deciding and closing need a sign-in within 15 minutes (a placeholder under OD-RISK-009-03); the other claim routes do not', () => {
+  test('OD-RISK-009-03 (founder round 25): deciding and closing need a sign-in within 15 minutes in every environment; the other claim routes do not', () => {
     const list = routes({ log: [], inputs: [] });
     const recent = list
       .filter((route) => route.path.includes('/claims'))
@@ -1126,6 +1126,40 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
       .map((route) => route.operationId);
     expect(recent).toEqual(['decideClaim', 'closeClaim']);
   });
+
+  test.each(['development', 'staging', 'production'] as const)(
+    'founder round 25: the decision passes the configured environment (%s), never a client one',
+    async (environment) => {
+      const calls: Calls = { log: [], inputs: [] };
+      const decide = byId(routes(calls, { environment }), 'decideClaim');
+      await decide.handle(
+        request({
+          params: { claimId: CLAIM },
+          body: { expected_version: 3, outcome_code: 'TEST_OUTCOME_A' },
+          // a header naming an environment is never read
+          header: () => 'development',
+        }),
+      );
+      expect(calls.inputs[0]).toMatchObject({ environment });
+      // a body naming an environment never reaches the command
+      const refused: Calls = { log: [], inputs: [] };
+      expect(
+        await codeOf(
+          byId(routes(refused, { environment }), 'decideClaim').handle(
+            request({
+              params: { claimId: CLAIM },
+              body: {
+                expected_version: 3,
+                outcome_code: 'TEST_OUTCOME_A',
+                environment: 'development',
+              },
+            }),
+          ),
+        ),
+      ).toBe('RISK_REQUEST_INVALID');
+      expect(refused.log).toEqual([]);
+    },
+  );
 
   test('the steps pass the claim, the expected version and, for the decision, the outcome code', async () => {
     const calls: Calls = { log: [], inputs: [] };
