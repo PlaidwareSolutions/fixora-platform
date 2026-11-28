@@ -39,7 +39,14 @@ const ADDRESS = 'NEEDLE-addr-7f1@example.test';
 const SENDER = actorOf('engagement.send-notification');
 const WEBHOOK = actorOf('engagement.email-delivery-webhook');
 const def = (code: string) =>
-  defineError({ code, category: 'PROVIDER', status: 502, retryable: false, message: 'x', owner: 'FIX-ENG-006' });
+  defineError({
+    code,
+    category: 'PROVIDER',
+    status: 502,
+    retryable: false,
+    message: 'x',
+    owner: 'FIX-ENG-006',
+  });
 const REJECTED = def('PROVIDER_REJECTED');
 const UNAVAILABLE = def('PROVIDER_UNAVAILABLE');
 const UNKNOWN = def('PROVIDER_OUTCOME_UNKNOWN');
@@ -78,7 +85,8 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     month += 1;
     const r = {
       calls: [] as Sent[],
-      answer: (_m: Sent, n: number) => Promise.resolve({ providerMessageId: `em_${newId()}_${String(n)}` }),
+      answer: (_m: Sent, n: number) =>
+        Promise.resolve({ providerMessageId: `em_${newId()}_${String(n)}` }),
       address: () => Promise.resolve(ADDRESS as unknown),
       facts: { consent: 'GRANTED', preference: 'ENABLED' },
       now: new Date(Date.UTC(2031, month, 10, 12)),
@@ -98,7 +106,11 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
       app: composeEngagementApplication({
         database: db(),
         logger: createLogger({
-          identity: { service_name: 'fixora-worker', service_version: 't', environment: 'development' },
+          identity: {
+            service_name: 'fixora-worker',
+            service_version: 't',
+            environment: 'development',
+          },
           sink: logs,
           level: 'debug',
         }),
@@ -124,12 +136,10 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
         testChange({ id: created.id, state: 'QUEUED' as const, version: created.version }),
       );
       if (stage === 'QUEUED') return { id: created.id, recipient, attemptId: '' };
-      const { deliveryAttempt, notificationVersion } = await notificationRepository.appendDeliveryAttempt(
-        tx,
-        created.id,
-        queued.version,
-        { attemptedAt: at },
-      );
+      const { deliveryAttempt, notificationVersion } =
+        await notificationRepository.appendDeliveryAttempt(tx, created.id, queued.version, {
+          attemptedAt: at,
+        });
       await notificationRepository.saveNotification(
         tx,
         testChange({ id: created.id, state: 'SENT' as const, version: notificationVersion }),
@@ -172,7 +182,9 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     expect(done.outcome).toBe('withheld');
     expect(done.data.withheld_reason).toBe('PREFERENCE_NOT_ENABLED');
     // with a switch-on record and a fresh preference, quiet hours still refuse every EMAIL send
-    const on = rig({ switchOn: { switchedOnAt: '2030-01-01T00:00:00.000Z', decisionRecord: 'test' } });
+    const on = rig({
+      switchOn: { switchedOnAt: '2030-01-01T00:00:00.000Z', decisionRecord: 'test' },
+    });
     const recipient = newId();
     await uow((tx) =>
       preferenceProjectionRepository.projectPreference(tx, {
@@ -218,24 +230,31 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     ['no verified address', null, 'NO_DELIVERY_ADDRESS', 'FAILED_PERMANENT'],
     ['an empty address', '', 'NO_DELIVERY_ADDRESS', 'FAILED_PERMANENT'],
     ['the address read fails', 'reject', 'ADDRESS_UNAVAILABLE', 'FAILED_TRANSIENT'],
-  ] as const)('%s: nothing is sent, the outcome and reason are recorded', async (_name, mode, reason, outcome) => {
-    const r = rig(mode === 'off' ? { channel: 'off' } : {});
-    if (mode !== 'off') {
-      r.address = () => (mode === 'reject' ? Promise.reject(new Error('down')) : Promise.resolve(mode));
-    }
-    const s = await seed('SENT', r.now);
-    expect(await handOff(r, s)).toBe('NOT_HANDED_OFF');
-    expect(r.calls).toHaveLength(0);
-    expect((await attemptOf(s.id))?.outcomeCode).toBe(outcome);
-    const rows = await auditOf(s.id);
-    expect(rows.find((row) => row.action === 'engagement.notification.delivery-recorded')?.after_summary).toMatchObject({
-      outcome,
-      channel_reason: reason,
-    });
-    // no email retry setting exists (D-7): the rule ends it FAILED_FINAL, escalated
-    await decide(r, s.id);
-    expect(await stateOf(s.id)).toBe('FAILED_FINAL');
-  });
+  ] as const)(
+    '%s: nothing is sent, the outcome and reason are recorded',
+    async (_name, mode, reason, outcome) => {
+      const r = rig(mode === 'off' ? { channel: 'off' } : {});
+      if (mode !== 'off') {
+        r.address = () =>
+          mode === 'reject' ? Promise.reject(new Error('down')) : Promise.resolve(mode);
+      }
+      const s = await seed('SENT', r.now);
+      expect(await handOff(r, s)).toBe('NOT_HANDED_OFF');
+      expect(r.calls).toHaveLength(0);
+      expect((await attemptOf(s.id))?.outcomeCode).toBe(outcome);
+      const rows = await auditOf(s.id);
+      expect(
+        rows.find((row) => row.action === 'engagement.notification.delivery-recorded')
+          ?.after_summary,
+      ).toMatchObject({
+        outcome,
+        channel_reason: reason,
+      });
+      // no email retry setting exists (D-7): the rule ends it FAILED_FINAL, escalated
+      await decide(r, s.id);
+      expect(await stateOf(s.id)).toBe('FAILED_FINAL');
+    },
+  );
 
   test('the provider answers: rejected is permanent, unavailable transient, unknown and unreadable leave the attempt open', async () => {
     const cases = [
@@ -269,7 +288,11 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     const s0 = await seed('SENT', none.now);
     expect(await handOff(none, s0)).toBe('NOT_HANDED_OFF');
     expect(none.calls).toHaveLength(0);
-    expect(none.logs.records.some((l) => l.level === 'error' && l.message === 'engagement email send limit')).toBe(true);
+    expect(
+      none.logs.records.some(
+        (l) => l.level === 'error' && l.message === 'engagement email send limit',
+      ),
+    ).toBe(true);
 
     const r = rig({ limits: { daily: 2, monthly: 3 } });
     const results: string[] = [];
@@ -277,7 +300,9 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     expect(results).toEqual(['ACCEPTED', 'ACCEPTED', 'NOT_HANDED_OFF']);
     expect(r.calls).toHaveLength(2);
     const refusedRow = (await readAuditEvents(db(), { actorId: SENDER.id })).filter(
-      (row) => (row.after_summary as { channel_reason?: string } | null)?.channel_reason === 'DAILY_SEND_LIMIT_REACHED',
+      (row) =>
+        (row.after_summary as { channel_reason?: string } | null)?.channel_reason ===
+        'DAILY_SEND_LIMIT_REACHED',
     );
     expect(refusedRow.length).toBeGreaterThanOrEqual(1);
     // the next UTC day: the month still has one place, then none
@@ -285,7 +310,13 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     expect(await handOff(r, await seed('SENT', r.now))).toBe('ACCEPTED');
     const last = await seed('SENT', r.now);
     expect(await handOff(r, last)).toBe('NOT_HANDED_OFF');
-    expect((await auditOf(last.id)).some((row) => (row.after_summary as { channel_reason?: string }).channel_reason === 'MONTHLY_SEND_LIMIT_REACHED')).toBe(true);
+    expect(
+      (await auditOf(last.id)).some(
+        (row) =>
+          (row.after_summary as { channel_reason?: string }).channel_reason ===
+          'MONTHLY_SEND_LIMIT_REACHED',
+      ),
+    ).toBe(true);
     expect(r.calls).toHaveLength(3);
   });
 
@@ -302,8 +333,17 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     const s = await seed('SENT', r.now);
     await handOff(r, s);
     const ref = (await attemptOf(s.id))?.providerReference ?? '';
-    const fact = (kind: 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'FAILED' | 'OTHER', id: string | null = ref) =>
-      uow((tx) => processEmailDeliveryFact(r.app.runtime, tx, { actor: WEBHOOK, providerMessageId: id, kind }));
+    const fact = (
+      kind: 'DELIVERED' | 'BOUNCED' | 'COMPLAINED' | 'FAILED' | 'OTHER',
+      id: string | null = ref,
+    ) =>
+      uow((tx) =>
+        processEmailDeliveryFact(r.app.runtime, tx, {
+          actor: WEBHOOK,
+          providerMessageId: id,
+          kind,
+        }),
+      );
     expect(await fact('DELIVERED')).toBe('APPLIED');
     expect(await stateOf(s.id)).toBe('DELIVERED');
     const events = await readOutboxEvents(db(), { aggregateId: s.id });
@@ -312,7 +352,13 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     expect(await fact('DELIVERED')).toBe('UNCHANGED');
     expect(await readOutboxEvents(db(), { aggregateId: s.id })).toHaveLength(events.length);
     expect(await readAuditEvents(db(), { actorId: WEBHOOK.id })).toHaveLength(audits.length);
-    expect(events.filter((e) => e.event_type === 'fixora.engagement.notification_delivered.v1' || e.event_type.includes('notification_delivered'))).toHaveLength(1);
+    expect(
+      events.filter(
+        (e) =>
+          e.event_type === 'fixora.engagement.notification_delivered.v1' ||
+          e.event_type.includes('notification_delivered'),
+      ),
+    ).toHaveLength(1);
     expect(await fact('OTHER', null)).toBe('IGNORED');
     let refused: unknown;
     try {
@@ -331,12 +377,22 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     await handOff(r, s);
     const ref = (await attemptOf(s.id))?.providerReference ?? '';
     const bounce = () =>
-      uow((tx) => processEmailDeliveryFact(r.app.runtime, tx, { actor: WEBHOOK, providerMessageId: ref, kind: 'BOUNCED' }));
+      uow((tx) =>
+        processEmailDeliveryFact(r.app.runtime, tx, {
+          actor: WEBHOOK,
+          providerMessageId: ref,
+          kind: 'BOUNCED',
+        }),
+      );
     expect(await bounce()).toBe('APPLIED');
     expect(await bounce()).toBe('UNCHANGED');
     expect((await attemptOf(s.id))?.outcomeCode).toBe('FAILED_PERMANENT');
-    const suppressions = await uow((tx) => r.app.runtime.suppressions.listSuppressions(tx, recipient));
-    expect(suppressions.map((x) => [x.channel, x.reasonCode])).toEqual([['EMAIL', 'EMAIL_BOUNCED']]);
+    const suppressions = await uow((tx) =>
+      r.app.runtime.suppressions.listSuppressions(tx, recipient),
+    );
+    expect(suppressions.map((x) => [x.channel, x.reasonCode])).toEqual([
+      ['EMAIL', 'EMAIL_BOUNCED'],
+    ]);
     const later = await seed('QUEUED', r.now, recipient);
     const done = await inContext(() =>
       r.app.deliverEmail({ actor: SENDER, operationId: newId(), notificationId: later.id }),
@@ -352,12 +408,20 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     await handOff(r, s);
     const ref = (await attemptOf(s.id))?.providerReference ?? '';
     const send = (kind: 'DELIVERED' | 'COMPLAINED') =>
-      uow((tx) => processEmailDeliveryFact(r.app.runtime, tx, { actor: WEBHOOK, providerMessageId: ref, kind }));
+      uow((tx) =>
+        processEmailDeliveryFact(r.app.runtime, tx, {
+          actor: WEBHOOK,
+          providerMessageId: ref,
+          kind,
+        }),
+      );
     await send('DELIVERED');
     expect(await send('COMPLAINED')).toBe('APPLIED');
     expect(await send('COMPLAINED')).toBe('UNCHANGED');
     expect(await stateOf(s.id)).toBe('DELIVERED');
-    const suppressions = await uow((tx) => r.app.runtime.suppressions.listSuppressions(tx, recipient));
+    const suppressions = await uow((tx) =>
+      r.app.runtime.suppressions.listSuppressions(tx, recipient),
+    );
     expect(suppressions.map((x) => x.reasonCode)).toEqual(['EMAIL_COMPLAINED']);
   });
 
@@ -366,11 +430,21 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     const record = { switchedOnAt: switchedOnAt.toISOString(), decisionRecord: 'test' };
     const send = async (r: Rig, recipient: string) => {
       const s = await seed('QUEUED', r.now, recipient);
-      return (await inContext(() => r.app.deliverEmail({ actor: SENDER, operationId: newId(), notificationId: s.id }))).data.withheld_reason;
+      return (
+        await inContext(() =>
+          r.app.deliverEmail({ actor: SENDER, operationId: newId(), notificationId: s.id }),
+        )
+      ).data.withheld_reason;
     };
     const project = (userId: string, at: Date, enabled = true) =>
       uow((tx) =>
-        preferenceProjectionRepository.projectPreference(tx, { userId, channel: 'EMAIL', topic: 'service_updates', enabled, sourceOccurredAt: at }),
+        preferenceProjectionRepository.projectPreference(tx, {
+          userId,
+          channel: 'EMAIL',
+          topic: 'service_updates',
+          enabled,
+          sourceOccurredAt: at,
+        }),
       );
     // no switch-on record: ignored whatever is stored
     const noRecord = rig({ switchOn: null });
@@ -402,7 +476,13 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
     await handOff(r, s1);
     await handOff(r, s2);
     const ref = (await attemptOf(s1.id))?.providerReference ?? '';
-    await uow((tx) => processEmailDeliveryFact(r.app.runtime, tx, { actor: WEBHOOK, providerMessageId: ref, kind: 'BOUNCED' }));
+    await uow((tx) =>
+      processEmailDeliveryFact(r.app.runtime, tx, {
+        actor: WEBHOOK,
+        providerMessageId: ref,
+        kind: 'BOUNCED',
+      }),
+    );
     expect(r.calls).toHaveLength(1);
     const text = JSON.stringify([
       r.logs.records,

@@ -494,6 +494,24 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** B, carried by FIX-ENG-006 (hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`).
 - **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on: for a transactional topic `GetContactFacts` answers `UNDECIDED` on such a channel, which Engagement reads as refused; for `marketing` the basis is the marketing consent on any channel, and nothing marketing is in the notification catalogue, so nothing is sent either.
 
+### G-ENG-006-1 Preference rows stored before a channel is switched on, held only by Engagement's projection (lead; raised by the FIX-ENG-006 plan, D-12, 2026-11-28; G-HO-017-2)
+
+- **Question.** G-HO-017-2 option B is built in Engagement: for an `EMAIL` send, Customer & Identity's `ENABLED` answer counts only if Engagement's preference projection shows a change at or after the email switch-on instant (`EMAIL_SWITCH_ON`, `null` on main). Customer & Identity, which owns the rows and their times, still answers the stored value. Should the rule also live in Customer & Identity?
+- **Why.** The lane could not change Customer & Identity. The projection can lag (a change after the switch-on not yet projected refuses, never permits), and the projection is otherwise read by no send (FIX-ENG-004); the one narrowing read is held by a source scan.
+- **Blocks.** Nothing (email is off).
+- **Options.** (A) As built. (B) `GetContactFacts` answers `NOT_SET` for an `email` row last changed before the switch-on, in the switch-on change that adds `email` to `SWITCHED_ON_CHANNELS`; Engagement's check stays as a second guard.
+- **Engineering recommendation.** B, in the switch-on change.
+- **Placeholder until decided (fails closed).** A: every `EMAIL` preference is ignored while no switch-on record exists.
+
+### G-ENG-006-2 The spend guard's windows and the provider's own counting (lead; raised by the FIX-ENG-006 plan, D-9, 2026-11-28; ADR-0020 vendor question 6)
+
+- **Question.** The guard counts Fixora's own claimed sends per UTC calendar day and month against the owner's limits. The evidence table does not say when the provider resets its free-tier counts, nor whether its account usage is readable through the API.
+- **Why.** A different reset (a rolling window, another time zone) could let the provider's own count exceed a tier limit while Fixora's stays within it.
+- **Blocks.** Switching email on.
+- **Options.** (A) UTC windows with owner limits set below the published figures. (B) A usage read, if the vendor offers one (vendor question 6).
+- **Engineering recommendation.** A until question 6 is answered; then B if available.
+- **Placeholder until decided (fails closed).** No limit is configured anywhere, so nothing is sent.
+
 ### G-HOME-009-1 No maintenance done on a completed job can reach the home record (lead item; with OD-W7-05; raised by the FIX-HOME-009 plan, D-6, 2026-11-27)
 
 Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maintenance entries. Requirement step 3 also names "maintenance recorded on a completed job (through FIX-HOME-008's consumers, as the plan decides)", but **no such data exists**: `SERVICE_OUTCOME_RECORDED` v1 carries a closed outcome code and no maintenance detail, no outcome code is configured (`SERVICE_OUTCOME_CODES_UNCONFIGURED`), a technician finding is free text (never copied, FIX-HOME-008 D-2) and no event names the equipment worked on (G-HOME-008-1). A consumer or a read of the FIX-HOME-008 projections could only invent a maintenance record from a completed job.

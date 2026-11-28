@@ -29,7 +29,9 @@ describe('FIX-ENG-006: the worker email channel composition', () => {
     }) as unknown as typeof fetch;
     for (const env of ['development', 'staging', 'production']) {
       expect(composeEmailChannel(config('none'), env, { fetch: fake })).toBeUndefined();
-      expect(composeEmailChannel(config('none'), env, { switchOn: ON, fetch: fake })).toBeUndefined();
+      expect(
+        composeEmailChannel(config('none'), env, { switchOn: ON, fetch: fake }),
+      ).toBeUndefined();
     }
     expect(calls).toBe(0);
   });

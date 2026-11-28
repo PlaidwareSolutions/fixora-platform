@@ -44,7 +44,11 @@ function testDatabaseUrl(): string {
 const KEY = Buffer.from('eng006-webhook-key-0123456789abcdef');
 const NOW = new Date('2026-11-28T12:00:00.000Z');
 const NOW_S = String(NOW.getTime() / 1000);
-const identity = { service_name: 'fixora-api', service_version: 'test', environment: 'development' } as const;
+const identity = {
+  service_name: 'fixora-api',
+  service_version: 'test',
+  environment: 'development',
+} as const;
 const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
 if (root === undefined) throw new Error('no repository root');
 
@@ -82,7 +86,9 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
       (await db().transaction((tx) => tx.query<{ n: string }>(sql, params as never[]))).rows[0]?.n,
     );
   const receipts = () =>
-    scalar(`SELECT count(*) AS n FROM platform.idempotency_records WHERE operation = 'webhook:messaging.resend'`);
+    scalar(
+      `SELECT count(*) AS n FROM platform.idempotency_records WHERE operation = 'webhook:messaging.resend'`,
+    );
   const engagementRows = () =>
     scalar(
       `SELECT (SELECT count(*) FROM platform.outbox_events WHERE event_type LIKE 'fixora.engagement.%')
@@ -111,7 +117,9 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
          VALUES ($1, $2, 'DIAGNOSTIC_RESULT_READY', 'EMAIL', $3)`,
         [notificationId, userId, version],
       );
-      await tx.query(`UPDATE engagement.notifications SET state = 'SENT' WHERE id = $1`, [notificationId]);
+      await tx.query(`UPDATE engagement.notifications SET state = 'SENT' WHERE id = $1`, [
+        notificationId,
+      ]);
       await tx.query(
         `INSERT INTO engagement.delivery_attempts (notification_id, attempt_number, attempted_at, provider_reference)
          VALUES ($1, 1, now(), $2)`,
@@ -128,7 +136,11 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
       body,
     });
   const signed = (svixId: string, body: string, ts = NOW_S, key = KEY) =>
-    post(body, { 'svix-id': svixId, 'svix-timestamp': ts, 'svix-signature': sign(svixId, ts, body, key) });
+    post(body, {
+      'svix-id': svixId,
+      'svix-timestamp': ts,
+      'svix-signature': sign(svixId, ts, body, key),
+    });
   const stateOf = async (id: string) =>
     (
       await db().transaction((tx) =>
@@ -142,7 +154,10 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
 
   beforeAll(async () => {
     const logger = createLogger({ identity, sink: createMemorySink() });
-    database = createDatabase({ config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) }, logger });
+    database = createDatabase({
+      config: { DATABASE_URL: new SecretValue(testDatabaseUrl()) },
+      logger,
+    });
     admin = createDatabaseTestAdmin(database, {
       applyBundledMigrations: true,
       tables: BUNDLED_MIGRATION_TABLES,
@@ -186,7 +201,10 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
     const first = await signed('msg_a1', body);
     expect(first.status).toBe(202);
     expect(await first.json()).toMatchObject({ data: { event_id: 'msg_a1', duplicate: false } });
-    expect(await stateOf(seeded.notificationId)).toEqual({ state: 'DELIVERED', outcome_code: 'DELIVERED' });
+    expect(await stateOf(seeded.notificationId)).toEqual({
+      state: 'DELIVERED',
+      outcome_code: 'DELIVERED',
+    });
     const rows = await engagementRows();
     const same = await signed('msg_a1', body);
     expect(same.status).toBe(202);
@@ -194,7 +212,10 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
     const other = await signed('msg_a2', body);
     expect(other.status).toBe(202);
     expect(await engagementRows()).toBe(rows);
-    expect(await stateOf(seeded.notificationId)).toEqual({ state: 'DELIVERED', outcome_code: 'DELIVERED' });
+    expect(await stateOf(seeded.notificationId)).toEqual({
+      state: 'DELIVERED',
+      outcome_code: 'DELIVERED',
+    });
   });
 
   test('unsigned, wrongly signed and expired deliveries are refused 401 and write nothing', async () => {
@@ -205,11 +226,17 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
       await post(body, {}),
       await signed('msg_r1', body, NOW_S, Buffer.from('not-the-secret')),
       await signed('msg_r2', body, String(Number(NOW_S) - 301)),
-      await post(body, { 'svix-id': 'msg_r3', 'svix-timestamp': NOW_S, 'svix-signature': sign('msg_r3', NOW_S, `${body} `) }),
+      await post(body, {
+        'svix-id': 'msg_r3',
+        'svix-timestamp': NOW_S,
+        'svix-signature': sign('msg_r3', NOW_S, `${body} `),
+      }),
     ];
     for (const answer of answers) {
       expect(answer.status).toBe(401);
-      expect(((await answer.json()) as { error: { code: string } }).error.code).toBe('WEBHOOK_SIGNATURE_INVALID');
+      expect(((await answer.json()) as { error: { code: string } }).error.code).toBe(
+        'WEBHOOK_SIGNATURE_INVALID',
+      );
     }
     expect([await receipts(), await engagementRows()]).toEqual(before);
   });
@@ -219,18 +246,29 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
     const body = event('email.bounced', 'em_bounced_1');
     expect((await signed('msg_b1', body)).status).toBe(202);
     expect((await signed('msg_b2', body)).status).toBe(202);
-    expect(await stateOf(seeded.notificationId)).toMatchObject({ outcome_code: 'FAILED_PERMANENT' });
+    expect(await stateOf(seeded.notificationId)).toMatchObject({
+      outcome_code: 'FAILED_PERMANENT',
+    });
     expect(
-      await scalar(`SELECT count(*) AS n FROM engagement.suppressions WHERE user_id = $1 AND channel = 'EMAIL'`, [seeded.userId]),
+      await scalar(
+        `SELECT count(*) AS n FROM engagement.suppressions WHERE user_id = $1 AND channel = 'EMAIL'`,
+        [seeded.userId],
+      ),
     ).toBe(1);
   });
 
   test('an unknown message is refused retryable and no receipt is kept, so the redelivery is applied', async () => {
     const body = event('email.delivered', 'em_late_1');
     const before = await receipts();
-    const early = await post(body, { 'svix-id': 'msg_l1', 'svix-timestamp': NOW_S, 'svix-signature': sign('msg_l1', NOW_S, body) });
+    const early = await post(body, {
+      'svix-id': 'msg_l1',
+      'svix-timestamp': NOW_S,
+      'svix-signature': sign('msg_l1', NOW_S, body),
+    });
     expect(early.status).toBe(409);
-    expect(((await early.json()) as { error: { code: string } }).error.code).toBe('ENGAGEMENT_DELIVERY_FACT_UNMATCHED');
+    expect(((await early.json()) as { error: { code: string } }).error.code).toBe(
+      'ENGAGEMENT_DELIVERY_FACT_UNMATCHED',
+    );
     expect(await receipts()).toBe(before);
     const seeded = await seed('em_late_1');
     expect((await signed('msg_l1', body)).status).toBe(202);
@@ -239,7 +277,9 @@ describe('FIX-ENG-006: the email delivery webhook over the real pipeline', () =>
 
   test('as merged: EMAIL_PROVIDER none, or resend without the switch-on record, composes no route', () => {
     const engagement = { processEmailDeliveryWebhook: () => Promise.reject(new Error('never')) };
-    expect(composeEmailWebhook(config('none'), engagement, { switchOn: SWITCH_ON })).toBeUndefined();
+    expect(
+      composeEmailWebhook(config('none'), engagement, { switchOn: SWITCH_ON }),
+    ).toBeUndefined();
     expect(composeEmailWebhook(config('none'), engagement)).toBeUndefined();
     expect(() => composeEmailWebhook(config('resend'), engagement)).toThrow();
     expect(emailWebhookRoutes(undefined)).toEqual([]);

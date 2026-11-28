@@ -45,7 +45,10 @@ export function composeEmailWebhook(
       toleranceSeconds: selection.toleranceSeconds,
       ...(options.clock === undefined ? {} : { clock: options.clock }),
     }),
-    record: (transaction: Parameters<EmailWebhookComposition['record']>[0], fact: Parameters<EmailWebhookComposition['record']>[1]) =>
+    record: (
+      transaction: Parameters<EmailWebhookComposition['record']>[0],
+      fact: Parameters<EmailWebhookComposition['record']>[1],
+    ) =>
       engagement.processEmailDeliveryWebhook(transaction, {
         actor,
         providerMessageId: fact.providerMessageId,
