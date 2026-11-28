@@ -76,6 +76,14 @@ describe('FIX-HO-017 Part 2 source scans', () => {
     }
   });
 
+  it('review NIT-1 (D-23): no consequence sentence of the kind counsel decides', () => {
+    for (const f of files) {
+      expect(code(f), f).not.toMatch(
+        /send them later|not deliver(ed)? (these|them) later|while it is off/i,
+      );
+    }
+  });
+
   it('the screen sends only through changeOnce over ONE guard kept for the screen', () => {
     const screen = code(named('components/preferences/preferences-screen.tsx')[0] ?? '');
     expect(screen.match(/useRef\(createInFlight\(\)\)/g)).toHaveLength(1);

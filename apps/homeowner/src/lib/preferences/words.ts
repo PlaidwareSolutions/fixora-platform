@@ -54,7 +54,7 @@ export function confirmWords(
       }
     : {
         heading: `Switch off ${what}?`,
-        body: 'While it is off, Fixora does not deliver these notices, and does not send them later.',
+        body: 'Fixora then stops sending you these notices.',
       };
 }
 

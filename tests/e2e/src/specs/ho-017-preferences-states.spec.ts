@@ -208,6 +208,15 @@ test('D-20: the confirm state closes, says so and sends nothing when a re-read c
   await expect(page.getByTestId('preference-outcome')).toContainText('nothing was sent');
   await expect(notices.getByTestId('preference-confirm')).toHaveCount(0);
   await expect(notices.getByTestId('preference-not-now')).toBeVisible();
+  // review MINOR-3: focus moves to that choice, and the confirm state never reopens by itself
+  await expect(notices.locator('h3')).toBeFocused();
+  target.can_enable = true;
+  const reads = stub.reads;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => stub.reads).toBeGreaterThan(reads);
+  await expect(notices.getByTestId('preference-toggle')).toBeEnabled();
+  await expect(notices.getByTestId('preference-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('preference-outcome')).toContainText('nothing was sent');
   expect(stub.sent).toHaveLength(0);
 });
 

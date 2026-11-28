@@ -477,6 +477,15 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** None given: the choice turns on counsel's FD-14 F-1 answer (whether a person's link to a house's history is personal data that erasure must remove) and on OD-HOME-007-01, which it should be decided together with. Any option other than A needs a **migration that relaxes the append-only triggers** of the affected tables (they refuse UPDATE, DELETE and TRUNCATE today), plus a Home export section if the export changes.
 - **Placeholder until decided (fails closed).** Rows are kept; nothing is erased or rewritten; no export lists them.
 
+### G-HO-017-2 Preferences stored for a channel that is not switched on (lead; raised by the FIX-HO-017 Part 2 review, 2026-11-27; OD-W7-03, OD-W7-15)
+
+- **Question.** `UpdateCommunicationPreference` accepts any channel token in the key grammar (FIX-ID-002 D11; the lead ruled 2026-11-27 not to change that now), so a raw client can store preferences for a channel that is not switched on, such as `email`. The preference screen never offers one (`choices` names switched-on channels only), but such a row would take effect the day that channel is switched on. What happens to those rows then?
+- **Why.** A preference the person set before a channel existed, through no screen of Fixora's, should not by itself decide what Fixora sends once the channel exists.
+- **Blocks.** FIX-ENG-006 (the requirement that switches email on).
+- **Options.** (A) Refuse a channel that is not switched on in `UpdateCommunicationPreference` (a change to FIX-ID-002's open vocabulary). (B) The requirement that switches a channel on (FIX-ENG-006) ignores or resets the rows stored before the switch-on.
+- **Engineering recommendation.** B, carried by FIX-ENG-006 (hand-off note in `docs/requirements/wave-7/FIX-ENG-006.md`).
+- **Placeholder until decided (fails closed).** Rows may be stored; nothing is delivered on a channel that is not switched on (`GetContactFacts` answers `UNDECIDED` for it, which Engagement reads as refused).
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

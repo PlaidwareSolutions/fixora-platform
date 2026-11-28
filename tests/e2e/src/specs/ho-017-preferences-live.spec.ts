@@ -200,7 +200,9 @@ test('AC-2: a confirmed change is the server answer, sent once, and the next not
 
   // switch off: confirmed, then the next notice is withheld by the real recheck
   await service.getByTestId('preference-toggle').click();
-  await expect(service.getByTestId('preference-confirm')).toContainText('does not send them later');
+  await expect(service.getByTestId('preference-confirm')).toContainText(
+    'Switch off Service updates (in this app)?',
+  );
   await service.getByTestId('preference-confirm-send').click();
   await expect(page.getByTestId('preference-outcome')).toHaveText(
     'Fixora recorded Service updates as off.',

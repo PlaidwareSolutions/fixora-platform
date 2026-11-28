@@ -75,6 +75,14 @@ function PreferencesScreen() {
     sending.size === 0 &&
     !confirmHolds(confirming, choices);
   const open = closed ? undefined : confirming;
+  // review MINOR-3: once closed, the confirm state is dropped for good (a later read that shows the
+  // old value again never reopens it), the page keeps saying why, and focus moves to that choice
+  useEffect(() => {
+    if (!closed || confirming === undefined) return;
+    focus.current = { kind: 'choice', key: choiceKey(confirming) };
+    setNotice({ kind: 'confirm_closed' });
+    setConfirming(undefined);
+  }, [closed, confirming]);
 
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {

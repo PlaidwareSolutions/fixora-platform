@@ -108,7 +108,9 @@ describe('FIX-HO-017 Part 2: the preference list', () => {
     expect(byTestId(tree, 'preference-toggle').every((e) => e.props.disabled === true)).toBe(true);
     const html = renderToStaticMarkup(<PreferenceList {...props({ confirming })} />);
     expect(html).toContain('Switch off Service updates (in this app)?');
-    expect(html).toContain('does not send them later');
+    // review NIT-1 (D-23, OD-W7-13): a neutral body, no consequence sentence
+    expect(html).toContain('Fixora then stops sending you these notices.');
+    expect(html).not.toMatch(/later|while it is off/i);
     expect(byTestId(tree, 'preference-confirm-send')).toHaveLength(1);
     expect(byTestId(tree, 'preference-confirm-back')).toHaveLength(1);
   });
