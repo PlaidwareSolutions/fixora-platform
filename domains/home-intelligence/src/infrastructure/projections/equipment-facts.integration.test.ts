@@ -579,10 +579,10 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
       reason_code: 'VALUE_NOT_STORABLE',
       serial_fact_id: null,
     });
-    expect((await auditsOf(partIdOf(event))).map((a) => a.action)).toEqual([
-      EQUIPMENT_FACT_AUDIT_ACTIONS.confirm,
-      EQUIPMENT_FACT_AUDIT_ACTIONS.needsPerson,
-    ]);
+    // both rows are written in one transaction (same instant): compared as a set
+    expect((await auditsOf(partIdOf(event))).map((a) => a.action).sort()).toEqual(
+      [EQUIPMENT_FACT_AUDIT_ACTIONS.confirm, EQUIPMENT_FACT_AUDIT_ACTIONS.needsPerson].sort(),
+    );
   });
 
   test('D-10: a correction that moves to another equipment keeps its predecessor facts and reaches a person', async () => {
