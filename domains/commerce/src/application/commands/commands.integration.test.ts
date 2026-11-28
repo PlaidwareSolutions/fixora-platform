@@ -287,7 +287,9 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           authorized_at: world.now.toISOString(),
         }),
       ]);
+      // FIX-COM-004 D-3: the creation hands over its PAYMENT_CREATED fact with no record
       expect(world.recorded.map((r) => r.records.map((t) => `${t.from}->${t.to}`))).toEqual([
+        [],
         ['CREATED->AUTHORIZATION_PENDING'],
         ['AUTHORIZATION_PENDING->AUTHORIZED'],
       ]);

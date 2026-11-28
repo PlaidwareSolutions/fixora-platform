@@ -209,7 +209,7 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
     expect(audit.map((row) => [row.actor_type, row.action])).toEqual([
       ['system', 'payment.provider-answer.apply'],
     ]);
-    expect(audit[0]?.after).toMatchObject({ state: 'AUTHORIZED', command: 'AuthorizePayment' });
+    expect(audit[0]?.after_summary).toMatchObject({ state: 'AUTHORIZED', command: 'AuthorizePayment' });
     // a repeated advance applies nothing more: no second event, no second audit row
     const [intent] = await rows<{ operation_id: string }>(
       'SELECT operation_id FROM commerce.provider_call_intents WHERE payment_id = $1',
