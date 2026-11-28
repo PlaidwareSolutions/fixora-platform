@@ -183,3 +183,13 @@ The lead merged `main` in at `03ed231e` (migration `0080` is now contiguous on t
 | R4 carriage return accepted in a description | `records.test.ts` | failed |
 | R5 the migration CHECK refuses line feeds again | domain integration | failed (the multiline description is refused by the database) |
 | R6 (B3a) `coverage_state` added by the warranty mapper | `record-queries.test.ts` | failed |
+
+### Second review pass (approved) and the small round after it (2026-11-27)
+
+| Finding | Change |
+| --- | --- |
+| m-4 (fail closed) | `householdRecordProperty` now requires the decision to name a `customer` or `partner` grant; an allow naming no grant is refused 403 `AUTH_FORBIDDEN` like a staff grant. `routes/home.test.ts` pins both refusals and both allowed kinds. Provider A's owner and member allowances name a household grant (`CUSTOMER_GRANT`), as the real Authorizer does; the API suite's owner allowance too |
+| m-5 | Provider B cell in `home-matrix.integration.test.ts`: a user holding the admin's platform staff assignment who is also a member of the owner's household records and corrects both kinds through the four routes (201 each); the same person on a property outside the household is refused 403. Set up as data in `home-actors-real.ts` (`staffHouseholdMember`) |
+| n-3 | A comment at `STAFF_GRANT` (and `CUSTOMER_GRANT`) in `test-support/home-api.ts`: the `fixture_` labels are not roles of the vocabulary (no rule reads a role label; the check reads `roleKind`), and the fixtures live there because `home-policy-review.test.ts` scans the matrix suites and actor modules for role names, and this shared support file is outside that scan by design |
+
+Break-by-hand: S1, an allow naming no grant accepted: `routes/home.test.ts` failed. S2, any caller holding a staff grant refused (probed through `geography.manage`, a staff-only key with no resource type): the m-5 cell failed under provider B. (A first S2 probe through `user.reinstate` was a no-op, because that key's resource type made every probe a deny, so the suite passed; it was replaced by the `geography.manage` probe.)
