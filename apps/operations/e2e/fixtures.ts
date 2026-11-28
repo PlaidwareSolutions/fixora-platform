@@ -1,11 +1,17 @@
-import { type Page, type Route, expect, test as base } from '@playwright/test';
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 
-import { API_ORIGIN } from './playwright.config';
+import { type Page, expect, test as base } from '@playwright/test';
+
+import { API_PORT, PROVIDER_PORT, WEB_ORIGIN } from './playwright.config';
 
 /**
- * Browser-side stubs of the identity provider and the API (FIX-OPSW-001 review M2). The provider's
- * answers follow the shapes its public reference documents for the calls the adapter makes; they are
- * unverified against a live project, like the adapter itself.
+ * Stubs of the identity provider's backend API and of the API (FIX-OPSW-001 review M2; FIX-SEC-005
+ * M9). With the backend-for-frontend both are called by the operations app's Next.js server, not by
+ * the browser, so the stubs are two HTTP servers on loopback ports inside the Playwright worker
+ * process (one worker), which the server under test is configured with (`playwright.config.ts`).
+ * Each test's `stub()` gives the servers that test's state. The provider's answers follow the shapes
+ * its public reference documents for the calls the server adapter makes; they are unverified against
+ * a live project, like the adapter itself (G-SEC-005-1).
  */
 
 const ENTRY = 'diagnostic.review.read';
@@ -101,10 +107,12 @@ export interface ApiRequestView {
 }
 
 export interface Stubs {
-  /** Requests that reached the API origin, as `METHOD path`. */
+  /** Requests that reached the API, as `METHOD path` (sent by the app's server). */
   readonly apiRequests: string[];
-  /** Requests that reached the provider. */
+  /** Requests that reached the provider's backend API, as `METHOD path` without `/v1`. */
   readonly providerRequests: string[];
+  /** The `authorization` header of every request that reached the API. */
+  readonly apiAuthorizations: string[];
   /** The `authorization` header of each `GET /api/v1/me`. */
   readonly meAuthorizations: string[];
   /** Session JWTs the provider stub has issued. */
@@ -196,18 +204,209 @@ const failure = (status: number, type: string): unknown => ({
   error_url: 'https://example.test/x',
 });
 
-const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
-  route.fulfill({
-    status,
-    contentType: 'application/json',
-    headers: { 'cache-control': 'no-store', ...headers },
-    body: JSON.stringify(body),
+function send(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void {
+  response.writeHead(status, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    ...headers,
   });
+  response.end(JSON.stringify(body));
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (text === '') return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function headersOf(request: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (typeof value === 'string') out[name] = value;
+  }
+  return out;
+}
+
+/** The state of the test that is running; the servers answer from it. */
+let current: Stubs | undefined;
+/** Whether the provider session holds a TOTP factor (reset by every `stub()` and at sign-out). */
+let sessionHasTotp = false;
+let servers: Promise<Server[]> | undefined;
+
+async function apiHandler(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const stubs = current;
+  const method = request.method ?? 'GET';
+  const path = new URL(request.url ?? '/', 'http://stub').pathname;
+  const body = await readJson(request);
+  if (stubs === undefined) {
+    send(response, 503, { error: { code: 'API_NOT_READY', message: 'x', retryable: true } });
+    return;
+  }
+  stubs.apiRequests.push(`${method} ${path}`);
+  const authorization = request.headers.authorization ?? '';
+  stubs.apiAuthorizations.push(authorization);
+  if (method === 'GET' && path === '/api/v1/me') {
+    stubs.meAuthorizations.push(authorization);
+    send(response, stubs.me.status, stubs.me.body);
+    return;
+  }
+  if (path.startsWith('/api/v1/manage/')) {
+    const bearer = authorization.replace(/^Bearer /, '');
+    const refusal = stubs.sessionTooOld
+      ? 'AUTH_SESSION_TOO_OLD'
+      : stubs.requireSecondFactor && !stubs.secondFactorJwts.includes(bearer)
+        ? 'AUTH_MULTI_FACTOR_REQUIRED'
+        : undefined;
+    if (refusal !== undefined) {
+      send(response, 401, {
+        error: { code: refusal, message: 'x', retryable: false, details: {} },
+      });
+      return;
+    }
+  }
+  const answer = stubs.handler?.({ method, path, headers: headersOf(request), body });
+  if (answer !== undefined) {
+    if (answer.delayMs !== undefined) await new Promise((r) => setTimeout(r, answer.delayMs));
+    send(response, answer.status, answer.body, answer.headers);
+    return;
+  }
+  if (method === 'GET' && path === '/api/v1/manage/diagnostic-reviews') {
+    // FIX-SEC-004 D7: the admission check reads the queue after /me; an empty queue by default
+    send(response, 200, { data: { reviews: [] }, meta: {} });
+    return;
+  }
+  send(response, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false } });
+}
+
+async function providerHandler(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const stubs = current;
+  const method = request.method ?? 'GET';
+  const path = new URL(request.url ?? '/', 'http://stub').pathname;
+  const sent = (await readJson(request)) as Record<string, unknown> | undefined;
+  if (stubs === undefined) {
+    send(response, 503, failure(503, 'unavailable'));
+    return;
+  }
+  stubs.providerRequests.push(`${method} ${path.replace(/^\/v1/, '')}`);
+  // the server adapter authenticates with the project id and secret (basic), never a public token
+  if (!/^Basic [A-Za-z0-9+/=]+$/.test(request.headers.authorization ?? '')) {
+    send(response, 401, failure(401, 'unauthorized_credentials'));
+    return;
+  }
+  if (path === '/v1/otps/email/send') {
+    // the login-only send (FIX-SEC-004 D14): an unknown address is refused by the provider
+    if (stubs.sendFails) send(response, 500, failure(500, 'internal_server_error'));
+    else if (stubs.unknownAddress) send(response, 404, failure(404, 'email_not_found'));
+    else
+      send(response, 200, { status_code: 200, email_id: 'email-test-1', user_id: 'user-test-1' });
+  } else if (path === '/v1/otps/authenticate') {
+    if (stubs.codeFails || sent?.method_id !== 'email-test-1') {
+      send(response, 401, failure(401, 'otp_code_not_found'));
+    } else {
+      const body = sessionBody(sessionHasTotp, stubs.totpEnrolled);
+      stubs.issuedJwts.push(String(body.session_jwt));
+      if (sessionHasTotp) stubs.secondFactorJwts.push(String(body.session_jwt));
+      send(response, 200, body);
+    }
+  } else if (path === '/v1/sessions/authenticate') {
+    const body = sessionBody(sessionHasTotp, stubs.totpEnrolled);
+    stubs.issuedJwts.push(String(body.session_jwt));
+    if (sessionHasTotp) stubs.secondFactorJwts.push(String(body.session_jwt));
+    send(response, 200, body);
+  } else if (path === '/v1/sessions/revoke') {
+    sessionHasTotp = false;
+    send(response, 200, { status_code: 200 });
+  } else if (path === '/v1/users/user-test-1' && method === 'GET') {
+    send(response, 200, { status_code: 200, ...userBody(stubs.totpEnrolled) });
+  } else if (path === '/v1/totps' && method === 'POST') {
+    if (stubs.enrolElsewhereOnCreate) {
+      stubs.totpEnrolled = true;
+      send(response, 400, failure(400, 'totp_already_exists'));
+    } else if (!stubs.totpEnabled) {
+      send(response, 400, failure(400, 'totp_not_enabled'));
+    } else {
+      send(response, 200, {
+        status_code: 200,
+        totp_id: 'totp-test-1',
+        secret: TOTP_SECRET,
+        qr_code: QR_PNG,
+        recovery_codes: TOTP_RECOVERY,
+        user_id: 'user-test-1',
+      });
+    }
+  } else if (path === '/v1/totps/authenticate') {
+    if (sent?.totp_code !== TOTP_CODE || sent.session_token !== 'session-token-test-0123456789') {
+      send(response, 401, failure(401, 'otp_code_not_found'));
+    } else {
+      sessionHasTotp = true;
+      stubs.totpEnrolled = true;
+      const body: Record<string, unknown> = { ...sessionBody(true, true), totp_id: 'totp-test-1' };
+      stubs.issuedJwts.push(String(body.session_jwt));
+      stubs.secondFactorJwts.push(String(body.session_jwt));
+      send(response, 200, body);
+    }
+  } else {
+    send(response, 404, failure(404, 'not_found'));
+  }
+}
+
+function listen(port: number, handler: typeof apiHandler): Promise<Server> {
+  const server = createServer((request, response) => {
+    handler(request, response).catch(() => {
+      if (!response.headersSent) send(response, 500, failure(500, 'stub_error'));
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.unref();
+      resolve(server);
+    });
+  });
+}
+
+/** Starts the two stub servers once per worker process. */
+function ensureServers(): Promise<Server[]> {
+  servers ??= Promise.all([listen(API_PORT, apiHandler), listen(PROVIDER_PORT, providerHandler)]);
+  return servers;
+}
+
+/** Requests the browser itself sent, for the transport checks (FIX-SEC-005 AC-11). */
+export interface BrowserRequest {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+}
+
+/** Records every request the page sends from now on. */
+export function recordBrowserRequests(page: Page): BrowserRequest[] {
+  const seen: BrowserRequest[] = [];
+  page.on('request', (request) => {
+    seen.push({ url: request.url(), method: request.method(), headers: request.headers() });
+  });
+  return seen;
+}
+
+/** The application origin, for specs that address its own routes. */
+export const APP_ORIGIN = WEB_ORIGIN;
 
 export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
+  await ensureServers();
   const stubs: Stubs = {
     apiRequests: [],
     providerRequests: [],
+    apiAuthorizations: [],
     meAuthorizations: [],
     issuedJwts: [],
     me,
@@ -222,175 +421,10 @@ export async function stub(page: Page, me: MeAnswer): Promise<Stubs> {
     enrolElsewhereOnCreate: false,
     unknownAddress: false,
   };
-  /** Whether the provider session holds a TOTP factor (reset at sign-out). */
-  let sessionHasTotp = false;
-
-  await page.route(`${API_ORIGIN}/**`, async (route) => {
-    const request = route.request();
-    const cors = {
-      'access-control-allow-origin': new URL(page.url()).origin,
-      'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*',
-      'access-control-allow-methods': 'GET, POST, OPTIONS',
-    };
-    if (request.method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: cors });
-      return;
-    }
-    const path = new URL(request.url()).pathname;
-    stubs.apiRequests.push(`${request.method()} ${path}`);
-    if (request.method() === 'GET' && path === '/api/v1/me') {
-      stubs.meAuthorizations.push(request.headers().authorization ?? '');
-      await json(route, stubs.me.status, stubs.me.body, cors);
-      return;
-    }
-    if (path.startsWith('/api/v1/manage/')) {
-      const bearer = (request.headers().authorization ?? '').replace(/^Bearer /, '');
-      const refusal = stubs.sessionTooOld
-        ? 'AUTH_SESSION_TOO_OLD'
-        : stubs.requireSecondFactor && !stubs.secondFactorJwts.includes(bearer)
-          ? 'AUTH_MULTI_FACTOR_REQUIRED'
-          : undefined;
-      if (refusal !== undefined) {
-        await json(
-          route,
-          401,
-          { error: { code: refusal, message: 'x', retryable: false, details: {} } },
-          cors,
-        );
-        return;
-      }
-    }
-    let parsed: unknown;
-    try {
-      parsed = request.postData() === null ? undefined : JSON.parse(request.postData() ?? '');
-    } catch {
-      parsed = undefined;
-    }
-    const answer = stubs.handler?.({
-      method: request.method(),
-      path,
-      headers: request.headers(),
-      body: parsed,
-    });
-    if (answer !== undefined) {
-      if (answer.delayMs !== undefined) await new Promise((r) => setTimeout(r, answer.delayMs));
-      await json(route, answer.status, answer.body, {
-        ...cors,
-        'access-control-expose-headers': 'idempotency-replayed, retry-after',
-        ...answer.headers,
-      });
-      return;
-    }
-    if (request.method() === 'GET' && path === '/api/v1/manage/diagnostic-reviews') {
-      // FIX-SEC-004 D7: the admission check reads the queue after /me; an empty queue by default
-      await json(route, 200, { data: { reviews: [] }, meta: {} }, cors);
-      return;
-    }
-    await json(route, 404, { error: { code: 'NOT_FOUND', message: 'x', retryable: false } }, cors);
-  });
-
-  await page.route(/https:\/\/[a-z]+\.stytch\.com\/.*/, async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    const cors = {
-      'access-control-allow-origin': new URL(page.url()).origin,
-      'access-control-allow-credentials': 'true',
-    };
-    if (request.method() === 'OPTIONS') {
-      await route.fulfill({
-        status: 204,
-        headers: {
-          ...cors,
-          'access-control-allow-headers':
-            request.headers()['access-control-request-headers'] ?? '*',
-          'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
-        },
-      });
-      return;
-    }
-    stubs.providerRequests.push(`${request.method()} ${url.pathname.replace(/^\/sdk\/v1/, '')}`);
-    const wrap = (data: unknown): unknown => ({ status_code: 200, request_id: 'r', data });
-    if (url.pathname.includes('/projects/bootstrap/')) {
-      await json(
-        route,
-        200,
-        wrap({
-          project_name: 'test',
-          password_config: { luds_complexity: 0, luds_minimum_count: 0 },
-          captcha_settings: { enabled: false },
-          email_domains: [],
-          rbac_policy: { roles: [], resources: [] },
-        }),
-        cors,
-      );
-    } else if (
-      stubs.sendFails &&
-      /\/otps\/email\/(login_or_create|send\/primary|send\/secondary)$/.test(url.pathname)
-    ) {
-      await json(route, 500, failure(500, 'internal_server_error'), cors);
-    } else if (stubs.codeFails && url.pathname.endsWith('/otps/authenticate')) {
-      await json(route, 401, failure(401, 'otp_code_not_found'), cors);
-    } else if (url.pathname.endsWith('/otps/email/login_or_create')) {
-      await json(route, 200, wrap({ method_id: 'email-test-1', user_id: 'user-test-1' }), cors);
-    } else if (/\/otps\/email\/send\/(primary|secondary)$/.test(url.pathname)) {
-      // the login-only send (FIX-SEC-004 D14): an unknown address is refused by the provider; the
-      // SDK sends to `secondary` while it still holds a session (a re-sign-in over an ended one)
-      if (stubs.unknownAddress) await json(route, 404, failure(404, 'email_not_found'), cors);
-      else
-        await json(route, 200, wrap({ method_id: 'email-test-1', user_id: 'user-test-1' }), cors);
-    } else if (url.pathname.endsWith('/users/me')) {
-      await json(route, 200, wrap(userBody(stubs.totpEnrolled)), cors);
-    } else if (url.pathname.endsWith('/totps') && request.method() === 'POST') {
-      if (stubs.enrolElsewhereOnCreate) {
-        stubs.totpEnrolled = true;
-        await json(route, 400, failure(400, 'totp_already_exists'), cors);
-      } else if (!stubs.totpEnabled) {
-        await json(route, 400, failure(400, 'totp_not_enabled'), cors);
-      } else {
-        await json(
-          route,
-          200,
-          wrap({
-            totp_id: 'totp-test-1',
-            secret: TOTP_SECRET,
-            qr_code: QR_PNG,
-            recovery_codes: TOTP_RECOVERY,
-            user_id: 'user-test-1',
-            user: userBody(false),
-          }),
-          cors,
-        );
-      }
-    } else if (url.pathname.endsWith('/totps/authenticate')) {
-      const sent = request.postDataJSON() as { totp_code?: unknown } | null;
-      if (sent?.totp_code !== TOTP_CODE) {
-        await json(route, 401, failure(401, 'otp_code_not_found'), cors);
-      } else {
-        sessionHasTotp = true;
-        stubs.totpEnrolled = true;
-        const body: Record<string, unknown> = {
-          ...sessionBody(true, true),
-          totp_id: 'totp-test-1',
-        };
-        stubs.issuedJwts.push(String(body.session_jwt));
-        stubs.secondFactorJwts.push(String(body.session_jwt));
-        await json(route, 200, wrap(body), cors);
-      }
-    } else if (url.pathname.endsWith('/sessions/revoke')) {
-      sessionHasTotp = false;
-      await json(route, 200, wrap({}), cors);
-    } else if (
-      url.pathname.endsWith('/otps/authenticate') ||
-      url.pathname.endsWith('/sessions/authenticate')
-    ) {
-      const body = sessionBody(sessionHasTotp, stubs.totpEnrolled);
-      stubs.issuedJwts.push(String(body.session_jwt));
-      if (sessionHasTotp) stubs.secondFactorJwts.push(String(body.session_jwt));
-      await json(route, 200, wrap(body), cors);
-    } else {
-      await json(route, 200, wrap({}), cors);
-    }
-  });
+  sessionHasTotp = false;
+  current = stubs;
+  // each test starts with no session cookie of an earlier test (one browser context per test anyway)
+  await page.context().clearCookies();
   return stubs;
 }
 
