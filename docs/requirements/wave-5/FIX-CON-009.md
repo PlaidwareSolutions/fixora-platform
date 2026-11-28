@@ -77,6 +77,8 @@ Part 2, the screen (after the lead's go-ahead):
 
 - [ ] `/contractor/jobs` in the contractor app shows exactly the server's counts and statuses, the time they were read, and the loading, empty, error and forbidden states; a technician-role person sees no entry and the forbidden state without a request; browser specs (an unmocked journey and a mocked states spec) prove it.
 
+**Part 2 delivered on branch `req/FIX-CON-009-part2-screen` (2026-11-27; `docs/implementation/FIX-CON-009-plan.md`, "Part 2").** The screen is at `/jobs` (the contractor app's routes carry no `/contractor` prefix; the specification calls its routes illustrative; amendment of 2026-11-27 in the Contractor App Specification). Evidence: `apps/contractor/src/lib/job-report.test.ts`, `apps/contractor/src/components/job-report.test.tsx`, `apps/contractor/src/lib/org-context.test.ts`, `tests/e2e/src/specs/con-009-jobs-live.spec.ts` (unmocked) and `tests/e2e/src/specs/con-009-jobs-states.spec.ts` (mocked, every 2xx body held to the contract). With Part 1 merged (#453) and this part, **every acceptance criterion above is met**; nothing of the requirement remains open, so reconciliation may mark it DONE once this part is merged. The 1,000-technician-row bound reaches the screen as the server's 500, shown as the error with a retry, never as zeros; a distinct message for it would need a server code (not in the contract, not needed by a criterion).
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.
@@ -89,6 +91,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 - A staff reading of the report: a staff grant, if wanted, comes with the Wave 8 Operations work.
 - A read projection (gap G-CON-009-1).
 - Part 2 (the screen) is out of scope of the Part 1 pull request.
+- On the screen: any total, share, chart or per-technician breakdown of the counts (OD-W5-15 option A).
 
 ## Open Decisions
 
