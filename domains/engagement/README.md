@@ -62,6 +62,26 @@ not scheduled. Not built, each with its reason in `deferred.ts`: `ProcessProvide
 One migration (`engagement-events-and-erasure`): the withheld mark, `erasure_intents`, and delete
 guards that admit only the erasure path. The idempotency-key retention class is active (30 days).
 
+**FIX-ENG-005: authorization, policy, audit and failure tests** (implementation record
+`docs/implementation/FIX-ENG-005-plan.md`). **Authorization:** the route's `access` declaration is
+the only permission check (ADR-0011 S5); the commands hold the actor's kind (a registered
+non-anonymous system actor for the consumers', jobs' and channels' commands, a user for the routed
+ones) and, for the recipient's own notices and review requests, participation, refusing everyone
+else with the one non-participant answer (`AUTH_FORBIDDEN` over HTTP, byte for byte alike for an
+unknown id). Proved by the HTTP matrix (6 routes x 12 actor kinds, `apps/api`
+`engagement-matrix.integration.test.ts`) and the command-level matrix (16 operations x 9 actor
+shapes, `authorization-matrix.integration.test.ts`), both with two-way inventories. **Audit:** 21
+actions, held equal to a source scan (`audit.integration.test.ts`); every summary holds ids, states,
+versions, closed codes, counts, flags and instants only; no row or log line carries template
+wording, a provider reference or a person other than the actor of their own action. A retry
+decision's row names the engineering retry settings and version it used (F-1). **Failures:** every
+consent and preference failure sends nothing; a `FAILED_FINAL` notice is moved or resent by nothing
+(OD-W7-19 placeholder); every one of the twelve consumers is idempotent under a duplicate, a
+concurrent pair and a marker-less redelivery (the export section is keyed since F-2), refuses a
+poison payload before writing, and an exhausted delivery is recorded in `platform.job_failures`
+(`failures.integration.test.ts`, the worker's `engagement-delivery.integration.test.ts`). Gaps
+G-ENG-005-1 to -3 are in the Wave 7 register.
+
 **Not built, by decision (founder round 19, 2026-11-23).** `Conversation` and `Message` (OD-W7-11
 is open; its placeholder is no conversation table, command or route); `Referral` (OD-W7-06:
 referrals move to Wave 9 with Growth). `manifest.yaml` still declares all ten entities because it

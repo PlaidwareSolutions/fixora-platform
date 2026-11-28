@@ -4,17 +4,20 @@ import { readRequest } from '../booking/request-view';
 import type { LoadAnswer } from '../property-dashboard/use-revalidating-load';
 import { workChanges } from './work-status';
 import {
+  type ChangeView,
   type CurrentWorkOrder,
   type ScopeView,
+  parseApprovalStatus,
   parseServiceScope,
   readCurrentWorkOrder,
 } from './read';
 
 /**
- * The two loads of the homeowner's service screens (FIX-HO-011 D-4, D-10). Each is one function of
- * the API client so its calls per refresh are pinned by `load.test.ts` (lesson 8): the request page
- * adds ONE call (the work-order list); the scope screen makes FOUR (the request, the list, the scope,
- * the history). Nothing here decides anything the server did not say.
+ * The loads of the homeowner's service screens (FIX-HO-011 D-4, D-10; FIX-HO-012 D-9). Each is one
+ * function of the API client so its calls per refresh are pinned by `load.test.ts` (lesson 8): the
+ * request page adds ONE call (the work-order list); the scope screen makes FOUR (the request, the
+ * list, the scope, the history); the change page THREE (the request, the list, the approval status).
+ * Nothing here decides anything the server did not say.
  */
 type Caller = Pick<ApiClient, 'call'>;
 
@@ -88,4 +91,52 @@ export async function loadServiceScope(
  */
 export function scopeRefreshes(data: ServiceScope): boolean {
   return data.kind === 'none' || (data.kind === 'scope' && workChanges(data.view.outcome));
+}
+
+export type ServiceChange =
+  /** The request has no technician on it now (not assigned or scheduled): no work order is shown. */
+  | { readonly kind: 'inactive' }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'change'; readonly workOrderId: string; readonly view: ChangeView };
+
+/** FIX-HO-012: the change page's read: the request, its current work order, then its approval status. */
+export async function loadServiceChange(
+  api: Caller,
+  requestId: string,
+  correlationId: string,
+  signal?: AbortSignal,
+): Promise<LoadAnswer<ServiceChange>> {
+  const extra = signal === undefined ? {} : { signal };
+  const request = await api.call('getServiceRequest', {
+    params: { requestId },
+    correlationId,
+    ...extra,
+  });
+  if (!request.ok) return request;
+  const read = readRequest(request.data);
+  if (read?.id.toLowerCase() !== requestId.toLowerCase()) {
+    return { ok: true, data: { kind: 'unreadable' } };
+  }
+  if (!isActive(read.outcome)) return { ok: true, data: { kind: 'inactive' } };
+  const work = await loadServiceWork(api, requestId, correlationId, signal);
+  if (work === 'pending' || !work.ok) return work;
+  if (work.data.kind !== 'work') return { ok: true, data: work.data };
+  const workOrderId = work.data.id;
+  const status = await api.call('getCustomerApprovalStatus', {
+    params: { workOrderId },
+    correlationId,
+    ...extra,
+  });
+  if (!status.ok) return status;
+  const parsed = parseApprovalStatus(status.data, workOrderId);
+  return {
+    ok: true,
+    data: parsed.kind === 'change' ? { kind: 'change', workOrderId, view: parsed.view } : parsed,
+  };
+}
+
+/** D-9: the change page keeps asking while a work order may appear or can still move. */
+export function changeRefreshes(data: ServiceChange): boolean {
+  return data.kind === 'none' || (data.kind === 'change' && workChanges(data.view.outcome));
 }

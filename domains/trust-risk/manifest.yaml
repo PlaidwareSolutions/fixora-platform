@@ -50,6 +50,15 @@ operations:
     - CreateManualOverride
     - PlaceRetentionHold
     - ReleaseRetentionHold
+    # Amendment 2026-11-27 (FIX-RISK-008, outline A-3): the complaint states that had no command
+    - StartComplaintInvestigation
+    - ProposeComplaintResolution
+    - ResolveComplaint
+    - CloseComplaint
+    # Amendment 2026-11-27 (FIX-RISK-009)
+    - SubmitClaimForReview
+    - StartClaimRemediation
+    - CloseClaim
   # Section 8
   queries:
     - GetEffectivePolicy
@@ -71,6 +80,13 @@ operations:
     - GetEligibilityBlockSubject
     # Amendment 2026-11-24 (FIX-FUL-007)
     - PreviewPolicy
+    # Amendment 2026-11-27 (FIX-RISK-007)
+    - GetIncident
+    - ListIncidents
+    # Amendment 2026-11-27 (FIX-RISK-008)
+    - ListComplaints
+    # Amendment 2026-11-27 (FIX-RISK-009)
+    - ListClaims
   # Section 16
   jobs:
     - PolicyEffectiveDateActivation

@@ -118,6 +118,8 @@ export const ACTOR_OPERATIONS = Object.freeze([
   'RevokeOrganizationInvitation',
   'RemoveOrganizationMember',
   'ChangeOrganizationMemberRoles',
+  // FIX-ID-008 (plan D-13): an ACTIVE account sets its own contact address; no restricted status may
+  'SetContactAddress',
 ] as const);
 
 export type ActorOperation = (typeof ACTOR_OPERATIONS)[number];
@@ -192,6 +194,8 @@ export const SUBJECT_OPERATIONS = Object.freeze([
   'AcceptTerms',
   'EnableCommunicationPreference',
   'DisableCommunicationPreference',
+  // FIX-ID-008 (plan D-13): the verifier records a proven address on the subject's behalf
+  'VerifyContactAddress',
 ] as const);
 
 export type SubjectOperation = (typeof SUBJECT_OPERATIONS)[number];
@@ -209,6 +213,7 @@ export const GRANTING_SUBJECT_OPERATIONS: readonly SubjectOperation[] = Object.f
   'GrantConsent',
   'AcceptTerms',
   'EnableCommunicationPreference',
+  'VerifyContactAddress',
 ] as const);
 
 /**

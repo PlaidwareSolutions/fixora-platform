@@ -52,6 +52,828 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/manage/payments/{paymentId}:
+    get:
+      operationId: getPaymentAsStaff
+      summary: 'Read a payment (staff)'
+      description: 'GetPayment, the staff view (FIX-COM-002 D-20): the payment with its holds, capture, fee split, refunds, provider calls and reconciliation items; no provider reference, token or card data. Permission payment.staff-read; an unknown payment is 404.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StaffPaymentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/manage/payments/{paymentId}/capture:
+    post:
+      operationId: capturePayment
+      summary: 'Capture a payment (staff)'
+      description: 'CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentVersionRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/reconcile:
+    post:
+      operationId: reconcilePayment
+      summary: 'Reconcile a payment call (staff)'
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a read established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReconcilePaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INTENT_NOT_FOUND
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_FACT_REQUIRED
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED
+        - COMMERCE_RECONCILIATION_NOT_APPLICABLE
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds:
+    post:
+      operationId: refundPayment
+      summary: 'Refund part of a payment (staff)'
+      description: 'RefundPayment (FIX-COM-003 D-9; OD-W6-06 placeholder: a staff person only, audited, with a reason, nothing automatic). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. The refund is recorded REQUESTED and the provider is asked after the commit. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundPaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}:
+    get:
+      operationId: getPayment
+      summary: 'Read my payment'
+      description: "GetPayment (Commerce section 8; API specification section 13): the payment the caller pays, with its holds, capture and refunds as amounts (OD-W6-19 option A; OD-SVC-006-03 option C: the request's creator only) and the provider calls still waiting. No provider reference, token or card data. Permission payment.read on the property of the work order; anyone but the payer is refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/payments/{paymentId}/adjust-authorization:
+    post:
+      operationId: adjustAuthorization
+      summary: 'Raise the hold to the approved price'
+      description: 'AdjustAuthorization (FIX-COM-003 D-7; OD-W6-03: the hold rises when extra work is approved): the payer asks for a hold of the approved price of the newer scope version, read from Service Execution; the body carries no amount. The payment stays AUTHORIZED; the provider is asked after the commit. The payer only, with a recent sign-in. Permission payment.authorize.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentVersionRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}/authorize:
+    post:
+      operationId: authorizePayment
+      summary: 'Authorize my payment'
+      description: "AuthorizePayment (FIX-COM-003 D-6; OD-W6-03, OD-W6-04 option A, OD-W6-18 option A): the payer asks for a hold of exactly the approved price of the current scope version, which the server reads from Service Execution; the body carries no amount and no card data, only the provider's opaque reference of the method entered on the provider's own page. CREATED -> AUTHORIZATION_PENDING; the provider is asked after the commit, once per Idempotency-Key, and an unclear answer becomes a reconciliation item. The payer only, with a recent sign-in. Permission payment.authorize."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizePaymentRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_METHOD_NOT_READY
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/payments/{paymentId}/refunds/{refundId}:
+    get:
+      operationId: getRefund
+      summary: 'Read a refund of my payment'
+      description: 'GetRefund (Commerce section 8): one refund of a payment the caller pays: amount, status and times. Permission payment.read; anyone but the payer is refused 403; an unknown refund of the payment is 404.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The refund id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RefundResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/work-orders/{workOrderId}/payment-status:
+    get:
+      operationId: getPaymentStatus
+      summary: 'Read the payment status of my job'
+      description: "GetPaymentStatus (Commerce section 8): the newest payment of the work order the caller's request created, as id, state and version, or null when none exists. Only the request's creator (OD-W6-18 option A); anyone else is refused 403. Permission payment.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_REQUEST_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+  /api/v1/work-orders/{workOrderId}/payments:
+    post:
+      operationId: createPayment
+      summary: 'Create the payment of my job'
+      description: "CreatePayment (FIX-COM-002 D-7, D-8, D-10; OD-COM-002-01 placeholder A): the request's creator creates the payment of a work order whose current scope version carries an approved price; the payee is the contractor company of the live assignment (FD-11). At most one live payment per work order. No provider call. Permission payment.create."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_LIVE_PAYMENT_EXISTS
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PARTIES_UNAVAILABLE
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /health/live:
     get:
       operationId: getHealthLive
@@ -687,7 +1509,7 @@ paths:
     get:
       operationId: getCommunicationPreferences
       summary: Own communication preferences
-      description: GetCommunicationPreferences, ordered by channel and topic. Permission communication-preference.read.
+      description: 'GetCommunicationPreferences: the stored preferences, ordered by channel and topic, and the choices the person may set with can_enable (FIX-HO-017 Part 2). Permission communication-preference.read.'
       security:
         - bearerAuth: []
       responses:
@@ -822,6 +1644,156 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDENTITY_ACCOUNT_RESTRICTED
         - IDENTITY_MARKETING_CONSENT_REQUIRED
+        - IDENTITY_REQUEST_INVALID
+        - IDENTITY_STATE_INVALID
+        - IDENTITY_USER_ERASED
+        - IDENTITY_USER_NOT_FOUND
+        - IDENTITY_WRITE_REJECTED
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/contact-addresses:
+    get:
+      operationId: getContactAddresses
+      summary: Own contact addresses
+      description: "GetContactAddresses (FIX-ID-008): the acting user's own contact addresses by channel, each with its verification state (UNVERIFIED or VERIFIED) and the instant it was verified. Email is the only channel (founder round 19, OD-W7-03). The only answer that carries an address. Permission contact-address.read."
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The addresses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressesResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDENTITY_STATE_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/me/contact-addresses/{channel}:
+    put:
+      operationId: setContactAddress
+      summary: Set own contact address
+      description: "SetContactAddress (FIX-ID-008): stores or replaces the acting user's own address on the channel. A new or changed address is UNVERIFIED (a changed address loses its verification); the same address again changes nothing (200). Only an ACTIVE account may set one. Nothing is sent to the address, and no address is verified by this route (OD-ID-008-01). The answer carries the state, never the address: it is stored as the idempotency record. Permission contact-address.set."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: channel
+          in: path
+          required: true
+          description: 'The delivery channel: email (the only one).'
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetContactAddressRequest'
+      responses:
+        '200':
+          description: The address was replaced or was already this one.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressStateResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '201':
+          description: The address was stored for the first time.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactAddressStateResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDENTITY_ACCOUNT_RESTRICTED
         - IDENTITY_REQUEST_INVALID
         - IDENTITY_STATE_INVALID
         - IDENTITY_USER_ERASED
@@ -5982,6 +6954,1505 @@ paths:
         - RISK_REQUEST_INVALID
         - RISK_TRANSITION_REASON_REQUIRED
         - RISK_WRITE_REJECTED
+  /api/v1/manage/claims:
+    post:
+      operationId: openClaim
+      summary: 'Open a claim'
+      description: 'OpenClaim (FIX-RISK-009; OD-W6-16 placeholder): a staff member opens a claim of damage, injury or defective work on a work order, optionally naming an incident of that work order. The work order is read from Service Execution. No category, amount or free text is taken (OD-W6-16). Nothing else is read or changed: no block, suspension, hold or notification follows; Commerce holds the payout from CLAIM_OPENED. Audited; publishes CLAIM_OPENED. Staff only. Permission risk.claim.open.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenClaimRequest'
+      responses:
+        '201':
+          description: 'Opened: the claim is OPEN.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_INCIDENT_MISMATCH
+        - CLAIM_INCIDENT_UNKNOWN
+        - CLAIM_WORK_ORDER_UNKNOWN
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: listClaims
+      summary: 'List claims of a work order or in a state'
+      description: 'ListClaims (FIX-RISK-009): the claims of one work order, or the claims in one state (the staff queue), oldest opened first, at most 50; truncated says that more exist. Exactly one of work_order_id and status. Identifiers, the status, the outcome and its list version and times only. The read is audited with a count. Staff only. Permission risk.claim.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: work_order_id
+          in: query
+          required: false
+          description: The work order id; exactly one of work_order_id and status.
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: The claim state; exactly one of work_order_id and status.
+          schema:
+            type: string
+            enum:
+              - OPEN
+              - EVIDENCE_GATHERING
+              - REVIEW
+              - DECISION
+              - REMEDIATION
+              - CLOSED
+      responses:
+        '200':
+          description: 'The claims.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/claims/{claimId}:
+    get:
+      operationId: getClaim
+      summary: 'Read a claim'
+      description: 'GetClaim (FIX-RISK-009): one claim with its evidence references (oldest first) and its steps (in order), and the version label of the outcome list once decided. Never an operation or an actor. The read is audited. Staff only. Permission risk.claim.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The claim.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimDetailResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/claims/{claimId}/evidence:
+    post:
+      operationId: recordClaimEvidence
+      summary: 'Record claim evidence'
+      description: "RecordClaimEvidence (FIX-RISK-009): a staff member adds one evidence reference (a work order, read from Service Execution, or an incident of the claim's own work order) to a claim in OPEN or EVIDENCE_GATHERING; the reference is kept, never a copy. The first reference moves the claim to EVIDENCE_GATHERING. The same reference twice is refused. Audited. Staff only. Permission risk.claim.progress."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimEvidenceRequest'
+      responses:
+        '201':
+          description: 'Recorded.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RecordedClaimEvidenceResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_EVIDENCE_ALREADY_RECORDED
+        - CLAIM_EVIDENCE_REFERENCE_UNKNOWN
+        - CLAIM_INCIDENT_MISMATCH
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+  /api/v1/manage/claims/{claimId}/review:
+    post:
+      operationId: submitClaimForReview
+      summary: 'Submit a claim for review'
+      description: 'SubmitClaimForReview (FIX-RISK-009): moves a claim from EVIDENCE_GATHERING to REVIEW at the version the client read. Audited. Staff only. Permission risk.claim.progress.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/decision:
+    post:
+      operationId: decideClaim
+      summary: 'Decide a claim'
+      description: 'DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. The person who opened the claim may not decide it (a placeholder under OD-RISK-009-03). Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideClaimRequest'
+      responses:
+        '200':
+          description: 'Decided.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_DECISION_SEPARATION_REQUIRED
+        - CLAIM_NOT_FOUND
+        - CLAIM_OUTCOMES_NOT_APPROVED
+        - CLAIM_OUTCOME_NOT_LISTED
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/remediation:
+    post:
+      operationId: startClaimRemediation
+      summary: 'Start the remediation of a claim'
+      description: 'StartClaimRemediation (FIX-RISK-009): moves a decided claim from DECISION to REMEDIATION at the version the client read. Records no remediation content (OD-W6-16). Audited. Staff only. Permission risk.claim.progress.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/claims/{claimId}/close:
+    post:
+      operationId: closeClaim
+      summary: 'Close a claim'
+      description: "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Staff only. Permission risk.claim.progress."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          description: The claim id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimStepRequest'
+      responses:
+        '200':
+          description: 'Moved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClaimResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - CLAIM_NOT_FOUND
+        - CLAIM_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/incidents:
+    post:
+      operationId: openIncident
+      summary: 'Open an incident'
+      description: 'OpenIncident (FIX-RISK-007; OD-W5-14): a staff member records that a safety or loss event happened during service on a work order, with a reason code from the closed list the founder and counsel approve (the ACTIVE version of the policy trust-risk.incident-reasons) and the time it occurred. Until a list is approved every request is refused (INCIDENT_REASONS_NOT_APPROVED). The work order is read from Service Execution; nothing else is read or changed: no block, suspension, hold, consequence or notification follows. No free text is taken. Audited; publishes INCIDENT_OPENED. Staff only. Permission risk.incident.open.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenIncidentRequest'
+      responses:
+        '201':
+          description: 'Opened: the incident is OPEN.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INCIDENT_OCCURRED_AT_INVALID
+        - INCIDENT_REASONS_NOT_APPROVED
+        - INCIDENT_REASON_NOT_LISTED
+        - INCIDENT_WORK_ORDER_UNKNOWN
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: listIncidents
+      summary: 'List the incidents of a work order'
+      description: 'ListIncidents (FIX-RISK-007): the incidents of one work order, newest first, at most 50; truncated says that more exist. Identifiers, the reason code, the reason list version and times only. An id no incident names answers an empty list. The read is audited with a count. Staff only. Permission risk.incident.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: work_order_id
+          in: query
+          required: true
+          description: The work order id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The incidents.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/incidents/{incidentId}:
+    get:
+      operationId: getIncident
+      summary: 'Read an incident'
+      description: 'GetIncident (FIX-RISK-007): one incident with the version label of the reason list that listed its code. Never the operation or the opener. The read is audited. Staff only. Permission risk.incident.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: incidentId
+          in: path
+          required: true
+          description: The incident id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The incident.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/IncidentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INCIDENT_NOT_FOUND
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/complaints:
+    post:
+      operationId: openComplaint
+      summary: 'Open a complaint'
+      description: 'OpenComplaint (FIX-RISK-008; OD-W6-15 placeholder): a staff member records a complaint about a work order, the technician on it or the contractor on it (subject_kind), with a category code from the closed list the founder and counsel approve (the ACTIVE version of the policy trust-risk.complaint-categories). Until a list is approved every request is refused (COMPLAINT_CATEGORIES_NOT_APPROVED). The work order is read from Service Execution; nothing else is read or changed: no block, suspension, eligibility effect, payout hold, quality score or notification follows. No free text and no party id are taken. Audited; publishes COMPLAINT_OPENED. Staff only. Permission risk.complaint.open.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenComplaintRequest'
+      responses:
+        '201':
+          description: 'Opened: the complaint is OPEN.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_CATEGORIES_NOT_APPROVED
+        - COMPLAINT_CATEGORY_NOT_LISTED
+        - COMPLAINT_WORK_ORDER_UNKNOWN
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_INPUT_SOURCE_UNAVAILABLE
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+    get:
+      operationId: listComplaints
+      summary: 'List the complaints of a work order'
+      description: 'ListComplaints (FIX-RISK-008): the complaints of one work order, newest first, at most 50; truncated says that more exist. Identifiers, the subject kind, the category code, the category list version, the status and times only. An id no complaint names answers an empty list. The read is audited with a count. Staff only. Permission risk.complaint.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: work_order_id
+          in: query
+          required: true
+          description: The work order id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The complaints.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/complaints/{complaintId}:
+    get:
+      operationId: getComplaint
+      summary: 'Read a complaint'
+      description: 'GetComplaint (FIX-RISK-008): one complaint as it is now, with the version label of the category list that listed its code. Never the operation or an actor. The read is audited. Staff only. Permission risk.complaint.read.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The complaint.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - RISK_REQUEST_INVALID
+  /api/v1/manage/complaints/{complaintId}/triage:
+    post:
+      operationId: triageComplaint
+      summary: 'Triage a complaint'
+      description: 'TriageComplaint (FIX-RISK-008; Trust & Risk specification section 5): moves the complaint from OPEN to TRIAGED, at the version the client read. Any other state is COMPLAINT_TRANSITION_INVALID. The step carries no content (no severity, finding or outcome is decided, OD-RISK-008-02) and no block, suspension, eligibility effect, payout hold, quality score or notification follows. Audited. Staff only. Permission risk.complaint.advance.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintStepRequest'
+      responses:
+        '200':
+          description: 'Triaged.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - COMPLAINT_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/complaints/{complaintId}/investigate:
+    post:
+      operationId: startComplaintInvestigation
+      summary: 'Start investigating a complaint'
+      description: 'StartComplaintInvestigation (FIX-RISK-008; Trust & Risk specification section 5): moves the complaint from TRIAGED to INVESTIGATING, at the version the client read. Any other state is COMPLAINT_TRANSITION_INVALID. The step carries no content (no severity, finding or outcome is decided, OD-RISK-008-02) and no block, suspension, eligibility effect, payout hold, quality score or notification follows. Audited. Staff only. Permission risk.complaint.advance.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintStepRequest'
+      responses:
+        '200':
+          description: 'Investigating.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - COMPLAINT_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/complaints/{complaintId}/propose-resolution:
+    post:
+      operationId: proposeComplaintResolution
+      summary: 'Propose a resolution of a complaint'
+      description: 'ProposeComplaintResolution (FIX-RISK-008; Trust & Risk specification section 5): moves the complaint from INVESTIGATING to RESOLUTION_PENDING, at the version the client read. Any other state is COMPLAINT_TRANSITION_INVALID. The step carries no content (no severity, finding or outcome is decided, OD-RISK-008-02) and no block, suspension, eligibility effect, payout hold, quality score or notification follows. Audited. Staff only. Permission risk.complaint.advance.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintStepRequest'
+      responses:
+        '200':
+          description: 'Resolution pending.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - COMPLAINT_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/complaints/{complaintId}/resolve:
+    post:
+      operationId: resolveComplaint
+      summary: 'Resolve a complaint'
+      description: 'ResolveComplaint (FIX-RISK-008; Trust & Risk specification section 5): moves the complaint from RESOLUTION_PENDING to RESOLVED, at the version the client read. Any other state is COMPLAINT_TRANSITION_INVALID. The step carries no content (no severity, finding or outcome is decided, OD-RISK-008-02) and no block, suspension, eligibility effect, payout hold, quality score or notification follows. Audited. Publishes COMPLAINT_RESOLVED. Staff only. Permission risk.complaint.advance.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintStepRequest'
+      responses:
+        '200':
+          description: 'Resolved.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - COMPLAINT_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/complaints/{complaintId}/close:
+    post:
+      operationId: closeComplaint
+      summary: 'Close a complaint'
+      description: 'CloseComplaint (FIX-RISK-008; Trust & Risk specification section 5): moves the complaint from RESOLVED to CLOSED, at the version the client read. Any other state is COMPLAINT_TRANSITION_INVALID. The step carries no content (no severity, finding or outcome is decided, OD-RISK-008-02) and no block, suspension, eligibility effect, payout hold, quality score or notification follows. Audited. Staff only. Permission risk.complaint.advance.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          description: The complaint id.
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintStepRequest'
+      responses:
+        '200':
+          description: 'Closed.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ComplaintResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMPLAINT_NOT_FOUND
+        - COMPLAINT_TRANSITION_INVALID
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - RISK_ACTOR_NOT_PERMITTED
+        - RISK_REQUEST_INVALID
+        - RISK_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/diagnostics:
     post:
       operationId: createDiagnosticCase
@@ -8405,6 +10876,64 @@ paths:
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/contractors/{contractorId}/job-report:
+    get:
+      operationId: getContractorJobReport
+      summary: "Read a contractor's own job report"
+      description: "FIX-CON-009 (OD-W5-15 option A): counts and closed statuses of the company's own assignments and work orders, over every technician row of the company in any status. Counts only: no identifier other than the company's own, no name, homeowner, area, amount, rate, ranking or per-technician figure. Each owning domain reads its own rows: Supply names the company's technician rows first, then Fulfillment's assignment count and Service Execution's work-order count are read in parallel. The reads are not one snapshot; `as_of` is when they began. If any read fails the request fails and no partial report is returned (a database outage answers 503 DATABASE_UNAVAILABLE; an owner answer out of contract, including a company with more than 1,000 technician rows, answers 500). The organization comes from the path and Supply confirms the company exists before the permission is decided; an unknown company and one the caller does not belong to both answer 403. Permission contractor.job-report.read, held by contractor_admin only: technicians, homeowners, other companies' members and staff are refused 403."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: contractorId
+          in: path
+          required: true
+          description: 'The contractor company id (supply.contractors.id, the organization of ADR-0012 R9).'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'The report.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContractorJobReportResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
   /api/v1/contractors/{contractorId}/service-zone-options:
     get:
       operationId: getServiceZoneOptions
@@ -10884,6 +13413,67 @@ paths:
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/technicians/{technicianId}/my-credential-status:
+    get:
+      operationId: getMyCredentialStatus
+      summary: 'Read my own credential status (the technician)'
+      description: "GetMyCredentialStatus for the technician themself (FIX-TECH-014): the account status, the credentials the technician holds (not the company's) and the GetTechnicianEligibility answer, read in one READ COMMITTED transaction (each statement sees what was committed when it ran; not one snapshot). Answered only when the technician record in the path is the caller's own, in any status; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Server-held states only: no window or lead time is computed. Permission technician.self.credentials.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: technicianId
+          in: path
+          required: true
+          description: 'The technician id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianCredentialStatusResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_TECHNICIAN_NOT_FOUND
   /api/v1/technicians/{technicianId}/credentials:
     get:
       operationId: listTechnicianCredentials
@@ -14502,7 +17092,7 @@ paths:
     get:
       operationId: getCompletionEvidence
       summary: 'Get the completion evidence'
-      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. With it (FIX-TECH-010 D-3), whether the evidence commands accept a photo now and the configured limits. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
+      description: 'GetCompletionEvidence: evidence metadata only; never the object key or the bucket. With it (FIX-TECH-010 D-3), whether the evidence commands accept a photo now and the configured limits, and (FIX-TECH-012 D-3) whether completeWork accepts a completion now and what completion needs. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.read.'
       security:
         - bearerAuth: []
       parameters:
@@ -14751,7 +17341,8 @@ paths:
     post:
       operationId: confirmScope
       summary: 'Confirm the scope'
-      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The optional price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version; once a version of the work order is priced every later one must be (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "ConfirmScope (invariant 2, OD-W5-03): appends the technician's scope as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment. The price (FIX-SVC-006, OD-W6-04 option A) is the technician's, immutable with the version. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is confirmScopeV2, whose contract requires the price."
+      deprecated: true
       security:
         - bearerAuth: []
       parameters:
@@ -14843,11 +17434,108 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/technician/work-orders/{workOrderId}/scope/confirm/v2:
+    post:
+      operationId: confirmScopeV2
+      summary: 'Confirm the scope with its price'
+      description: "ConfirmScope with the technician's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of confirmScope): appends the technician's scope and price as the next version and confirms it, then takes the visit moves already due for the assignment's live Fulfillment appointment (invariant 2, OD-W5-03). The price (OD-W6-04 option A) is immutable with the version: one or two lines (LABOR, MATERIALS, at most one each) and the total the technician saw, their exact sum (ADR-0018); a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricedScopeDescriptionRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/technician/work-orders/{workOrderId}/scope-changes:
     post:
       operationId: requestScopeChange
       summary: 'Request a scope change'
-      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves; after a priced version a proposal without a price is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED). A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      description: "RequestScopeChange (OD-W5-03, OD-W5-06): appends the proposal, based on the current authorised version, and opens one pending change for the homeowner's approval; a second is SERVICE_SCOPE_CHANGE_PENDING. The proposal carries its own price (FIX-SVC-006): a changed price is a new scope change the homeowner approves. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope. RETIRED IN PLACE by FIX-TECH-021 (D-3, OD-SVC-006-02 option B): every version must carry a price, so a body without one is SERVICE_PRECONDITION_NOT_MET (PRICE_REQUIRED); the successor is requestScopeChangeV2, whose contract requires the price."
+      deprecated: true
       security:
         - bearerAuth: []
       parameters:
@@ -14870,6 +17558,102 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ScopeDescriptionRequest'
+      responses:
+        '201':
+          description: 'Created.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_SCOPE_APPROVAL_REQUIRED
+        - SERVICE_SCOPE_CHANGE_NOT_FOUND
+        - SERVICE_SCOPE_CHANGE_PENDING
+        - SERVICE_SCOPE_VERSION_STALE
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
+  /api/v1/technician/work-orders/{workOrderId}/scope-changes/v2:
+    post:
+      operationId: requestScopeChangeV2
+      summary: 'Request a scope change with its price'
+      description: "RequestScopeChange with the proposal's price, required (FIX-TECH-021 D-2, OD-SVC-006-02 option B; the successor of requestScopeChange): appends the proposal and its price, based on the current authorised version, and opens one pending change for the homeowner's approval (OD-W5-03, OD-W5-06); a second is SERVICE_SCOPE_CHANGE_PENDING. A changed price is a new scope change the homeowner approves; a body without a price is SERVICE_REQUEST_INVALID naming price. A caller who may not act on the work order (an unknown one, another technician, a non-ACTIVE row, an ended assignment) answers 403 AUTH_FORBIDDEN, exactly as the authorisation step. Permission technician.work-order.scope."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricedScopeDescriptionRequest'
       responses:
         '201':
           description: 'Created.'
@@ -15722,7 +18506,7 @@ paths:
     get:
       operationId: getCustomerApprovalStatus
       summary: 'Get the approval status'
-      description: 'GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision. Permission work-order.read.'
+      description: 'GetCustomerApprovalStatus: the pending change with the base and proposed work and the version to send back (invariant 4), or the latest decision, and whether the caller may approve or reject it now (FIX-HO-012). Permission work-order.read; a failed read of the request or the technician while a decision is possible is SERVICE_PORT_UNAVAILABLE.'
       security:
         - bearerAuth: []
       parameters:
@@ -16726,6 +19510,161 @@ paths:
         - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
         - SERVICE_WRITE_REJECTED
         - VERSION_CONFLICT
+  /api/v1/manage/ended-assignment-work-orders:
+    get:
+      operationId: listEndedAssignmentWorkOrders
+      summary: 'List the work orders stranded after their assignment ended (staff)'
+      description: "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest entry into CUSTOMER_REJECTED first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: 'The `next_after` of the previous page. An id that names no work order yields an empty page.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EndedAssignmentWorkOrderListResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
+  /api/v1/manage/work-orders/{workOrderId}/close-after-assignment-ended:
+    post:
+      operationId: closeWorkOrderAfterAssignmentEnded
+      summary: 'Close a work order stranded after its assignment ended'
+      description: "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row of any status at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EndedAssignmentCloseRequest'
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WorkOrderCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SERVICE_ASSIGNMENT_NOT_FOUND
+        - SERVICE_CLOSE_REASONS_UNCONFIGURED
+        - SERVICE_IDEMPOTENCY_MISMATCH
+        - SERVICE_INVALID_STATE_TRANSITION
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_PRECONDITION_NOT_MET
+        - SERVICE_REQUEST_INVALID
+        - SERVICE_WORK_ORDER_NOT_FOUND
+        - SERVICE_WRITE_CONFLICT
+        - SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+        - SERVICE_WRITE_REJECTED
+        - VERSION_CONFLICT
   /api/v1/notifications:
     get:
       operationId: listNotifications
@@ -17717,10 +20656,11 @@ components:
           type: string
           format: date-time
     CommunicationPreferencesResponse:
-      description: Communication preferences.
+      description: 'Communication preferences: the stored rows, and the choices the person may set (FIX-HO-017 Part 2; G-HO-017-1 option A).'
       type: object
       required:
         - preferences
+        - choices
       additionalProperties: false
       properties:
         preferences:
@@ -17739,6 +20679,31 @@ components:
                 type: string
               enabled:
                 type: boolean
+        choices:
+          description: One choice per switched-on channel (the channels GetContactFacts answers a basis on; in_app only while email is off) and per topic of the UpdateCommunicationPreference vocabulary, ordered by channel then topic. No choice is stated for a channel that is not switched on.
+          type: array
+          items:
+            $ref: '#/components/schemas/CommunicationPreferenceChoice'
+    CommunicationPreferenceChoice:
+      description: One channel and topic the person may set.
+      type: object
+      required:
+        - channel
+        - topic
+        - enabled
+        - can_enable
+      additionalProperties: false
+      properties:
+        channel:
+          type: string
+        topic:
+          type: string
+        enabled:
+          description: The stored value; false when none is stored (a preference never set counts as off).
+          type: boolean
+        can_enable:
+          description: Whether UpdateCommunicationPreference with enabled true would be accepted now, by the command's own steps in its order (the permission communication-preference.update, the input rules, the account status rules and, for marketing, the marketing consent). The command decides again when it is sent.
+          type: boolean
     UpdateCommunicationPreferenceRequest:
       description: The absolute value of one preference.
       type: object
@@ -17763,6 +20728,86 @@ components:
           type: string
         enabled:
           type: boolean
+    SetContactAddressRequest:
+      description: 'The address to hold for the channel: 3 to 254 characters, one @ with 1 to 64 characters before it and a dotted domain after it, no whitespace or control character (FIX-ID-008 D-2). Kept as sent.'
+      type: object
+      required:
+        - address
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          minLength: 3
+          maxLength: 254
+    ContactAddressStateResponse:
+      description: The state of one contact address, without the address itself (FIX-ID-008 D-6).
+      type: object
+      required:
+        - channel
+        - state
+        - verified_at
+        - version
+        - updated_at
+      additionalProperties: false
+      properties:
+        channel:
+          type: string
+        state:
+          type: string
+          enum:
+            - UNVERIFIED
+            - VERIFIED
+        verified_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+        updated_at:
+          type: string
+          format: date-time
+    ContactAddressesResponse:
+      description: The acting user's own contact addresses, by channel.
+      type: object
+      required:
+        - contact_addresses
+      additionalProperties: false
+      properties:
+        contact_addresses:
+          type: array
+          items:
+            type: object
+            required:
+              - channel
+              - address
+              - state
+              - verified_at
+              - version
+              - updated_at
+            additionalProperties: false
+            properties:
+              channel:
+                type: string
+              address:
+                type: string
+              state:
+                type: string
+                enum:
+                  - UNVERIFIED
+                  - VERIFIED
+              verified_at:
+                type:
+                  - string
+                  - 'null'
+                format: date-time
+              version:
+                type: integer
+                minimum: 1
+              updated_at:
+                type: string
+                format: date-time
     CloseOwnAccountRequest:
       description: Closure at the version the client read (FIX-API-004).
       type: object
@@ -20036,6 +23081,400 @@ components:
               version:
                 type: integer
                 minimum: 1
+    OpenClaimRequest:
+      description: 'The work order and, optionally, an incident of that work order (FIX-RISK-009). No category, amount or free text is taken (OD-W6-16).'
+      type: object
+      required:
+        - work_order_id
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        incident_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+    ClaimEvidenceRequest:
+      description: 'One evidence reference (FIX-RISK-009): a work order or an incident by id, never a copy.'
+      type: object
+      required:
+        - kind
+        - reference_id
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - INCIDENT
+        reference_id:
+          type: string
+          format: uuid
+    ClaimStepRequest:
+      description: 'A claim step at the version the client read (FIX-API-004).'
+      type: object
+      required:
+        - expected_version
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+    DecideClaimRequest:
+      description: 'A decision at the version the client read, with an outcome code of the approved list in force (an upper-case token; whether it is listed is checked by the command).'
+      type: object
+      required:
+        - expected_version
+        - outcome_code
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        outcome_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+          maxLength: 64
+    ClaimResponse:
+      description: 'A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor.'
+      type: object
+      required:
+        - claim_id
+        - work_order_id
+        - service_request_id
+        - incident_id
+        - status
+        - outcome_code
+        - outcome_policy_version
+        - version
+        - opened_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        claim_id:
+          type: string
+          format: uuid
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        incident_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        status:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        outcome_code:
+          type:
+            - string
+            - 'null'
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        outcome_policy_version:
+          type:
+            - string
+            - 'null'
+          pattern: '^v[1-9][0-9]*$'
+        version:
+          type: integer
+          minimum: 1
+        opened_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ClaimEvidenceResponse:
+      description: 'One evidence reference of a claim (FIX-RISK-009): its kind, the referenced id and when it was recorded. Never the recorder.'
+      type: object
+      required:
+        - evidence_id
+        - kind
+        - reference_id
+        - recorded_at
+      additionalProperties: false
+      properties:
+        evidence_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - INCIDENT
+        reference_id:
+          type: string
+          format: uuid
+        recorded_at:
+          type: string
+          format: date-time
+    RecordedClaimEvidenceResponse:
+      description: 'The claim after the evidence was recorded, and the reference (FIX-RISK-009).'
+      type: object
+      required:
+        - claim
+        - evidence
+      additionalProperties: false
+      properties:
+        claim:
+          $ref: '#/components/schemas/ClaimResponse'
+        evidence:
+          $ref: '#/components/schemas/ClaimEvidenceResponse'
+    ClaimStepResponse:
+      description: 'One step of a claim after OPEN (FIX-RISK-009): from, to and when. Never the actor.'
+      type: object
+      required:
+        - from
+        - to
+        - at
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        to:
+          type: string
+          enum:
+            - OPEN
+            - EVIDENCE_GATHERING
+            - REVIEW
+            - DECISION
+            - REMEDIATION
+            - CLOSED
+        at:
+          type: string
+          format: date-time
+    ClaimDetailResponse:
+      description: 'One claim with its evidence references, oldest first, and its steps, in order (FIX-RISK-009).'
+      type: object
+      required:
+        - claim
+        - evidence
+        - steps
+      additionalProperties: false
+      properties:
+        claim:
+          $ref: '#/components/schemas/ClaimResponse'
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimEvidenceResponse'
+        steps:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/ClaimStepResponse'
+    ClaimListResponse:
+      description: 'The claims of one work order or in one state, oldest opened first (FIX-RISK-009).'
+      type: object
+      required:
+        - claims
+        - truncated
+      additionalProperties: false
+      properties:
+        claims:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ClaimResponse'
+        truncated:
+          type: boolean
+    OpenIncidentRequest:
+      description: 'The work order, a reason code of the approved list in force (an upper-case token; whether it is listed is checked by the command) and when the incident occurred (an RFC 3339 instant with an offset, not in the future). No free text is taken (FIX-RISK-007).'
+      type: object
+      required:
+        - work_order_id
+        - reason_code
+        - occurred_at
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+          maxLength: 64
+        occurred_at:
+          type: string
+          format: date-time
+    IncidentResponse:
+      description: 'An incident (FIX-RISK-007): references to the work order and its service request, the reason code, the v<n> label of the trust-risk.incident-reasons version that listed it, the status and instants. No free text, operation or opener.'
+      type: object
+      required:
+        - incident_id
+        - work_order_id
+        - service_request_id
+        - reason_code
+        - policy_version
+        - occurred_at
+        - status
+        - version
+        - opened_at
+      additionalProperties: false
+      properties:
+        incident_id:
+          type: string
+          format: uuid
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        occurred_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - OPEN
+        version:
+          type: integer
+          minimum: 1
+        opened_at:
+          type: string
+          format: date-time
+    IncidentListResponse:
+      description: 'The incidents of one work order, newest first (FIX-RISK-007).'
+      type: object
+      required:
+        - incidents
+        - truncated
+      additionalProperties: false
+      properties:
+        incidents:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/IncidentResponse'
+        truncated:
+          type: boolean
+    OpenComplaintRequest:
+      description: 'The work order, what the complaint is about (the job, the technician on it or the contractor on it) and a category code of the approved list in force (an upper-case token; whether it is listed is checked by the command). No free text and no party id are taken (FIX-RISK-008).'
+      type: object
+      required:
+        - work_order_id
+        - subject_kind
+        - category_code
+      additionalProperties: false
+      properties:
+        work_order_id:
+          type: string
+          format: uuid
+        subject_kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - TECHNICIAN
+            - CONTRACTOR
+        category_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+          maxLength: 64
+    ComplaintStepRequest:
+      description: 'A complaint step at the version the client read (FIX-API-004). A step carries no content (FIX-RISK-008).'
+      type: object
+      required:
+        - expected_version
+      additionalProperties: false
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+    ComplaintResponse:
+      description: 'A complaint (FIX-RISK-008): references to the work order and its service request, the subject kind, the category code, the v<n> label of the trust-risk.complaint-categories version that listed it, the status, the version and instants. No free text, party id, operation or actor.'
+      type: object
+      required:
+        - complaint_id
+        - work_order_id
+        - service_request_id
+        - subject_kind
+        - category_code
+        - policy_version
+        - status
+        - version
+        - opened_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        complaint_id:
+          type: string
+          format: uuid
+        work_order_id:
+          type: string
+          format: uuid
+        service_request_id:
+          type: string
+          format: uuid
+        subject_kind:
+          type: string
+          enum:
+            - WORK_ORDER
+            - TECHNICIAN
+            - CONTRACTOR
+        category_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        policy_version:
+          type: string
+          pattern: '^v[1-9][0-9]*$'
+        status:
+          type: string
+          enum:
+            - OPEN
+            - TRIAGED
+            - INVESTIGATING
+            - RESOLUTION_PENDING
+            - RESOLVED
+            - CLOSED
+        version:
+          type: integer
+          minimum: 1
+        opened_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ComplaintListResponse:
+      description: 'The complaints of one work order, newest first (FIX-RISK-008).'
+      type: object
+      required:
+        - complaints
+        - truncated
+      additionalProperties: false
+      properties:
+        complaints:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ComplaintResponse'
+        truncated:
+          type: boolean
     RiskQueueResponse:
       description: 'The risk findings waiting for a person, oldest first (FIX-RISK-006). No case content: a subject reference, closed values and times.'
       type: object
@@ -21411,6 +24850,127 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+    ContractorJobReportResponse:
+      description: "FIX-CON-009: a contractor company's own job report, counts and closed statuses only (OD-W5-15 option A)."
+      type: object
+      required:
+        - contractor_id
+        - as_of
+        - assignments
+        - work_orders
+      additionalProperties: false
+      properties:
+        contractor_id:
+          type: string
+          format: uuid
+        as_of:
+          description: 'When the reads began (server clock, ISO 8601 UTC).'
+          type: string
+          format: date-time
+        assignments:
+          description: "The company's assignments: how many are live, and how many ended by each closed reason (an ended assignment with no recorded reason counts as UNRECORDED)."
+          type: object
+          required:
+            - live
+            - ended_by_reason
+          additionalProperties: false
+          properties:
+            live:
+              type: integer
+              minimum: 0
+            ended_by_reason:
+              type: object
+              required:
+                - REQUEST_CANCELLED
+                - STAFF_TAKEOVER
+                - WORK_COMPLETED
+                - UNRECORDED
+              additionalProperties: false
+              properties:
+                REQUEST_CANCELLED:
+                  type: integer
+                  minimum: 0
+                STAFF_TAKEOVER:
+                  type: integer
+                  minimum: 0
+                WORK_COMPLETED:
+                  type: integer
+                  minimum: 0
+                UNRECORDED:
+                  type: integer
+                  minimum: 0
+        work_orders:
+          description: "The company's work orders: how many are in each state of the closed Service Execution list, zero when none."
+          type: object
+          required:
+            - by_state
+          additionalProperties: false
+          properties:
+            by_state:
+              type: object
+              required:
+                - CREATED
+                - ACCEPTED
+                - TECH_REVIEW
+                - SCOPE_CONFIRMED
+                - SCHEDULED
+                - EN_ROUTE
+                - ARRIVED
+                - IN_PROGRESS
+                - COMPLETED
+                - CUSTOMER_REVIEW
+                - CLOSED
+                - SCOPE_CHANGE_PENDING
+                - CUSTOMER_APPROVED
+                - CUSTOMER_REJECTED
+                - CANCELLED
+              additionalProperties: false
+              properties:
+                CREATED:
+                  type: integer
+                  minimum: 0
+                ACCEPTED:
+                  type: integer
+                  minimum: 0
+                TECH_REVIEW:
+                  type: integer
+                  minimum: 0
+                SCOPE_CONFIRMED:
+                  type: integer
+                  minimum: 0
+                SCHEDULED:
+                  type: integer
+                  minimum: 0
+                EN_ROUTE:
+                  type: integer
+                  minimum: 0
+                ARRIVED:
+                  type: integer
+                  minimum: 0
+                IN_PROGRESS:
+                  type: integer
+                  minimum: 0
+                COMPLETED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REVIEW:
+                  type: integer
+                  minimum: 0
+                CLOSED:
+                  type: integer
+                  minimum: 0
+                SCOPE_CHANGE_PENDING:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_APPROVED:
+                  type: integer
+                  minimum: 0
+                CUSTOMER_REJECTED:
+                  type: integer
+                  minimum: 0
+                CANCELLED:
+                  type: integer
+                  minimum: 0
     ContractorResponse:
       description: A contractor company.
       type: object
@@ -21801,6 +25361,43 @@ components:
           type: [string, 'null']
         policy_version:
           type: [integer, 'null']
+    TechnicianCredentialStatusResponse:
+      description: "The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only."
+      type: object
+      required:
+        - technician_id
+        - technician_status
+        - credentials
+        - eligibility
+      additionalProperties: false
+      properties:
+        technician_id:
+          type: string
+          format: uuid
+        technician_status:
+          type: string
+          enum:
+            [
+              INVITED,
+              PROFILE_STARTED,
+              IDENTITY_PENDING,
+              DOCUMENTS_PENDING,
+              PAYMENT_PENDING,
+              TRAINING_PENDING,
+              SANDBOX_TEST,
+              REVIEW,
+              APPROVED,
+              ACTIVE,
+              REJECTED,
+              SUSPENDED,
+              INACTIVE,
+            ]
+        credentials:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupplyCredentialResponse'
+        eligibility:
+          $ref: '#/components/schemas/TechnicianEligibilityResponse'
     CredentialEvidenceUploadResponse:
       description: A short-lived signed link to upload one private credential document. It is returned in this answer only.
       type: object
@@ -22557,6 +26154,336 @@ components:
       properties:
         amount_minor: { type: integer, minimum: 1, maximum: 9007199254740991 }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
+    CreatePaymentRequest:
+      description: 'CreatePayment takes nothing from the client: the payer, the payee, the currency and the price are read by the server (FIX-COM-002 D-7, D-8). Send an empty object.'
+      type: object
+      additionalProperties: false
+      properties: {}
+    PaymentVersionRequest:
+      description: 'A payment command at the version the client read (FIX-API-004). No amount: a hold is the approved price and a charge is the held price, both read by the server.'
+      type: object
+      required: [expected_version]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+    AuthorizePaymentRequest:
+      description: "The payer's authorization (FIX-COM-002 D-9): the version read and the provider's opaque reference of the payment method entered on the provider's own page or fields. Never card data; never an amount."
+      type: object
+      required: [expected_version, payment_method_reference]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        payment_method_reference: { type: string, pattern: '^[\\x21-\\x7e]{1,255}$' }
+    RefundPaymentRequest:
+      description: 'A staff refund (OD-W6-06 placeholder): the version read, the positive amount to refund and a reason recorded in the audit only (OD-COM-002-02).'
+      type: object
+      required: [expected_version, amount, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReconcilePaymentRequest:
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, operation_id, action, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        operation_id: { type: string, format: uuid }
+        action: { type: string, enum: [READ, CONFIRM] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PaymentAuthorization:
+      description: 'A hold the provider confirmed for the approved price of a scope version (FIX-COM-001 D-7); a raised hold is the next number.'
+      type: object
+      required: [id, sequence_number, scope_version_id, amount, authorized_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        sequence_number: { type: integer, minimum: 1 }
+        scope_version_id: { type: string, format: uuid }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        authorized_at: { type: string, format: date-time }
+    PaymentRequestStatus:
+      description: 'A provider call the payment asked for: WAITING while no outcome is applied; RESOLVED once applied or handed to a person.'
+      type: object
+      required: [operation_id, command, asked_at, status]
+      additionalProperties: false
+      properties:
+        operation_id: { type: string, format: uuid }
+        command:
+          {
+            type: string,
+            enum: [AuthorizePayment, AdjustAuthorization, CapturePayment, RefundPayment],
+          }
+        asked_at: { type: string, format: date-time }
+        status: { type: string, enum: [WAITING, RESOLVED] }
+    RefundResponse:
+      description: 'One refund of a payment (FIX-COM-001 D-10): REQUESTED until the provider confirms it, then COMPLETED.'
+      type: object
+      required: [id, payment_id, amount, status, requested_at, completed_at]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        payment_id: { type: string, format: uuid }
+        amount:
+          $ref: '#/components/schemas/PositiveMoney'
+        status: { type: string, enum: [REQUESTED, COMPLETED] }
+        requested_at: { type: string, format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+    PaymentResponse:
+      description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
+      type: object
+      required:
+        [
+          id,
+          work_order_id,
+          state,
+          version,
+          currency,
+          state_changed_at,
+          created_at,
+          authorizations,
+          capture,
+          refunds,
+          requests,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum:
+            [
+              CREATED,
+              AUTHORIZATION_PENDING,
+              AUTHORIZED,
+              AUTH_FAILED,
+              CAPTURE_PENDING,
+              CAPTURED,
+              PARTIALLY_REFUNDED,
+              REFUNDED,
+              DISPUTED,
+            ]
+        version: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        state_changed_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        authorizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentAuthorization'
+        capture:
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundResponse'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentRequestStatus'
+    PaymentCommandResponse:
+      description: 'What a payment command answers: the payment as it now is and, when the command asked the provider, the request it recorded (WAITING until the call is applied after the commit). A refund names the refund it recorded; a confirmation names what the rules did with the confirmed fact.'
+      type: object
+      required: [payment]
+      additionalProperties: false
+      properties:
+        payment:
+          $ref: '#/components/schemas/PaymentResponse'
+        request:
+          type: object
+          required: [operation_id, status]
+          additionalProperties: false
+          properties:
+            operation_id: { type: string, format: uuid }
+            status: { type: string, enum: [WAITING] }
+        refund_id: { type: string, format: uuid }
+        result:
+          { type: string, enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION, RESOLVED, WAITING] }
+    PaymentStatusResponse:
+      description: "The newest payment of a work order the caller's request created, or null."
+      type: object
+      required: [work_order_id, payment]
+      additionalProperties: false
+      properties:
+        work_order_id: { type: string, format: uuid }
+        payment:
+          type: [object, 'null']
+          required: [id, state, version, state_changed_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            state:
+              type: string
+              enum:
+                [
+                  CREATED,
+                  AUTHORIZATION_PENDING,
+                  AUTHORIZED,
+                  AUTH_FAILED,
+                  CAPTURE_PENDING,
+                  CAPTURED,
+                  PARTIALLY_REFUNDED,
+                  REFUNDED,
+                  DISPUTED,
+                ]
+            version: { type: integer, minimum: 1 }
+            state_changed_at: { type: string, format: date-time }
+    StaffPaymentResponse:
+      description: 'A payment as staff see it (FIX-COM-002 D-20): the payer view with the payer and payee ids, the fee split with its policy version, every provider call the payment asked for and its reconciliation items. Never a provider reference, token or card field.'
+      type: object
+      required:
+        [
+          id,
+          work_order_id,
+          state,
+          version,
+          currency,
+          state_changed_at,
+          created_at,
+          authorizations,
+          capture,
+          refunds,
+          requests,
+          payer_user_id,
+          payee_organization_id,
+          fee_splits,
+          intents,
+          reconciliation_items,
+        ]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        work_order_id: { type: string, format: uuid }
+        state:
+          type: string
+          enum:
+            [
+              CREATED,
+              AUTHORIZATION_PENDING,
+              AUTHORIZED,
+              AUTH_FAILED,
+              CAPTURE_PENDING,
+              CAPTURED,
+              PARTIALLY_REFUNDED,
+              REFUNDED,
+              DISPUTED,
+            ]
+        version: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        state_changed_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        authorizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentAuthorization'
+        capture:
+          description: 'The capture of the payment (exactly the held approved price, OD-COM-001-01); null before one.'
+          type: [object, 'null']
+          required: [id, amount, captured_at]
+          additionalProperties: false
+          properties:
+            id: { type: string, format: uuid }
+            amount:
+              $ref: '#/components/schemas/PositiveMoney'
+            captured_at: { type: string, format: date-time }
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefundResponse'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentRequestStatus'
+        payer_user_id: { type: string, format: uuid }
+        payee_organization_id: { type: string, format: uuid }
+        fee_splits:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                payment_capture_id,
+                scope_version_id,
+                basis,
+                rate_bps,
+                platform_fee,
+                payee_amount,
+                policy_name,
+                policy_version,
+              ]
+            additionalProperties: false
+            properties:
+              payment_capture_id: { type: string, format: uuid }
+              scope_version_id: { type: string, format: uuid }
+              basis:
+                $ref: '#/components/schemas/Money'
+              rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+              platform_fee:
+                $ref: '#/components/schemas/Money'
+              payee_amount:
+                $ref: '#/components/schemas/Money'
+              policy_name: { type: string }
+              policy_version: { type: integer, minimum: 1 }
+        intents:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                operation_id,
+                command,
+                amount,
+                asked_by_user_id,
+                asked_at,
+                resolution,
+                resolved_at,
+                reconciliation_item_id,
+              ]
+            additionalProperties: false
+            properties:
+              operation_id: { type: string, format: uuid }
+              command:
+                {
+                  type: string,
+                  enum: [AuthorizePayment, AdjustAuthorization, CapturePayment, RefundPayment],
+                }
+              amount:
+                $ref: '#/components/schemas/PositiveMoney'
+              asked_by_user_id: { type: string, format: uuid }
+              asked_at: { type: string, format: date-time }
+              resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
+              resolved_at: { type: [string, 'null'], format: date-time }
+              reconciliation_item_id: { type: [string, 'null'], format: uuid }
+        reconciliation_items:
+          type: array
+          items:
+            type: object
+            required:
+              [id, kind, status, difference, detected_at, resolved_by_user_id, resolved_at, version]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+              status: { type: string, enum: [OPEN, RESOLVED] }
+              difference:
+                $ref: '#/components/schemas/SignedMoney'
+              detected_at: { type: string, format: date-time }
+              resolved_by_user_id: { type: [string, 'null'], format: uuid }
+              resolved_at: { type: [string, 'null'], format: date-time }
+              version: { type: integer, minimum: 1 }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'
       type: object
@@ -22581,9 +26508,19 @@ components:
         total:
           $ref: '#/components/schemas/PositiveMoney'
     ScopeDescriptionRequest:
-      description: 'The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on.'
+      description: 'The body of the retired confirmScope and requestScopeChange: the work authorised, in words, and the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. Since FIX-TECH-021 (OD-SVC-006-02 option B) a body without a price is refused (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED); PricedScopeDescriptionRequest is the body of their successors.'
       type: object
       required: [expected_version, work_description]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        work_description: { type: string, minLength: 1, maxLength: 4000 }
+        price:
+          $ref: '#/components/schemas/ScopePriceRequest'
+    PricedScopeDescriptionRequest:
+      description: 'The work authorised, in words, and the technician-confirmed price, which is required (FIX-TECH-021, OD-SVC-006-02 option B; ADR-0018 amounts); the server computes which version it is based on.'
+      type: object
+      required: [expected_version, work_description, price]
       additionalProperties: false
       properties:
         expected_version: { type: integer, minimum: 1 }
@@ -22710,6 +26647,72 @@ components:
           description: 'The scope change id to pass as after for the next page; null on the last page.'
           type: [string, 'null']
           format: uuid
+    EndedAssignmentCloseRequest:
+      description: 'The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet).'
+      type: object
+      required: [expected_version, reason_code]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason_code:
+          description: 'An upper-case code of the governed list of close reasons; a code not on it, or any code while no list is configured, is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED.'
+          type: string
+    EndedAssignmentWorkOrderListResponse:
+      description: 'The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price.'
+      type: object
+      required: [work_orders, reason_codes, next_after]
+      additionalProperties: false
+      properties:
+        work_orders:
+          type: array
+          items:
+            type: object
+            required:
+              [
+                work_order_id,
+                service_request_id,
+                work_order_version,
+                rejected_at,
+                recorded_path,
+                assignment_ended_at,
+                assignment_end_reason,
+                status,
+              ]
+            additionalProperties: false
+            properties:
+              work_order_id: { type: string, format: uuid }
+              service_request_id: { type: string, format: uuid }
+              work_order_version:
+                description: "The work order's version; send it as expected_version to closeWorkOrderAfterAssignmentEnded."
+                type: integer
+                minimum: 1
+              rejected_at:
+                description: 'When the work order entered CUSTOMER_REJECTED.'
+                type: string
+                format: date-time
+              recorded_path:
+                description: 'RESUME when the technician recorded a resume nobody can confirm any more (the assignment ended); null when no path was recorded.'
+                type: [string, 'null']
+                enum: [RESUME, null]
+              assignment_ended_at:
+                description: 'When Fulfillment ended the assignment; null when it could not be read now.'
+                type: [string, 'null']
+                format: date-time
+              assignment_end_reason:
+                description: "Fulfillment's closed code for why it ended the assignment; null when it could not be read now."
+                type: [string, 'null']
+              status:
+                description: 'CLOSABLE: the facts the close checks about the work order hold now. UNKNOWN: a fact could not be read now, or Marketplace Supply does not know the technician row or Fulfillment the request (nobody can be proved independent of the job).'
+                type: string
+                enum: [CLOSABLE, UNKNOWN]
+        reason_codes:
+          description: 'The reason codes the close accepts now; null while none is configured (OD-SVC-003-03).'
+          type: [array, 'null']
+          items: { type: string }
+        next_after:
+          description: 'The work order id to pass as after for the next page; null on the last page.'
+          type: [string, 'null']
+          format: uuid
     RejectionPathViewResponse:
       description: 'A work order and the path recorded after its latest rejection, if any (staff).'
       type: object
@@ -22826,7 +26829,7 @@ components:
         created_at: { type: string, format: date-time }
         price:
           type: [object, 'null']
-          description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+          description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
           required: [total, lines]
           additionalProperties: false
           properties:
@@ -22977,7 +26980,7 @@ components:
         rejection_path:
           $ref: '#/components/schemas/RejectionPathChoiceResponse'
     CurrentScopeResponse:
-      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps)."
+      description: "The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps)."
       type: object
       required:
         [
@@ -22991,6 +26994,8 @@ components:
           can_request_scope_change,
           can_record_rejection_path,
           rejection_path,
+          can_confirm_scope_with_price,
+          can_request_scope_change_with_price,
         ]
       additionalProperties: false
       properties:
@@ -23018,7 +27023,7 @@ components:
             created_at: { type: string, format: date-time }
             price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -23058,13 +27063,13 @@ components:
           type: integer
           minimum: 1
         can_confirm_scope:
-          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          description: "True only for the work order's technician while ConfirmScope without a price would be accepted now for a valid body at work_order_version, by the command's own steps. Since FIX-TECH-021 every version must carry a price, so this is always false; can_confirm_scope_with_price states what confirmScopeV2 accepts."
           type: boolean
         can_start_work:
           description: "True only for the work order's technician while StartWork would be accepted now for a valid body at work_order_version, by the command's own step; the command's answer stays final."
           type: boolean
         can_request_scope_change:
-          description: "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06, and once any version is priced: the price is FIX-SVC-006's); the command's answer stays final."
+          description: "True only for the work order's technician while RequestScopeChange without a price would be accepted now for a valid body at work_order_version, by the command's own steps. Since FIX-TECH-021 every version must carry a price, so this is always false; can_request_scope_change_with_price states what requestScopeChangeV2 accepts."
           type: boolean
         can_record_rejection_path:
           description: "True only for the work order's technician while RecordRejectionPathChoice would be accepted now for a valid body at work_order_version, by the command's own steps (after a rejection, until a path is recorded); the command's answer stays final."
@@ -23081,6 +27086,12 @@ components:
             choice: { type: string }
             chosen_at: { type: string, format: date-time }
             confirmed_at: { type: [string, 'null'], format: date-time }
+        can_confirm_scope_with_price:
+          description: "FIX-TECH-021 D-4: true only for the work order's technician while confirmScopeV2 (ConfirmScope with a valid price) would be accepted now for a valid body at work_order_version, by the command's own steps; the command's answer stays final."
+          type: boolean
+        can_request_scope_change_with_price:
+          description: "FIX-TECH-021 D-4: true only for the work order's technician while requestScopeChangeV2 (RequestScopeChange with a valid price) would be accepted now for a valid body at work_order_version, by the command's own steps (false while a change is pending, OD-W5-06); the command's answer stays final."
+          type: boolean
     ScopeHistoryResponse:
       description: 'Every scope version and change of a work order, oldest first, and which version is current.'
       type: object
@@ -23153,9 +27164,18 @@ components:
           description: "True only for the work order's technician while AcceptWorkOrder would accept it now (accepting also begins the technician's review), by the command's own steps; the command's answer stays final."
           type: boolean
     CompletionEvidenceListResponse:
-      description: "The evidence metadata of a work order, and what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule)."
+      description: "The evidence metadata of a work order, what the evidence commands accept now with the configured limits (FIX-TECH-010 D-3: read in the same transaction and computed by the commands' own state rule), and what completeWork would answer now (FIX-TECH-012 D-3)."
       type: object
-      required: [work_order_id, evidence, can_add_evidence, evidence_limits]
+      required:
+        [
+          work_order_id,
+          evidence,
+          can_add_evidence,
+          evidence_limits,
+          can_complete_work,
+          work_order_version,
+          completion_check,
+        ]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -23176,6 +27196,41 @@ components:
               type: array
               items: { type: string }
             max_size_bytes: { type: integer, minimum: 1 }
+        can_complete_work:
+          description: "FIX-TECH-012 D-3: true exactly when completion_check.status is READY: the steps of completeWork, in its order, accept a completion now. False for anyone but the work order's technician. The command evaluates again and its answer stays final."
+          type: boolean
+        work_order_version:
+          description: 'FIX-TECH-012 D-3: the version of the work order this statement was computed for, read in the same transaction (the expected_version completeWork compares).'
+          type: integer
+          minimum: 1
+        completion_check:
+          description: 'FIX-TECH-012 D-3: what completeWork would answer now, computed by its own steps in its order with the completion evidence policy previewed (no decision is recorded). NOT_NOW: the state rule refuses (SERVICE_INVALID_STATE_TRANSITION). CONDITIONS_UNCONFIGURED: no usable completion conditions (SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED; OD-W5-08). CONDITIONS_NOT_MET: evidence short of the governed minimums (SERVICE_COMPLETION_CONDITIONS_NOT_MET). UNAVAILABLE: a port could not answer (SERVICE_PORT_UNAVAILABLE). READY: no step refuses.'
+          type: object
+          required: [status, missing_kinds, required_evidence]
+          additionalProperties: false
+          properties:
+            status:
+              type: string
+              enum: [READY, NOT_NOW, CONDITIONS_UNCONFIGURED, CONDITIONS_NOT_MET, UNAVAILABLE]
+            missing_kinds:
+              description: 'The evidence kinds short of their minimum, in the vocabulary order; empty unless CONDITIONS_NOT_MET.'
+              type: array
+              items:
+                type: string
+                enum: [BEFORE, AFTER, SCOPE_CHANGE, COMPLETION]
+            required_evidence:
+              description: 'The positive minimums of the active completion evidence version per kind, with the verified evidence Fixora holds of that kind; empty when no version is usable or its values cannot be read.'
+              type: array
+              items:
+                type: object
+                required: [evidence_kind, minimum, verified_count]
+                additionalProperties: false
+                properties:
+                  evidence_kind:
+                    type: string
+                    enum: [BEFORE, AFTER, SCOPE_CHANGE, COMPLETION]
+                  minimum: { type: integer, minimum: 1 }
+                  verified_count: { type: integer, minimum: 0 }
     ServiceOutcomeViewResponse:
       description: 'The outcome nothing supersedes, or null while none is recorded.'
       type: object
@@ -23197,7 +27252,15 @@ components:
     CustomerApprovalStatusResponse:
       description: 'What the homeowner is asked to decide, with the version to send back (invariant 4) and the technician-confirmed prices of both versions with the signed change between their totals (FIX-SVC-006), or the latest decision.'
       type: object
-      required: [work_order_id, work_order_state, pending, last_decision]
+      required:
+        [
+          work_order_id,
+          work_order_state,
+          pending,
+          last_decision,
+          can_approve_scope_change,
+          can_reject_scope_change,
+        ]
       additionalProperties: false
       properties:
         work_order_id: { type: string, format: uuid }
@@ -23228,7 +27291,7 @@ components:
             proposed_work_description: { type: string }
             base_price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -23242,7 +27305,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             proposed_price:
               type: [object, 'null']
-              description: 'The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one.'
+              description: "The technician-confirmed price of the version (FIX-SVC-006); null for a version recorded without one, and on the household reads for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [total, lines]
               additionalProperties: false
               properties:
@@ -23256,7 +27319,7 @@ components:
                     $ref: '#/components/schemas/ScopePriceLine'
             price_change:
               type: [object, 'null']
-              description: 'The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced.'
+              description: "The proposed total minus the base total (a signed difference, ADR-0018 M-6); null unless both versions are priced, and for every household reader but the request's creator, or when the creator cannot be read (FIX-TECH-021, OD-SVC-006-03 option C)."
               required: [amount_minor, currency]
               additionalProperties: false
               properties:
@@ -23271,6 +27334,12 @@ components:
             scope_change_id: { type: string, format: uuid }
             status: { type: string }
             decided_at: { type: string, format: date-time }
+        can_approve_scope_change:
+          description: "True only for a household viewer while ApproveScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (FIX-HO-012 D-2): the pure rules (the work order in SCOPE_CHANGE_PENDING, the change PENDING, based on the current authorised version, at that version and proposal), the caller the request's creator, the caller not the work order's own technician (independence), and the work order's assignment live. Not covered, because the route checks them itself before the command runs: the permission scope-change.decide on the property and the recent sign-in (ADR-0014 decision 2). The command's answer stays final."
+          type: boolean
+        can_reject_scope_change:
+          description: "True only for a household viewer while RejectScopeChange would be accepted now for the pending change at its own version and proposed_scope_version_id, by exactly the command's own steps (the same pure rules, creator, independence and live assignment as can_approve_scope_change). Not covered, because the route checks them itself: the permission scope-change.decide and the recent sign-in. The command's answer stays final."
+          type: boolean
     InboxNotification:
       description: "One delivered in-app notification of the caller (FIX-ENG-002): its type and topic, the record it is about, its template version's wording, when it was delivered and read."
       type: object

@@ -1,9 +1,11 @@
 import {
+  CURRENCIES,
   type Money,
   type MoneyWire,
   fromWire,
   isMoney,
   isPositive,
+  money,
   subtract,
   sum,
   toWire,
@@ -186,4 +188,17 @@ export function priceChange(base: ScopePrice | null, proposed: ScopePrice | null
   if (base === null || proposed === null) return null;
   if (base.total.currency !== proposed.total.currency) return null;
   return subtract(proposed.total, base.total);
+}
+
+/**
+ * FIX-TECH-021 D-4: the price the would-be version of `scopeCommandOptions` and
+ * `scopeChangeOptions` carries, so the commands' own steps run as they would for a priced request.
+ * One `LABOR` line of one minor unit in the first currency of the `@fixora/money` table: the steps
+ * check only that a valid price is present, never its amount. Never written, returned or shown.
+ */
+export function wouldBeScopePrice(): ScopePrice {
+  const one = money(1n, CURRENCIES[0]?.code ?? '');
+  const outcome = scopePrice([{ kind: 'LABOR', amount: one }], one);
+  if (!outcome.ok) throw new Error('wouldBeScopePrice: not a valid price');
+  return outcome.price;
 }

@@ -9,7 +9,10 @@ import {
   createPolicyEffectiveDateJob,
   samplePolicyHealth,
 } from '@fixora/domain-trust-risk';
-import { createTrustRiskWorker } from '@fixora/domain-trust-risk/application';
+import {
+  createClaimSlaMonitorJob,
+  createTrustRiskWorker,
+} from '@fixora/domain-trust-risk/application';
 import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   composeFulfillmentApplication,
@@ -37,7 +40,10 @@ import {
   createDiagnosisCaseOwnerReader,
   createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer,
 } from '@fixora/domain-diagnosis-ai/application';
-import { createPrivacyExportConsumer as createHomePrivacyExportConsumer } from '@fixora/domain-home-intelligence/application';
+import {
+  createPrivacyExportConsumer as createHomePrivacyExportConsumer,
+  createServiceHistoryConsumers,
+} from '@fixora/domain-home-intelligence/application';
 import { type ConfigSource, loadServerConfig } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import {
@@ -118,6 +124,7 @@ import {
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
 import { SUPPLY_POLICY_DEFINITIONS } from './supply-policy-definitions.js';
 import {
   SUPPLY_JOB_SETTINGS,
@@ -307,6 +314,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       ...SUPPLY_POLICY_DEFINITIONS,
       // FIX-SVC-002 review M4: the completion evidence conditions of OD-W5-08
       ...SERVICE_POLICY_DEFINITIONS,
+      // FIX-COM-002 D-11, D-12: the fee and refund policies, as fixora-api declares them
+      ...COMMERCE_POLICY_DEFINITIONS,
     ],
   );
   // FIX-RISK-004 D9, D10: the effective-date job's settings and the outbox it appends through,
@@ -582,6 +591,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...serviceExecution.consumers,
           ...engagement.consumers,
           ...engagement.erasureConsumers,
+          // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
+          ...createServiceHistoryConsumers(),
         ];
         const router = createConsumerRouter({
           database,
@@ -617,6 +628,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         const scheduledJobs = [
           retentionJob,
           policyJob,
+          // FIX-RISK-009 D-12: ClaimSLAMonitor reports the claims waiting in each state; no target,
+          // writes nothing (OD-W6-16)
+          createClaimSlaMonitorJob({ database, logger }),
           customerIdentity.accountDeletionJob,
           ...(customerIdentity.organizationInvitationExpiryJob === undefined
             ? []

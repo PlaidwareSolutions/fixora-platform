@@ -14,6 +14,7 @@ import {
   isPlainRecord,
   storedVersion,
 } from './job-intents';
+import { type PriceWire, priceToWire, readPrice } from './price-entry';
 
 /**
  * The unresolved send of confirming a job's scope, or of starting work (FIX-TECH-008 D-6): one kind
@@ -23,18 +24,23 @@ import {
  * server validation): the intent is written only at the person's tap while the device says it is
  * online, sent at once, and never resent by itself; it exists so a retry, a reload or a second tab
  * reuses the one key and body and nothing is confirmed or started twice. It holds free text (the
- * technician's words of the scope), so it is its own store with its own sign-out clear. No price is
- * ever held here (OD-W5-04: the Wave 5 screen sends none).
+ * technician's words of the scope), so it is its own store with its own sign-out clear. Since
+ * FIX-TECH-021 D-8 a confirmation also holds its price as wire objects (ADR-0018 M-17).
  */
 export const SCOPE_INTENTS_STORAGE_KEY = 'fixora.technician.scope-intents.v1';
 
 /** What the intent sends: confirming the scope, or starting work. One unresolved intent per job. */
 export type ScopeAction = 'confirm' | 'start';
 
-/** The request body of `confirmScope`, exactly as sent: the words only, never a price. */
+/**
+ * The request body of `confirmScopeV2`, exactly as sent (FIX-TECH-021 D-8): the words and the price, always
+ * (never `null`; ADR-0018 M-17: the parsed amounts' wire objects, so a resend carries the same
+ * integers). A stored body without a valid price is unreadable and is never sent.
+ */
 export interface ConfirmBody {
   readonly expected_version: number;
   readonly work_description: string;
+  readonly price: PriceWire;
 }
 
 /** The request body of `startWork`, exactly as sent. */
@@ -54,7 +60,13 @@ function bodyOf(value: unknown, action: unknown): ConfirmBody | StartBody | unde
   if (action !== 'confirm') return undefined;
   const words = value.work_description;
   if (typeof words !== 'string') return undefined;
-  return Object.freeze({ expected_version: version, work_description: words });
+  const price = readPrice(value.price);
+  if (price === undefined) return undefined;
+  return Object.freeze({
+    expected_version: version,
+    work_description: words,
+    price: priceToWire(price),
+  });
 }
 
 const SCOPE_KIND: JobIntentKind<ConfirmBody | StartBody> = Object.freeze({

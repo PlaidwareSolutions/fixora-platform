@@ -64,6 +64,14 @@ const PRICE = {
   total: { amount_minor: 12550, currency: 'USD' },
   lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
 };
+/** A request body's price (test data): LABOR 100.00 and MATERIALS 25.50 USD. */
+const PRICE_BODY = {
+  lines: [
+    { kind: 'LABOR' as const, amount: { amount_minor: 10000, currency: 'USD' } },
+    { kind: 'MATERIALS' as const, amount: { amount_minor: 2550, currency: 'USD' } },
+  ],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
 const version = (id: string, n: number, extra: Record<string, unknown> = {}) => ({
   id,
   work_order_id: WORK_ORDER,
@@ -80,7 +88,8 @@ const current = (extra: Record<string, unknown> = {}) => ({
   current: null,
   pending_change: null,
   work_order_version: 6,
-  can_confirm_scope: true,
+  can_confirm_scope: false,
+  can_confirm_scope_with_price: true,
   can_start_work: false,
   ...extra,
 });
@@ -95,10 +104,21 @@ const history = (versions: unknown[] = [], extra: Record<string, unknown> = {}) 
 describe('the read as an allowlist (D-3, D-4, D-10)', () => {
   it('reads the version, the two server answers, the current version and the history', () => {
     const answer = parseScope(
-      current({ current: version(V1, 1), can_confirm_scope: false, can_start_work: true }),
+      current({
+        current: version(V1, 1),
+        can_confirm_scope_with_price: false,
+        can_start_work: true,
+      }),
       history([version(V1, 1)]),
       WORK_ORDER,
     );
+    const v1 = {
+      id: V1,
+      number: 1,
+      text: 'Scope 1',
+      recordedAt: '2030-01-05T15:00:00Z',
+      price: null,
+    };
     expect(answer).toEqual({
       kind: 'scope',
       view: {
@@ -106,10 +126,10 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
         version: 6,
         canConfirm: false,
         canStart: true,
-        current: { id: V1, number: 1, text: 'Scope 1', recordedAt: '2030-01-05T15:00:00Z' },
+        current: v1,
         proposedId: null,
         workInProgress: false,
-        history: [{ id: V1, number: 1, text: 'Scope 1', recordedAt: '2030-01-05T15:00:00Z' }],
+        history: [v1],
       },
     });
   });
@@ -128,10 +148,12 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
 
   it('only the exact boolean true (with a usable version) offers a command', () => {
     for (const extra of [
-      { can_confirm_scope: 'true', can_start_work: 1 },
-      { can_confirm_scope: true, can_start_work: true, work_order_version: 0 },
-      { can_confirm_scope: true, can_start_work: true, work_order_version: 1.5 },
-      { can_confirm_scope: undefined, can_start_work: undefined },
+      { can_confirm_scope_with_price: 'true', can_start_work: 1 },
+      { can_confirm_scope_with_price: true, can_start_work: true, work_order_version: 0 },
+      { can_confirm_scope_with_price: true, can_start_work: true, work_order_version: 1.5 },
+      { can_confirm_scope_with_price: undefined, can_start_work: undefined },
+      // FIX-TECH-021 D-4: the unpriced statement is never a gate
+      { can_confirm_scope: true, can_confirm_scope_with_price: false },
     ]) {
       const answer = parseScope(current(extra), history(), WORK_ORDER);
       expect(answer.kind === 'scope' && [answer.view.canConfirm, answer.view.canStart]).toEqual([
@@ -141,14 +163,48 @@ describe('the read as an allowlist (D-3, D-4, D-10)', () => {
     }
   });
 
-  it('D-10: a priced version is read without its money: nothing of the price is copied', () => {
+  it('FIX-TECH-021 D-9: a priced version is read whole through readPrice, exactly', () => {
     const answer = parseScope(
       current({ current: version(V1, 1, { price: PRICE }) }),
       history([version(V1, 1, { price: PRICE })]),
       WORK_ORDER,
     );
-    expect(answer.kind).toBe('scope');
-    expect(JSON.stringify(answer)).not.toMatch(/amount|currency|12550|LABOR|total|price/i);
+    expect(answer.kind === 'scope' && answer.view.current?.price).toEqual({
+      lines: [{ kind: 'LABOR', amount: { amountMinor: 12550n, currency: 'USD' } }],
+      total: { amountMinor: 12550n, currency: 'USD' },
+    });
+  });
+
+  it('FIX-TECH-021 D-9: a version whose price is missing or not a whole, exact price makes the read unreadable', () => {
+    const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+    const bad: unknown[] = [
+      undefined, // the key is required in the answer
+      { total: usd(100), lines: [] },
+      { total: usd(101), lines: [{ kind: 'LABOR', amount: usd(100) }] },
+      { total: usd(100), lines: [{ kind: 'FEE', amount: usd(100) }] },
+      { total: usd(0), lines: [{ kind: 'LABOR', amount: usd(0) }] },
+      {
+        total: usd(100),
+        lines: [{ kind: 'LABOR', amount: { amount_minor: 100, currency: 'EUR' } }],
+      },
+      { total: '1.00', lines: [{ kind: 'LABOR', amount: usd(100) }] },
+      {
+        total: usd(200),
+        lines: [
+          { kind: 'LABOR', amount: usd(100) },
+          { kind: 'LABOR', amount: usd(100) },
+        ],
+      },
+      { total: usd(100), lines: [{ kind: 'LABOR', amount: usd(100) }], extra: 1 },
+    ];
+    for (const price of bad) {
+      const row = version(V1, 1);
+      const raw: Record<string, unknown> = { ...row, price };
+      if (price === undefined) delete raw.price;
+      expect(parseScope(current(), history([raw]), WORK_ORDER).kind, JSON.stringify(price)).toBe(
+        'unreadable',
+      );
+    }
   });
 
   it('a pending change is read as the version it proposes, never by its status word', () => {
@@ -291,11 +347,12 @@ describe('the confirm settle table (plan section 3)', () => {
       { precondition: 'NO_SCOPE_VERSION' },
       'confirm_conflict',
     ],
+    // FIX-TECH-021 D-10: a price is always sent, so PRICE_REQUIRED is a price not taken
     [
       'conflict',
       'SERVICE_PRECONDITION_NOT_MET',
       { precondition: 'PRICE_REQUIRED' },
-      'confirm_not_here',
+      'confirm_invalid',
     ],
     ['key_reused', 'IDEMPOTENCY_KEY_REUSED', {}, 'confirm_key_reused'],
     ['conflict', 'SERVICE_IDEMPOTENCY_MISMATCH', {}, 'confirm_key_reused'],
@@ -316,7 +373,7 @@ describe('the confirm settle table (plan section 3)', () => {
     expect(settleConfirm(answerOf(state, code, details)).kind).toBe(kind);
   });
 
-  it('a 200 (first answer or replay) is confirmed; a 400 names the words field only', () => {
+  it('a 200 (first answer or replay) is confirmed; a 400 names the words and the price fields only', () => {
     expect(settleConfirm(success)).toEqual({ kind: 'confirmed' });
     expect(
       settleConfirm(
@@ -325,6 +382,19 @@ describe('the confirm settle table (plan section 3)', () => {
         }),
       ),
     ).toEqual({ kind: 'confirm_invalid', fields: ['work_description'] });
+    // FIX-TECH-021 D-10: the server's price paths, in words
+    expect(
+      settleConfirm(
+        answerOf('validation', 'SERVICE_REQUEST_INVALID', {
+          fields: ['price.total', 'price.lines[0].amount', 'price', 'prices'],
+        }),
+      ),
+    ).toEqual({ kind: 'confirm_invalid', fields: ['price', 'price_total', 'price_line'] });
+    expect(
+      settleConfirm(
+        answerOf('conflict', 'SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
+      ),
+    ).toEqual({ kind: 'confirm_invalid', fields: ['price'] });
     expect(
       settleConfirm(answerOf('validation', 'SERVICE_REQUEST_INVALID', { fields: 'x' })),
     ).toEqual({ kind: 'confirm_invalid', fields: [] });
@@ -334,12 +404,7 @@ describe('the confirm settle table (plan section 3)', () => {
     for (const kind of ['confirm_unconfirmed', 'confirm_not_delivered'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(false);
     }
-    for (const kind of [
-      'confirmed',
-      'confirm_conflict',
-      'confirm_not_here',
-      'confirm_refused',
-    ] as const) {
+    for (const kind of ['confirmed', 'confirm_conflict', 'confirm_refused'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(true);
     }
     // review m1: an answer the table does not know keeps the key (not proved to be before a write)
@@ -388,10 +453,11 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
     store.begin(REQUEST, OWNER, WORK_ORDER, 'confirm', {
       expected_version: 6,
       work_description: 'Clear the line.',
+      price: PRICE_BODY,
     }) as { intent: ScopeIntent }
   ).intent;
 
-  it('calls confirmScope with the stored words and version and key; a retried timeout keeps all three', async () => {
+  it('FIX-TECH-021 D-8: calls confirmScopeV2 with the stored words, price, version and key; a retried timeout keeps all four', async () => {
     const { api, seen } = scripted(
       { ok: false, failure: { kind: 'timeout', correlationId: 'x' } },
       ok({ work_order: { id: WORK_ORDER } }),
@@ -403,15 +469,19 @@ describe('the send (D-6): one key per intent, the stored body unchanged on every
     expect(SCOPE_OPERATIONS).toEqual([
       'getCurrentScopeAsTechnician',
       'getScopeHistoryAsTechnician',
-      'confirmScope',
+      'confirmScopeV2',
       'startWork',
     ]);
-    expect(seen.map((s) => s.operation)).toEqual(['confirmScope', 'confirmScope']);
+    expect(seen.map((s) => s.operation)).toEqual(['confirmScopeV2', 'confirmScopeV2']);
     for (const call of seen) {
-      // OD-W5-04 (D-10): the words and the version only, never a money field
+      // FIX-TECH-021 D-8: the words, the version and the price as stored, always; no other field
       expect(call.input).toEqual({
         params: { workOrderId: WORK_ORDER },
-        body: { expected_version: 6, work_description: 'Clear the line.' },
+        body: {
+          expected_version: 6,
+          work_description: 'Clear the line.',
+          price: PRICE_BODY,
+        },
         idempotencyKey: confirm.idempotencyKey,
         correlationId: confirm.correlationId,
       });

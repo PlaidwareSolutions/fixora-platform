@@ -12,6 +12,8 @@ export const ROUTES = Object.freeze({
   schedule: '/schedule',
   /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
   availability: '/availability',
+  /** The technician's own credential status and eligibility (FIX-TECH-014). */
+  credentials: '/credentials',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,3 +67,10 @@ export const partsPath = (requestId: string): string | undefined =>
  */
 export const evidencePath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/evidence` : undefined;
+
+/**
+ * "Complete the work" of a job (FIX-TECH-012 D-1). The id comes from the route and is UUID-validated
+ * as `briefPath` does: anything else yields undefined, so no link is drawn.
+ */
+export const completePath = (requestId: string): string | undefined =>
+  UUID.test(requestId) ? `/jobs/${requestId}/complete` : undefined;

@@ -155,6 +155,12 @@ export interface CommandLogContext {
   /** An eligibility block's id and its closed reason code (FIX-RISK-010). */
   block_id?: string;
   block_reason_code?: string;
+  /** An incident's id (FIX-RISK-007); never its reason code or work order. */
+  incident_id?: string;
+  /** A complaint's id (FIX-RISK-008); never its category code or work order. */
+  complaint_id?: string;
+  /** A claim's id (FIX-RISK-009); never its outcome code or work order. */
+  claim_id?: string;
   /** A manual override's id and closed kind (FIX-RISK-012). */
   override_id?: string;
   override_kind?: string;

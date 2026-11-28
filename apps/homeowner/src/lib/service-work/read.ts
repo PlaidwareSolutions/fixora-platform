@@ -149,3 +149,80 @@ export function versionLabel(version: ScopeVersionView, view: ScopeView): Versio
   if (view.proposedId !== null && version.id === view.proposedId) return 'proposed';
   return 'other';
 }
+
+/**
+ * FIX-HO-012 D-3: the pending change as the decision page shows it. Only the ids and the version the
+ * decision sends back (invariant 4), the instant and the two texts leave the allowlist: no price
+ * field (OD-W5-04), no decision word.
+ */
+export interface PendingChangeView {
+  readonly id: string;
+  /** The change's version, sent back as `expected_version`. */
+  readonly version: number;
+  readonly requestedAt: string;
+  /** The words of the scope approved now (the change's base version). */
+  readonly baseText: string;
+  /** The proposed version, sent back as `proposed_scope_version_id`. */
+  readonly proposedId: string;
+  readonly proposedText: string;
+}
+
+export interface ChangeView {
+  /** The work status, from the approval read's own `work_order_state`. */
+  readonly outcome: WorkOutcome;
+  readonly pending: PendingChangeView | null;
+  /** The server's statement (D-2): `ApproveScopeChange` would accept this reader's answer now. */
+  readonly canApprove: boolean;
+  /** The server's statement (D-2): `RejectScopeChange` would accept this reader's answer now. */
+  readonly canReject: boolean;
+}
+
+export type ChangeAnswer =
+  { readonly kind: 'change'; readonly view: ChangeView } | { readonly kind: 'unreadable' };
+
+/** `CustomerApprovalStatusResponse` through the allowlist; any part it cannot read whole is unreadable. */
+export function parseApprovalStatus(raw: unknown, workOrderId: string): ChangeAnswer {
+  if (!isRecord(raw) || !sameId(own(raw, 'work_order_id'), workOrderId)) {
+    return { kind: 'unreadable' };
+  }
+  const canApprove = own(raw, 'can_approve_scope_change');
+  const canReject = own(raw, 'can_reject_scope_change');
+  if (typeof canApprove !== 'boolean' || typeof canReject !== 'boolean') {
+    return { kind: 'unreadable' };
+  }
+  const rawPending = own(raw, 'pending');
+  let pending: PendingChangeView | null = null;
+  if (rawPending !== null) {
+    if (!isRecord(rawPending)) return { kind: 'unreadable' };
+    const id = own(rawPending, 'scope_change_id');
+    const version = own(rawPending, 'version');
+    const requestedAt = own(rawPending, 'requested_at');
+    const baseId = own(rawPending, 'base_scope_version_id');
+    const proposedId = own(rawPending, 'proposed_scope_version_id');
+    const baseText = serverHeldText(own(rawPending, 'base_work_description'), MAX_WORK_DESCRIPTION);
+    const proposedText = serverHeldText(
+      own(rawPending, 'proposed_work_description'),
+      MAX_WORK_DESCRIPTION,
+    );
+    if (!isId(id) || !isId(baseId) || !isId(proposedId) || !isInstant(requestedAt)) {
+      return { kind: 'unreadable' };
+    }
+    if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
+      return { kind: 'unreadable' };
+    }
+    if (baseText === undefined || proposedText === undefined) return { kind: 'unreadable' };
+    pending = Object.freeze({ id, version, requestedAt, baseText, proposedId, proposedText });
+  } else if (canApprove || canReject) {
+    // a decision on no change is not a statement this app can read
+    return { kind: 'unreadable' };
+  }
+  return {
+    kind: 'change',
+    view: Object.freeze({
+      outcome: workOutcomeOf(own(raw, 'work_order_state')),
+      pending,
+      canApprove,
+      canReject,
+    }),
+  };
+}

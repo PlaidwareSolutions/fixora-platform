@@ -11,6 +11,7 @@ import {
 import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/application';
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
+import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -56,6 +57,14 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-ENG-002 (the identity-engagement-permissions migration): one's own in-app notifications
     'notification.read',
     'notification.mark-read',
+    // FIX-ID-008 (identity-contact-addresses): one's own contact address
+    'contact-address.read',
+    'contact-address.set',
+    // FIX-COM-002 (0072): the payer keys, on one's own user resource; each command narrows them to
+    // the request's creator, so no household role carries payment authority (ADR-0012 R15)
+    'payment.read',
+    'payment.create',
+    'payment.authorize',
   ],
   // FIX-ID-007 (0030): the partner administrator holds the four organization keys; `technician`
   // holds none until the requirements that own the technician routes declare them (R16)
@@ -81,6 +90,9 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-CON-002 (0039): the profile edit and the agreement acceptance
     'contractor.update',
     'contractor.agreement.accept',
+    // FIX-CON-009 (the identity-contractor-job-report-permission migration): the company's own job
+    // report, contractor_admin only (staff do not hold it)
+    'contractor.job-report.read',
   ],
   // FIX-SUP-002 (0032): the technician reads its company and itself and starts and submits its own
   // profile; it holds no decision key
@@ -108,6 +120,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-SUP-006 (the identity-supply-reference-permissions migration): the technician's own availability
     'technician.self.availability.read',
     'technician.self.availability.set',
+    // FIX-TECH-014 (0080): the technician's own credential status
+    'technician.self.credentials.read',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)
@@ -156,6 +170,18 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-RISK-012 (0037): the two manual override keys, platform_admin only
     'risk.manual-override.create',
     'risk.manual-override.read',
+    // FIX-RISK-007 (0071): the two incident keys, platform_admin only
+    'risk.incident.open',
+    'risk.incident.read',
+    // FIX-RISK-008 (0076): the three complaint keys, platform_admin only
+    'risk.complaint.open',
+    'risk.complaint.advance',
+    'risk.complaint.read',
+    // FIX-RISK-009 (0079): the four claim keys, platform_admin only
+    'risk.claim.open',
+    'risk.claim.progress',
+    'risk.claim.decide',
+    'risk.claim.read',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
     'diagnostic.review.complete',
@@ -171,11 +197,18 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.homeowner-instruction',
     'work-order.rejection-path.confirm',
     'work-order.staff-read',
+    // OD-SVC-003-02 (0077): the staff close of a work order stranded after its assignment ended
+    'work-order.ended-assignment.close',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',
     'suppression.create',
     'notification.delivery-status.read',
+    // FIX-COM-002 (0072): the audited money fallback (OD-W6-08 option A), platform_admin only
+    'payment.capture',
+    'payment.refund',
+    'payment.reconcile',
+    'payment.staff-read',
     // FIX-ID-007 (0030): R17 (b) on the four organization keys
     'organization-invitation.create',
     'organization-invitation.revoke',
@@ -283,6 +316,7 @@ const DECLARED = new Map<string, string | null>(
     ...FULFILLMENT_PERMISSIONS,
     ...SERVICE_PERMISSIONS,
     ...ENGAGEMENT_PERMISSIONS,
+    ...COMMERCE_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

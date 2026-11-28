@@ -209,6 +209,24 @@ async function organizationDecision(
   return staff === undefined ? DENY : allowedBy(staff);
 }
 
+/**
+ * The rule for a key with no resource type, on no resource or the user's own id (R17): an active
+ * `platform`-scope assignment of any role linked to the key. A household role grants nothing here.
+ * `GetCommunicationPreferences` asks this same rule for `can_enable` (FIX-HO-017 Part 2, plan D-16
+ * step 1; review MINOR-1), so the statement and the route cannot differ.
+ */
+export function ownAccountGrant(
+  tx: Transaction,
+  userId: string,
+  permission: Pick<Permission, 'id'>,
+): Promise<GrantRef | undefined> {
+  return authorizationRepository.platformRoleGrant(tx, {
+    userId,
+    permissionId: permission.id,
+    staffOnly: false,
+  });
+}
+
 async function resourceDecision(
   tx: Transaction,
   userId: string,
@@ -222,11 +240,7 @@ async function resourceDecision(
   if (organizationId !== undefined && permission.resourceType !== 'organization') return DENY;
   if (permission.resourceType === null) {
     if (!isOwnOrNoResource(resource, userId)) return DENY; // another user's account, or R9
-    const held = await authorizationRepository.platformRoleGrant(tx, {
-      userId,
-      permissionId: permission.id,
-      staffOnly: false,
-    });
+    const held = await ownAccountGrant(tx, userId, permission);
     return held === undefined ? DENY : allowedBy(held);
   }
   if (permission.resourceType === 'organization') {

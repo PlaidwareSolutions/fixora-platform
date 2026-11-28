@@ -787,6 +787,26 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         };
       },
     },
+    // ---- public side: the technician's own credential status (FIX-TECH-014) --------------------
+    {
+      operationId: 'getMyCredentialStatus',
+      permission: 'technician.self.credentials.read',
+      kind: 'public',
+      make: async (c, w) => {
+        const person = await w.member(c.a.id, 'technician');
+        const technician = await w.technicianAt(c.a, 'PROFILE_STARTED', { person });
+        return {
+          method: 'GET',
+          path: `/technicians/${technician.id}/my-credential-status`,
+          ids: { technicians: [technician.id] },
+          allow: [{ label: 'the technician (own record)', who: person, status: 200 }],
+          // the same refusals as the own-availability routes: a colleague of the same company holds
+          // the key and not the record; an administrator and staff hold no self key
+          deny: ownAvailabilityDeny(c),
+          writes: false,
+        };
+      },
+    },
     // ---- public side: credentials -----------------------------------------------------------
     {
       operationId: 'getCredential',
@@ -1146,19 +1166,30 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     },
   ];
 
-  test('the matrix covers exactly the Supply routes of the route table (48: 32 public-side, 16 staff)', () => {
+  test('the matrix covers exactly the Supply routes of the route table (49: 33 public-side, 16 staff)', () => {
     const table = apiRoutes(
       { service_name: 'fixora-api', service_version: 'supply-matrix', environment: 'development' },
       { checks: [], checkTimeoutMs: 100, draining: () => false },
       stubApiDomains(),
     );
     const keys = new Set(SUPPLY_PERMISSIONS.map((declared) => declared.permission.key));
-    const supply = table.filter((route) => keys.has(route.access?.permission.key ?? ''));
+    // FIX-CON-009: the job report is keyed by a Supply permission (contractor.job-report.read) but is
+    // composed outside the Supply module over three owners; its allow and deny cases are its own
+    // suite's (contractor-job-report.integration.test.ts), so it is set aside here, by name, once
+    const report = table.filter((route) => route.operationId === 'getContractorJobReport');
+    expect(report.map((route) => route.access?.permission.key)).toEqual([
+      'contractor.job-report.read',
+    ]);
+    const supply = table.filter(
+      (route) =>
+        keys.has(route.access?.permission.key ?? '') &&
+        route.operationId !== 'getContractorJobReport',
+    );
     expect(supply.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),
     );
-    // FIX-SUP-006: 41 to 48
-    expect(supply).toHaveLength(48);
+    // FIX-SUP-006: 41 to 48; FIX-TECH-014: 49 (getMyCredentialStatus)
+    expect(supply).toHaveLength(49);
     // both directions: what the Supply module emits (not what SUPPLY_PERMISSIONS lists) is in the
     // matrix, and every key an emitted route uses is in SUPPLY_PERMISSIONS
     const emitted = supplyRoutes({
@@ -1173,7 +1204,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       expect(keys.has(route.access?.permission.key ?? ''), route.operationId).toBe(true);
     }
     expect(rows.filter((row) => row.kind === 'staff')).toHaveLength(16);
-    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(32);
+    expect(rows.filter((row) => row.kind === 'public')).toHaveLength(33);
     for (const route of supply) {
       const row = rows.find((candidate) => candidate.operationId === route.operationId);
       expect(row?.permission, route.operationId).toBe(route.access?.permission.key);
@@ -1267,7 +1298,8 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     // 48 routes; the counts change only with a row, a person or a case added or removed on purpose
     // FIX-SUP-006: 58 to 64 allows, 303 to 367 denials (seven rows; review m2 retired the administrator
     // write, which now allows no one, and m3 added staff to the two self rows)
-    expect(executed).toEqual({ allow: 64, deny: 367 });
+    // FIX-TECH-014: one row, one allow and nine denials (the own-availability refusals)
+    expect(executed).toEqual({ allow: 65, deny: 376 });
   });
 
   test('an unknown id answers 403 like a foreign organization, on every public-side route, and the H-3 attack is decided on the resource', async () => {
@@ -1329,7 +1361,9 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
     );
     expect(list.status).toBe(200);
     const ids = (list.data.technicians as { id: string; contractor_id: string }[]).map((t) => t.id);
-    expect(ids).toContain(own.id);
+    // the list is in id order and A holds more than one page of 50 once every matrix row has run
+    // (FIX-TECH-014 added a row), so `own` is proved present by the paging below, not on page one
+    expect(ids.length).toBeGreaterThan(0);
     expect(ids).not.toContain(foreign.id);
     for (const t of list.data.technicians as { contractor_id: string }[]) {
       expect(t.contractor_id).toBe(cast.a.id);
@@ -1350,13 +1384,18 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         'listTechnicians',
         `/contractors/${cast.a.id}/technicians?limit=1${after === null ? '' : `&after=${after}`}`,
       );
-      for (const t of next.data.technicians as { id: string }[]) seen.push(t.id);
+      for (const t of next.data.technicians as { id: string; contractor_id: string }[]) {
+        seen.push(t.id);
+        // every page holds company A's rows only (review m1 of FIX-TECH-014)
+        expect(t.contractor_id).toBe(cast.a.id);
+      }
       after = next.data.next_after as string | null;
       if (after === null) break;
     }
     expect(after).toBeNull();
     expect(new Set(seen).size).toBe(seen.length);
     expect(seen).toContain(own.id);
+    expect(seen).not.toContain(foreign.id);
     const bad = await world.get(
       cast.a.admin,
       'listTechnicians',

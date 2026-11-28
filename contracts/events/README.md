@@ -171,6 +171,44 @@ opened, the event moves to a new version classified `CONFIDENTIAL`. The producer
 the consumer `trust-risk.credential-expired` (system actor of the same name, system-actor registry
 version 12).
 
+## Trust & Risk incident event (FIX-RISK-007)
+
+`fixora.trust_risk.incident_opened` v1 under `trust-risk/` (producer `trust-risk`, aggregate
+`Incident`), `additionalProperties: false`, every field required, payload type in the Trust & Risk
+`./events` entry. It is **`CONFIDENTIAL`** with retention class `delivered-outbox-event`: the payload
+carries identifiers (incident, work order, service request, policy version), an instant and a reason
+code that is a member of the approved list of a `trust-risk.incident-reasons` policy version (OD-W5-14),
+an upper-case token but not a schema enumeration, and it ties a safety or loss event to a work order.
+No description, severity, party id, media or evidence. The producer is Trust & Risk's `OpenIncident`,
+called only by a staff member; no consumer exists, and nothing follows automatically.
+
+## Trust & Risk complaint events (FIX-RISK-008)
+
+`fixora.trust_risk.complaint_opened` v1 and `fixora.trust_risk.complaint_resolved` v1 under
+`trust-risk/` (producer `trust-risk`, aggregate `Complaint`), `additionalProperties: false`, every
+field required, payload types in the Trust & Risk `./events` entry. Both are **`CONFIDENTIAL`** with
+retention class `delivered-outbox-event`: the payload carries identifiers (complaint, work order,
+service request, policy version), a closed subject kind (the job, the technician on it or the
+contractor on it) and a category code that is a member of the approved list of a
+`trust-risk.complaint-categories` policy version (OD-W6-15), an upper-case token but not a schema
+enumeration, and it ties a complaint to a work order. No description, severity, party id, media or
+evidence. The producers are Trust & Risk's `OpenComplaint` and `ResolveComplaint`, called only by a
+staff member; no consumer exists, and nothing follows automatically.
+
+## Trust & Risk claim events (FIX-RISK-009)
+
+`fixora.trust_risk.claim_opened`, `fixora.trust_risk.claim_decided` and
+`fixora.trust_risk.claim_closed` v1 under `trust-risk/` (producer `trust-risk`, aggregate `Claim`),
+`additionalProperties: false`, every field required (`incident_id` may be null), payload types in the
+Trust & Risk `./events` entry. All three are **`CONFIDENTIAL`** with retention class
+`delivered-outbox-event`: they carry identifiers (claim, work order, service request, incident,
+policy version), a status and, once decided, an outcome code that is a member of the approved list of
+a `trust-risk.claim-outcomes` policy version (OD-W6-16), and they tie a damage or injury claim to a
+work order. No description, category, amount, party id, media or evidence content. The producers are
+Trust & Risk's `OpenClaim`, `DecideClaim` and `CloseClaim`, called only by staff. Consumers:
+Marketplace Supply's `supply.claim-opened` (records nothing, FIX-RISK-009 D-13) and, later,
+Commerce's payout hold (FIX-COM-004).
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the

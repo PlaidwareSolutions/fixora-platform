@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:complaint_resolved:v1",
+  "title": "fixora.trust_risk.complaint_resolved payload, version 1",
+  "description": "A staff member moved a complaint from RESOLUTION_PENDING to RESOLVED (Trust & Risk specification sections 5 and 9; OD-W6-15 placeholder). Registered by FIX-RISK-008 (decision D-14). One event per resolution, appended in the transaction of the step; a replay appends none; the envelope occurred_at is the instant of the step. The resolution carries no outcome (OD-RISK-008-02). work_order_id and service_request_id are plain references to the Service Execution records the complaint is about; subject_kind says whether it is about the job, the technician on it or the contractor on it, and no party id is carried. category_code is a member of the approved category list of the trust-risk.complaint-categories policy version policy_version_id names (an upper-case token, never free text). Nothing follows automatically: no consequence, eligibility effect, payout effect or notification (OD-W6-15 placeholder; FD-09). Identifiers, a closed subject kind and a governed code only: never a description, a severity, a party id, media or evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "complaint_id",
+    "work_order_id",
+    "service_request_id",
+    "subject_kind",
+    "category_code",
+    "policy_version_id",
+    "status"
+  ],
+  "properties": {
+    "complaint_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject_kind": {
+      "type": "string",
+      "enum": ["WORK_ORDER", "TECHNICIAN", "CONTRACTOR"]
+    },
+    "category_code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "policy_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["RESOLVED"]
+    }
+  }
+}

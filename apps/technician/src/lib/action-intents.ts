@@ -29,15 +29,23 @@ export interface ActionIntent {
   readonly idempotencyKey: string;
   readonly correlationId: string;
   readonly payload: Payload;
-  /**
-   * Epoch milliseconds, device clock: the time of the tap. It drops an entry the server has
-   * forgotten and is the ORIGINAL time shown for a tap made offline (FIX-TECH-005).
-   */
+  /** Epoch milliseconds, device clock: the time of the tap. It drops an entry the server has forgotten. */
   readonly createdAt: number;
-  /** The tap was made while the device was offline (FIX-TECH-005, journey 7). Never cleared. */
-  readonly offline: boolean;
-  /** False only for an offline tap that has not been sent yet (queued). */
-  readonly sent: boolean;
+}
+
+/**
+ * FIX-TECH-016 Part 2 (G-TECH-016-3 option A): the Wave 4 build (FIX-TECH-005 D5) kept an en-route
+ * or arrival tap made offline with `sent: false` and sent it later. Such an entry is NEVER sent: it is
+ * not returned by the store, every write leaves it out, and `dropQueuedTap` deletes it. An entry with
+ * `sent: true` (or without the field) was sent and is an ordinary unresolved send.
+ */
+export function isQueuedTap(item: unknown): boolean {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    !Array.isArray(item) &&
+    (item as { readonly sent?: unknown }).sent === false
+  );
 }
 
 export const ACTION_INTENTS_STORAGE_KEY = 'fixora.technician.action-intents.v1';
@@ -61,6 +69,12 @@ interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
+/** A Wave 4 queued tap found for a subject: its action, and whether the device let it be deleted. */
+export interface DroppedTap {
+  readonly action: 'en_route' | 'arrived';
+  readonly removed: boolean;
+}
+
 export type Begun =
   | { readonly kind: 'intent'; readonly intent: ActionIntent }
   /** A DIFFERENT action or payload for this subject is still unresolved: nothing is started. */
@@ -69,9 +83,13 @@ export type Begun =
 export interface ActionIntentStore {
   get(subjectId: string): ActionIntent | undefined;
   /** The stored intent when it is the same action and payload; a new one (persisted at once) when none; else blocked. */
-  begin(subjectId: string, action: ActionKind, payload: Payload, offline?: boolean): Begun;
-  /** An offline tap is now being sent: it stays an "offline" tap but is no longer queued. */
-  markSent(subjectId: string): void;
+  begin(subjectId: string, action: ActionKind, payload: Payload): Begun;
+  /**
+   * Deletes, unsent, a tap the Wave 4 build queued offline for this subject (FIX-TECH-016 Part 2) and
+   * says which and whether the delete was written (review MINOR-3: a refused write leaves it stored,
+   * still never returned and never sent); undefined when there is none.
+   */
+  dropQueuedTap(subjectId: string): DroppedTap | undefined;
   /** Removes the intent: the server answered definitively. */
   resolve(subjectId: string): void;
 }
@@ -104,7 +122,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
   if (!isPlain(parsed) || parsed.version !== 1 || !Array.isArray(parsed.intents)) return [];
   const kept: ActionIntent[] = [];
   for (const item of parsed.intents as unknown[]) {
-    if (!isPlain(item)) continue;
+    if (!isPlain(item) || isQueuedTap(item)) continue;
     if (
       typeof item.subjectId === 'string' &&
       typeof item.action === 'string' &&
@@ -123,20 +141,47 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
         correlationId: item.correlationId,
         payload: item.payload,
         createdAt: item.createdAt,
-        offline: item.offline === true,
-        sent: item.sent !== false,
       });
     }
   }
   return kept;
 }
 
-function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): void {
-  if (storage === undefined) return;
+/** The action of a Wave 4 queued tap stored for this subject, if any (never its key or body). */
+function queuedTapOf(
+  storage: StorageLike | undefined,
+  subjectId: string,
+): 'en_route' | 'arrived' | undefined {
+  if (storage === undefined) return undefined;
+  try {
+    const raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
+    if (raw === null) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlain(parsed) || !Array.isArray(parsed.intents)) return undefined;
+    for (const item of parsed.intents as unknown[]) {
+      if (
+        isQueuedTap(item) &&
+        isPlain(item) &&
+        item.subjectId === subjectId &&
+        (item.action === 'en_route' || item.action === 'arrived')
+      )
+        return item.action;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/** Whether the write was accepted by the device. */
+function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): boolean {
+  if (storage === undefined) return false;
   try {
     storage.setItem(ACTION_INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
+    return true;
   } catch {
     // storage full or blocked: the intent lives in memory only
+    return false;
   }
 }
 
@@ -159,7 +204,7 @@ export function createActionIntentStore(
   };
   return Object.freeze({
     get: find,
-    begin(subjectId: string, action: ActionKind, payload: Payload, offline = false): Begun {
+    begin(subjectId: string, action: ActionKind, payload: Payload): Begun {
       const existing = find(subjectId);
       if (existing !== undefined) {
         return existing.action === action && canonical(existing.payload) === canonical(payload)
@@ -174,8 +219,6 @@ export function createActionIntentStore(
         correlationId: made.correlationId,
         payload: Object.freeze({ ...payload }),
         createdAt: now(),
-        offline,
-        sent: !offline,
       });
       memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
@@ -185,15 +228,12 @@ export function createActionIntentStore(
       ]);
       return { kind: 'intent', intent };
     },
-    markSent(subjectId: string) {
-      const held = find(subjectId);
-      if (held === undefined || held.sent) return;
-      const sent: ActionIntent = Object.freeze({ ...held, sent: true });
-      memory.set(subjectId, sent);
-      writeAll(storage, [
-        ...readAll(storage, now()).filter((i) => i.subjectId !== subjectId),
-        sent,
-      ]);
+    dropQueuedTap(subjectId: string): DroppedTap | undefined {
+      const queued = queuedTapOf(storage, subjectId);
+      if (queued === undefined) return undefined;
+      // the write keeps only what readAll returns, so every Wave 4 queued tap goes, never sent
+      const written = writeAll(storage, readAll(storage, now()));
+      return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
     resolve(subjectId: string) {
       memory.delete(subjectId);

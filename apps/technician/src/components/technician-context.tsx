@@ -11,6 +11,7 @@ import {
 import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
 import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
 import { useLoad } from '../lib/use-load';
+import { CredentialPanels } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
 import { StateView } from './state-view';
 
@@ -237,6 +238,8 @@ export function TechnicianContextScreen() {
           <p>{notice.text}</p>
         </section>
       )}
+      {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
+      <CredentialPanels context={result.data} full={false} />
       <ContextView context={result.data} onRefused={onRefused} onSend={onSend} />
     </>
   );

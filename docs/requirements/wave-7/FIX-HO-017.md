@@ -1,6 +1,6 @@
 # FIX-HO-017 - Notifications/preferences
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 13 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Needs no Wave 5 row: it may follow FIX-ENG-005 directly.
 **Priority:** P1
@@ -96,3 +96,12 @@ Register: `docs/execution/wave-7/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 2 to Wave 5 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+
+## Note 2026-11-27 (FIX-HO-017 plan)
+
+Built in two parts (`docs/implementation/FIX-HO-017-plan.md`, D-1). Part 1: the inbox, the unread badge and marking a notice read (acceptance criterion 1). Part 2: the preference screen (acceptance criteria 2 and 3). No server statement of the switched-on channels and the settable choices exists, and the client holds no such list, so Part 2 first builds G-HO-017-1 option A (lead-adopted 2026-11-27 at the Part 1 review): the Customer & Identity preference read with a server-stated choices list, at review tier HIGH. Under OD-ENG-002-02 placeholder A no topic is "not switch-off-able while a job is open", so the rule above is vacuous until counsel answers.
+
+## Note 2026-11-27 (FIX-HO-017 Part 2)
+
+Part 2 built, IN PROGRESS (`docs/implementation/FIX-HO-017-plan.md`, section 9): G-HO-017-1 option A (`choices` with `can_enable` on Customer & Identity's preference read; an additive contract change, review tier HIGH) and the homeowner preference screen `/account/preferences` over it (acceptance criteria 2 and 3). DONE only by the reconciliation after merge.
+

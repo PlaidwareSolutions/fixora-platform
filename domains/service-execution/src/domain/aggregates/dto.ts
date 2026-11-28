@@ -230,6 +230,14 @@ export interface CurrentScopeDto {
   readonly can_request_scope_change: boolean;
   readonly can_record_rejection_path: boolean;
   readonly rejection_path: RejectionPathChoiceDto | null;
+  /**
+   * FIX-TECH-021 D-4: what `ConfirmScope` and `RequestScopeChange` accept now WITH a valid price
+   * (the operations `confirmScopeV2` and `requestScopeChangeV2`), computed by the same steps with a
+   * would-be price. Since FIX-TECH-021 D-1 every version carries a price, so `can_confirm_scope`
+   * and `can_request_scope_change` (no price) are always false. Technician viewer only.
+   */
+  readonly can_confirm_scope_with_price: boolean;
+  readonly can_request_scope_change_with_price: boolean;
 }
 
 /** `GetScopeHistory`: every version and change, oldest first, and which version is current. */
@@ -295,6 +303,42 @@ export interface CompletionEvidenceListDto {
    * environment sets none or composes no object store (no upload link can then be issued).
    */
   readonly evidence_limits: EvidenceLimitsDto | null;
+  /**
+   * FIX-TECH-012 D-3: true exactly when `completion_check.status` is `READY`: `CompleteWork`'s own
+   * steps, in its order, accept a completion now (the policy previewed, nothing recorded). The
+   * command's answer stays final.
+   */
+  readonly can_complete_work: boolean;
+  /**
+   * FIX-TECH-012 D-3: the work-order version this statement was computed for, read in the same
+   * transaction (the `expected_version` `CompleteWork` compares).
+   */
+  readonly work_order_version: number;
+  /** FIX-TECH-012 D-3: what `CompleteWork` would answer now, and what completion needs. */
+  readonly completion_check: CompletionCheckDto;
+}
+
+/**
+ * FIX-TECH-012 D-3: the completion statement. Each status is the answer of one step of
+ * `CompleteWork`: `NOT_NOW` the state rule (`SERVICE_INVALID_STATE_TRANSITION`),
+ * `CONDITIONS_UNCONFIGURED` and `CONDITIONS_NOT_MET` the completion conditions (OD-W5-08),
+ * `UNAVAILABLE` a port that could not answer (`SERVICE_PORT_UNAVAILABLE`), `READY` none refuses.
+ */
+export interface CompletionCheckDto {
+  readonly status: CompletionCheckStatus;
+  /** The kinds short of their minimum, in the vocabulary's order (empty unless `CONDITIONS_NOT_MET`). */
+  readonly missing_kinds: readonly string[];
+  /** The governed minimums of the active version, with the verified evidence Fixora holds per kind. */
+  readonly required_evidence: readonly CompletionRequirementDto[];
+}
+
+export type CompletionCheckStatus =
+  'READY' | 'NOT_NOW' | 'CONDITIONS_UNCONFIGURED' | 'CONDITIONS_NOT_MET' | 'UNAVAILABLE';
+
+export interface CompletionRequirementDto {
+  readonly evidence_kind: string;
+  readonly minimum: number;
+  readonly verified_count: number;
 }
 
 /** `GetServiceOutcome`: the outcome nothing supersedes, or null while none is recorded. */
@@ -330,6 +374,15 @@ export interface CustomerApprovalStatusDto {
     readonly status: ScopeChangeStatus;
     readonly decided_at: string;
   } | null;
+  /**
+   * FIX-HO-012 D-2: true only for a household viewer while `ApproveScopeChange` would accept the
+   * pending change at its own version and proposal now, by the command's own steps (the pure rule,
+   * then the request's creator, independence and a live assignment); the recent sign-in is the
+   * route's and is not stated. The command's answer stays final.
+   */
+  readonly can_approve_scope_change: boolean;
+  /** FIX-HO-012 D-2: the same for `RejectScopeChange`. */
+  readonly can_reject_scope_change: boolean;
 }
 
 /** The A-3 list queries: summaries, newest first (technician) or oldest first (request). */
@@ -388,6 +441,39 @@ export interface UnconfirmedRejectionPathListDto {
 }
 
 export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
+
+/**
+ * OD-SVC-003-02 D-8: the work orders stranded in `CUSTOMER_REJECTED` after Fulfillment ended their
+ * assignment, which the staff close accepts, oldest entry into the state first. Ids, closed codes, instants and
+ * a version per row; no personal data, work text or price.
+ */
+export interface EndedAssignmentWorkOrderListDto {
+  readonly work_orders: readonly {
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    /** Send it as `expected_version` to the close. */
+    readonly work_order_version: number;
+    /** When the work order entered `CUSTOMER_REJECTED`. */
+    readonly rejected_at: string;
+    /** A `RESUME` recorded and never confirmed (frozen), or `null` when no path was recorded. */
+    readonly recorded_path: 'RESUME' | null;
+    /** When and why Fulfillment ended the assignment; `null` when it could not be read now. */
+    readonly assignment_ended_at: string | null;
+    readonly assignment_end_reason: string | null;
+    /**
+     * `CLOSABLE`: the close's facts about the work order hold now. `UNKNOWN`: a fact could not be
+     * read now, or Supply does not know the technician row or Fulfillment the request (nobody can be
+     * proved independent of the job).
+     */
+    readonly status: EndedAssignmentStatus;
+  }[];
+  /** The reason codes the close accepts now; `null` while none is configured (OD-SVC-003-03). */
+  readonly reason_codes: readonly string[] | null;
+  /** The work order id to pass as `after` for the next page; `null` on the last page. */
+  readonly next_after: string | null;
+}
+
+export type EndedAssignmentStatus = 'CLOSABLE' | 'UNKNOWN';
 
 /** The technician's recorded path after a rejected change and whether a person confirmed it. */
 export interface RejectionPathChoiceDto {

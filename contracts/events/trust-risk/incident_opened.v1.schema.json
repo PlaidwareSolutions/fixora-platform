@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:incident_opened:v1",
+  "title": "fixora.trust_risk.incident_opened payload, version 1",
+  "description": "A staff member opened an incident (Trust & Risk specification sections 3 and 9; Canonical Event Catalog section 19; OD-W5-14). Registered by FIX-RISK-007 (decision D-11). One event per new incident, appended in the transaction that stores it; a replay appends none. work_order_id and service_request_id are plain references to the Service Execution records the incident is about. reason_code is a member of the approved reason list of the trust-risk.incident-reasons policy version policy_version_id names (an upper-case token, never free text). incident_occurred_at is when the person states the incident occurred; the envelope occurred_at is when it was opened. Nothing follows automatically: no consequence, eligibility effect or notification (OD-W5-14). Identifiers, a governed code and instants only: never a description, a severity, a party id, media or evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "incident_id",
+    "work_order_id",
+    "service_request_id",
+    "reason_code",
+    "policy_version_id",
+    "status",
+    "incident_occurred_at"
+  ],
+  "properties": {
+    "incident_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reason_code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "policy_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["OPEN"]
+    },
+    "incident_occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
