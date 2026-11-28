@@ -501,7 +501,12 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
       expect(swept.outcomes.item_provider_call_not_sent ?? 0).toBeGreaterThanOrEqual(1);
       fake.scripts.capture.script(answer('DECLINED', null, null));
       const late = await app.providerCalls.advance(followUpOf(asked));
-      expect(late).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT', resolved: true });
+      // the outcome names the decline; the item is the sweep's, which keeps its kind (G-COM-004-5)
+      expect(late).toMatchObject({ reconciliationKind: 'PROVIDER_DECLINED', resolved: true });
+      expect(
+        (capturesFailed(paymentId)[0]?.payload as { reconciliation_item_id?: string } | undefined)
+          ?.reconciliation_item_id,
+      ).toBe((late as { reconciliationItemId: string }).reconciliationItemId);
       expect(capturesFailed(paymentId)).toHaveLength(1);
       await app.providerCalls.advance(followUpOf(asked));
       await app.providerCalls.advance(followUpOf(asked));
