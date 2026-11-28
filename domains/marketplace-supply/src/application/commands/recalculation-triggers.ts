@@ -24,8 +24,8 @@ import type {
  * the registered schema is the runner's gate (E1), and `ELIGIBILITY_BLOCK_*` have no registered
  * contract until FIX-RISK-010 publishes one, so reading none keeps Supply valid under any version-1
  * schema (decision D-8). Eligibility is computed from authoritative inputs on every read (invariants
- * 1 and 3); a request is only a prompt to record a fresh decision. `CLAIM_OPENED` is not consumed: it
- * has no producer before Wave 6 (G-8).
+ * 1 and 3); a request is only a prompt to record a fresh decision. `CLAIM_OPENED` is consumed by
+ * `claim-opened-consumer.ts` (FIX-RISK-009 D-13), which leaves no request: eligibility reads no claim.
  */
 
 export const POLICY_VERSION_ACTIVATED_CONSUMER = 'supply.policy-version-activated';

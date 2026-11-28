@@ -1451,7 +1451,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/complaint_opened.v1.schema.json",
+      "examples": "trust-risk/complaint_opened.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "COMPLAINT_RESOLVED",
@@ -1459,7 +1463,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/complaint_resolved.v1.schema.json",
+      "examples": "trust-risk/complaint_resolved.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CLAIM_OPENED",
@@ -1467,7 +1475,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/claim_opened.v1.schema.json",
+      "examples": "trust-risk/claim_opened.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CLAIM_DECIDED",
@@ -1475,7 +1487,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/claim_decided.v1.schema.json",
+      "examples": "trust-risk/claim_decided.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "CLAIM_CLOSED",
@@ -1483,7 +1499,11 @@
       "owner": "trust-risk",
       "version": 1,
       "classification": "business_fact",
-      "status": "pending"
+      "status": "registered",
+      "payload_schema": "trust-risk/claim_closed.v1.schema.json",
+      "examples": "trust-risk/claim_closed.v1.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
     },
     {
       "constant": "ELIGIBILITY_BLOCK_CREATED",

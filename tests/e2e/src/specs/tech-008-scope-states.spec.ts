@@ -11,8 +11,8 @@ import {
 
 /**
  * FIX-TECH-008: the states of the scope screen that the real server cannot be driven to on demand (a
- * lost response, each refusal of `confirmScope` and `startWork`, an outage, the PRICE_REQUIRED
- * refusal of a priced work order, the device offline, a second tab). Every one runs against a MOCKED
+ * lost response, each refusal of `confirmScopeV2` and `startWork`, an outage, a refused price
+ * (FIX-TECH-021), the device offline, a second tab). Every one runs against a MOCKED
  * API origin, and every 2xx body served is held to the published contract by the E2E control server
  * (`checkMockedAnswer`; the spec fails on any violation). The journey itself (from a recorded finding
  * to a confirmed scope to started work, the stale-version conflict, the start refused before a
@@ -46,11 +46,9 @@ async function answer(route: Route, status: number, body: unknown): Promise<void
 const error = (code: string, details: Record<string, unknown> = {}) => ({
   error: { code, message: 'x', retryable: false, details },
 });
+const answerOf400 = (fields: string[]) =>
+  [400, error('SERVICE_REQUEST_INVALID', { fields })] as const;
 
-const PRICE = {
-  total: { amount_minor: 12550, currency: 'USD' },
-  lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
-};
 const version = (extra: Record<string, unknown> = {}) => ({
   id: V1,
   work_order_id: WORK_ORDER,
@@ -68,12 +66,15 @@ const scopeBody = (extra: Record<string, unknown> = {}) => ({
     current: null,
     pending_change: null,
     work_order_version: 3,
-    can_confirm_scope: true,
+    // FIX-TECH-021 D-1, D-4: never without a price; the screen reads the priced statement
+    can_confirm_scope: false,
+    can_confirm_scope_with_price: true,
     can_start_work: false,
     // FIX-TECH-009 D-3: required by the contract; this screen reads none of them
     can_request_scope_change: false,
     can_record_rejection_path: false,
     rejection_path: null,
+    can_request_scope_change_with_price: false,
     ...extra,
   },
 });
@@ -152,7 +153,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === `${base}/scope-history`) {
       return (mocks.history ?? ((r) => answer(r, 200, historyBody())))(route);
     }
-    if (path === `${base}/scope/confirm` && method === 'POST') {
+    if (path === `${base}/scope/confirm/v2` && method === 'POST') {
       return (mocks.confirm ?? ((r) => answer(r, 200, confirmed)))(route);
     }
     if (path === `${base}/start` && method === 'POST') {
@@ -188,7 +189,23 @@ async function openAndWrite(page: Page, words = WORDS): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/scope`);
   await expect(page.getByTestId('scope-form')).toBeVisible();
   await page.getByTestId('scope-input').fill(words);
+  await page.getByTestId('scope-labor').fill('100');
+  await page.getByTestId('scope-materials').fill('25.50');
 }
+/** FIX-TECH-021 D-7: the review, then "Yes": the one confirmed send. */
+async function confirmTap(page: Page): Promise<void> {
+  await page.getByTestId('confirm-scope').click();
+  await expect(page.getByTestId('scope-confirm')).toBeVisible();
+  await page.getByTestId('scope-confirm-yes').click();
+}
+/** The price the screen sends for 100 and 25.50 (TEST DATA). */
+const SENT_PRICE = {
+  lines: [
+    { kind: 'LABOR', amount: { amount_minor: 10000, currency: 'USD' } },
+    { kind: 'MATERIALS', amount: { amount_minor: 2550, currency: 'USD' } },
+  ],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
 const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
 
 test('signed-out access to the scope redirects to sign-in and calls no API', async ({ page }) => {
@@ -226,13 +243,17 @@ test.describe('Scope (mocked states)', () => {
           200,
           lost
             ? scopeBody()
-            : scopeBody({ current: version(), can_confirm_scope: false, can_start_work: true }),
+            : scopeBody({
+                current: version(),
+                can_confirm_scope_with_price: false,
+                can_start_work: true,
+              }),
         );
       },
       history: (route) => answer(route, 200, historyBody(lost ? [] : [version()])),
     });
     await openAndWrite(page);
-    await page.getByTestId('confirm-scope').click();
+    await confirmTap(page);
     const result = page.getByTestId('scope-result');
     await expect(result).toContainText('We could not confirm whether your scope was confirmed');
     await expect(result).toContainText('It may or may not have been confirmed.');
@@ -251,10 +272,11 @@ test.describe('Scope (mocked states)', () => {
     await expect(page.getByTestId('start-work')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body)).size).toBe(1);
-    // the words and the version only: no money field is ever sent (OD-W5-04)
+    // FIX-TECH-021 D-8: the words, the version and the price, exactly as reviewed
     expect(JSON.parse(posts[0]?.body ?? '{}')).toEqual({
       expected_version: 3,
       work_description: WORDS,
+      price: SENT_PRICE,
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     expect(reads).toBeGreaterThan(1);
@@ -277,7 +299,7 @@ test.describe('Scope (mocked states)', () => {
       },
     });
     await openAndWrite(page);
-    await page.getByTestId('confirm-scope').click();
+    await confirmTap(page);
     await expect(page.getByTestId('scope-result')).toContainText(
       'The job changed, so this request saved nothing',
     );
@@ -292,54 +314,112 @@ test.describe('Scope (mocked states)', () => {
     await mock(page, {
       scope: (route) => answer(route, 200, scopeBody({ work_order_version: 4 })),
     });
-    await page.getByTestId('confirm-scope').click();
+    await confirmTap(page);
     await expect(page.getByTestId('scope-result')).toContainText('Scope confirmed.');
     expect(posts).toHaveLength(2);
     expect(posts[1]?.key).not.toBe(posts[0]?.key);
     expect(JSON.parse(posts[1]?.body ?? '{}')).toEqual({
       expected_version: 4,
       work_description: WORDS,
+      price: SENT_PRICE,
     });
   });
 
-  test('D-10: on a priced work order the screen shows no money, and PRICE_REQUIRED says plainly this version cannot be confirmed here', async ({
+  test('FIX-TECH-021 D-10: a refused price (the total, or PRICE_REQUIRED) names the price and keeps the words and amounts', async ({
     page,
     signInAs,
     checkAccessibility,
   }) => {
     await signInAs('homeowner');
+    for (const refusal of [
+      answerOf400(['price.total']),
+      [409, error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' })] as const,
+    ]) {
+      await page.unroute(`${API_ORIGIN}/api/v1/**`);
+      await mock(page, { confirm: (route) => answer(route, refusal[0], refusal[1]) });
+      await openAndWrite(page, 'My own words for this job.');
+      await confirmTap(page);
+      const result = page.getByTestId('scope-result');
+      await expect(result).toContainText('Fixora did not accept this price');
+      await expect(page.getByTestId('scope-invalid-fields')).toContainText('the price');
+      await expect(page.getByTestId('scope-refused-not-for-release')).toBeVisible();
+      await expect(page.getByTestId('scope-invalid-fields')).toContainText(
+        'Your amounts are kept below.',
+      );
+      await expect(page.getByTestId('scope-input')).toHaveValue('My own words for this job.');
+      await expect(page.getByTestId('scope-labor')).toHaveValue('100');
+      await expect(page.getByTestId('scope-materials')).toHaveValue('25.50');
+      await checkAccessibility();
+    }
+  });
+
+  test('FIX-TECH-021 D-7: the review opens an in-place confirm state that sends nothing; Not now closes it; a re-read naming another version closes it with a notice', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
     let reads = 0;
     await mock(page, {
-      confirm: (route) =>
-        answer(
-          route,
-          409,
-          error('SERVICE_PRECONDITION_NOT_MET', { precondition: 'PRICE_REQUIRED' }),
-        ),
       scope: (route) => {
         reads += 1;
-        return answer(
+        return answer(route, 200, scopeBody({ work_order_version: reads > 1 ? 4 : 3 }));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('confirm-scope').click();
+    const confirm = page.getByTestId('scope-confirm');
+    await expect(confirm).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Confirm this scope and price' })).toBeFocused();
+    await expect(confirm.getByTestId('scope-confirm-price-total')).toContainText('$125.50');
+    await expect(confirm.getByTestId('scope-confirm-text')).toHaveText(WORDS);
+    await checkAccessibility();
+    expect(posts).toHaveLength(0);
+    await page.getByTestId('scope-confirm-cancel').click();
+    await expect(confirm).toHaveCount(0);
+    await expect(page.getByTestId('scope-input')).toBeFocused();
+    await expect(page.getByTestId('scope-labor')).toHaveValue('100');
+    expect(posts).toHaveLength(0);
+    // open again, then the job changes (a re-read names version 4): closed, nothing sent
+    await page.getByTestId('confirm-scope').click();
+    await expect(confirm).toBeVisible();
+    await page.getByTestId('scope-refresh').click();
+    await expect(page.getByTestId('scope-confirm-closed')).toBeVisible();
+    await expect(page.getByTestId('scope-confirm-yes')).toHaveCount(0);
+    expect(posts).toHaveLength(0);
+    await checkAccessibility();
+  });
+
+  test('FIX-TECH-021 AC-3, AC-6: too many decimals and no amount are refused on the page (nothing sent); no form when the server offers no priced confirmation', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    await mock(page);
+    await page.goto(`/jobs/${REQUEST}/scope`);
+    await page.getByTestId('scope-input').fill(WORDS);
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-price-empty')).toBeVisible();
+    await page.getByTestId('scope-materials').fill('3.999');
+    await page.getByTestId('confirm-scope').click();
+    await expect(page.getByTestId('scope-materials-problem')).toContainText('not rounded');
+    await expect(page.getByTestId('scope-confirm')).toHaveCount(0);
+    expect(posts).toHaveLength(0);
+    await page.unroute(`${API_ORIGIN}/api/v1/**`);
+    // the unpriced statement alone offers nothing (FIX-TECH-021 D-4)
+    await mock(page, {
+      scope: (route) =>
+        answer(
           route,
           200,
-          scopeBody(
-            reads > 1
-              ? { current: version({ price: PRICE }), can_confirm_scope: false }
-              : { can_confirm_scope: true },
-          ),
-        );
-      },
-      history: (route) =>
-        answer(route, 200, historyBody(reads > 1 ? [version({ price: PRICE })] : [])),
+          scopeBody({ can_confirm_scope: true, can_confirm_scope_with_price: false }),
+        ),
     });
-    await openAndWrite(page, 'My own words for this job.');
-    await page.getByTestId('confirm-scope').click();
-    const result = page.getByTestId('scope-result');
-    await expect(result).toContainText('This scope cannot be confirmed from this screen');
-    await expect(result).toContainText('Nothing was saved.');
-    await expect(page.getByTestId('scope-unsaved-text')).toHaveText('My own words for this job.');
-    await expect(page.getByTestId('scope-current-number')).toHaveText('Current scope: version 1');
-    await expect(page.locator('main')).not.toContainText(/price|amount|125|\$|USD|labor|total/i);
-    await checkAccessibility();
+    await page.reload();
+    await expect(page.getByTestId('scope-closed')).toBeVisible();
+    await expect(page.getByTestId('scope-form')).toHaveCount(0);
   });
 
   for (const [name, status, body, title] of [
@@ -366,7 +446,7 @@ test.describe('Scope (mocked states)', () => {
       const posts = scopePosts(page);
       await mock(page, { confirm: (route) => answer(route, status, body) });
       await openAndWrite(page);
-      await page.getByTestId('confirm-scope').click();
+      await confirmTap(page);
       const result = page.getByTestId('scope-result');
       await expect(result).toContainText(title);
       await expect(result).not.toContainText(/suspend|assign|ended|status/i);
@@ -393,7 +473,7 @@ test.describe('Scope (mocked states)', () => {
     await mock(page);
     await openAndWrite(page);
     await context.setOffline(true);
-    await page.getByTestId('confirm-scope').click();
+    await confirmTap(page);
     const result = page.getByTestId('scope-result');
     await expect(result).toContainText('You are offline, so nothing was sent');
     await expect(result).toContainText('never kept to send later');
@@ -401,7 +481,7 @@ test.describe('Scope (mocked states)', () => {
     expect(posts).toHaveLength(0);
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     await context.setOffline(false);
-    await page.getByTestId('confirm-scope').click();
+    await confirmTap(page);
     await expect(result).toContainText('Scope confirmed.');
     expect(posts).toHaveLength(1);
   });
@@ -415,7 +495,7 @@ test.describe('Scope (mocked states)', () => {
     let lost = true;
     const arrived = {
       current: version(),
-      can_confirm_scope: false,
+      can_confirm_scope_with_price: false,
       can_start_work: true,
       work_order_version: 5,
     };
@@ -473,7 +553,10 @@ test.describe('Scope (mocked states)', () => {
         answer(
           route,
           200,
-          scopeBody({ current: version({ work_description: long }), can_confirm_scope: false }),
+          scopeBody({
+            current: version({ work_description: long }),
+            can_confirm_scope_with_price: false,
+          }),
         ),
       history: (route) => answer(route, 200, historyBody([version({ work_description: long })])),
     });

@@ -34,7 +34,55 @@ const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
 };
-const CONFIRM = { expected_version: 6, work_description: 'Clear the line.\nReplace the trap.' };
+const PRICE = {
+  lines: [{ kind: 'LABOR' as const, amount: { amount_minor: 12550, currency: 'USD' } }],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
+const CONFIRM = {
+  expected_version: 6,
+  work_description: 'Clear the line.\nReplace the trap.',
+  price: PRICE,
+};
+
+describe('FIX-TECH-021 D-8: a stored confirmation carries its price, always', () => {
+  it('a stored confirmation without a valid price is never read (so never sent); a valid one is read exactly', () => {
+    const storage = deviceStorage();
+    const entry = (body: Record<string, unknown>) => ({
+      subjectId: REQUEST,
+      ownerId: A,
+      workOrderId: WORK_ORDER,
+      action: 'confirm',
+      idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
+      correlationId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
+      body,
+      createdAt: Date.now(),
+    });
+    const words = { expected_version: 3, work_description: 'x' };
+    for (const price of [
+      undefined,
+      null,
+      { ...PRICE, total: { amount_minor: 1, currency: 'USD' } },
+      { lines: [], total: PRICE.total },
+    ]) {
+      storage.setItem(
+        SCOPE_INTENTS_STORAGE_KEY,
+        JSON.stringify({ version: 1, intents: [entry({ ...words, price })] }),
+      );
+      expect(
+        createScopeIntentStore(storage).get(REQUEST, A),
+        JSON.stringify(price),
+      ).toBeUndefined();
+    }
+    storage.setItem(
+      SCOPE_INTENTS_STORAGE_KEY,
+      JSON.stringify({ version: 1, intents: [entry({ ...words, price: PRICE, extra: 1 })] }),
+    );
+    expect(createScopeIntentStore(storage).get(REQUEST, A)?.body).toEqual({
+      ...words,
+      price: PRICE,
+    });
+  });
+});
 
 describe('the scope intent store (D-6): one persisted key and exact body per job, owner-bound', () => {
   it('writes the intent before any send; a second tab and a reload see the same key and body', () => {

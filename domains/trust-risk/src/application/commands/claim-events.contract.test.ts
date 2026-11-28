@@ -1,0 +1,249 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { assertValidEvent, findRepositoryRoot, validateEvent } from '@fixora/platform-events';
+import type { OutboxEventInput } from '@fixora/platform-outbox';
+import { describe, expect, test } from 'vitest';
+
+import { CLAIM_CLOSED, CLAIM_DECIDED, CLAIM_OPENED } from '../../contracts/events.js';
+import type { ClaimAggregate } from '../../domain/aggregates/claim.js';
+import { claimClosedEvent, claimDecidedEvent, claimOpenedEvent } from './claim-events.js';
+import { repositoryEventContracts } from './operations.test-support.js';
+
+/*
+ * FIX-RISK-009 (decision D-8): the registered contracts of `CLAIM_OPENED`, `CLAIM_DECIDED` and
+ * `CLAIM_CLOSED` v1. The examples validate, a payload missing a required field or carrying an extra
+ * one does not, a value outside the token grammar or a closed set does not, and the producers build
+ * payloads from a stored claim whose whole envelope validates against the loaded contracts. The
+ * payloads hold identifiers, a status and the governed outcome code: never an operation id, an
+ * actor, a category, an amount or free text. CONFIDENTIAL. Runs under `pnpm test:contract` and
+ * `pnpm test`.
+ */
+
+const contracts = repositoryEventContracts();
+const root = findRepositoryRoot(process.cwd()) ?? '';
+const OPENER = '4d2c1b1a-0c9e-4a7f-8e2b-000000090022';
+const DECIDER = '4d2c1b1a-0c9e-4a7f-8e2b-000000090023';
+const NAMES = ['claim_opened', 'claim_decided', 'claim_closed'] as const;
+const IDENTITIES = {
+  claim_opened: CLAIM_OPENED,
+  claim_decided: CLAIM_DECIDED,
+  claim_closed: CLAIM_CLOSED,
+};
+
+function examples(name: string): Record<string, unknown>[] {
+  return JSON.parse(
+    readFileSync(join(root, `contracts/events/trust-risk/${name}.v1.examples.json`), 'utf8'),
+  ) as Record<string, unknown>[];
+}
+
+function schema(name: string) {
+  return JSON.parse(
+    readFileSync(join(root, `contracts/events/trust-risk/${name}.v1.schema.json`), 'utf8'),
+  ) as {
+    required: string[];
+    properties: Record<
+      string,
+      { format?: string; enum?: string[]; pattern?: string; type?: string | string[] }
+    >;
+  };
+}
+
+function envelopeOf(input: OutboxEventInput): Record<string, unknown> {
+  return {
+    event_id: randomUUID(),
+    event_type: input.event_type,
+    event_version: input.event_version,
+    aggregate_type: input.aggregate_type,
+    aggregate_id: input.aggregate_id,
+    occurred_at: input.occurred_at.toISOString(),
+    recorded_at: new Date().toISOString(),
+    actor_type: input.actor_type,
+    actor_id: input.actor_id,
+    market_id: input.market_id,
+    correlation_id: randomUUID(),
+    causation_id: input.causation_id,
+    payload: input.payload,
+    metadata: {
+      producer: input.producer,
+      schema: `${input.event_type}.v${String(input.event_version)}`,
+    },
+  };
+}
+
+function claim(change: Partial<ClaimAggregate> = {}): ClaimAggregate {
+  const at = new Date('2026-11-27T15:00:01.000Z');
+  return Object.freeze({
+    id: randomUUID(),
+    workOrderId: randomUUID(),
+    serviceRequestId: randomUUID(),
+    incidentId: null,
+    status: 'OPEN' as const,
+    outcome: null,
+    openedBy: { type: 'user' as const, id: OPENER },
+    operationId: randomUUID(),
+    version: 1,
+    createdAt: at,
+    updatedAt: at,
+    ...change,
+  });
+}
+
+describe('FIX-RISK-009 the registered claim contracts', () => {
+  test.each(NAMES)(
+    '%s is registered at version 1 as CONFIDENTIAL, delivered-outbox-event',
+    (name) => {
+      const registry = JSON.parse(
+        readFileSync(join(root, 'contracts/events/registry.json'), 'utf8'),
+      ) as { events: Record<string, unknown>[] };
+      const entry = registry.events.find((e) => e.constant === IDENTITIES[name].constant);
+      expect(entry).toMatchObject({
+        event_type: `fixora.trust_risk.${name}`,
+        owner: 'trust-risk',
+        version: 1,
+        status: 'registered',
+        pii_classification: 'CONFIDENTIAL',
+        retention_class: 'delivered-outbox-event',
+      });
+    },
+  );
+
+  test.each(NAMES)('every %s example validates and is caused by a person', (name) => {
+    const list = examples(name);
+    expect(list.length).toBeGreaterThanOrEqual(1);
+    for (const example of list) {
+      expect(assertValidEvent(contracts, example).event_type).toBe(IDENTITIES[name].eventType);
+      expect(example.actor_type).toBe('user');
+    }
+  });
+
+  test.each(NAMES)('%s: every field is required and no field is added (strict)', (name) => {
+    const { required, properties } = schema(name);
+    expect([...required].sort()).toEqual(Object.keys(properties).sort());
+    const [example] = examples(name);
+    if (example === undefined) throw new Error('no example');
+    for (const field of required) {
+      const payload = { ...(example.payload as Record<string, unknown>) };
+      Reflect.deleteProperty(payload, field);
+      expect(validateEvent(contracts, { ...example, payload }).ok, field).toBe(false);
+    }
+    for (const extra of [
+      { description: 'the ceiling was damaged' },
+      { category: 'DAMAGE' },
+      { amount_minor: 1000 },
+      { technician_id: randomUUID() },
+    ]) {
+      const payload = { ...(example.payload as Record<string, unknown>), ...extra };
+      expect(validateEvent(contracts, { ...example, payload }).ok).toBe(false);
+    }
+  });
+
+  test.each([
+    ['claim_opened', 'a non-uuid claim id', { claim_id: 'claim-1' }],
+    ['claim_opened', 'a non-uuid incident id', { incident_id: 'incident-1' }],
+    ['claim_opened', 'a status other than OPEN', { status: 'CLOSED' }],
+    ['claim_decided', 'free text as an outcome code', { outcome_code: 'repaired for free' }],
+    ['claim_decided', 'a lower-case outcome code', { outcome_code: 'upheld' }],
+    ['claim_decided', 'an over-long outcome code', { outcome_code: 'A'.repeat(65) }],
+    ['claim_decided', 'a status other than DECISION', { status: 'REVIEW' }],
+    ['claim_closed', 'a null outcome code', { outcome_code: null }],
+    ['claim_closed', 'a status other than CLOSED', { status: 'DECISION' }],
+  ] as const)('%s: %s fails validation', (name, _label, change) => {
+    const [example] = examples(name);
+    if (example === undefined) throw new Error('no example');
+    const payload = { ...(example.payload as Record<string, unknown>), ...change };
+    expect(validateEvent(contracts, { ...example, payload }).ok).toBe(false);
+  });
+
+  test('claim_opened accepts a null incident and an incident id', () => {
+    const [example] = examples('claim_opened');
+    if (example === undefined) throw new Error('no example');
+    for (const incident_id of [null, randomUUID()]) {
+      const payload = { ...(example.payload as Record<string, unknown>), incident_id };
+      expect(validateEvent(contracts, { ...example, payload }).ok).toBe(true);
+    }
+  });
+
+  test.each(NAMES)('%s: every property is an id, a closed set or the token grammar', (name) => {
+    for (const [property, definition] of Object.entries(schema(name).properties)) {
+      const bounded =
+        definition.format === 'uuid' ||
+        definition.enum !== undefined ||
+        definition.pattern === '^[A-Z][A-Z0-9_]{0,63}$';
+      expect(bounded, property).toBe(true);
+    }
+  });
+});
+
+describe('FIX-RISK-009 the producers', () => {
+  const DECIDED_AT = new Date('2026-11-28T15:00:01.000Z');
+  const outcome = Object.freeze({ code: 'TEST_OUTCOME_A', policyVersionId: randomUUID() });
+
+  test('an opened claim builds a valid CLAIM_OPENED, occurring when it was opened, by the opener', () => {
+    for (const incidentId of [null, randomUUID()]) {
+      const opened = claim({ incidentId });
+      const stored = assertValidEvent(contracts, envelopeOf(claimOpenedEvent(opened)));
+      expect(stored).toMatchObject({
+        aggregate_type: 'Claim',
+        aggregate_id: opened.id,
+        actor_type: 'user',
+        actor_id: OPENER,
+        market_id: null,
+        occurred_at: '2026-11-27T15:00:01.000Z',
+      });
+      expect(stored.payload).toEqual({
+        claim_id: opened.id,
+        work_order_id: opened.workOrderId,
+        service_request_id: opened.serviceRequestId,
+        incident_id: incidentId,
+        status: 'OPEN',
+      });
+    }
+  });
+
+  test('a decided and a closed claim build valid events at the step instant, by the person who acted', () => {
+    const decided = claim({ status: 'DECISION', outcome, version: 4 });
+    const actor = { type: 'user' as const, id: DECIDER };
+    const event = assertValidEvent(
+      contracts,
+      envelopeOf(claimDecidedEvent(decided, actor, DECIDED_AT)),
+    );
+    expect(event).toMatchObject({ actor_id: DECIDER, occurred_at: DECIDED_AT.toISOString() });
+    expect(event.payload).toEqual({
+      claim_id: decided.id,
+      work_order_id: decided.workOrderId,
+      service_request_id: decided.serviceRequestId,
+      outcome_code: 'TEST_OUTCOME_A',
+      policy_version_id: outcome.policyVersionId,
+      status: 'DECISION',
+    });
+    const closed = claim({ status: 'CLOSED', outcome, version: 6 });
+    const end = assertValidEvent(
+      contracts,
+      envelopeOf(claimClosedEvent(closed, actor, DECIDED_AT)),
+    );
+    expect(end.payload).toMatchObject({ status: 'CLOSED', outcome_code: 'TEST_OUTCOME_A' });
+  });
+
+  test('a decision or close event without an outcome is a programming error, never an event', () => {
+    const actor = { type: 'user' as const, id: DECIDER };
+    expect(() => claimDecidedEvent(claim(), actor, DECIDED_AT)).toThrow();
+    expect(() => claimClosedEvent(claim(), actor, DECIDED_AT)).toThrow();
+  });
+
+  test('the payloads hold no operation id and no actor (redaction)', () => {
+    const opened = claim({ status: 'CLOSED', outcome });
+    const actor = { type: 'user' as const, id: DECIDER };
+    for (const input of [
+      claimOpenedEvent(opened),
+      claimDecidedEvent(opened, actor, DECIDED_AT),
+      claimClosedEvent(opened, actor, DECIDED_AT),
+    ]) {
+      const text = JSON.stringify(input.payload);
+      expect(text).not.toContain(opened.operationId);
+      expect(text).not.toContain(OPENER);
+      expect(text).not.toContain(DECIDER);
+    }
+  });
+});

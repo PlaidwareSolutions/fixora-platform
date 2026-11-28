@@ -20,6 +20,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 
 /**
@@ -105,7 +106,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
     const id = (await create(party)).aggregateId;
     await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
     await inTx((tx) =>
-      app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+      app.commands.confirmScope(
+        tx,
+        asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+      ),
     );
     await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
     return id;
@@ -115,7 +119,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
     const requested = await inTx((tx) =>
       app.commands.requestScopeChange(
         tx,
-        asTech(party, id, { workDescription: 'Clear the drain and replace the trap.' }),
+        asTech(party, id, {
+          workDescription: 'Clear the drain and replace the trap.',
+          price: TEST_PRICE,
+        }),
       ),
     );
     return requested.data.scope_change as {
@@ -240,7 +247,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       );
       expect(finding.data.finding).toMatchObject({ source_type: 'TECHNICIAN_CONFIRMED' });
       const confirmed = await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the line.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the line.', price: TEST_PRICE }),
+        ),
       );
       expect(confirmed.data.work_order).toMatchObject({ state: 'ARRIVED' });
       expect(world.recorded.at(-1)?.records.map((r) => r.operation)).toEqual([
@@ -262,12 +272,20 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       world.failFulfillment = true;
       expect(
         await codeOf(
-          inTx((tx) => app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'x' }))),
+          inTx((tx) =>
+            app.commands.confirmScope(
+              tx,
+              asTech(party, id, { workDescription: 'x', price: TEST_PRICE }),
+            ),
+          ),
         ),
       ).toBe('SERVICE_PORT_UNAVAILABLE');
       world.failFulfillment = false;
       const confirmed = await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the line.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the line.', price: TEST_PRICE }),
+        ),
       );
       expect(confirmed.data.work_order).toMatchObject({ state: 'SCOPE_CONFIRMED' });
     });
@@ -349,7 +367,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         correctable_part_ids: [],
       });
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+        ),
       );
       await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
       const open = await app.queries.getInstalledParts(tech, id);
@@ -430,7 +451,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       expect(
         await codeOf(
           inTx((tx) =>
-            app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'x'.repeat(4001) })),
+            app.commands.confirmScope(
+              tx,
+              asTech(party, id, { workDescription: 'x'.repeat(4001), price: TEST_PRICE }),
+            ),
           ),
         ),
       ).toBe('SERVICE_REQUEST_INVALID');
@@ -647,7 +671,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
         );
       expect(await codeOf(refused())).toBe('SERVICE_WRITE_NOT_ALLOWED_IN_STATE');
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+        ),
       );
       await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
       // in progress: the read offers it and the command accepts it
@@ -696,7 +723,10 @@ describe('FIX-SVC-002: the commands and queries on real PostgreSQL', () => {
       expect(await codeOf(complete())).toBe('SERVICE_INVALID_STATE_TRANSITION');
       await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, id)));
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, id, { workDescription: 'Clear the drain.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+        ),
       );
       await inTx((tx) => app.commands.startWork(tx, asTech(party, id)));
       // in progress, no active version: not configured, as the command answers

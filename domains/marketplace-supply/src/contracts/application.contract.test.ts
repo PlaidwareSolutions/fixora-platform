@@ -205,7 +205,7 @@ describe('FIX-SUP-004 application contract', () => {
     ).toThrow(TypeError);
   });
 
-  test('the worker side exposes the three consumers, the three jobs and the retention operation', () => {
+  test('the worker side exposes the four consumers (FIX-RISK-009 D-13 adds supply.claim-opened), the three jobs and the retention operation', () => {
     const refuse = () => Promise.reject(new Error('stub'));
     const worker = application.createSupplyWorker({
       database: stubDatabase,
@@ -229,6 +229,7 @@ describe('FIX-SUP-004 application contract', () => {
       'supply.policy-version-activated',
       'supply.eligibility-block-created',
       'supply.eligibility-block-cleared',
+      'supply.claim-opened',
     ]);
     expect(
       [

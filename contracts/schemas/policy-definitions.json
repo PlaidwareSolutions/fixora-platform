@@ -275,6 +275,34 @@
         "staffRefundsAllowed": "boolean"
       },
       "reasons": ["STAFF_REFUNDS_ALLOWED", "STAFF_REFUNDS_NOT_ALLOWED"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/trust-risk/src/policies/complaint-categories.ts",
+          "sha256": "ff442a754c6177ed9d6ff7ebc5d2e4af88e92011596691d7ec84cca08359b2c2"
+        }
+      ],
+      "name": "trust-risk.complaint-categories",
+      "owner": "trust-risk",
+      "parameters": {
+        "categoryCodes": "string-list"
+      },
+      "reasons": ["CATEGORY_LIST_PUBLISHED", "CATEGORY_LIST_EMPTY", "CATEGORY_LIST_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/trust-risk/src/policies/claim-outcomes.ts",
+          "sha256": "2a8f51f6a449c66997c853f7154cc280e9e2973f3181f29beb81dfd1e5bb2b15"
+        }
+      ],
+      "name": "trust-risk.claim-outcomes",
+      "owner": "trust-risk",
+      "parameters": {
+        "outcomeCodes": "string-list"
+      },
+      "reasons": ["OUTCOME_LIST_PUBLISHED", "OUTCOME_LIST_EMPTY", "OUTCOME_LIST_INVALID"]
     }
   ]
 }

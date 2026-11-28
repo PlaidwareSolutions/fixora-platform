@@ -87,6 +87,16 @@ describe('invariant 1: a technician-confirmed finding is distinct from the AI pr
   });
 });
 
+/** A valid price (test data), for the steps that now always need one (FIX-TECH-021 D-1). */
+const priced = (() => {
+  const outcome = scopePrice(
+    [{ kind: 'LABOR', amount: money(12550n, 'USD') }],
+    money(12550n, 'USD'),
+  );
+  if (!outcome.ok) throw new Error('fixture');
+  return outcome.price;
+})();
+
 describe('invariant 2: every approved scope references an immutable scope version', () => {
   test('a confirmation names the latest scope version of this work order; an older draft is stale', () => {
     const scope = history([version(V1, 1, null), version(V2, 2, V1)]);
@@ -144,7 +154,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
         actor: TECH,
         basedOnScopeVersionId: V2,
         workDescription: 'v3',
-        price: null,
+        price: priced,
         scope: draft,
       }).input.basedOnScopeVersionId,
     ).toBe(V2);
@@ -166,7 +176,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
         actor: TECH,
         basedOnScopeVersionId: V1,
         workDescription: 'v3',
-        price: null,
+        price: priced,
         scope: rejected,
       }).input.basedOnScopeVersionId,
     ).toBe(V1);
@@ -184,15 +194,7 @@ describe('invariant 2: every approved scope references an immutable scope versio
   });
 });
 
-describe('FIX-SVC-006 D-4: a price is immutable with its version; once priced, every later version is priced', () => {
-  const priced = (() => {
-    const outcome = scopePrice(
-      [{ kind: 'LABOR', amount: money(12550n, 'USD') }],
-      money(12550n, 'USD'),
-    );
-    if (!outcome.ok) throw new Error('fixture');
-    return outcome.price;
-  })();
+describe('FIX-SVC-006 D-4 and FIX-TECH-021 D-1: a price is immutable with its version; every version is priced', () => {
   const pricedConfirmed = history([version(V1, 1, null, { price: priced })], [confirmation(V1)]);
 
   test('a proposal carries its own price into the new version', () => {
@@ -222,16 +224,26 @@ describe('FIX-SVC-006 D-4: a price is immutable with its version; once priced, e
     });
   });
 
-  test('an unpriced history accepts a proposal without a price (OD-SVC-006-02 placeholder)', () => {
-    expect(
-      prepareScopeVersion(workOrder('IN_PROGRESS'), {
-        actor: TECH,
-        basedOnScopeVersionId: V1,
-        workDescription: 'v2',
-        price: null,
-        scope: confirmedScope(),
-      }).input.price,
-    ).toBeNull();
+  test('FIX-TECH-021 D-1 (OD-SVC-006-02 B): an unpriced history refuses a version without a price too', () => {
+    for (const [state, scope, base] of [
+      ['TECH_REVIEW', history([]), null],
+      ['IN_PROGRESS', confirmedScope(), V1],
+    ] as const) {
+      expect(
+        codeOf(() =>
+          prepareScopeVersion(workOrder(state), {
+            actor: TECH,
+            basedOnScopeVersionId: base,
+            workDescription: 'v',
+            price: null,
+            scope,
+          }),
+        ),
+      ).toEqual({
+        code: 'SERVICE_PRECONDITION_NOT_MET',
+        details: { precondition: 'PRICE_REQUIRED' },
+      });
+    }
   });
 
   test('a price that the price rules did not build is a programming error', () => {

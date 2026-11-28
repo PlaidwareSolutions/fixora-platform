@@ -445,6 +445,17 @@ export interface UnconfirmedRejectionPath {
   readonly changes: readonly ScopeChange[];
 }
 
+/**
+ * OD-SVC-003-02 D-8: a work order waiting in `CUSTOMER_REJECTED`, with every scope change and every
+ * recorded rejection path of it (what `rejectionPathAwaitingConfirmation` reads). A candidate only:
+ * whether it may be closed is decided by `closeAfterAssignmentEnded` with the Fulfillment fact.
+ */
+export interface RejectedWorkOrderCandidate {
+  readonly workOrder: WorkOrder;
+  readonly changes: readonly ScopeChange[];
+  readonly choices: readonly RejectionPathChoice[];
+}
+
 export interface ScopeChangeRepository {
   /** A second pending change of the work order is `SERVICE_SCOPE_CHANGE_PENDING` (OD-W5-06). */
   createScopeChange(tx: Transaction, input: NewScopeChange): Promise<ScopeChange>;
@@ -475,6 +486,19 @@ export interface ScopeChangeRepository {
     /** The keyset cursor: the scope change id of the last row of the previous page. */
     after?: string,
   ): Promise<readonly UnconfirmedRejectionPath[]>;
+  /**
+   * OD-SVC-003-02 D-8: every work order waiting in `CUSTOMER_REJECTED`, oldest entry into the state
+   * first (`state_changed_at`, then the id), at most `limit`, each with its scope changes and its
+   * recorded rejection paths; three set reads, none per row. A row entering the state during a walk
+   * sorts last and is reached; a cursor row that left the state may end a walk early, so each poll
+   * starts from the first page.
+   */
+  listRejectedWorkOrders(
+    tx: Transaction,
+    limit: number,
+    /** The keyset cursor: the id of the last work order of the previous page, whatever its state. */
+    after?: string,
+  ): Promise<readonly RejectedWorkOrderCandidate[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

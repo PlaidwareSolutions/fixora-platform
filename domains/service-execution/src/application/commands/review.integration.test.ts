@@ -19,6 +19,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 
 /**
@@ -69,7 +70,11 @@ describe('FIX-SVC-002 review round: liveness, supersession, rejection path, inst
     const id = (await create(party)).aggregateId;
     await inTx((tx) => app.commands.acceptWorkOrder(tx, tech(party, id)));
     await inTx((tx) =>
-      app.commands.confirmScope(tx, { ...tech(party, id), workDescription: 'Clear the drain.' }),
+      app.commands.confirmScope(tx, {
+        ...tech(party, id),
+        workDescription: 'Clear the drain.',
+        price: TEST_PRICE,
+      }),
     );
     return id;
   }
@@ -81,6 +86,7 @@ describe('FIX-SVC-002 review round: liveness, supersession, rejection path, inst
       app.commands.requestScopeChange(tx, {
         ...tech(party, id),
         workDescription: 'Clear the drain and replace the trap.',
+        price: TEST_PRICE,
       }),
     );
     const change = requested.data.scope_change as {
@@ -157,7 +163,11 @@ describe('FIX-SVC-002 review round: liveness, supersession, rejection path, inst
       const id = await arrived(party);
       await inTx((tx) => app.commands.startWork(tx, tech(party, id)));
       const requested = await inTx((tx) =>
-        app.commands.requestScopeChange(tx, { ...tech(party, id), workDescription: 'More.' }),
+        app.commands.requestScopeChange(tx, {
+          ...tech(party, id),
+          workDescription: 'More.',
+          price: TEST_PRICE,
+        }),
       );
       const change = requested.data.scope_change as {
         id: string;

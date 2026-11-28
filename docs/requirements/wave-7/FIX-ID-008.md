@@ -1,6 +1,6 @@
 # FIX-ID-008 - Customer & Identity: contact addresses for delivery
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 06 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C8 in founder round 19.
 **Priority:** P1
