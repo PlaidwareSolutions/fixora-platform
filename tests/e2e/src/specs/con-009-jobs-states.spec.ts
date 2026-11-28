@@ -135,6 +135,12 @@ async function signIn(page: Page): Promise<void> {
 }
 
 const counts = (page: Page) => page.getByTestId('count');
+/** The count cell of the row whose header is exactly `label`. */
+const countOf = (page: Page, label: string) =>
+  page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
+    .getByRole('cell');
 
 test('AC: while the report is read the screen says so, then shows exactly the counts sent', async ({
   page,
@@ -162,10 +168,8 @@ test('AC: while the report is read the screen says so, then shows exactly the co
   ]);
   const byState = page.getByTestId('work-order-counts').getByTestId('count');
   await expect(byState).toHaveCount(15);
-  await expect(page.getByRole('row', { name: 'Scheduled' }).getByRole('cell')).toHaveText('1');
-  await expect(page.getByRole('row', { name: 'Closed', exact: true }).getByRole('cell')).toHaveText(
-    '5',
-  );
+  await expect(countOf(page, 'Scheduled')).toHaveText('1');
+  await expect(countOf(page, 'Closed')).toHaveText('5');
   await expect(page.getByTestId('report-read-at')).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
   // nothing derived: no total, share or ranking appears beside the counts
   await expect(page.locator('main')).not.toContainText(/total|%|rank|score|average/i);
@@ -295,9 +299,7 @@ test('AC: a status from a newer server is shown as its own unknown row, never dr
   await expect(page.locator('main')).not.toContainText('ON_HOLD');
   // the unknown count is not "nothing yet" and moves no known row
   await expect(page.getByTestId('nothing-yet')).toHaveCount(0);
-  await expect(page.getByRole('row', { name: 'Closed', exact: true }).getByRole('cell')).toHaveText(
-    '1',
-  );
+  await expect(countOf(page, 'Closed')).toHaveText('1');
   await checkAccessibility();
 });
 
