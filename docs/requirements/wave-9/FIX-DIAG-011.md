@@ -1,16 +1,16 @@
 # FIX-DIAG-011 - Diagnosis & AI: version registration and AI rollout record
 
-**Status:** PROPOSED (correction W9-C5; not in the catalog)
-**Wave:** 9 - Growth + Intelligence (proposed)
-**Sequence:** none until added; would start early in lane B' (depends only on merged work) and precede FIX-MGMT-007.
-**Priority:** P1 (proposed)
+**Status:** READY
+**Wave:** 9 - Growth + Intelligence
+**Sequence:** unnumbered row (`-`) before sequence 14 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane B' (depends only on merged work) and precedes FIX-MGMT-007.
+**Priority:** P1
 **Owner:** diagnosis-ai
 **Participating domains:** Diagnosis & AI
 **Client applications:** - (used by FIX-MGMT-007)
 **Dependencies:** FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003, ADR-0016; OD-W9-17
 **Required reading:** `domains/diagnosis-ai/src/application/commands/versions.ts`; `apps/ai-worker/src/analysis/real-provider/config.ts`; `apps/ai-worker/.env.example`; Wave 2 amendment A-2 (`docs/execution/wave-2/execution-sequence.md`); Day-4 target architecture section 19; ADR-0016; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft of a **proposed** row (Wave 9 outline section 2.6 and section 8). **PROPOSED: no catalog row exists and the founder has not approved it.** It lives here, not under `docs/requirements/`, because a requirement file with no catalog row fails the progress metrics. If the founder approves its correction, the catalog row is added and this file moves to `docs/requirements/wave-9/` as a DRAFT, then READY with the sequence. No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Draft written with correction W9-C5 (`docs/execution/wave-9/outline.md` section 8), approved in founder round 25 (2026-11-28) (OD-W9-01 A; `docs/01-business/founder-decisions/founder-round-25.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2.6). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -27,7 +27,7 @@ Register model, prompt and rule versions through governed commands and record wh
 
 - No rollout removes human review or the deterministic safety rules (Constitution section 11).
 - A provider change is not a rollout: it is a founder decision with its own ADR (ADR-0016).
-- Model version changes need the approval OD-W9-17 decides (question 7 of the Wave 9 round, an ask with no engineering recommendation); only `platform_admin` may register or roll out (the operations-agent role holds no AI permission).
+- Every model version switch needs the owner's recorded approval, and every prompt or rule change approval by a second staff member, different from the proposer (OD-W9-17, founder round 25); only `platform_admin` may register or roll out (the operations-agent role holds no AI permission).
 - **ADR-0016 note: the plan decides whether one is needed.** This row moves AI version authority from the owner-sealed AI worker environment (the version ids set at activation) to a record staff can change. The plan states whether that change needs a dated note on ADR-0016 (or an ADR of its own), and records the answer before build; OD-W9-17 stays the founder's either way.
 
 ## Out of Scope

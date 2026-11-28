@@ -1,8 +1,8 @@
 # FIX-GROW-001 - Growth & Demand Orchestration: schema, aggregate and repository foundation
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 01 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
+**Sequence:** 01 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012
 **Required reading:** Growth & Demand Orchestration Domain Specification (`docs/04-domains/10-growth.md`); Data Architecture Specification; Initial Deployment Specification section 10 (`growth` tables); Day-4 target architecture sections 7.9, 26 and 27; Architecture Constitution sections 24 and 33; ADR-0011, ADR-0012, ADR-0017; the FIX-ENG-001 record (the most recent foundation pattern); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -89,8 +89,8 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 - State machines and invariants (FIX-GROW-003).
 - Commands, queries, routes (FIX-GROW-002).
 - Events, consumers and jobs (FIX-GROW-004).
-- Delivery of anything (Engagement; proposed FIX-ENG-007).
-- Referrals (Engagement; proposed FIX-ENG-008, OD-W9-09).
+- Delivery of anything (Engagement; FIX-ENG-007).
+- Referrals (Engagement; FIX-ENG-008, OD-W9-09).
 
 ## Hand-offs Carried In
 

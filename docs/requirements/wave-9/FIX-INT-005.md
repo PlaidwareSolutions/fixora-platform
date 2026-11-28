@@ -1,8 +1,8 @@
 # FIX-INT-005 - Intelligence Platform: authorization, policy, audit and failure tests
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 11 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 11 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** intelligence
 **Participating domains:** Intelligence Platform
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002
 **Required reading:** Intelligence Platform Domain Specification sections 13 to 22 (`docs/04-domains/12-intelligence.md`); Architecture Constitution sections 21, 23 and 25; ADR-0012; the FIX-ENG-005 requirement file (the pattern); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -30,7 +30,7 @@ Engineers and reviewers; the actors of the authorization matrix.
 2. PII-minimization proof: a scan of every table and route response for media, free text, contact data and addresses; small-group suppression at the boundary of OD-W9-15.
 3. Rebuild proof: drop and rebuild each projection from the same events; the result equals the original (invariant 6).
 4. Failure isolation: a failing Intelligence consumer or job, a full table, or a slow query never delays a diagnosis, booking, work order or payment path (section 17).
-5. Consent proof: a case without the AI training and evaluation consent never gets an evaluation; a withdrawal excludes later evaluations (OD-W9-14).
+5. Consent proof: a case without the AI training and evaluation consent never gets an evaluation; a withdrawal excludes later evaluations and, until counsel says yes to de-identified retention, deletes the person's existing evaluation records (OD-W9-14, founder round 25)
 6. Audit proof: `DefineMetric` and `RebuildProjection` are audited with actor and reason.
 
 ## Business Rules / Invariants
@@ -81,7 +81,7 @@ As above. Each key rule is broken by hand once and the named test must fail.
 
 ## Out of Scope
 
-- Dashboards (FIX-MGMT-011); AI rollout (FIX-MGMT-007, proposed FIX-DIAG-011).
+- Dashboards (FIX-MGMT-011); AI rollout (FIX-MGMT-007, FIX-DIAG-011).
 
 ## Hand-offs Carried In
 

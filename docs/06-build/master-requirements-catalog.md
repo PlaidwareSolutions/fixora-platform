@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 242  
+**Total catalog items:** 246  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -43,6 +43,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-PLAT-006` | Policy engine foundation | Platform | 0 | platform | - | - | P0 |
 | `FIX-PLAT-007` | Feature flag foundation | Platform | 0 | platform | - | - | P0 |
 | `FIX-PLAT-008` | Provider adapter conventions | Platform | 0 | platform | - | - | P0 |
+| `FIX-PLAT-010` | Feature flag store and governed write path (W9-C4) | Platform | 9 | platform | - | FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004 | P1 |
 | `FIX-DATA-001` | Provision PostgreSQL and logical schemas | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-002` | Migration framework and validation | Data | 0 | platform | - | - | P0 |
 | `FIX-DATA-003` | Repository transaction foundation | Data | 0 | platform | - | - | P0 |
@@ -103,6 +104,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-DIAG-008` | Diagnosis & AI: raw-media retention and deletion | Domain | 2 | diagnosis-ai | - | FIX-DIAG-004,FIX-DIAG-006,FIX-ID-004,FIX-DATA-007,FIX-DATA-004,FIX-RISK-002 | P0 |
 | `FIX-DIAG-009` | Diagnosis & AI: case processing on Staging without an AI provider | Domain | 4 | diagnosis-ai | - | FIX-DIAG-006, FIX-DIAG-007, FIX-VS-002, FIX-EVT-003, FIX-DATA-004, FIX-DEP-007 | P0 |
 | `FIX-DIAG-010` | Diagnosis & AI: the reviewer names the bookable trade on a published result | Domain | 4 | diagnosis-ai | - | FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006 | P0 |
+| `FIX-DIAG-011` | Diagnosis & AI: version registration and AI rollout record (W9-C5) | Domain | 9 | diagnosis-ai | - | FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003 | P1 |
 | `FIX-SUP-001` | Marketplace Supply: schema, aggregate and repository foundation | Domain | 3 | marketplace-supply | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-004, FIX-SEC-003, FIX-ID-001, ADR-0012 | P0 |
 | `FIX-SUP-002` | Marketplace Supply: command/query application layer | Domain | 3 | marketplace-supply | - | FIX-SUP-001, FIX-SUP-003, FIX-ID-002, FIX-ID-005, FIX-RISK-002, FIX-HOME-006, FIX-API-003, FIX-API-004, ADR-0011, ADR-0012 | P0 |
 | `FIX-SUP-003` | Marketplace Supply: state-machine and invariant enforcement | Domain | 3 | marketplace-supply | - | FIX-SUP-001 | P0 |
@@ -149,21 +151,23 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-ENG-004` | Engagement: canonical events and consumers | Domain | 7 | engagement | - | FIX-ENG-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-ID-006, FIX-DIAG-004, FIX-FUL-004, FIX-SVC-004 | P0 |
 | `FIX-ENG-005` | Engagement: authorization, policy, audit and failure tests | Domain | 7 | engagement | - | FIX-ENG-002, FIX-ENG-004, FIX-ID-005, FIX-RISK-002 | P0 |
 | `FIX-ENG-006` | Engagement: delivery channels, provider adapters and delivery webhooks | Domain | 7 | engagement | - | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-PLAT-008, FIX-API-005, FIX-SEC-001, FIX-ID-008 | P1 |
-| `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | Domain | 9 | growth | - | - | P0 |
-| `FIX-GROW-002` | Growth & Demand Orchestration: command/query application layer | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
+| `FIX-ENG-007` | Engagement: promotional delivery from Growth (W9-C6) | Domain | 9 | engagement | - | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-002, FIX-ID-008, FIX-HO-017, FIX-GROW-004 | P0 |
+| `FIX-ENG-008` | Engagement: referrals (W9-C7) | Domain | 9 | engagement | - | FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ID-005, FIX-GROW-004 | P1 |
+| `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | Domain | 9 | growth | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001 | P0 |
+| `FIX-GROW-002` | Growth & Demand Orchestration: command/query application layer | Domain | 9 | growth | - | FIX-GROW-001, FIX-GROW-003, FIX-ID-002, FIX-ID-005, FIX-HOME-002, FIX-HOME-006, FIX-RISK-002, FIX-PLAT-006, FIX-API-003, FIX-API-004, FIX-PLAT-008 | P0 |
 | `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | Domain | 9 | growth | - | FIX-GROW-001 | P0 |
-| `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | Domain | 9 | growth | - | FIX-GROW-002,FIX-EVT-002 | P0 |
-| `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | Domain | 9 | growth | - | FIX-GROW-002 | P0 |
+| `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | Domain | 9 | growth | - | FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004 | P0 |
+| `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | Domain | 9 | growth | - | FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003 | P0 |
 | `FIX-OPS-001` | Operations: schema, aggregate and repository foundation | Domain | 8 | operations | - | - | P0 |
 | `FIX-OPS-002` | Operations: command/query application layer | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
 | `FIX-OPS-003` | Operations: state-machine and invariant enforcement | Domain | 8 | operations | - | FIX-OPS-001 | P0 |
 | `FIX-OPS-004` | Operations: canonical events and consumers | Domain | 8 | operations | - | FIX-OPS-002,FIX-EVT-002 | P0 |
 | `FIX-OPS-005` | Operations: authorization, policy, audit and failure tests | Domain | 8 | operations | - | FIX-OPS-002 | P0 |
-| `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | Domain | 9 | intelligence | - | - | P0 |
-| `FIX-INT-002` | Intelligence Platform: command/query application layer | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
+| `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | Domain | 9 | intelligence | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001 | P0 |
+| `FIX-INT-002` | Intelligence Platform: command/query application layer | Domain | 9 | intelligence | - | FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004 | P0 |
 | `FIX-INT-003` | Intelligence Platform: state-machine and invariant enforcement | Domain | 9 | intelligence | - | FIX-INT-001 | P0 |
-| `FIX-INT-004` | Intelligence Platform: canonical events and consumers | Domain | 9 | intelligence | - | FIX-INT-002,FIX-EVT-002 | P0 |
-| `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | Domain | 9 | intelligence | - | FIX-INT-002 | P0 |
+| `FIX-INT-004` | Intelligence Platform: canonical events and consumers | Domain | 9 | intelligence | - | FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-002, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004, FIX-GROW-004 | P0 |
+| `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | Domain | 9 | intelligence | - | FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002 | P0 |
 | `FIX-ECO-001` | Ecosystem Platform: schema, aggregate and repository foundation | Domain | 10 | ecosystem | - | - | P0 |
 | `FIX-ECO-002` | Ecosystem Platform: command/query application layer | Domain | 10 | ecosystem | - | FIX-ECO-001 | P0 |
 | `FIX-ECO-003` | Ecosystem Platform: state-machine and invariant enforcement | Domain | 10 | ecosystem | - | FIX-ECO-001 | P0 |
@@ -179,7 +183,7 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-VS-008` | Completion -> Digital Twin learning | Vertical Slice | 7 | home-intelligence/service-execution | Homeowner/Technician | FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015 | P0 |
 | `FIX-VS-009` | Operations exception handling | Vertical Slice | 8 | operations | Operations | FIX-OPS-001 | P0 |
 | `FIX-VS-010` | Transactional engagement/notifications | Vertical Slice | 7 | engagement | Homeowner | FIX-ENG-001, FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-008, FIX-HO-017, FIX-SVC-004, FIX-FUL-004, FIX-DIAG-004 | P0 |
-| `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001,FIX-ENG-005 | P0 |
+| `FIX-VS-011` | Lifecycle growth campaign | Vertical Slice | 9 | growth | Homeowner/Management | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010 | P0 |
 | `FIX-VS-012` | Partner integration/webhook flow | Vertical Slice | 10 | ecosystem | Management | FIX-ECO-001 | P0 |
 | `FIX-HO-001` | Authentication and household entry | Client | 1 | platform | Homeowner | - | P0 |
 | `FIX-HO-002` | Property onboarding | Client | 1 | platform | Homeowner | - | P0 |
@@ -255,9 +259,9 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-MGMT-003` | Trade/service category configuration | Client | 8 | platform | Management | - | P0 |
 | `FIX-MGMT-004` | Policy version management | Client | 8 | platform | Management | - | P0 |
 | `FIX-MGMT-005` | Policy validate/activate/retire | Client | 8 | platform | Management | - | P0 |
-| `FIX-MGMT-006` | Feature flag management | Client | 9 | platform | Management | - | P1 |
-| `FIX-MGMT-007` | AI/model rollout management | Client | 9 | platform | Management | - | P1 |
-| `FIX-MGMT-008` | Pricing/configuration administration | Client | 9 | platform | Management | - | P1 |
+| `FIX-MGMT-006` | Feature flag management | Client | 9 | platform | Management | FIX-MGMT-001, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-PLAT-007, FIX-PLAT-010 | P1 |
+| `FIX-MGMT-007` | AI/model rollout management | Client | 9 | platform | Management | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004 | P1 |
+| `FIX-MGMT-008` | Pricing/configuration administration | Client | 9 | platform | Management | FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005 | P1 |
 | `FIX-MGMT-009` | Partner/integration administration | Client | 9 | platform | Management | - | P1 |
 | `FIX-MGMT-010` | Campaign/growth configuration | Client | 8 | platform | Management | - | P1 |
 | `FIX-MGMT-011` | Analytics/marketplace-health dashboards | Client | 8 | platform | Management | - | P1 |
@@ -287,6 +291,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-23 (owner-approved, founder round 19, OD-W7-01): 4 Wave 7 rows added (FIX-ID-008, FIX-HOME-008, FIX-HOME-009, FIX-ENG-006; corrections W7-C5 to W7-C8; 229 to 233, Wave 7 from 14 to 18); the Wave 7 dependency columns now carry the real dependencies (W7-C1 to W7-C4) and FIX-VS-010's clients read Homeowner (W7-C4). No ID was reused or renumbered.
 - 2026-11-24 (owner-approved, founder round 20, D-1 of `docs/execution/wave-4/exit-readiness-plan.md`): 8 Wave 4 rows added to close the Wave 4 exit through the real screens (FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020; 233 to 241, Wave 4 from 14 to 22); FIX-VS-004's dependency column gains the eight rows and its Part 2a (the local two-browser journey) is recorded in its requirement file. No ID was reused or renumbered.
 - 2026-11-26 (owner-approved by the merge of this change, founder round 21, gap G-TECH-008-1): 1 Wave 6 row added (FIX-TECH-021, the technician's price entry on the confirmed scope and on a scope change; 241 to 242, Wave 6 from 14 to 15); FIX-VS-007's dependency column gains it. No ID was reused or renumbered.
+- 2026-11-28 (owner-approved, founder round 25, OD-W9-01): 4 Wave 9 rows added (FIX-PLAT-010, the feature-flag store and governed write path, W9-C4, reversing for Wave 9 the owner's 2026-11-02 rule that kept a database-backed flag store out of Wave 1; FIX-DIAG-011, version registration and the AI rollout record, W9-C5; FIX-ENG-007, promotional delivery from Growth, W9-C6; FIX-ENG-008, referrals, W9-C7, OD-W9-09 B; 242 to 246, Wave 9 from 15 to 19), each priority the highest of the rows that depend on it (FIX-ENG-008 has no dependant and keeps P1); the Wave 9 dependency columns now carry the real dependencies as FIX identifiers (W9-C1 to W9-C3; ADRs, decisions, `live:` gates and the named follow-up FIX-GROW-004 Part B stay in the sequence). FIX-MGMT-008 stays in Wave 9, held until a price list exists (W9-C9, OD-W9-19). FIX-MGMT-009 (to Wave 10, round 24) and FIX-MGMT-010 and 011 (to Wave 9, round 23) are moved by their own waves' changes and are not edited here. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

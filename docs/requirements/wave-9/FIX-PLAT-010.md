@@ -1,16 +1,16 @@
 # FIX-PLAT-010 - Feature flag store and governed write path
 
-**Status:** PROPOSED (correction W9-C4; not in the catalog)
-**Wave:** 9 - Growth + Intelligence (proposed)
-**Sequence:** none until added; would start early in lane C (depends only on merged work) and precede FIX-MGMT-006.
-**Priority:** P1 (proposed)
+**Status:** READY
+**Wave:** 9 - Growth + Intelligence
+**Sequence:** unnumbered row (`-`) before sequence 13 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). Starts early in lane C (depends only on merged work) and precedes FIX-MGMT-006.
+**Priority:** P1
 **Owner:** platform
 **Participating domains:** none (platform)
 **Client applications:** - (used by FIX-MGMT-006)
 **Dependencies:** FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0012, ADR-0014; OD-W9-18
 **Required reading:** `platform/feature-flags/README.md`; `docs/implementation/FIX-PLAT-007-plan.md` (discrepancies 2 to 6, findings F-3 to F-13); Initial Deployment Specification section 38; Architecture Constitution section 13; API and Contract Specification (`/api/v1/manage/feature-flags`); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft of a **proposed** row (Wave 9 outline section 2.6 and section 8). **PROPOSED: no catalog row exists and the founder has not approved it.** It lives here, not under `docs/requirements/`, because a requirement file with no catalog row fails the progress metrics. If the founder approves its correction, the catalog row is added and this file moves to `docs/requirements/wave-9/` as a DRAFT, then READY with the sequence. No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Draft written with correction W9-C4 (`docs/execution/wave-9/outline.md` section 8), approved in founder round 25 (2026-11-28) (OD-W9-01 A; `docs/01-business/founder-decisions/founder-round-25.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2.6). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -20,7 +20,7 @@ Give the flags declared in code a durable, versioned, audited state that authori
 
 1. A `platform.feature_flags` store (Initial Deployment Specification section 38: "can live in PostgreSQL with cached reads") holding versioned flag states in the shape `resolveFlag` reads (`{ flag, version, rules }`).
 2. A PostgreSQL `FlagSource` composed by the API and worker bootstraps; an unreadable store resolves off (FIX-PLAT-007 D-4).
-3. Governed write commands with an expected version, a reason and an audit row; a second person only if question 7 of the Wave 9 round adds flag changes to round 23's second-person list; only `platform_admin` may write (the operations-agent role holds no flag permission); rollback as a new version.
+3. Governed write commands with an expected version, a reason and an audit row; a second staff member, different from the proposer, approves every flag change (founder round 25); only `platform_admin` may write (the operations-agent role holds no flag permission); rollback as a new version.
 4. Routes `GET /api/v1/manage/feature-flags` and `POST /api/v1/manage/feature-flags/{id}/rollouts` (closes F-10's naming note).
 
 ## Business Rules / Invariants
@@ -30,11 +30,11 @@ Give the flags declared in code a durable, versioned, audited state that authori
 
 ## Out of Scope
 
-The Management screen (FIX-MGMT-006); client delivery of resolved flags (F-13) unless the plan adds it; AI rollout (proposed FIX-DIAG-011).
+The Management screen (FIX-MGMT-006); client delivery of resolved flags (F-13) unless the plan adds it; AI rollout (FIX-DIAG-011).
 
 ## Open Decisions
 
-OD-W9-01 (the store itself), OD-W9-18 (its second-person part is question 7).
+OD-W9-01 (the store itself, approved in founder round 25), OD-W9-18 (adopted A; the second person decided in founder round 25).
 
 ## Tests
 

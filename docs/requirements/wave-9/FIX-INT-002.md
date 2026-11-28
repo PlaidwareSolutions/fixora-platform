@@ -1,8 +1,8 @@
 # FIX-INT-002 - Intelligence Platform: command/query application layer
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 06 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 06 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** intelligence
 **Participating domains:** Intelligence Platform
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012
 **Required reading:** Intelligence Platform Domain Specification sections 7, 8, 11, 13 to 18 (`docs/04-domains/12-intelligence.md`); Initial Deployment Specification section 48 (business health metrics); Management App Specification sections 4, 8 and 15; API and Contract Specification; the FIX-OBS-003 record (existing workflow metrics); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -30,7 +30,7 @@ Staff holding the analytics read permissions the plan proposes (OD-W9-06 shape);
 1. Implement the commands of specification section 7 in scope: `DefineMetric` (versioned), `RecordModelEvaluation`, `RebuildProjection`; `RecordExperiment` and `AssignExperimentVariant` as OD-W9-11 decides; `GenerateDemandForecast` and `GenerateSupplyForecast` not while OD-W9-16's placeholder stands.
 2. Implement the queries of section 8 in scope: `GetMetric`, `GetDashboardProjection`, `GetModelEvaluation`, `GetExperimentAssignment` (if in scope); `GetGeoDensity` only at the service-region level under OD-W9-15's placeholder; `GetDemandForecast` and `GetSupplyForecast` not built.
 3. Define the initial metric list OD-W9-13 adopts (values only; no target, band or colour); the plan states for each its source events and its definition version, and does not duplicate FIX-OBS-003's workflow health metrics.
-4. Apply small-group suppression to every count, rate or density read, at every level including the service region: below the founder's minimum N the value is withheld; under the placeholder (N not named) every count is withheld, as round 23 did for waitlist counts, and nothing below service-region level is ever returned (OD-W9-15).
+4. Apply small-group suppression to every count, rate or density read, at every level including the service region: below the founder's minimum N the value is withheld; N is not named (founder round 25: no count shown until the owner names it), so every count is withheld, as round 23 did for waitlist counts, and nothing below service-region level is ever returned (OD-W9-15).
 5. Expose staff read routes under `/api/v1/manage/` (names set by the plan; OpenAPI updated), idempotent writes with an expected version.
 
 ## Business Rules / Invariants

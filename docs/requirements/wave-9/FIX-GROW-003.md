@@ -1,8 +1,8 @@
 # FIX-GROW-003 - Growth & Demand Orchestration: state-machine and invariant enforcement
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 02 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 02 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-GROW-001
 **Required reading:** Growth & Demand Orchestration Domain Specification sections 5, 6 and 17 (`docs/04-domains/10-growth.md`); Architecture Constitution sections 5, 13 and 24; the FIX-ENG-003 and FIX-SVC-003 records (the pattern); `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -27,9 +27,9 @@ Engineers; no end user.
 ## Primary Flow
 
 1. Implement the `Campaign` machine (`DRAFT -> VALIDATED -> SCHEDULED -> RUNNING -> PAUSED -> COMPLETED`, `SCHEDULED -> CANCELLED`) and the `Recipient` machine (`CANDIDATE -> ELIGIBLE -> SEND_REQUESTED -> SENT -> CONVERTED`; `SUPPRESSED`, `INELIGIBLE`, `FAILED`) of specification section 5 as pure operations, each with its test.
-2. If OD-W9-06 adds an approval step between `VALIDATED` and `SCHEDULED`, model it as an explicit operation carrying the approver, and refuse an approver who drafted the version if question 7 of the Wave 9 round puts campaign approval on the second-person list (founder round 23 put only policy version approval and staff role changes on it) (the ADR-0010 PE-19 shape recorded in ADR-0012 R12).
+2. Model the approval step between `VALIDATED` and `SCHEDULED` as an explicit operation carrying the approver, and refuse an approver who drafted the version: founder round 25 put campaign sends on the second-person list beside round 23's policy version approval and staff role changes (the ADR-0010 PE-19 shape recorded in ADR-0012 R12).
 3. Express invariants 1 to 6 as pure rules: Growth never delivers (1); a recipient becomes `SEND_REQUESTED` only from `ELIGIBLE` with a consent and preference read whose time the rule checks (2); no rule takes eligibility from AI output (3); a version is immutable once a run starts (4); attribution never changes a transactional record (5); a capacity-driven campaign is refused while economics rules are undecided (6; outline A-9).
-4. Refuse with stable codes: an undecided campaign type (OD-W9-04 placeholder), an inactive frequency policy (OD-W9-05 placeholder), a segment attribute outside the allowlist (OD-W9-07 placeholder).
+4. Refuse with stable codes: a campaign type other than the seasonal maintenance reminder (OD-W9-04 (i), founder round 25), an inactive frequency policy (OD-W9-05 placeholder), a segment attribute outside the allowlist, or equipment type or past service before counsel's purpose-limitation answer (OD-W9-07, founder round 25).
 
 ## Business Rules / Invariants
 

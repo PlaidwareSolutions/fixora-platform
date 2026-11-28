@@ -1,17 +1,17 @@
 # FIX-GROW-004 - Growth & Demand Orchestration: canonical events and consumers
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 07 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). The row is Part A (publication and the producers that exist); the send outcomes from Engagement are the named follow-up `FIX-GROW-004 Part B`, delivered after the proposed FIX-ENG-007, so that FIX-ENG-007 depends on this row and this row depends on nothing in FIX-ENG-007 (no row cycle).
+**Sequence:** 07 of 16 (approved, founder round 25 (2026-11-28); see `docs/execution/wave-9/execution-sequence.md`). The row is Part A (publication and the producers that exist); the send outcomes from Engagement are the named follow-up `FIX-GROW-004 Part B`, delivered after FIX-ENG-007, so that FIX-ENG-007 depends on this row and this row depends on nothing in FIX-ENG-007 (no row cycle).
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration; Diagnosis & AI, Marketplace Supply, Service Execution and Customer & Identity as producers; Engagement as consumer of the send request and producer of the outcome
 **Client applications:** -
 **Dependencies:** FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004
-**Follow-up `FIX-GROW-004 Part B` dependencies:** FIX-GROW-004 Part A, FIX-ENG-007 (proposed, correction W9-C6)
+**Follow-up `FIX-GROW-004 Part B` dependencies:** FIX-GROW-004 Part A, FIX-ENG-007 (correction W9-C6, approved in founder round 25)
 **Required reading:** Growth & Demand Orchestration Domain Specification sections 9, 10, 16 and 17 (`docs/04-domains/10-growth.md`); Canonical Event Catalog and Registry; `contracts/events/registry.json`; Engagement Domain Specification Wave 7 notes (published events); ADR-0017; the FIX-ENG-004 record; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
-> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **READY for planning: the owner approved the Wave 9 sequence in founder round 25 (2026-11-28), and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 8 drafts did.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, approved in founder round 25 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -23,12 +23,12 @@ The system (consumers and jobs); staff indirectly through FIX-GROW-002's command
 
 ## Preconditions
 
-- FIX-GROW-002 is DONE. For the follow-up Part B: this row (Part A) and the proposed FIX-ENG-007 are DONE.
+- FIX-GROW-002 is DONE. For the follow-up Part B: this row (Part A) and FIX-ENG-007 are DONE.
 
 ## Primary Flow
 
 1. Part A. Register and publish the section 9 events in scope (all `pending` today in `contracts/events/registry.json`): `CAMPAIGN_CREATED`, `CAMPAIGN_SCHEDULED`, `CAMPAIGN_RUN_STARTED`, `CAMPAIGN_RECIPIENT_ELIGIBLE`, `CAMPAIGN_RECIPIENT_SUPPRESSED`, `CAMPAIGN_SEND_REQUESTED`, `CAMPAIGN_CONVERTED`, `LIFECYCLE_STATE_CHANGED`; `OFFER_CREATED` only with OD-W9-08; `TECHNICIAN_CAPACITY_OPPORTUNITY_CREATED` not while capacity campaigns are not recommended (OD-W9-04). Payloads carry identifiers and closed codes, never message content or contact data.
-2. Part A. Consume the section 10 events whose producers exist (`registered` today): `DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `WORK_COMPLETED`, each only as the decided campaign type needs (OD-W9-04); and, by amendment A-2, `CONSENT_WITHDRAWN`, `COMMUNICATION_PREFERENCE_CHANGED` (a pending recipient is suppressed) and `USER_DELETION_DUE` (erasure of person-linked rows, ADR-0017).
+2. Part A. Consume the section 10 events whose producers exist (`registered` today): `DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `WORK_COMPLETED`, each only as the decided campaign type needs (OD-W9-04 (i), the seasonal maintenance reminder, needs none of them as a trigger); and, by amendment A-2, `CONSENT_WITHDRAWN`, `COMMUNICATION_PREFERENCE_CHANGED` (a pending recipient is suppressed) and `USER_DELETION_DUE` (erasure of person-linked rows, ADR-0017).
 3. Part A. Implement the section 16 jobs in scope: `EvaluateCampaignAudience`, `ProcessCampaignRecipients`, `LifecycleRecalculation` (OD-W9-26), `AttributionProjection` only to record facts (OD-W9-10 placeholder); `CapacityDemandScan` is not built. Each job defines idempotency, retry, timeout, backoff, terminal failure and the Ops fallback (OD-W9-24).
 4. Follow-up Part B (not part of this row's DONE). Move recipients to `SENT` or `FAILED` from Engagement's `NOTIFICATION_SENT` and `NOTIFICATION_FAILED` carrying the recipient reference FIX-ENG-007 adds (amendment A-1); a provider ambiguity stays `SEND_REQUESTED`, never `SENT`.
 5. Record the consumers not built, each with its reason pinned by a test: `MAINTENANCE_DUE`, `WARRANTY_EXPIRING` (Home Intelligence, no producer: OD-W7-05, FD-13) and `REVIEW_SUBMITTED` (Engagement, refused until OD-ENG-001-01) (W9-C12).
@@ -86,7 +86,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Delivery and the unsubscribe link (proposed FIX-ENG-007).
+- Delivery and the unsubscribe link (FIX-ENG-007).
 - Maintenance and warranty triggers (no producer).
 - Capacity campaigns and forecasts (OD-W9-04, OD-W9-16).
 
