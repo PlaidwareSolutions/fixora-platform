@@ -120,3 +120,22 @@ Every Management screen beyond the empty home, the backend-for-frontend and edge
 - AC-3 is proven for Fixora code. The provider's SDK keeps its own `stytch_sdk_state_` entry and session cookies script-readable until FIX-SEC-005 (H-3); the storage test names them and fails on anything else.
 - No screen uses the recent sign-in helper yet; it is proven by unit tests with the real client and session controller and, at the server end, by the API suite.
 - Chromium only (G-MGMT-001-3).
+
+### 4.4 Break by hand (after commit `9a0b4d99`; each restored with `git checkout`)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| 1 | `decideContext` admits without the entry permission | `access.test.ts` (3 tests); e2e "AC-1a: a /me without the entry permission" |
+| 2 | `loadAccess` returns after `/me` (no staff read) | `load-access.test.ts` (6); e2e "AC-1b: one factor" |
+| 3 | `guardSessionLimit` does not sign out | `session-limit.test.ts` (2); e2e "AC-1c: a session past the staff limit" |
+| 4 | `GateView` renders `children` on a screen outcome | `access-gate.test.tsx` (23); e2e "AC-2: signed out, every path" |
+| 5 | `useAccess` writes the permission list to `sessionStorage` | `source-scan.test.ts` (1); e2e "AC-3" |
+| 6 | Entry permission `permission.list` (a homeowner key) | `seed.contract.test.ts` (4) |
+| 7 | `actionsAllowed` ignores offline | `shell-frame.test.tsx` (2) |
+| 8 | Step-up does not end the session | `recent-sign-in.test.ts` (1) |
+
+The API suite was not broken by hand: it proves server behaviour this row does not change.
+
+### 4.5 Battery (2026-11-28, on this machine, shared CPU)
+
+`pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test:architecture` (34 tests), `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `node scripts/engineering-control/check-planning-docs.mjs` (180 files): all passed. `pnpm test`: 81 of 83 tasks passed; `@fixora/domain-marketplace-fulfillment` and `@fixora/worker` timed out under load (load average above 120) and passed alone (333 and 95 tests); neither is touched by this row. `apps/management`: 227 unit tests, 21 browser tests (Chromium). `apps/api/src/mgmt-admission.integration.test.ts` through the slot script: 6 of 6 passed (a first run timed out in its set-up hook under load; the second, with a longer hook timeout, passed). The whole-repository integration suite was not run locally (lane rule); CI is the full gate.
