@@ -92,3 +92,10 @@ Register: `docs/execution/wave-5/founder-decisions-needed.md`. No value here is 
 ## Definition of Done
 
 As the Wave 2 to Wave 4 client requirement files, with independent review at tier STANDARD (presentation). DONE only by the reconciliation after merge.
+
+## Hand-off from FIX-TECH-016 (2026-11-27)
+
+Recorded by FIX-TECH-016 Part 1 (`docs/implementation/FIX-TECH-016-plan.md`, sections 2 and 9); not a change to this requirement's body.
+
+- **A replay that finishes while the person is on another screen says nothing until the findings screen of that job is opened.** The app replays the queue on reconnect and at sign-in whatever screen is open; the answer is held in that tab's memory (`Replayer.take`, dropped at sign-out and on reload) and shown once on the job's findings screen. A conflict or a refusal is no longer on the device (its words exist only in that memory), so if the person reloads or opens another tab before visiting the findings screen, the words are lost. The Sync Center should surface answers as they arrive (`Replayer.onResult`) on any screen.
+- The store to list is `fixora.technician.offline-queue.v1` through `OfflineQueue.list(ownerId)` and `subscribe`; it holds only `QUEUED` entries. Conflicted and refused operations are never stored, so "rejected and conflicted operations" of this requirement's primary flow can come only from the replayer's answers in memory, unless a decision allows keeping them on the device.

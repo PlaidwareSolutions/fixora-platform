@@ -4,7 +4,14 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
 
 import type { ServiceApplication } from '../../contracts/application.js';
-import { CONDITIONS, type Party, type World, op, user } from './application.test-support.js';
+import {
+  CONDITIONS,
+  type Party,
+  type World,
+  op,
+  user,
+  TEST_PRICE,
+} from './application.test-support.js';
 
 /**
  * Shared fixtures of the FIX-SVC-005 proving suites (test-only; plan D-1, D-4). A stage builder that
@@ -93,7 +100,10 @@ export function stagesOf(input: {
     await inTx((tx) => commands.acceptWorkOrder(tx, tech(party, id)));
     if (target === 'TECH_REVIEW') return { party, workOrderId: id };
     const confirmed = await inTx((tx) =>
-      commands.confirmScope(tx, tech(party, id, { workDescription: 'Clear the drain.' })),
+      commands.confirmScope(
+        tx,
+        tech(party, id, { workDescription: 'Clear the drain.', price: TEST_PRICE }),
+      ),
     );
     const scopeVersionId = (confirmed.data.scope_version as { id: string }).id;
     if (target === 'ARRIVED') return { party, workOrderId: id, scopeVersionId };
@@ -127,7 +137,10 @@ export function stagesOf(input: {
     const requested = await inTx((tx) =>
       commands.requestScopeChange(
         tx,
-        tech(party, id, { workDescription: 'Clear the drain and replace the trap.' }),
+        tech(party, id, {
+          workDescription: 'Clear the drain and replace the trap.',
+          price: TEST_PRICE,
+        }),
       ),
     );
     const change = requested.data.scope_change as Change;

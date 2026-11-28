@@ -12,7 +12,14 @@ import {
 import type { SessionController } from '@fixora/auth-client';
 
 import { POLL_INTERVAL_MS } from './offers';
-import { type ScopeVersionView, type ScopeView, loadScopeBodies, parseScope } from './scope';
+import {
+  type NamedField,
+  type ScopeVersionView,
+  type ScopeView,
+  loadScopeBodies,
+  namedFieldsOf,
+  parseScope,
+} from './scope';
 import {
   type PathBody,
   type PathChoice,
@@ -27,11 +34,13 @@ import {
  * technician recorded after a rejection and whether a person confirmed it, and the two writes the
  * screen offers. Whether a change may be requested and whether a path may be recorded are the
  * server's `can_request_scope_change` and `can_record_rejection_path` (D-3, computed by the commands'
- * own steps); every refusal is read by its code (section 3 of the plan). No money field is ever read
- * (OD-W5-04; D-10).
+ * own steps); every refusal is read by its code (section 3 of the plan). FIX-TECH-021: a change
+ * carries its price (`requestScopeChangeV2`, D-2), offered only on
+ * `can_request_scope_change_with_price` (D-4); prices are read only through `lib/price-entry.ts`.
  */
 export const SCOPE_CHANGE_OPERATIONS = Object.freeze([
-  'requestScopeChange',
+  // FIX-TECH-021 D-2, D-8: the priced successor; the retired requestScopeChange is never called
+  'requestScopeChangeV2',
   'recordRejectionPathChoice',
 ] as const);
 
@@ -86,7 +95,10 @@ export interface RecordedPathView {
 export interface ScopeChangeView {
   /** The scope as the FIX-TECH-008 allowlist reads it (current, versions, version, in progress). */
   readonly scope: ScopeView;
-  /** The server's answer: a change may be requested now. Only the exact boolean true opens the form. */
+  /**
+   * The server's answer: a change WITH a price may be requested now
+   * (`can_request_scope_change_with_price`, FIX-TECH-021 D-4). Only the exact boolean true opens the form.
+   */
   readonly canRequest: boolean;
   /** The server's answer: the path after the rejection may be recorded now. */
   readonly canRecordPath: boolean;
@@ -175,7 +187,8 @@ export function parseScopeChange(
     kind: 'changes',
     view: Object.freeze({
       scope,
-      canRequest: usable && own(current, 'can_request_scope_change') === true,
+      // FIX-TECH-021 D-4: the priced statement; `can_request_scope_change` (no price) is never a gate
+      canRequest: usable && own(current, 'can_request_scope_change_with_price') === true,
       canRecordPath: usable && own(current, 'can_record_rejection_path') === true,
       changes: Object.freeze(changes),
       recordedPath,
@@ -265,7 +278,8 @@ const sessionExpired = (answer: ApiResult<unknown>): boolean =>
 
 /**
  * The send of one stored intent: the stored body goes out unchanged, with the stored key, on every
- * retry. `requestScopeChange` carries the words only (no other field, OD-W5-04); the path its choice.
+ * retry. `requestScopeChangeV2` carries the words and the stored price, always (FIX-TECH-021 D-8);
+ * the path its choice.
  */
 export function sendScopeChangeIntent(
   api: Caller,
@@ -291,11 +305,12 @@ export function sendScopeChangeIntent(
           });
         }
         const body = intent.body as RequestBody;
-        return api.call('requestScopeChange', {
+        return api.call('requestScopeChangeV2', {
           params,
           body: {
             expected_version: body.expected_version,
             work_description: body.work_description,
+            price: body.price,
           },
           idempotencyKey: next.idempotencyKey,
           correlationId: next.correlationId,
@@ -312,8 +327,6 @@ export type RequestSettled =
   | { readonly kind: 'request_forbidden' }
   /** OD-W5-06: another change already waits for a decision; only one may. Nothing was saved. */
   | { readonly kind: 'request_pending' }
-  /** `PRICE_REQUIRED` (FIX-SVC-006 D-4): this screen sends no price. Nothing was saved (D-10). */
-  | { readonly kind: 'request_not_here' }
   /** The job changed since the screen read it: nothing was saved; the conflict view (D-9). */
   | { readonly kind: 'request_conflict' }
   | { readonly kind: 'request_invalid'; readonly fields: readonly NamedField[] }
@@ -340,15 +353,8 @@ export type PathSettled =
   | { readonly kind: 'path_refused' }
   | { readonly kind: 'path_failed'; readonly state: string; readonly reference: string };
 
-/** The request field a person can act on, in plain words; any other name is not shown. */
-export type NamedField = 'work_description';
-
-function namedFields(failure: ApiFailure): readonly NamedField[] {
-  if (failure.kind !== 'api' || !Object.hasOwn(failure.details, 'fields')) return [];
-  const listed = failure.details.fields;
-  if (!Array.isArray(listed)) return [];
-  return (listed as unknown[]).includes('work_description') ? ['work_description'] : [];
-}
+/** The request fields a person can act on (FIX-TECH-021 D-10: the scope screen's list). */
+export type { NamedField };
 
 /** Only these leave the outcome unknown (the request may have been taken). */
 const UNKNOWN: ReadonlySet<string> = new Set([
@@ -380,15 +386,16 @@ export function settleRequest(outcome: CommandOutcome<WorkOrderCommandResponse>)
     return { kind: 'request_unconfirmed' };
   }
   if (code === 'SERVICE_SCOPE_CHANGE_PENDING') return { kind: 'request_pending' };
+  // FIX-TECH-021 D-10: a price is always sent, so PRICE_REQUIRED can only mean the price was not taken
   if (code === 'SERVICE_PRECONDITION_NOT_MET' && preconditionOf(failure) === 'PRICE_REQUIRED') {
-    return { kind: 'request_not_here' };
+    return { kind: 'request_invalid', fields: ['price'] };
   }
   if (state === 'forbidden' || state === 'not_found') return { kind: 'request_forbidden' };
   if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH') {
     return { kind: 'request_key_reused' };
   }
   if (state === 'conflict') return { kind: 'request_conflict' };
-  if (state === 'validation') return { kind: 'request_invalid', fields: namedFields(failure) };
+  if (state === 'validation') return { kind: 'request_invalid', fields: namedFieldsOf(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'request_not_delivered' };
   if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'request_refused' };
   return { kind: 'request_failed', state, reference: failure.correlationId };

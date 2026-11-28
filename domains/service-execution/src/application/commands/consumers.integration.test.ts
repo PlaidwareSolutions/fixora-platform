@@ -38,6 +38,7 @@ import {
   seedAssignment,
   user,
   workerFor,
+  TEST_PRICE,
 } from './application.test-support.js';
 
 /**
@@ -220,7 +221,10 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       if (old === undefined) throw new Error('seed');
       await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(first, old.id)));
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(first, old.id, { workDescription: 'Fix it.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(first, old.id, { workDescription: 'Fix it.', price: TEST_PRICE }),
+        ),
       );
       await inTx((tx) => app.commands.startWork(tx, asTech(first, old.id)));
       // a takeover ended the first assignment while work was in progress: the new assignment's work
@@ -391,7 +395,10 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       if (workOrder === undefined) throw new Error('seed');
       await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, workOrder.id)));
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, workOrder.id, { workDescription: 'Fix it.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, workOrder.id, { workDescription: 'Fix it.', price: TEST_PRICE }),
+        ),
       );
       const fact = world.assignments.get(party.assignmentId);
       if (fact?.liveAppointment === null || fact === undefined) throw new Error('seed');
@@ -446,7 +453,10 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       expect(await stateOf(workOrder.id)).toBe('CREATED');
       await inTx((tx) => app.commands.acceptWorkOrder(tx, asTech(party, workOrder.id)));
       await inTx((tx) =>
-        app.commands.confirmScope(tx, asTech(party, workOrder.id, { workDescription: 'Fix it.' })),
+        app.commands.confirmScope(
+          tx,
+          asTech(party, workOrder.id, { workDescription: 'Fix it.', price: TEST_PRICE }),
+        ),
       );
       expect(await stateOf(workOrder.id)).toBe('ARRIVED');
     });

@@ -33,9 +33,14 @@ const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
 };
+const PRICE = {
+  lines: [{ kind: 'LABOR' as const, amount: { amount_minor: 12550, currency: 'USD' } }],
+  total: { amount_minor: 12550, currency: 'USD' },
+};
 const REQUEST_BODY = {
   expected_version: 6,
   work_description: 'Clear the line.\nReplace the trap.',
+  price: PRICE,
 };
 
 describe('the scope-change intent store (D-8): one persisted key and exact body per job, owner-bound', () => {
@@ -104,7 +109,7 @@ describe('the scope-change intent store (D-8): one persisted key and exact body 
     ).toBeUndefined();
   });
 
-  it('a stored body of another kind, a path word the server does not take, or a price is never read', () => {
+  it('a stored body of another kind, a path word the server does not take, or a request without a valid price is never read', () => {
     const storage = deviceStorage();
     const entry = (action: string, body: Record<string, unknown>) => ({
       subjectId: REQUEST,
@@ -128,17 +133,30 @@ describe('the scope-change intent store (D-8): one persisted key and exact body 
       );
       expect(createScopeChangeIntentStore(storage).get(REQUEST, A), bad.action).toBeUndefined();
     }
-    // a stored price is not carried into the body that would be sent
+    // FIX-TECH-021 D-8: a request without a valid price is never read; a valid one exactly, nothing else
+    for (const price of [undefined, 1, null]) {
+      storage.setItem(
+        SCOPE_CHANGE_INTENTS_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          intents: [entry('request', { expected_version: 3, work_description: 'x', price })],
+        }),
+      );
+      expect(createScopeChangeIntentStore(storage).get(REQUEST, A), String(price)).toBeUndefined();
+    }
     storage.setItem(
       SCOPE_CHANGE_INTENTS_STORAGE_KEY,
       JSON.stringify({
         version: 1,
-        intents: [entry('request', { expected_version: 3, work_description: 'x', price: 1 })],
+        intents: [
+          entry('request', { expected_version: 3, work_description: 'x', price: PRICE, y: 1 }),
+        ],
       }),
     );
     expect(createScopeChangeIntentStore(storage).get(REQUEST, A)?.body).toEqual({
       expected_version: 3,
       work_description: 'x',
+      price: PRICE,
     });
   });
 
@@ -149,7 +167,7 @@ describe('the scope-change intent store (D-8): one persisted key and exact body 
       A,
       WORK_ORDER,
       'confirm',
-      { expected_version: 2, work_description: 'Scope words' },
+      { expected_version: 2, work_description: 'Scope words', price: PRICE },
     );
     const changes = createScopeChangeIntentStore(storage, { generateId: ids() });
     expect(changes.get(REQUEST, A)).toBeUndefined();

@@ -41,9 +41,17 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // home-warranty-maintenance.sql (FIX-HOME-009; provisional 0080), before the tables they reference
+  // 0080_home-warranty-maintenance.sql (FIX-HOME-009), before the tables they reference
   'home.maintenance_records',
   'home.warranties',
+  // 0078_risk-claims.sql (FIX-RISK-009); the children before the claims, which reference incidents
+  'risk.claim_transitions',
+  'risk.claim_evidence',
+  'risk.claims',
+  // 0075_risk-complaints.sql (FIX-RISK-008); the step rows before the complaints they reference,
+  // the complaints before risk.policy_versions
+  'risk.complaint_transitions',
+  'risk.complaints',
   // 0074_home-service-history.sql (FIX-HOME-008), the link before home.properties
   'home.service_history_outcomes',
   'home.installed_part_projections',
@@ -242,6 +250,15 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
+  // 0078_risk-claims.sql (FIX-RISK-009)
+  'risk.guard_claim_insert()',
+  'risk.guard_claim_update()',
+  'risk.guard_claim_transition_insert()',
+  'risk.guard_claim_evidence_insert()',
+  // 0075_risk-complaints.sql (FIX-RISK-008)
+  'risk.guard_complaint_insert()',
+  'risk.guard_complaint_update()',
+  'risk.guard_complaint_transition_insert()',
   // 0073_identity-contact-addresses.sql (FIX-ID-008)
   'identity.contact_addresses_guard()',
   // 0071_commerce-provider-call-intents.sql (FIX-COM-002)

@@ -1,7 +1,18 @@
 import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
+import {
+  type ClaimEvidenceKind,
+  type ClaimStatus,
+  isClaimEvidenceKind,
+  isClaimOutcomeCode,
+  isClaimStatus,
+} from '../../domain/aggregates/claim.js';
 import { isEligibilityBlockClearReasonCode } from '../../domain/aggregates/eligibility-block.js';
+import {
+  isComplaintCategoryCode,
+  isComplaintSubjectKind,
+} from '../../domain/aggregates/complaint.js';
 import { isIncidentReasonCode } from '../../domain/aggregates/incident.js';
 import { policyConditions } from '../../domain/aggregates/policy-version.js';
 import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
@@ -248,4 +259,121 @@ export function readIncidentQuery(query: URLSearchParams): string {
   const ids = query.getAll('work_order_id');
   if (ids.length !== 1) throw requestInvalid(['work_order_id']);
   return readId(ids[0], 'work_order_id');
+}
+
+/** The body of `POST /manage/complaints` (FIX-RISK-008 D-11): every field required. */
+export interface OpenComplaintRequest {
+  readonly workOrderId: string;
+  /** `WORK_ORDER`, `TECHNICIAN` or `CONTRACTOR`. */
+  readonly subjectKind: string;
+  /** An upper-case token; whether it is on the approved list is the command's check. */
+  readonly categoryCode: string;
+}
+
+export function readOpenComplaint(body: unknown): OpenComplaintRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['work_order_id', 'subject_kind', 'category_code']);
+  const faults: string[] = [];
+  if (!isUuid(fields.work_order_id)) faults.push('work_order_id');
+  if (!isComplaintSubjectKind(fields.subject_kind)) faults.push('subject_kind');
+  if (!isComplaintCategoryCode(fields.category_code)) faults.push('category_code');
+  if (faults.length > 0) throw requestInvalid(faults);
+  return Object.freeze({
+    workOrderId: (fields.work_order_id as string).toLowerCase(),
+    subjectKind: fields.subject_kind as string,
+    categoryCode: fields.category_code as string,
+  });
+}
+
+/**
+ * The body of a complaint step (`POST /manage/complaints/{complaintId}/<step>`, FIX-RISK-008 D-11):
+ * `{ expected_version }` only, which the pipeline reads (FIX-API-004). A step carries no content
+ * (OD-RISK-008-02), so any other key is refused.
+ */
+export function readComplaintStep(body: unknown): void {
+  readBody(body, ['expected_version']);
+}
+
+/** The query of `GET /manage/complaints` (FIX-RISK-008 D-12): exactly one `work_order_id`. */
+export function readComplaintQuery(query: URLSearchParams): string {
+  if ([...query.keys()].some((key) => key !== 'work_order_id')) throw requestInvalid(['query']);
+  const ids = query.getAll('work_order_id');
+  if (ids.length !== 1) throw requestInvalid(['work_order_id']);
+  return readId(ids[0], 'work_order_id');
+}
+
+/** The body of `POST /manage/claims` (FIX-RISK-009 D-15): a work order, an optional incident. */
+export interface OpenClaimRequest {
+  readonly workOrderId: string;
+  readonly incidentId: string | null;
+}
+
+export function readOpenClaim(body: unknown): OpenClaimRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['work_order_id', 'incident_id']);
+  const faults: string[] = [];
+  if (!isUuid(fields.work_order_id)) faults.push('work_order_id');
+  const incident = fields.incident_id;
+  if (incident !== undefined && incident !== null && !isUuid(incident)) faults.push('incident_id');
+  if (faults.length > 0) throw requestInvalid(faults);
+  return Object.freeze({
+    workOrderId: (fields.work_order_id as string).toLowerCase(),
+    incidentId: typeof incident === 'string' ? incident.toLowerCase() : null,
+  });
+}
+
+/** The body of `POST /manage/claims/{claimId}/evidence` (FIX-RISK-009 D-15): both fields required. */
+export interface ClaimEvidenceRequest {
+  readonly kind: ClaimEvidenceKind;
+  readonly referenceId: string;
+}
+
+export function readClaimEvidence(body: unknown): ClaimEvidenceRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['kind', 'reference_id']);
+  const faults: string[] = [];
+  if (!isClaimEvidenceKind(fields.kind)) faults.push('kind');
+  if (!isUuid(fields.reference_id)) faults.push('reference_id');
+  if (faults.length > 0) throw requestInvalid(faults);
+  return Object.freeze({
+    kind: fields.kind as ClaimEvidenceKind,
+    referenceId: (fields.reference_id as string).toLowerCase(),
+  });
+}
+
+/**
+ * The body of a claim step without content (review, remediation, close): `expected_version` only,
+ * which the pipeline validated (FIX-API-004).
+ */
+export function readClaimStep(body: unknown): void {
+  readBody(body, ['expected_version']);
+}
+
+/**
+ * The body of `POST /manage/claims/{claimId}/decision` (FIX-RISK-009 D-15): the outcome code beside
+ * the `expected_version` the pipeline validated.
+ */
+export function readDecideClaim(body: unknown): { readonly outcomeCode: string } {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['expected_version', 'outcome_code']);
+  if (!isClaimOutcomeCode(fields.outcome_code)) throw requestInvalid(['outcome_code']);
+  return Object.freeze({ outcomeCode: fields.outcome_code });
+}
+
+/** The query of `GET /manage/claims` (FIX-RISK-009 D-9): exactly one of `work_order_id`, `status`. */
+export type ClaimQuery =
+  | { readonly workOrderId: string; readonly status?: undefined }
+  | { readonly status: ClaimStatus; readonly workOrderId?: undefined };
+
+export function readClaimQuery(query: URLSearchParams): ClaimQuery {
+  if ([...query.keys()].some((key) => key !== 'work_order_id' && key !== 'status')) {
+    throw requestInvalid(['query']);
+  }
+  const ids = query.getAll('work_order_id');
+  const statuses = query.getAll('status');
+  if (ids.length + statuses.length !== 1) throw requestInvalid(['query']);
+  if (ids.length === 1) return Object.freeze({ workOrderId: readId(ids[0], 'work_order_id') });
+  const status = statuses[0];
+  if (!isClaimStatus(status)) throw requestInvalid(['status']);
+  return Object.freeze({ status });
 }

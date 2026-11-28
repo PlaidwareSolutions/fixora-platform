@@ -19,6 +19,7 @@ import {
   op,
   seedAssignment,
   user,
+  TEST_PRICE,
 } from './application.test-support.js';
 import {
   type Readers,
@@ -95,7 +96,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -188,14 +189,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     {
       command: 'confirmScope',
       stage: 'TECH_REVIEW',
-      input: () => ({ workDescription: 'Clear the line.' }),
+      input: () => ({ workDescription: 'Clear the line.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     { command: 'startWork', stage: 'ARRIVED', input: () => ({}), allow: { assignee: 'OK' } },
     {
       command: 'requestScopeChange',
       stage: 'IN_PROGRESS',
-      input: () => ({ workDescription: 'And the trap.' }),
+      input: () => ({ workDescription: 'And the trap.', price: TEST_PRICE }),
       allow: { assignee: 'OK' },
     },
     {
@@ -291,6 +292,21 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
       ),
       deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
     },
+    {
+      command: 'closeWorkOrderAfterAssignmentEnded',
+      stage: 'CUSTOMER_REJECTED',
+      input: () => ({ reasonCode: 'TEST_REASON_A' }),
+      // OD-SVC-003-02 D-5: a person independent of the job (never the technician, a same-contractor
+      // technician or the request's creator); the cell's assignment is live, so the admitted
+      // persons meet the rule's refusal, never a forced close (the close itself:
+      // ended-assignment-close.integration.test.ts)
+      allow: {
+        otherTech: 'SERVICE_PRECONDITION_NOT_MET',
+        otherUser: 'SERVICE_PRECONDITION_NOT_MET',
+        staff: 'SERVICE_PRECONDITION_NOT_MET',
+      },
+      deny: { consumer: 'TypeError', unregisteredSystem: 'TypeError' },
+    },
   ];
 
   const QUERIES = [
@@ -308,6 +324,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (18 commands, 10 q
     'listPendingScopeChanges',
     // G-TECH-009-1
     'listUnconfirmedRejectionPaths',
+    // OD-SVC-003-02
+    'listWorkOrdersWithEndedAssignment',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {

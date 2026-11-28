@@ -1059,6 +1059,77 @@ export type RetentionHoldListResponse = {
   }>;
 };
 
+/** The work order and, optionally, an incident of that work order (FIX-RISK-009). No category, amount or free text is taken (OD-W6-16). */
+export type OpenClaimRequest = {
+  readonly work_order_id: string;
+  readonly incident_id?: string | null;
+};
+
+/** One evidence reference (FIX-RISK-009): a work order or an incident by id, never a copy. */
+export type ClaimEvidenceRequest = {
+  readonly kind: "WORK_ORDER" | "INCIDENT";
+  readonly reference_id: string;
+};
+
+/** A claim step at the version the client read (FIX-API-004). */
+export type ClaimStepRequest = {
+  readonly expected_version: number;
+};
+
+/** A decision at the version the client read, with an outcome code of the approved list in force (an upper-case token; whether it is listed is checked by the command). */
+export type DecideClaimRequest = {
+  readonly expected_version: number;
+  readonly outcome_code: string;
+};
+
+/** A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor. */
+export type ClaimResponse = {
+  readonly claim_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly incident_id: string | null;
+  readonly status: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
+  readonly outcome_code: string | null;
+  readonly outcome_policy_version: string | null;
+  readonly version: number;
+  readonly opened_at: string;
+  readonly updated_at: string;
+};
+
+/** One evidence reference of a claim (FIX-RISK-009): its kind, the referenced id and when it was recorded. Never the recorder. */
+export type ClaimEvidenceResponse = {
+  readonly evidence_id: string;
+  readonly kind: "WORK_ORDER" | "INCIDENT";
+  readonly reference_id: string;
+  readonly recorded_at: string;
+};
+
+/** The claim after the evidence was recorded, and the reference (FIX-RISK-009). */
+export type RecordedClaimEvidenceResponse = {
+  readonly claim: ClaimResponse;
+  readonly evidence: ClaimEvidenceResponse;
+};
+
+/** One step of a claim after OPEN (FIX-RISK-009): from, to and when. Never the actor. */
+export type ClaimStepResponse = {
+  readonly from: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
+  readonly to: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED";
+  readonly at: string;
+};
+
+/** One claim with its evidence references, oldest first, and its steps, in order (FIX-RISK-009). */
+export type ClaimDetailResponse = {
+  readonly claim: ClaimResponse;
+  readonly evidence: readonly ClaimEvidenceResponse[];
+  readonly steps: readonly ClaimStepResponse[];
+};
+
+/** The claims of one work order or in one state, oldest opened first (FIX-RISK-009). */
+export type ClaimListResponse = {
+  readonly claims: readonly ClaimResponse[];
+  readonly truncated: boolean;
+};
+
 /** The work order, a reason code of the approved list in force (an upper-case token; whether it is listed is checked by the command) and when the incident occurred (an RFC 3339 instant with an offset, not in the future). No free text is taken (FIX-RISK-007). */
 export type OpenIncidentRequest = {
   readonly work_order_id: string;
@@ -1082,6 +1153,38 @@ export type IncidentResponse = {
 /** The incidents of one work order, newest first (FIX-RISK-007). */
 export type IncidentListResponse = {
   readonly incidents: readonly IncidentResponse[];
+  readonly truncated: boolean;
+};
+
+/** The work order, what the complaint is about (the job, the technician on it or the contractor on it) and a category code of the approved list in force (an upper-case token; whether it is listed is checked by the command). No free text and no party id are taken (FIX-RISK-008). */
+export type OpenComplaintRequest = {
+  readonly work_order_id: string;
+  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly category_code: string;
+};
+
+/** A complaint step at the version the client read (FIX-API-004). A step carries no content (FIX-RISK-008). */
+export type ComplaintStepRequest = {
+  readonly expected_version: number;
+};
+
+/** A complaint (FIX-RISK-008): references to the work order and its service request, the subject kind, the category code, the v<n> label of the trust-risk.complaint-categories version that listed it, the status, the version and instants. No free text, party id, operation or actor. */
+export type ComplaintResponse = {
+  readonly complaint_id: string;
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly subject_kind: "WORK_ORDER" | "TECHNICIAN" | "CONTRACTOR";
+  readonly category_code: string;
+  readonly policy_version: string;
+  readonly status: "OPEN" | "TRIAGED" | "INVESTIGATING" | "RESOLUTION_PENDING" | "RESOLVED" | "CLOSED";
+  readonly version: number;
+  readonly opened_at: string;
+  readonly updated_at: string;
+};
+
+/** The complaints of one work order, newest first (FIX-RISK-008). */
+export type ComplaintListResponse = {
+  readonly complaints: readonly ComplaintResponse[];
   readonly truncated: boolean;
 };
 
@@ -2285,11 +2388,18 @@ export type ScopePriceRequest = {
   readonly total: PositiveMoney;
 };
 
-/** The work authorised, in words, and optionally the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. */
+/** The body of the retired confirmScope and requestScopeChange: the work authorised, in words, and the technician-confirmed price (FIX-SVC-006, ADR-0018 amounts); the server computes which version it is based on. Since FIX-TECH-021 (OD-SVC-006-02 option B) a body without a price is refused (SERVICE_PRECONDITION_NOT_MET, PRICE_REQUIRED); PricedScopeDescriptionRequest is the body of their successors. */
 export type ScopeDescriptionRequest = {
   readonly expected_version: number;
   readonly work_description: string;
   readonly price?: ScopePriceRequest;
+};
+
+/** The work authorised, in words, and the technician-confirmed price, which is required (FIX-TECH-021, OD-SVC-006-02 option B; ADR-0018 amounts); the server computes which version it is based on. */
+export type PricedScopeDescriptionRequest = {
+  readonly expected_version: number;
+  readonly work_description: string;
+  readonly price: ScopePriceRequest;
 };
 
 /** A task performed under the current authorised scope version (invariant 3). */
@@ -2365,6 +2475,28 @@ export type UnconfirmedRejectionPathListResponse = {
     readonly work_order_version: number;
     readonly liveness: "AWAITING_PERSON" | "FROZEN_ASSIGNMENT_ENDED" | "UNKNOWN";
   }>;
+  readonly next_after: string | null;
+};
+
+/** The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet). */
+export type EndedAssignmentCloseRequest = {
+  readonly expected_version: number;
+  readonly reason_code: string;
+};
+
+/** The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price. */
+export type EndedAssignmentWorkOrderListResponse = {
+  readonly work_orders: ReadonlyArray<{
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly work_order_version: number;
+    readonly rejected_at: string;
+    readonly recorded_path: "RESUME" | null;
+    readonly assignment_ended_at: string | null;
+    readonly assignment_end_reason: string | null;
+    readonly status: "CLOSABLE" | "UNKNOWN";
+  }>;
+  readonly reason_codes: readonly string[] | null;
   readonly next_after: string | null;
 };
 
@@ -2510,7 +2642,7 @@ export type WorkOrderCommandResponse = {
   readonly rejection_path?: RejectionPathChoiceResponse;
 };
 
-/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price), StartWork, RequestScopeChange (with no price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008 and FIX-TECH-009 D-3: read in the same transaction and computed by the commands' own steps). */
+/** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps). */
 export type CurrentScopeResponse = {
   readonly work_order_id: string;
   readonly work_order_state: string;
@@ -2549,6 +2681,8 @@ export type CurrentScopeResponse = {
     readonly chosen_at: string;
     readonly confirmed_at: string | null;
   } | null;
+  readonly can_confirm_scope_with_price: boolean;
+  readonly can_request_scope_change_with_price: boolean;
 };
 
 /** Every scope version and change of a work order, oldest first, and which version is current. */
@@ -2999,11 +3133,107 @@ export interface OperationTypes {
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
   };
+  readonly listClaims: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id?: string; readonly status?: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED"; };
+    readonly body: undefined;
+    readonly data: ClaimListResponse;
+  };
+  readonly openClaim: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OpenClaimRequest;
+    readonly data: ClaimResponse;
+  };
+  readonly getClaim: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ClaimDetailResponse;
+  };
+  readonly closeClaim: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: ClaimStepRequest;
+    readonly data: ClaimResponse;
+  };
+  readonly decideClaim: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: DecideClaimRequest;
+    readonly data: ClaimResponse;
+  };
+  readonly recordClaimEvidence: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: ClaimEvidenceRequest;
+    readonly data: RecordedClaimEvidenceResponse;
+  };
+  readonly startClaimRemediation: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: ClaimStepRequest;
+    readonly data: ClaimResponse;
+  };
+  readonly submitClaimForReview: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: ClaimStepRequest;
+    readonly data: ClaimResponse;
+  };
   readonly renameCommunity: {
     readonly params: { readonly communityId: string; };
     readonly query: undefined;
     readonly body: RenameGeographyRequest;
     readonly data: CommunityResponse;
+  };
+  readonly listComplaints: {
+    readonly params: undefined;
+    readonly query: { readonly work_order_id: string; };
+    readonly body: undefined;
+    readonly data: ComplaintListResponse;
+  };
+  readonly openComplaint: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: OpenComplaintRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly getComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: ComplaintResponse;
+  };
+  readonly closeComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly startComplaintInvestigation: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly proposeComplaintResolution: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly resolveComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
+  };
+  readonly triageComplaint: {
+    readonly params: { readonly complaintId: string; };
+    readonly query: undefined;
+    readonly body: ComplaintStepRequest;
+    readonly data: ComplaintResponse;
   };
   readonly createContractor: {
     readonly params: undefined;
@@ -3094,6 +3324,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: OverrideEligibilityBlockRequest;
     readonly data: OverrideEligibilityBlockResponse;
+  };
+  readonly listEndedAssignmentWorkOrders: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: EndedAssignmentWorkOrderListResponse;
   };
   readonly listIncidents: {
     readonly params: undefined;
@@ -3448,6 +3684,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: WorkOrderResponse;
+  };
+  readonly closeWorkOrderAfterAssignmentEnded: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: EndedAssignmentCloseRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly recordCustomerSignoff: {
     readonly params: { readonly workOrderId: string; };
@@ -4019,6 +4261,12 @@ export interface OperationTypes {
     readonly body: ScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
+  readonly requestScopeChangeV2: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: PricedScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
   readonly getScopeHistoryAsTechnician: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
@@ -4029,6 +4277,12 @@ export interface OperationTypes {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
     readonly body: ScopeDescriptionRequest;
+    readonly data: WorkOrderCommandResponse;
+  };
+  readonly confirmScopeV2: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: PricedScopeDescriptionRequest;
     readonly data: WorkOrderCommandResponse;
   };
   readonly startWork: {
