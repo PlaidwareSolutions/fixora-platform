@@ -253,6 +253,27 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (stands; matches the decision or adoption until a value is named).** A: no new service is created. The Staging test receiver (FIX-ECO-006) also adds no Railway service and is reached through its public HTTPS address with no exception in the destination guard; its plan names where it lives.
 
+### (d) Engineering gaps raised by the plans (lead items)
+
+### G-ECO-001-1 The credential variable-name convention (lead item; raised by the FIX-ECO-001 plan, D-7)
+
+- **Question.** Under OD-W10-06 A the database holds only the name of the Railway variable that holds an integration secret. FIX-ECO-006 needs separate secrets each way and two valid secrets during a rotation, so one integration can need several variables. Which names may a reference hold, and how does the runtime read the variable it names?
+- **Reading recorded.** "One Railway variable per integration" is read as "no variable shared between integrations or directions": every reference names its own variable.
+- **Blocks.** Nothing in FIX-ECO-001. FIX-ECO-002 (configure and rotate) and FIX-ECO-006 (resolving the name at send) settle the runtime read.
+- **Placeholder (fails closed).** `ecosystem.integration_credential_refs.variable_name` accepts only `INTEGRATION_SECRET_` followed by upper-case letters, digits and single underscores, at most 128 characters, unique across all references, so a reference can never name a platform secret (`DATABASE_URL`, the identity or payment secrets). No variable exists until the owner sets one at the lead's cue.
+
+### G-ECO-001-2 The test event and the integration-health subset (lead item; raised by the FIX-ECO-001 plan, D-10)
+
+- **Question.** OD-W10-04 A allows only "Ecosystem's own integration-health events and a test event". Which of Ecosystem's eight events count as health events, and what is the test event's type name?
+- **Blocks.** FIX-ECO-004 (its consumer and the first entitlement). Not FIX-ECO-001.
+- **Placeholder (fails closed).** The schema admits only Ecosystem's own eight events of specification section 9 as an entitlement key or a delivery's event type (the outer bound: no other domain's event can be entitled or delivered); no entitlement exists. FIX-ECO-004 narrows the list as a pure rule and adds the test event by expand migration.
+
+### G-ECO-001-3 No entity holds the record of an inbound partner webhook (lead item; raised by the FIX-ECO-001 plan, section 6)
+
+- **Question.** OD-W10-10 A records a verified inbound delivery "by `RecordInboundWebhook` with its normalized content", but none of the ten entities of specification section 3 holds an inbound record. Does FIX-ECO-002 add a table for it, or is the change it makes to a mapping, catalogue reference or checkpoint the record?
+- **Blocks.** `RecordInboundWebhook` in FIX-ECO-002. Not FIX-ECO-001.
+- **Placeholder (fails closed).** No inbound record table exists. A table added later arrives by expand migration with its own deferred retention class under OD-W10-07.
+
 ## 3. Carried from earlier registers (references only)
 
 - **OD-W7-05** maintenance source (OPEN; `docs/execution/wave-7/founder-decisions-needed.md`): manufacturer intervals are not supplied by Wave 10 under OD-W10-03 A and OD-W10-05 A; the placeholder stands.
