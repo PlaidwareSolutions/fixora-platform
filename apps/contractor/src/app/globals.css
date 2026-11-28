@@ -157,3 +157,30 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+/* FIX-CON-009: the job report's count tables (labels wrap; the count column stays narrow) */
+.counts {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 40rem;
+  margin: 1rem 0;
+}
+.counts caption {
+  text-align: left;
+  font-weight: bold;
+  padding: 0.25rem 0;
+}
+.counts th,
+.counts td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.375rem 0.5rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.counts td {
+  text-align: right;
+  width: 6rem;
+}
+.counts thead th:last-child {
+  text-align: right;
+}
