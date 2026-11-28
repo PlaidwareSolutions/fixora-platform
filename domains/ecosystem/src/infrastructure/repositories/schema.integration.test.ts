@@ -100,7 +100,7 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       );
     for (const value of [
       'DATABASE_URL',
-      'sk_live_51HxQabcdefghijklmnop',
+      'c3VwZXItc2VjcmV0LXZhbHVl',
       'INTEGRATION_SECRET_dGhpcyBpcyBhIHNlY3JldA==',
       'INTEGRATION_SECRET_ABC/DEF+GHI',
       `INTEGRATION_SECRET_${'A'.repeat(110)}`,
