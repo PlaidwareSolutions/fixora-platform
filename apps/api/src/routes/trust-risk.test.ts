@@ -1258,7 +1258,7 @@ describe('FIX-RISK-014 the staff block, history, version list and preview routes
           given.length > 0
             ? given[0]
             : { subject_type: 'technician', subject_id: TECHNICIAN, reason: REASON },
-      } as never),
+      }),
     );
   const counting =
     (reads: unknown[], answer: () => Promise<unknown> = () => Promise.resolve(true)) =>

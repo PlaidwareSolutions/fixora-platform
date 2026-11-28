@@ -39,11 +39,11 @@ describe('createBlockSubjectReader (FIX-RISK-014 D-4)', () => {
     );
   });
 
-  test('a contractor is known only when Supply answers true', async () => {
+  test("a contractor is Supply's answer, passed on as given (the route refuses a non-boolean)", async () => {
     for (const [answer, expected] of [
       [true, true],
       [false, false],
-      ['yes', false],
+      ['yes', 'yes'],
     ] as const) {
       const fixture = supply(null, answer);
       expect(

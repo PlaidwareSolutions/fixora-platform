@@ -30,7 +30,8 @@ export function createBlockSubjectReader(
     if (subject.type === 'technician') {
       return (await supply.technicianAffiliation(subject.id)) !== null;
     }
-    return (await supply.contractorExists(subject.id)) === true;
+    // the route refuses any answer that is not a boolean as a failed read
+    return supply.contractorExists(subject.id);
   };
 }
 
