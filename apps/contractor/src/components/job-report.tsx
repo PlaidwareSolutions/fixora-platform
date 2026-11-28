@@ -1,10 +1,17 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { type CountRow, type JobReport, jobReportDisplay } from '../lib/job-report';
-import { offersSection } from '../lib/org-context';
+import type { ClientState } from '@fixora/api-client';
+
+import {
+  JOB_REPORT_VIEWED,
+  type CountRow,
+  type JobReport,
+  jobReportDisplay,
+} from '../lib/job-report';
+import { type OrgView, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useLoad } from '../lib/use-server';
@@ -65,7 +72,6 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
   return (
     <>
       <p className="notice">{SCOPE_NOTE}</p>
-      <p data-testid="report-read-at">Counted at {report.readAt}.</p>
       {report.nothingYet ? (
         <p role="status" data-state="empty" data-testid="nothing-yet">
           {NOTHING_YET}
@@ -74,6 +80,39 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
       <CountTable caption="Assignments" rows={assignments} testId="assignment-counts" />
       <CountTable caption="Work orders by state" rows={report.byState} testId="work-order-counts" />
     </>
+  );
+}
+
+/**
+ * The read time, in a live region that stays mounted across loads (review fix round MINOR-3): empty
+ * while counting or after a failure, filled when an answer arrives, so "Count again" is announced.
+ */
+export function ReadAt({ report }: { readonly report: JobReport | undefined }) {
+  return (
+    <p role="status" aria-live="polite" data-testid="report-read-at">
+      {report === undefined ? null : (
+        <>
+          Counted at <time dateTime={report.asOf}>{report.readAt}</time>.
+        </>
+      )}
+    </p>
+  );
+}
+
+/** Any failure but a refusal: always a retry (a 400 or 404 included), with the support reference. */
+export function JobReportFailed({
+  state,
+  reference,
+  onRetry,
+}: {
+  readonly state: ClientState;
+  readonly reference?: string | undefined;
+  readonly onRetry: () => void;
+}) {
+  return reference === undefined ? (
+    <StateView state={state} onRetry={onRetry} alwaysRetry />
+  ) : (
+    <StateView state={state} reference={reference} onRetry={onRetry} alwaysRetry />
   );
 }
 
@@ -100,27 +139,30 @@ function JobReportBody({ contractorId }: { readonly contractorId: string }) {
   useEffect(() => {
     if (shown === 'report' && !viewed.current) {
       viewed.current = true;
-      reporter.report({ kind: 'funnel', name: 'job_report_viewed', route: ROUTES.jobs });
+      reporter.report(JOB_REPORT_VIEWED);
     }
     if (shown === 'unreadable') {
       reporter.report({ kind: 'error', name: 'job_report_unreadable', route: ROUTES.jobs });
     }
   }, [shown, reporter]);
+  let content: ReactNode;
   switch (display.kind) {
     case 'loading':
-      return <StateView state="loading" />;
+      content = <StateView state="loading" />;
+      break;
     case 'refused':
-      return <JobReportRefused />;
+      content = <JobReportRefused />;
+      break;
     case 'failed':
-      return display.reference === undefined ? (
-        <StateView state={display.state} onRetry={retry} />
-      ) : (
-        <StateView state={display.state} reference={display.reference} onRetry={retry} />
+      content = (
+        <JobReportFailed state={display.state} reference={display.reference} onRetry={retry} />
       );
+      break;
     case 'unreadable':
-      return <StateView state="unexpected" onRetry={retry} alwaysRetry />;
+      content = <JobReportFailed state="unexpected" onRetry={retry} />;
+      break;
     case 'report':
-      return (
+      content = (
         <>
           <JobReportView report={display.report} />
           <p>
@@ -130,18 +172,38 @@ function JobReportBody({ contractorId }: { readonly contractorId: string }) {
           </p>
         </>
       );
+      break;
   }
+  return (
+    <>
+      <ReadAt report={display.kind === 'report' ? display.report : undefined} />
+      {content}
+    </>
+  );
 }
 
-export function JobReportScreen() {
-  const { view, retry } = useOrganization();
-  const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.jobs);
+/**
+ * The screen for an organization view (review fix round MINOR-1): a role the menu table does not
+ * offer the section gets the refusal and the body that reads the server is never mounted.
+ */
+export function JobReportFrame({
+  view,
+  retry,
+}: {
+  readonly view: OrgView;
+  readonly retry: () => void;
+}) {
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <JobReportRefused />;
+  if (!offersSection(view.role, ROUTES.jobs)) return <JobReportRefused />;
   return (
     <>
       <h1>Jobs</h1>
       <JobReportBody contractorId={view.organizationId} />
     </>
   );
+}
+
+export function JobReportScreen() {
+  const { view, retry } = useOrganization();
+  return <JobReportFrame view={view} retry={retry} />;
 }

@@ -1,14 +1,32 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { type JobReport, END_REASON_LABEL, WORK_ORDER_STATE_LABEL } from '../lib/job-report';
-import { JobReportRefused, JobReportView, NOTHING_YET } from './job-report';
+import {
+  type JobReport,
+  END_REASON_LABEL,
+  JOB_REPORT_VIEWED,
+  WORK_ORDER_STATE_LABEL,
+} from '../lib/job-report';
+import type { OrgView } from '../lib/org-context';
+import { ROUTES } from '../lib/routes';
+import { render, testServices } from '../lib/test-services';
+import {
+  JobReportFailed,
+  JobReportFrame,
+  JobReportRefused,
+  JobReportView,
+  NOTHING_YET,
+  ReadAt,
+} from './job-report';
 
 const rows = (table: Readonly<Record<string, string>>, counts: Record<string, number> = {}) =>
   Object.entries(table).map(([key, label]) => ({ label, count: counts[key] ?? 0, known: true }));
 
 const report = (over: Partial<JobReport> = {}): JobReport => ({
   readAt: '2026-11-27, 14:05 UTC',
+  asOf: '2026-11-27T14:05:09.123Z',
   live: 2,
   ended: rows(END_REASON_LABEL, { WORK_COMPLETED: 7 }),
   byState: rows(WORK_ORDER_STATE_LABEL, { CLOSED: 3, IN_PROGRESS: 1 }),
@@ -46,7 +64,6 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     ]);
     expect(markup).toContain('<th scope="row">Live now</th>');
     expect(markup).toContain('<th scope="row">Ended: Work completed</th>');
-    expect(markup).toContain('Counted at 2026-11-27, 14:05 UTC.');
     expect(markup).not.toContain(NOTHING_YET);
   });
 
@@ -101,5 +118,85 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     expect(markup).toContain('data-state="forbidden"');
     expect(markup).toContain('The job report is not available');
     expect(markup).not.toMatch(/company|organization|another|other/i);
+  });
+});
+
+describe('review fix round (FIX-CON-009 Part 2, PR #478)', () => {
+  const ORG = '33333333-3333-4333-8333-333333333333';
+  const ready = (role: 'contractor_admin' | 'technician'): OrgView => ({
+    phase: 'ready',
+    organizationId: ORG,
+    name: 'Acme Plumbing LLC',
+    role,
+  });
+  const noop = () => undefined;
+
+  it('MINOR-1: the funnel report is exactly kind, name and route, and the reporter delivers it', () => {
+    expect(JOB_REPORT_VIEWED).toEqual({
+      kind: 'funnel',
+      name: 'job_report_viewed',
+      route: ROUTES.jobs,
+    });
+    const { services, reports } = testServices();
+    services.reporter.report(JOB_REPORT_VIEWED);
+    expect(reports).toEqual([{ kind: 'funnel', name: 'job_report_viewed', route: '/jobs' }]);
+    // the screen sends that constant and no inline funnel report of its own
+    const source = readFileSync(join(import.meta.dirname, 'job-report.tsx'), 'utf8');
+    expect(source.match(/reporter\.report\(/g)).toHaveLength(2);
+    expect(source).toContain('reporter.report(JOB_REPORT_VIEWED)');
+    expect(source).not.toMatch(/kind: 'funnel'/);
+  });
+
+  it('MINOR-1: a technician-role view mounts the refusal and not the body that reads the server', () => {
+    let calls = 0;
+    const { services } = testServices();
+    const counted = {
+      ...services,
+      api: {
+        call: () => {
+          calls += 1;
+          return Promise.reject(new Error('no network'));
+        },
+      },
+    } as typeof services;
+    const technician = render(counted, <JobReportFrame view={ready('technician')} retry={noop} />);
+    expect(technician).toContain('data-state="forbidden"');
+    expect(technician).toContain('The job report is not available');
+    expect(technician).not.toContain('<h1>Jobs</h1>');
+    expect(technician).not.toContain('data-state="loading"');
+    expect(technician).not.toContain('data-testid="report-read-at"');
+    // the administrator's view does mount the body (its first state is loading)
+    const admin = render(counted, <JobReportFrame view={ready('contractor_admin')} retry={noop} />);
+    expect(admin).toContain('<h1>Jobs</h1>');
+    expect(admin).toContain('data-state="loading"');
+    expect(admin).toContain('data-testid="report-read-at"');
+    // a static render runs no effect, so no request either way; the browser specs count them
+    expect(calls).toBe(0);
+  });
+
+  it.each(['validation', 'not_found', 'unexpected', 'unavailable', 'conflict'] as const)(
+    'MINOR-2: a failed read (%s) always offers a retry',
+    (state) => {
+      const markup = renderToStaticMarkup(
+        <JobReportFailed state={state} reference="c-1" onRetry={noop} />,
+      );
+      expect(markup).toContain('Try again');
+      expect(markup).toContain('c-1');
+      expect(renderToStaticMarkup(<JobReportFailed state={state} onRetry={noop} />)).toContain(
+        'Try again',
+      );
+    },
+  );
+
+  it('MINOR-3: the read time is a <time> with its machine value, in a polite live region that is there even while counting', () => {
+    const shown = renderToStaticMarkup(<ReadAt report={report()} />);
+    expect(shown).toContain('role="status"');
+    expect(shown).toContain('aria-live="polite"');
+    expect(shown).toContain(
+      'Counted at <time dateTime="2026-11-27T14:05:09.123Z">2026-11-27, 14:05 UTC</time>.',
+    );
+    const empty = renderToStaticMarkup(<ReadAt report={undefined} />);
+    expect(empty).toContain('aria-live="polite"');
+    expect(empty).not.toContain('Counted at');
   });
 });

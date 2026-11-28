@@ -53,6 +53,8 @@ export interface CountRow {
 export interface JobReport {
   /** The time the counts were read, as text in UTC. */
   readonly readAt: string;
+  /** The same instant, machine-readable (ISO 8601 UTC), for the `<time>` element. */
+  readonly asOf: string;
   readonly live: number;
   readonly ended: readonly CountRow[];
   readonly byState: readonly CountRow[];
@@ -127,7 +129,8 @@ export function readJobReport(data: unknown, contractorId: string): JobReport | 
   const byState = rowsOf(WORK_ORDER_STATE_LABEL, workOrders.by_state);
   if (ended === undefined || byState === undefined) return undefined;
   const nothingYet = live === 0 && [...ended, ...byState].every((row) => row.count === 0);
-  return { readAt, live, ended, byState, nothingYet };
+  const asOf = new Date(Date.parse(data.as_of as string)).toISOString();
+  return { readAt, asOf, live, ended, byState, nothingYet };
 }
 
 /** The load as the screen sees it (the shape `useLoad` returns). */
@@ -163,3 +166,13 @@ export function jobReportDisplay(load: ReportLoad, contractorId: string): Report
   const report = readJobReport(load.data, contractorId);
   return report === undefined ? { kind: 'unreadable' } : { kind: 'report', report };
 }
+
+/**
+ * Review fix round MINOR-1: the one funnel report of the screen, exactly these fields (the reporter
+ * drops a report with any other field, so a field added here would lose the event silently).
+ */
+export const JOB_REPORT_VIEWED = Object.freeze({
+  kind: 'funnel',
+  name: 'job_report_viewed',
+  route: '/jobs',
+} as const);

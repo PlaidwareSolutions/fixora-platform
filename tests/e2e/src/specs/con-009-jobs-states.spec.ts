@@ -334,3 +334,60 @@ test('AC: a technician-role member has no Jobs entry, sees the report is not ava
   await checkAccessibility();
   expect(seen).toEqual([]);
 });
+
+test('review MINOR-3: "Count again" is announced in the same polite region, and the time is machine-readable', async ({
+  page,
+  checkAccessibility,
+}) => {
+  let calls = 0;
+  await mock(page, 'contractor_admin', (route) => {
+    calls += 1;
+    const body = report({ live: calls });
+    const asOf = calls === 1 ? '2026-11-27T14:05:09.000Z' : '2026-11-27T14:07:30.000Z';
+    return answer(route, 200, { data: { ...body.data, as_of: asOf } });
+  });
+  await signIn(page);
+  await page.goto('/jobs');
+  const region = page.getByTestId('report-read-at');
+  await expect(region).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(region).toHaveAttribute('aria-live', 'polite');
+  await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:05:09.000Z');
+  const before = await region.elementHandle();
+  await page.getByRole('button', { name: 'Count again' }).click();
+  await expect(region).toHaveText('Counted at 2026-11-27, 14:07 UTC.');
+  await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:07:30.000Z');
+  // the same live region, never remounted, so assistive technology announces the new answer
+  expect(await before.evaluate((node) => node.isConnected)).toBe(true);
+  expect(calls).toBe(2);
+  await checkAccessibility();
+});
+
+test('review MINOR-1: the screen reports job_report_viewed once, with exactly kind, name and route', async ({
+  page,
+}) => {
+  const reports: unknown[] = [];
+  page.on('console', async (message) => {
+    const [label, value] = message.args();
+    if (label === undefined || value === undefined) return;
+    if ((await label.jsonValue()) === '[fixora report]') reports.push(await value.jsonValue());
+  });
+  await mock(page, 'contractor_admin', (route) => answer(route, 200, BUSY));
+  await signIn(page);
+  await page.goto('/jobs');
+  await expect(counts(page)).toHaveCount(20);
+  await page.getByRole('button', { name: 'Count again' }).click();
+  await expect(counts(page)).toHaveCount(20);
+  await expect
+    .poll(() => reports.filter((r) => JSON.stringify(r).includes('job_report_viewed')))
+    .toEqual([{ kind: 'funnel', name: 'job_report_viewed', route: '/jobs' }]);
+});
+
+test('review MINOR-2: a 404 on the report still offers a retry', async ({ page }) => {
+  await mock(page, 'contractor_admin', (route) => answer(route, 404, failure('NOT_FOUND')));
+  await signIn(page);
+  await page.goto('/jobs');
+  await expect(page.locator('main [data-state="not_found"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expect(counts(page)).toHaveCount(0);
+});
