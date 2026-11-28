@@ -1,4 +1,4 @@
-# FIX-SVC-007 - Service Execution: equipment identifiers on an installed part, and the technician-confirmed equipment facts they teach the Digital Twin
+# FIX-SVC-008 - Service Execution: equipment identifiers on an installed part, and the technician-confirmed equipment facts they teach the Digital Twin
 
 **Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement

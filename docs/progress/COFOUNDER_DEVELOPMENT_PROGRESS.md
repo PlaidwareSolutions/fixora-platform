@@ -251,7 +251,7 @@ The most recent merges, the work in progress and the next requirements in sequen
 | 4 | Booking / Matching / Dispatch | 22 | DONE, 22 / 22 | Service requests, matching, offers, assignment and scheduling; eight rows added by founder round 20 (2026-11-24) |
 | 5 | Service Execution / Scope Change | 23 | IN PROGRESS, 14 / 23 | Work orders, on-site scope confirmation, customer-approved scope changes, evidence and completion |
 | 6 | Commerce | 15 | IN PROGRESS, 6 / 15 | Payment authorisation and capture, refunds, payouts and reconciliation; requires the open founder payment decisions; one row added by founder round 21 (the technician's price entry) |
-| 7 | Completion / Digital Twin Learning / Engagement | 19 | IN PROGRESS, 7 / 19 | Confirmed outcomes updating the home record, notifications, reviews and referrals; one row added by founder round 22 (FIX-SVC-007, equipment identifiers on an installed part) |
+| 7 | Completion / Digital Twin Learning / Engagement | 19 | IN PROGRESS, 7 / 19 | Confirmed outcomes updating the home record, notifications, reviews and referrals; one row added by founder round 22 (FIX-SVC-008, equipment identifiers on an installed part) |
 | 8 | Operations Hardening | 30 | NOT STARTED, 0 / 30 | Exception queues, claims, quality management, manual fallback and the operations console at depth |
 | 9 | Growth + Intelligence | 15 | NOT STARTED, 0 / 15 | Lifecycle campaigns, demand orchestration, analytics and experimentation |
 | 10 | Ecosystem | 6 | NOT STARTED, 0 / 6 | Partner integrations, external identifiers, catalogues |
@@ -522,7 +522,7 @@ All figures are reproduced by `node scripts/progress-metrics.mjs` against `main`
 
 | Metric | Value | Source |
 |---|---|---|
-| Catalog requirements, total | 243 | Master Requirements Catalog; it grew from 219 on 2026-11-04 (six new rows, pull request #195), to 227 on 2026-11-07 (FIX-SEC-004 and FIX-ID-007), to 229 on 2026-11-23 (two Wave 6 rows, founder round 18) to 233 the same day (four Wave 7 rows, founder round 19) and to 241 on 2026-11-24 (eight Wave 4 rows, founder round 20) and to 242 on 2026-11-26 (one Wave 6 row, FIX-TECH-021, founder round 21) and to 243 on 2026-11-27 (one Wave 7 row, FIX-SVC-007, founder round 22), so the overall percentage dips with no work lost |
+| Catalog requirements, total | 243 | Master Requirements Catalog; it grew from 219 on 2026-11-04 (six new rows, pull request #195), to 227 on 2026-11-07 (FIX-SEC-004 and FIX-ID-007), to 229 on 2026-11-23 (two Wave 6 rows, founder round 18) to 233 the same day (four Wave 7 rows, founder round 19) and to 241 on 2026-11-24 (eight Wave 4 rows, founder round 20) and to 242 on 2026-11-26 (one Wave 6 row, FIX-TECH-021, founder round 21) and to 243 on 2026-11-27 (one Wave 7 row, FIX-SVC-008, founder round 22), so the overall percentage dips with no work lost |
 | Requirements DONE (merged) | 104 | requirement status on `main` plus reachable implementation commit |
 | Requirements IN PROGRESS | 1 | FIX-VS-003: Part 1 merged, Part 2 (browser and Staging) remaining |
 | Requirements NOT STARTED | 122 | remainder |

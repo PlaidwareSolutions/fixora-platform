@@ -184,7 +184,7 @@ The four new rows would take Wave 7 from 14 to 18 and the catalog from 227 to 23
 
 | # | Correction | Reason |
 |---|---|---|
-| W7-C12 | New row FIX-SVC-007, Wave 7, owner service-execution (Home Intelligence and the technician app participating): the part's make, model and serial number and the home equipment id in a new `CONFIDENTIAL` version of `PART_INSTALLED` (or a new catalogued event), the technician picking the equipment, and the technician-confirmed equipment facts of FIX-HOME-008 Part 2 under OD-W7-22 option A; sequence 12, before FIX-VS-008, which gains it as a dependency. Catalog 242 to 243, Wave 7 from 18 to 19. Approved by the owner's merge of the pull request that adds it | G-HOME-008-1 remedy (a): no equipment datum reaches Home Intelligence today (FIX-HOME-008 plan D-3) |
+| W7-C12 | New row FIX-SVC-008, Wave 7, owner service-execution (Home Intelligence and the technician app participating): the part's make, model and serial number and the home equipment id in a new `CONFIDENTIAL` version of `PART_INSTALLED` (or a new catalogued event), the technician picking the equipment, and the technician-confirmed equipment facts of FIX-HOME-008 Part 2 under OD-W7-22 option A; sequence 12, before FIX-VS-008, which gains it as a dependency. Catalog 242 to 243, Wave 7 from 18 to 19. Approved by the owner's merge of the pull request that adds it | G-HOME-008-1 remedy (a): no equipment datum reaches Home Intelligence today (FIX-HOME-008 plan D-3) |
 
 ## 9. Specification amendments (proposed; approved only with W7-C11; wording closed at planning)
 
