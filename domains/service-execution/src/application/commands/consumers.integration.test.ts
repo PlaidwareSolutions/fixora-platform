@@ -31,6 +31,7 @@ import { workOrderRepository } from '../../infrastructure/repositories/work-orde
 import {
   type Party,
   type World,
+  barrier,
   composeFor,
   endAssignment,
   newWorld,
@@ -86,20 +87,6 @@ const arrived = (party: Party, appointmentId = randomUUID()) =>
     technician_id: party.technicianId,
     arrived_at: '2026-11-24T12:00:00.000Z',
   });
-
-/** Holds the first `parties` callers until all have arrived (the FIX-SVC-002 race suites' barrier). */
-function barrier(parties: number): () => Promise<void> {
-  let waiting: (() => void)[] = [];
-  return () =>
-    new Promise<void>((resolve) => {
-      waiting.push(resolve);
-      if (waiting.length === parties) {
-        const all = waiting;
-        waiting = [];
-        for (const release of all) release();
-      }
-    });
-}
 
 describe('FIX-SVC-004: the Service Execution consumers', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });

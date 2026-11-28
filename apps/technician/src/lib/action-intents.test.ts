@@ -142,61 +142,98 @@ describe('the action intent store (FIX-TECH-004 D6)', () => {
   });
 });
 
-describe('the offline tap in the intent store (FIX-TECH-005, journey 7)', () => {
-  it('keeps the ORIGINAL tap time, marks the tap queued, and survives a reload as queued', () => {
+const KEY_A = '11111111-1111-4111-8111-111111111111';
+const COR_A = '22222222-2222-4222-8222-222222222222';
+const KEY_B = '33333333-3333-4333-8333-333333333333';
+const COR_B = '44444444-4444-4444-8444-444444444444';
+/** A device as the Wave 4 build left it: an en-route tap queued offline, and an unrelated cancel. */
+const wave4 = (queued: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    version: 1,
+    intents: [
+      {
+        subjectId: 'a1',
+        action: 'en_route',
+        idempotencyKey: KEY_A,
+        correlationId: COR_A,
+        payload: {},
+        createdAt: 1,
+        offline: true,
+        sent: false,
+        ...queued,
+      },
+      {
+        subjectId: 'a2',
+        action: 'cancel',
+        idempotencyKey: KEY_B,
+        correlationId: COR_B,
+        payload: { reason_code: 'X' },
+        createdAt: 1,
+      },
+    ],
+  });
+const storedSubjects = (raw: string | null): string[] =>
+  raw === null
+    ? []
+    : (JSON.parse(raw) as { intents: { subjectId: string }[] }).intents.map((i) => i.subjectId);
+
+describe('no tap is queued offline any more (FIX-TECH-016 Part 2, G-TECH-016-3 option A)', () => {
+  it('a new intent carries no offline or sent flag, and the store has no markSent', () => {
     const storage = memoryStorage();
     const store = createActionIntentStore(storage, { now: () => 5000, generateId: ids() });
-    const begun = store.begin('a1', 'en_route', {}, true);
-    expect(begun.kind === 'intent' && begun.intent).toMatchObject({
+    const begun = store.begin('a1', 'en_route', {});
+    expect(begun.kind === 'intent' && Object.keys(begun.intent).sort()).toEqual(
+      ['action', 'correlationId', 'createdAt', 'idempotencyKey', 'payload', 'subjectId'].sort(),
+    );
+    expect(storage.raw()).not.toMatch(/"offline"|"sent"/);
+    expect('markSent' in store).toBe(false);
+  });
+  it('a tap the Wave 4 build queued offline is never returned, so it can never be sent', () => {
+    const store = createActionIntentStore(memoryStorage(wave4()), { now: () => 2 });
+    expect(store.get('a1')).toBeUndefined();
+    expect(store.get('a2')).toMatchObject({ action: 'cancel', idempotencyKey: KEY_B });
+    // a new tap on that appointment is a NEW key, never the queued one
+    const fresh = createActionIntentStore(memoryStorage(wave4()), {
+      now: () => 2,
+      generateId: ids(),
+    }).begin('a1', 'en_route', {});
+    expect(fresh.kind === 'intent' && fresh.intent.idempotencyKey).not.toBe(KEY_A);
+  });
+  it('dropQueuedTap deletes it unsent and names its action; the other entry is kept', () => {
+    const storage = memoryStorage(wave4());
+    const store = createActionIntentStore(storage, { now: () => 2 });
+    expect(store.dropQueuedTap('a2')).toBeUndefined();
+    expect(storedSubjects(storage.raw())).toEqual(['a1', 'a2']);
+    expect(store.dropQueuedTap('a1')).toEqual({ action: 'en_route', removed: true });
+    expect(storedSubjects(storage.raw())).toEqual(['a2']);
+    expect(storage.raw()).not.toContain(KEY_A);
+    expect(store.dropQueuedTap('a1')).toBeUndefined();
+    const arrived = memoryStorage(wave4({ action: 'arrived' }));
+    expect(createActionIntentStore(arrived, { now: () => 2 }).dropQueuedTap('a1')).toEqual({
+      action: 'arrived',
+      removed: true,
+    });
+  });
+  it('any write of any screen deletes every Wave 4 queued tap', () => {
+    const storage = memoryStorage(wave4());
+    const store = createActionIntentStore(storage, { now: () => 2, generateId: ids() });
+    store.begin('t1', 'availability', { windows: [] });
+    expect(storedSubjects(storage.raw())).toEqual(['a2', 't1']);
+    expect(storage.raw()).not.toContain(KEY_A);
+    const resolved = memoryStorage(wave4());
+    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2');
+    expect(storedSubjects(resolved.raw())).toEqual([]);
+  });
+  it('a Wave 4 tap made offline that WAS sent is an ordinary unresolved send (same key, same body)', () => {
+    const store = createActionIntentStore(memoryStorage(wave4({ sent: true })), { now: () => 2 });
+    expect(store.dropQueuedTap('a1')).toBeUndefined();
+    expect(store.get('a1')).toEqual({
+      subjectId: 'a1',
       action: 'en_route',
-      createdAt: 5000,
-      offline: true,
-      sent: false,
+      idempotencyKey: KEY_A,
+      correlationId: COR_A,
+      payload: {},
+      createdAt: 1,
     });
-    // a later reload, much later: the stored tap still carries its first time and is still queued
-    const later = createActionIntentStore(storage, { now: () => 90_000 });
-    expect(later.get('a1')).toMatchObject({ createdAt: 5000, offline: true, sent: false });
-  });
-  it('markSent clears only "queued": the key, the payload and the original time stay', () => {
-    const storage = memoryStorage();
-    const store = createActionIntentStore(storage, { now: () => 5000, generateId: ids() });
-    const begun = store.begin('a1', 'arrived', {}, true);
-    store.markSent('a1');
-    const after = createActionIntentStore(storage, { now: () => 6000 }).get('a1');
-    expect(after).toMatchObject({ createdAt: 5000, offline: true, sent: true });
-    expect(after?.idempotencyKey).toBe(begun.kind === 'intent' ? begun.intent.idempotencyKey : '');
-  });
-  it('an online tap is never queued, and an entry without the new fields reads as sent', () => {
-    const store = createActionIntentStore(memoryStorage(), { now: () => 1, generateId: ids() });
-    const online = store.begin('a1', 'en_route', {});
-    expect(online.kind === 'intent' && online.intent).toMatchObject({ offline: false, sent: true });
-    const old = memoryStorage(
-      JSON.stringify({
-        version: 1,
-        intents: [
-          {
-            subjectId: 'a9',
-            action: 'cancel',
-            idempotencyKey: '11111111-1111-4111-8111-111111111111',
-            correlationId: '22222222-2222-4222-8222-222222222222',
-            payload: {},
-            createdAt: 1,
-          },
-        ],
-      }),
-    );
-    expect(createActionIntentStore(old, { now: () => 2 }).get('a9')).toMatchObject({
-      offline: false,
-      sent: true,
-    });
-  });
-  it('a different action while a tap is queued is blocked, the same one reuses the key', () => {
-    const store = createActionIntentStore(memoryStorage(), { now: () => 1, generateId: ids() });
-    const first = store.begin('a1', 'en_route', {}, true);
-    expect(store.begin('a1', 'arrived', {}).kind).toBe('blocked');
-    const again = store.begin('a1', 'en_route', {});
-    expect(again.kind === 'intent' && first.kind === 'intent' && again.intent).toEqual(
-      first.kind === 'intent' ? first.intent : undefined,
-    );
   });
 });
