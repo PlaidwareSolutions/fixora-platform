@@ -105,4 +105,35 @@ Warranty or maintenance messages (Wave 9); documents and manuals (FD-14 F-4); sc
 
 ## 8. Completion record
 
-(Filled in at the end of the build.)
+Built on `req/FIX-HO-016-maintenance-warranty-center` from `8350113b`, not pushed. **Not split.** No server, contract, event, migration, manifest or configuration change.
+
+### 8.1 What changed
+
+- **New, `apps/homeowner/src/lib/records/`:** `words.ts` (the approved interim wording list), `release.ts` (the production refusal), `form.ts` (local validation and bodies), `read.ts` (allowlists, labels, chains), `load.ts` (the only list reads), `send.ts` (the only writes, result mapping), `notice.ts`, `confirm.ts`, `actions.ts` (`sendOnce`), `focus.ts`, `wording-scan.test-support.ts` (the approved-list scan), fixtures and tests.
+- **New, `apps/homeowner/src/components/records/`:** `records-view.tsx` (presentational), `records-screen.tsx` (`MaintenancePage`, `EquipmentWarranties`, `RecordsLink`), `records-view.test.tsx`; page `src/app/maintenance/page.tsx`.
+- **Shared files, additive:** `lib/routes.ts` (`maintenance`, `maintenanceFor`), `lib/pwa/critical.ts` (`/maintenance` non-critical; the equipment item's reason), `components/app-shell.tsx` (the "Maintenance" entry, not in production), `components/property/property-screens.tsx` (the dashboard link and the equipment page's warranty section), `app/globals.css` (`.record-text`), `lib/routes.test.ts`, `README.md`.
+- **Replaced, never removed:** `lib/property-dashboard/source-scan.test.ts` AC-10 now runs the approved-list scan over the FIX-HO-003 roots (D-3).
+- **Browser specs:** `tests/e2e/src/specs/ho-016-records-live.spec.ts` (3, unmocked, chromium project) and `ho-016-records-states.spec.ts` (5, stubbed, every 2xx held to the contract).
+
+### 8.2 Deviations from the plan
+
+- D-3: an id-like literal (lowercase, no space, for example the client state `session_expired` or a test id) is not read by any rule; rule (a) first matched `session_expired` (`expir`) and a `schedule` key in the FIX-HO-003 modules. A single lowercase shown word is the accepted blind spot of the scan. Rule (c) found "Check what you entered." in the list itself, reworded.
+- `/maintenance` in production shows the heading "Maintenance" and "This page is not available yet." (an `h1` is needed for the page).
+
+### 8.3 Break-by-hand (each committed first, broken, the named suite run, restored with `git checkout`)
+
+| Break | Suite | Result |
+| --- | --- | --- |
+| B1a "covered" added to an approved sentence | `words.test.ts`, `source-scan.test.ts` (records) | 2 failed |
+| B1b "warranty" written in `records-screen.tsx` outside the list | `source-scan.test.ts` (records) | failed (rule b) |
+| B1c "coverage" on the property dashboard | `property-dashboard/source-scan.test.ts` (the replaced AC-10) | failed |
+| B2a the archived answer worded as recorded | `records-view.test.tsx` | failed |
+| B2b 409 `HOME_RECORD_SUPERSEDED` (stale) mapped to a 201-like result | `send.test.ts` | failed |
+| B3 the source label "You entered this" | `read.test.ts`, `records-view.test.tsx`, `source-scan.test.ts` | 3 failed |
+| B4 the double-submit guard removed | `actions.test.ts` | failed. In the browser (`ho-016-records-live` AC-2, double click on Confirm) the journey still **passed**: the Confirm control is disabled while its send is in flight, a second layer; not a gap |
+| B5 the confirm step skipped (Review sends at once; app rebuilt) | `ho-016-records-live` AC-2 | failed |
+| B6 the release refusal lifted for production | `release.test.ts`, `records-view.test.tsx` | 2 failed |
+
+### 8.4 Validation
+
+See the lane report for the commands and counts.
