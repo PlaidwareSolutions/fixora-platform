@@ -55,6 +55,7 @@ describe('FIX-HOME-002 route access through the API', () => {
   let factId = '';
   let version = 0;
 
+  const RECORD_ID = randomUUID();
   const ROUTES: readonly RouteCase[] = [
     {
       operationId: 'listProperties',
@@ -170,6 +171,62 @@ describe('FIX-HOME-002 route access through the API', () => {
       kind: 'command',
       permission: 'property.update',
     },
+    // FIX-HOME-009 (plan D-8, D-14): unversioned writes on property.update; every case here is
+    // refused before the command runs, so a correction may name any record id
+    {
+      operationId: 'listWarranties',
+      method: 'GET',
+      path: (id) => `/api/v1/properties/${id}/warranties`,
+      kind: 'read',
+      permission: 'property.read',
+    },
+    {
+      operationId: 'recordWarranty',
+      method: 'POST',
+      path: (id) => `/api/v1/properties/${id}/warranties`,
+      body: () => ({ subject: { type: 'property', id: null }, provider_name: 'Access test' }),
+      kind: 'command',
+      permission: 'property.update',
+    },
+    {
+      operationId: 'correctWarranty',
+      method: 'POST',
+      path: (id) => `/api/v1/properties/${id}/warranties/${RECORD_ID}/correction`,
+      body: () => ({ subject: { type: 'property', id: null }, provider_name: 'Access test' }),
+      kind: 'command',
+      permission: 'property.update',
+    },
+    {
+      operationId: 'listMaintenanceRecords',
+      method: 'GET',
+      path: (id) => `/api/v1/properties/${id}/maintenance-records`,
+      kind: 'read',
+      permission: 'property.read',
+    },
+    {
+      operationId: 'recordMaintenanceCompletion',
+      method: 'POST',
+      path: (id) => `/api/v1/properties/${id}/maintenance-records`,
+      body: () => ({
+        subject: { type: 'property', id: null },
+        performed_on: '2025-01-01',
+        description: 'Access test',
+      }),
+      kind: 'command',
+      permission: 'property.update',
+    },
+    {
+      operationId: 'correctMaintenanceRecord',
+      method: 'POST',
+      path: (id) => `/api/v1/properties/${id}/maintenance-records/${RECORD_ID}/correction`,
+      body: () => ({
+        subject: { type: 'property', id: null },
+        performed_on: '2025-01-01',
+        description: 'Access test',
+      }),
+      kind: 'command',
+      permission: 'property.update',
+    },
   ];
 
   function routeOf(operationId: string): RouteCase {
@@ -233,7 +290,8 @@ describe('FIX-HOME-002 route access through the API', () => {
       .map((operation) => operation.operationId)
       .sort();
     expect(ROUTES.map((route) => route.operationId).sort()).toEqual(published);
-    expect(published).toHaveLength(15);
+    // FIX-HOME-009 adds six
+    expect(published).toHaveLength(21);
   });
 
   test('AC-05: anonymous answers 401 AUTH_REQUIRED on every route, and nothing is written', async () => {

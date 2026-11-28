@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 5
 
-**Status:** Decided. Founder round 17 (2026-11-16) decided OD-W5-01 to OD-W5-16, every one on the recommended option (`docs/01-business/founder-decisions/founder-round-17.md`); the wave is open. The options and recommendations stay below as the record. Every value still marked the founder's (windows, periods, lists, thresholds) remains undecided and its fail-closed placeholder stands until the founder names it.
+**Status:** Decided. Founder round 17 (2026-11-16) decided OD-W5-01 to OD-W5-16, every one on the recommended option (`docs/01-business/founder-decisions/founder-round-17.md`); the wave is open. The options and recommendations stay below as the record. Every value still marked the founder's (windows, periods, lists, thresholds) remains undecided and its fail-closed placeholder stands until the founder names it. Founder round 25 (2026-11-28) decided OD-SVC-003-03, 04 and 05 (the staff close of a stuck work order) and gave an interim ruling on OD-W5-14 (status unchanged).
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number is the founder's; each decision has options, a recommendation and a fail-closed placeholder.
 
 ## 1. What the founder must decide to open Wave 5 (needs-owner summary)
@@ -162,6 +162,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-W5-14 Incidents: what opens one, who may, and what follows (founder with counsel; FIX-RISK-007)
 
+**Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real reason list is still open): until counsel supplies it, a clearly labelled TEST reason list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
+
 **Decided 2026-11-16 (founder, round 17): option A. Only staff open an incident, from a closed reason list the founder and counsel approve before use; nothing opens one automatically and no consequence, eligibility effect or notification follows. Reporting by technicians or homeowners is designed once counsel names the categories.**
 
 - **Question.** `OpenIncident` exists in the Trust & Risk specification with no definition. What is an incident (for example a hazard found on site, an injury, property damage), who may open one (technician, homeowner, staff), what categories and severities exist, what is the relation to `SAFETY_ESCALATED` and to claims (Wave 6), and what follows?
@@ -240,7 +242,9 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Until built (fails closed).** No command closes the work order; it stays in its state and is not on the unconfirmed-rejection-paths list when no path was recorded. Not built: the staff action, the list, and the specification amendment that adds the staff close as a trigger of the existing arrow `CUSTOMER_REJECTED -> CANCELLED` (no new arrow is needed; the amendment of 2026-11-27).
 - **Built (2026-11-27, lead follow-up; branch `feat/staff-close-stuck-work-orders`, under review; `docs/implementation/OD-SVC-003-02-staff-close-plan.md`).** `CloseWorkOrderAfterAssignmentEnded` (`POST /api/v1/manage/work-orders/{workOrderId}/close-after-assignment-ended`, permission `work-order.ended-assignment.close`, `platform_admin` only, migration `0077`; staff session rules; not a power action, OD-HO-001-04 item 6 does not list it) closes a work order waiting in `CUSTOMER_REJECTED` once Fulfillment has ended its assignment, through the existing arrow `CUSTOMER_REJECTED -> CANCELLED` (no state or arrow added; the specification amendment of 2026-11-27 adds the trigger), unless a recorded `CANCEL` awaits confirmation (the confirmation closes it). The person must be a user independent of the job (not the work order's technician, not the request's creator, holding a technician row of any status at that contractor, read through Supply's affiliation test; the rest is OD-SVC-003-04). The reason is a code of a governed list that nothing configures yet (OD-SVC-003-03), so **every such close is refused today** (`SERVICE_CLOSE_REASONS_UNCONFIGURED`) and nothing is written. One audit row; no event (OD-SVC-004-01). The named engineer finds these work orders through `GET /api/v1/manage/ended-assignment-work-orders` (`listEndedAssignmentWorkOrders`, `work-order.staff-read`, audited; steps in `docs/runbooks/staff-script.md`, "Work orders stranded after their assignment ended"). Open: OD-SVC-003-03 to 05 below; no Operations screen (OD-W5-02 option B).
 
-### OD-SVC-003-03 The reasons a person may record when closing a stranded work order, and how long the record is kept (founder; raised by the OD-SVC-003-02 build)
+### OD-SVC-003-03 The reasons a person may record when closing a stranded work order, and how long the record is kept (founder; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): a provisional closed code list in code, marked provisional (option D).** The accepted codes are: homeowner cancelled mid-visit; technician could not continue; duplicate work order; opened in error; other. Not chosen: a governed list the owner activates; free text; leave refused.
 
 - **Question.** OD-SVC-003-02 says the staff close records a reason, and founder round 21 left "the closed list of reasons a staff member may record when closing a stuck work order, and how long the record is kept" undecided. Which reasons exist (codes and what each means), and how long is the audit record kept?
 - **Why.** A free-text reason would hold whatever a person types about a homeowner or a technician with no retention or erasure answer (the FIX-RISK-007 D-1 precedent); a code list invented by engineering would be a founder value.
@@ -250,7 +254,9 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation (lead).** A for the alpha, B if the list must be approved by two people. No code and no period is proposed.
 - **Placeholder until decided (fails closed).** No list is configured: `CloseWorkOrderAfterAssignmentEnded` refuses with `SERVICE_CLOSE_REASONS_UNCONFIGURED` (`details.ops_review` true) and writes nothing; the staff list states `reason_codes: null`. Audit rows stay under the platform's audit retention.
 
-### OD-SVC-003-04 What "independent of the job" excludes beyond the facts Service Execution can read (owner; raised by the OD-SVC-003-02 build)
+### OD-SVC-003-04 What "independent of the job" excludes beyond the facts Service Execution can read (owner; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): "independent of the job" also refuses other members of the property's household (option D).** Staff of the contractor company who are not technicians are not checked, because nothing in the system can state that today; that stays a recorded limit. Not chosen: keep the three refusals; also refuse earlier handlers of the case.
 
 - **Question.** The close refuses the work order's own technician, a technician row Supply does not know, the request's creator, a request Fulfillment does not know, and anyone holding a technician row (any status) at the contractor of the work order's technician. Must it also refuse a member of that contractor's organization who holds no technician row (an owner or dispatcher), and anyone who handled the case before (for example the person who assigned the technician or took the request over)?
 - **Why.** Service Execution has no port that states organization membership or who handled the case; adding one is a new cross-domain read.
@@ -259,7 +265,9 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation (lead).** A for the internal alpha; B before invited users if contractor staff can ever hold a platform role.
 - **Placeholder until decided.** The five refusals above; nothing else is checked.
 
-### OD-SVC-003-05 Work orders stranded in any other state after their assignment ended (founder; raised by the OD-SVC-003-02 build)
+### OD-SVC-003-05 Work orders stranded in any other state after their assignment ended (founder; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): extend the audited staff close and its list (option A) to any work order whose assignment has ended, in any state before completion, with the same independence and reason rules.** Not chosen: list them only; leave for the Wave 8 operations workbench.
 
 - **Question.** A homeowner may cancel a `SCHEDULED` request during the visit without any rejection (G-TECH-009-1 F8 (a)), which ends the assignment while the work order is `IN_PROGRESS`, `SCOPE_CHANGE_PENDING` or `CUSTOMER_APPROVED`; and a work order can wait in `CUSTOMER_REJECTED` with a live assignment while its technician is not `ACTIVE`. None of these has an arrow into `CANCELLED` (OD-SVC-003-01 option N) and none is on any list. May the staff close extend to them, and which states?
 - **Why.** Specification section 5 has no arrow from those states into `CANCELLED`; adding one is the general cancel OD-SVC-003-01 option N declined, so it is the founder's.

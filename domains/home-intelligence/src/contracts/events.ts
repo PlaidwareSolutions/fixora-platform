@@ -19,6 +19,8 @@ export type {
   HomeWaitlistDeletionRequestedPayloadV1,
   WaitlistDeletionReasonV1,
   EquipmentAddedPayloadV1,
+  MaintenanceCompletedPayloadV1,
+  WarrantyRecordedPayloadV1,
   EquipmentIdentifiedPayloadV1,
   FactSourceTypeV1,
   FactStatusV1,
@@ -62,6 +64,16 @@ export const PROPERTY_FACT_SUPERSEDED = identity('PROPERTY_FACT_SUPERSEDED');
 
 /** FIX-HOME-007 (ADR-0017): the waitlist deletion intent (phase 1; nothing is deleted yet). */
 export const HOME_WAITLIST_DELETION_REQUESTED = identity('HOME_WAITLIST_DELETION_REQUESTED');
+
+/** FIX-HOME-009 (D-12; FD-13 option A): a homeowner's warranty entry or its correction. */
+export const WARRANTY_RECORDED = identity('WARRANTY_RECORDED');
+/** FIX-HOME-009 (D-12; OD-W7-05 placeholder): a homeowner's maintenance record or its correction. */
+export const MAINTENANCE_COMPLETED = identity('MAINTENANCE_COMPLETED');
+
+/** The `aggregate_type` of `WARRANTY_RECORDED`: the Warranty record (FIX-HOME-009 D-1). */
+export const WARRANTY_AGGREGATE = 'Warranty';
+/** The `aggregate_type` of `MAINTENANCE_COMPLETED`: the MaintenanceRecord (FIX-HOME-009 D-1). */
+export const MAINTENANCE_RECORD_AGGREGATE = 'MaintenanceRecord';
 
 /** The seven Wave 1 events, in the requirement's order (rule 1). */
 export const HOME_INTELLIGENCE_EVENTS: readonly HomeIntelligenceEventIdentity[] = Object.freeze([

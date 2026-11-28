@@ -682,6 +682,70 @@ export type ActorReference = {
   readonly id: string;
 };
 
+/** What a warranty entry or maintenance record is about: the property itself (type property, id null), or one of its systems or equipment items (type system or equipment, id the item). Any other pairing is refused with HOME_REQUEST_INVALID. */
+export type RecordSubject = {
+  readonly type: "property" | "system" | "equipment";
+  readonly id: string | null;
+};
+
+/** A warranty entry as the homeowner types it (FD-13 option A): the provider and the dates as they enter them, nothing else. The text is the homeowner's own words, stored and shown as entered and never interpreted. An end_date before the start_date is refused. */
+export type RecordWarrantyRequest = {
+  readonly subject: RecordSubject;
+  readonly provider_name: string;
+  readonly start_date?: string | null;
+  readonly end_date?: string | null;
+};
+
+/** Maintenance the homeowner says was done, as they enter it: when and what. The description is the homeowner's own words, stored and shown as entered and never interpreted. */
+export type RecordMaintenanceRequest = {
+  readonly subject: RecordSubject;
+  readonly performed_on: string;
+  readonly description: string;
+};
+
+/** A warranty entry exactly as the homeowner entered it, with its source and status. No state is derived from the dates. */
+export type WarrantyResponse = {
+  readonly warranty_id: string;
+  readonly property_id: string;
+  readonly subject: RecordSubject;
+  readonly provider_name: string;
+  readonly start_date: string | null;
+  readonly end_date: string | null;
+  readonly source_type: "USER_PROVIDED";
+  readonly status: "REPORTED" | "SUPERSEDED";
+  readonly supersedes_warranty_id: string | null;
+  readonly superseded_by_warranty_id: string | null;
+  readonly recorded_at: string;
+};
+
+/** One page of a property's warranty entries, newest first. */
+export type WarrantyListResponse = {
+  readonly property_id: string;
+  readonly warranties: readonly WarrantyResponse[];
+  readonly next_after: string | null;
+};
+
+/** A maintenance record exactly as the homeowner entered it, with its source and status. No schedule or due state exists. */
+export type MaintenanceRecordResponse = {
+  readonly maintenance_record_id: string;
+  readonly property_id: string;
+  readonly subject: RecordSubject;
+  readonly performed_on: string;
+  readonly description: string;
+  readonly source_type: "USER_PROVIDED";
+  readonly status: "REPORTED" | "SUPERSEDED";
+  readonly supersedes_maintenance_record_id: string | null;
+  readonly superseded_by_maintenance_record_id: string | null;
+  readonly recorded_at: string;
+};
+
+/** One page of a property's maintenance records, newest first. */
+export type MaintenanceRecordListResponse = {
+  readonly property_id: string;
+  readonly maintenance_records: readonly MaintenanceRecordResponse[];
+  readonly next_after: string | null;
+};
+
 /** What a fact is about: the property, one of its systems or one of its equipment items. */
 export type FactSubject = {
   readonly type: "property" | "system" | "equipment";
@@ -3946,6 +4010,24 @@ export interface OperationTypes {
     readonly body: SupersedePropertyFactRequest;
     readonly data: FactSupersededResponse;
   };
+  readonly listMaintenanceRecords: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: MaintenanceRecordListResponse;
+  };
+  readonly recordMaintenanceCompletion: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: undefined;
+    readonly body: RecordMaintenanceRequest;
+    readonly data: MaintenanceRecordResponse;
+  };
+  readonly correctMaintenanceRecord: {
+    readonly params: { readonly propertyId: string; readonly maintenanceRecordId: string; };
+    readonly query: undefined;
+    readonly body: RecordMaintenanceRequest;
+    readonly data: MaintenanceRecordResponse;
+  };
   readonly addPropertySystem: {
     readonly params: { readonly propertyId: string; };
     readonly query: undefined;
@@ -3957,6 +4039,24 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PropertyTwinResponse;
+  };
+  readonly listWarranties: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: WarrantyListResponse;
+  };
+  readonly recordWarranty: {
+    readonly params: { readonly propertyId: string; };
+    readonly query: undefined;
+    readonly body: RecordWarrantyRequest;
+    readonly data: WarrantyResponse;
+  };
+  readonly correctWarranty: {
+    readonly params: { readonly propertyId: string; readonly warrantyId: string; };
+    readonly query: undefined;
+    readonly body: RecordWarrantyRequest;
+    readonly data: WarrantyResponse;
   };
   readonly revokePropertyAccess: {
     readonly params: { readonly grantId: string; };
