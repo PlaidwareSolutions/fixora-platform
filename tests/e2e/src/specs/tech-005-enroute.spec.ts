@@ -1,4 +1,4 @@
-import type { Page, Request, Route } from '@playwright/test';
+import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
@@ -11,7 +11,8 @@ import {
 } from '../harness/index.js';
 
 /**
- * FIX-TECH-005 in the browser: en route, arrival and the offline queue on the appointment detail.
+ * FIX-TECH-005 in the browser: en route and arrival on the appointment detail. FIX-TECH-016 Part 2
+ * (G-TECH-016-3 option A) withdrew the Wave 4 offline queue (D5): both taps refuse offline.
  * Same MOCKED API origin as FIX-TECH-004 (the E2E composition cannot seed a technician with
  * appointments); server authorization is FIX-FUL-005's matrix, not this suite. No location is ever
  * captured (OD-W4-05) and the navigation hand-off is a plain maps link by address (OD-W4-06).
@@ -306,7 +307,10 @@ test.describe('en route and arrival round-trip, pending until the server confirm
     await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
     const stored = await storedIntents(page);
     expect(stored).toHaveLength(1);
-    expect(stored[0]).toMatchObject({ action: 'en_route', offline: false, sent: true });
+    expect(stored[0]).toMatchObject({ action: 'en_route' });
+    // FIX-TECH-016 Part 2: nothing marks a tap as offline or queued any more
+    expect(stored[0]).not.toHaveProperty('offline');
+    expect(stored[0]).not.toHaveProperty('sent');
     await checkAccessibility();
     release();
     await expect(page.locator('[data-state="en_route"]')).toContainText(
@@ -426,8 +430,117 @@ test.describe('a refused transition shows the honest copy of its code', () => {
   });
 });
 
-test.describe('the offline queue (journey 7)', () => {
-  test('queued offline with its original time, sent on reconnect, a stale tap is shown for review, not merged', async ({
+/** Seeds the device as the Wave 4 build left it: one tap queued offline (`sent: false`), never sent. */
+async function seedWave4QueuedTap(page: Page, action: 'en_route' | 'arrived'): Promise<void> {
+  await page.goto('/health');
+  await page.evaluate(
+    ([key, tap, subjectId]) => {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          version: 1,
+          intents: [
+            {
+              subjectId,
+              action: tap,
+              idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+              correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+              payload: {},
+              createdAt: Date.now() - 60_000,
+              offline: true,
+              sent: false,
+            },
+          ],
+        }),
+      );
+    },
+    [INTENTS_KEY, action, APPT] as const,
+  );
+}
+
+/** Back online; any reconnect trigger has had its chance, and a reload (the Wave 4 "next open") too. */
+async function reconnectAndReopen(page: Page, context: BrowserContext): Promise<void> {
+  await context.setOffline(false);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+  await page.waitForTimeout(1_000); // a listener on the online event would have sent by now
+  await page.reload();
+  await expect(page.getByTestId('appointment-state')).toBeVisible();
+}
+
+test.describe('FIX-TECH-016 Part 2: both taps refuse offline; nothing is queued (G-TECH-016-3 option A)', () => {
+  for (const [tap, state, allow, refusal] of [
+    [
+      'en-route',
+      'CONFIRMED',
+      ALLOW_EN_ROUTE,
+      'This device is offline, so you were not marked on your way',
+    ],
+    [
+      'arrived',
+      'EN_ROUTE',
+      ALLOW_ARRIVED,
+      'This device is offline, so you were not marked as arrived',
+    ],
+  ] as const) {
+    test(`"${tap}" tapped offline is refused in place: nothing sent, nothing kept, nothing sent after reconnecting`, async ({
+      page,
+      context,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      let commands = 0;
+      const ok = async (route: Route, next: string): Promise<void> => {
+        commands += 1;
+        await answer(route, 200, { data: { appointment: appointment(next) } });
+      };
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read(state, allow) }),
+        enRoute: (route) => ok(route, 'EN_ROUTE'),
+        arrived: (route) => ok(route, 'ARRIVED'),
+      });
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId(tap)).toBeVisible();
+      await context.setOffline(true);
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+      await page.getByTestId(tap).dblclick();
+      const refused = page.getByTestId('offline-refusal');
+      await expect(refused).toContainText(refusal);
+      await expect(refused).toContainText('Nothing was sent and nothing is kept on this device.');
+      await expect(refused).toBeFocused();
+      await expect(page.getByTestId('live-region')).toContainText(refusal);
+      await expect(page.locator('[data-state="queued"]')).toHaveCount(0);
+      // the server's buttons stay, for a tap once online
+      await expect(page.getByTestId(tap)).toBeVisible();
+      // review MINOR-2: a second tap offline moves focus back to the refusal and announces it again
+      const said = await page.getByTestId('live-region').textContent();
+      await page.getByTestId(tap).click();
+      await expect(refused).toBeFocused();
+      // the raw text changes (a no-break space toggles), so the region is announced again
+      await expect.poll(() => page.getByTestId('live-region').textContent()).not.toBe(said);
+      await expect(page.getByTestId('live-region')).toContainText(refusal);
+      expect(posts).toEqual([]);
+      expect(await storedIntents(page)).toEqual([]);
+      await checkAccessibility();
+
+      await reconnectAndReopen(page, context);
+      expect(posts).toEqual([]);
+      expect(commands).toBe(0);
+      expect(await storedIntents(page)).toEqual([]);
+      await expect(page.getByTestId('offline-refusal')).toHaveCount(0);
+
+      // online, the same tap is the ordinary send: ONE request, a NEW key, confirmed by the server
+      await page.getByTestId(tap).click();
+      await expect(
+        page.locator(`[data-state="${tap === 'en-route' ? 'en_route' : 'arrived'}"]`),
+      ).toContainText('Fixora confirmed it');
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    });
+  }
+
+  test('a tap the Wave 4 build queued on this device is deleted unsent, said so, and never sent after reconnecting', async ({
     page,
     context,
     signInAs,
@@ -435,97 +548,35 @@ test.describe('the offline queue (journey 7)', () => {
   }) => {
     await signInAs('homeowner');
     const posts = recordPosts(page);
-    let reads = 0;
+    let commands = 0;
     await mock(page, {
-      one: (route) => {
-        reads += 1;
-        return answer(route, 200, {
-          data: reads === 1 ? read('CONFIRMED', ALLOW_EN_ROUTE) : read('CANCELLED'),
-        });
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        commands += 1;
+        await answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
       },
-      enRoute: (route) => answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION')),
     });
+    await seedWave4QueuedTap(page, 'en_route');
+    // opened ONLINE: the Wave 4 build sent such a tap by itself here
     await page.goto(`/schedule/${APPT}`);
+    const notice = page.getByTestId('queued-tap-dropped');
+    await expect(notice).toContainText('kept your "I\'m on my way" tap on this device');
+    await expect(notice).toContainText('It was not sent to Fixora and is no longer kept.');
     await expect(page.getByTestId('en-route')).toBeVisible();
-    await context.setOffline(true);
-    await page.getByTestId('en-route').click();
-    const queued = page.locator('[data-state="queued"]');
-    await expect(queued).toContainText('queued on this device');
-    await expect(queued).toContainText('not been sent');
-    await expect(queued).toContainText('UTC');
-    await expect(queued).toBeFocused();
-    await expect(page.getByTestId('live-region')).toContainText('queued on this device');
-    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
     expect(posts).toEqual([]);
-    const held = await storedIntents(page);
-    expect(held).toHaveLength(1);
-    expect(held[0]).toMatchObject({ action: 'en_route', offline: true, sent: false });
-    await checkAccessibility();
-    // back online: the tap is sent, the server decides, the refusal is for review
-    await context.setOffline(false);
-    const refused = page.locator('[data-state="not_allowed"]');
-    await expect(refused).toContainText('Fixora does not allow that step now');
-    await expect(page.getByTestId('queued-refused-note')).toContainText('It was not merged');
-    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
-    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
-    expect(posts).toHaveLength(1);
     expect(await storedIntents(page)).toEqual([]);
     await checkAccessibility();
-  });
-
-  test('a queued tap that the server still accepts is confirmed, with the honest time note', async ({
-    page,
-    context,
-    signInAs,
-  }) => {
-    await signInAs('homeowner');
-    const posts = recordPosts(page);
-    await mock(page, {
-      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
-      enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
-    });
-    await page.goto(`/schedule/${APPT}`);
+    // the old build sent it on the online event as well: nothing is sent now
     await context.setOffline(true);
+    await reconnectAndReopen(page, context);
+    expect(posts).toEqual([]);
+    expect(commands).toBe(0);
+    await expect(page.getByTestId('queued-tap-dropped')).toHaveCount(0);
+    // a tap now is a NEW key, never the queued one
     await page.getByTestId('en-route').click();
-    await expect(page.locator('[data-state="queued"]')).toBeVisible();
-    await context.setOffline(false);
     await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
-    await expect(page.getByTestId('queued-confirmed-note')).toContainText('which may be later');
     expect(posts).toHaveLength(1);
-    expect(JSON.parse(posts[0]?.body ?? 'null')).toEqual({});
-  });
-
-  test('a queued tap whose send gets no answer is not final: still its original time, the SAME key, and a reload sends nothing', async ({
-    page,
-    context,
-    signInAs,
-  }) => {
-    await signInAs('homeowner');
-    const posts = recordPosts(page);
-    await mock(page, {
-      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
-      enRoute: (route) => route.abort('failed'),
-    });
-    await page.goto(`/schedule/${APPT}`);
-    await context.setOffline(true);
-    await page.getByTestId('en-route').click();
-    await expect(page.locator('[data-state="queued"]')).toBeVisible();
-    const queuedAt = (await storedIntents(page))[0]?.createdAt;
-    await context.setOffline(false);
-    const lost = page.locator('[data-state="unconfirmed"]');
-    await expect(lost).toContainText('It is not final');
-    await expect(lost).toContainText('You tapped this while offline');
-    const held = await storedIntents(page);
-    expect(held[0]).toMatchObject({ offline: true, sent: true, createdAt: queuedAt });
-    const before = posts.length;
-    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
-    await page.reload();
-    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
-      'You tapped this while offline',
-    );
-    await expect(page.getByTestId('en-route')).toHaveCount(0);
-    expect(posts.length).toBe(before);
-    expect((await storedIntents(page))[0]).toMatchObject({ createdAt: queuedAt });
+    expect(posts[0]?.key).not.toBe('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
   });
 });
 

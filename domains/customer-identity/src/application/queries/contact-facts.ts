@@ -38,6 +38,14 @@ export interface ContactFactsDto {
 
 /** The channel key an in-app notice is chosen under (the `0006` key grammar). */
 export const IN_APP_CHANNEL_KEY = 'in_app';
+/**
+ * The channels that are switched on (FIX-HO-017 Part 2, plan D-14; G-HO-017-1 option A): the ONE
+ * list of the channels on which this domain answers a basis for a transactional topic. Every other
+ * channel is `UNDECIDED` here, so Engagement refuses it, and `GetCommunicationPreferences` states no
+ * choice on it (acceptance criterion 3). Email stays off (OD-W7-03, OD-W7-15); the requirement that
+ * switches a channel on changes this list, and with it both reads.
+ */
+export const SWITCHED_ON_CHANNELS: readonly string[] = Object.freeze([IN_APP_CHANNEL_KEY]);
 const MARKETING_TOPIC = 'marketing';
 /**
  * The permission an in-app notice is read through (Engagement's `notification.read`, seeded by the
@@ -74,7 +82,7 @@ export async function getContactFacts(
       });
       consent = status === 'GRANTED' ? 'GRANTED' : 'NOT_GRANTED';
     } else if (
-      request.channel === IN_APP_CHANNEL_KEY &&
+      SWITCHED_ON_CHANNELS.includes(request.channel) &&
       COMMUNICATION_TOPICS.includes(request.topic)
     ) {
       if (account.user.status !== 'ACTIVE') consent = 'NOT_GRANTED';

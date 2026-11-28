@@ -2052,7 +2052,7 @@
       "get": {
         "operationId": "getCommunicationPreferences",
         "summary": "Own communication preferences",
-        "description": "GetCommunicationPreferences, ordered by channel and topic. Permission communication-preference.read.",
+        "description": "GetCommunicationPreferences: the stored preferences, ordered by channel and topic, and the choices the person may set with can_enable (FIX-HO-017 Part 2). Permission communication-preference.read.",
         "security": [
           {
             "bearerAuth": []
@@ -28451,10 +28451,11 @@
         }
       },
       "CommunicationPreferencesResponse": {
-        "description": "Communication preferences.",
+        "description": "Communication preferences: the stored rows, and the choices the person may set (FIX-HO-017 Part 2; G-HO-017-1 option A).",
         "type": "object",
         "required": [
-          "preferences"
+          "preferences",
+          "choices"
         ],
         "additionalProperties": false,
         "properties": {
@@ -28480,6 +28481,40 @@
                 }
               }
             }
+          },
+          "choices": {
+            "description": "One choice per switched-on channel (the channels GetContactFacts answers a basis on; in_app only while email is off) and per topic of the UpdateCommunicationPreference vocabulary, ordered by channel then topic. No choice is stated for a channel that is not switched on.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommunicationPreferenceChoice"
+            }
+          }
+        }
+      },
+      "CommunicationPreferenceChoice": {
+        "description": "One channel and topic the person may set.",
+        "type": "object",
+        "required": [
+          "channel",
+          "topic",
+          "enabled",
+          "can_enable"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          },
+          "enabled": {
+            "description": "The stored value; false when none is stored (a preference never set counts as off).",
+            "type": "boolean"
+          },
+          "can_enable": {
+            "description": "Whether UpdateCommunicationPreference with enabled true would be accepted now, by the command's own steps in its order (the permission communication-preference.update, the input rules, the account status rules and, for marketing, the marketing consent). The command decides again when it is sent.",
+            "type": "boolean"
           }
         }
       },
