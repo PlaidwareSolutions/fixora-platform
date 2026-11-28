@@ -845,9 +845,21 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
         expect([missing.status, missing.body.error]).toEqual([hidden.status, hidden.body.error]);
         expect(Object.keys(missing.body).sort()).toEqual(Object.keys(hidden.body).sort());
       }
-      // the admin may reach any property: an id with no row is the same 404 (failure inventory)
       const hidden = await send(route, principalOf('stranger'), context(fixture));
       const absent = await send(route, principalOf('admin'), context(unknown));
+      if (route.group === 'record') {
+        // FIX-HOME-009 review M-1: the staff grant is refused before the property is looked up, so
+        // the admin gets the same 403 on an id with no row as on the fixture (no existence oracle)
+        const present = await send(route, principalOf('admin'), context(fixture));
+        expect([route.operationId, absent.status, absent.code]).toEqual([
+          route.operationId,
+          403,
+          'AUTH_FORBIDDEN',
+        ]);
+        expect([present.status, present.body.error]).toEqual([absent.status, absent.body.error]);
+        continue;
+      }
+      // the admin may reach any property: an id with no row is the same 404 (failure inventory)
       expect([route.operationId, absent.status, absent.body.error]).toEqual([
         route.operationId,
         hidden.status,
