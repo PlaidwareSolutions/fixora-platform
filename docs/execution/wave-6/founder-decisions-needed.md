@@ -192,6 +192,7 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Recommendation.** A, as OD-W5-14 decided for incidents. Suspension thresholds remain FD-09.
 - **Placeholder until decided (fails closed).** `OpenComplaint` accepts only a staff actor; no consequence, eligibility effect or notification.
 - **Built 2026-11-27 (FIX-RISK-008, on its branch).** The placeholder as stated, plus "none is invented": the categories are the value of a `trust-risk.complaint-categories` policy version the founder and counsel approve, so until one is active every open is refused (`COMPLAINT_CATEGORIES_NOT_APPROVED`); no severity is taken. Follow-ups OD-RISK-008-01 to 03, G-RISK-008-1.
+- **Built 2026-11-28 (FIX-RISK-009 plan section 12, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25's TEST list: drafted, not activated, in `docs/runbooks/risk-test-lists.md` (`TEST_COMPLAINT_CATEGORY_A` to `C`, the owner's commands for Development and Staging). Approval refuses any `TEST_` value in Production (`POLICY_TEST_VALUES_NOT_PERMITTED`).
 
 ### OD-W6-16 Claims and remediation policy (founder with counsel and the broker; FIX-RISK-009; links FD-07)
 
@@ -201,6 +202,7 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Options.** (A) Staff open claims; any open claim holds the related payout; decisions by a person; no automatic remediation. (B) A founder and counsel-approved claims policy with categories, response targets and remediation rules. (C) Defer to Wave 8.
 - **Recommendation.** A for the alpha; B before real money. No category, target or amount is proposed.
 - **Placeholder until decided (fails closed).** Staff-only; an open claim always holds payout; `ClaimSLAMonitor` has no target and only reports.
+- **Built 2026-11-28 (FIX-RISK-009 plan section 12, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25's TEST list: drafted, not activated, in `docs/runbooks/risk-test-lists.md` (`TEST_CLAIM_OUTCOME_A` to `C`, the owner's commands for Development and Staging). Approval refuses any `TEST_` value in Production (`POLICY_TEST_VALUES_NOT_PERMITTED`).
 
 ### (c) Vendor selection
 
@@ -499,6 +501,7 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
 - **Options.** (1) A: a second person always (as built). B: a second person, except in Development when the decider is the sole holder of `risk.claim.decide` (PE-19 shape). C: no separation. (3) A: both are money actions (as built). B: only closing. C: neither (staff rules only).
 - **Recommendation (engineering, labelled).** (1) B for Development convenience, A elsewhere; (3) A until the founder says otherwise, since closing releases money.
 - **Placeholder until decided (fails closed).** The opener cannot decide (`CLAIM_DECISION_SEPARATION_REQUIRED`) in every environment; `decideClaim` and `closeClaim` need a sign-in within 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`), as the Commerce capture and refund routes do.
+- **Built 2026-11-28 (FIX-RISK-009 plan section 12, R25-1 to R25-3, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25: in Production the opener may not decide (`CLAIM_DECISION_SEPARATION_REQUIRED`); in Development and Staging one person may do both. The route passes the configured `APP_ENV`; any value other than exactly `development` or `staging` is Production. The sign-in within 15 minutes for `decideClaim` and `closeClaim` stays in every environment, now as decided.
 
 ### OD-RISK-009-04 Withdrawing a claim opened by mistake (founder for the rule; lead for the arrow; raised by the FIX-RISK-009 review, MAJOR-2; links OD-W6-16, OD-RISK-009-01, FIX-COM-004)
 
@@ -511,6 +514,18 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
   - (C) Nothing until OD-W6-16 is decided. Simplest; until then a mistaken claim keeps any hold FIX-COM-004 places.
 - **Recommendation (engineering, labelled).** A, before FIX-COM-004 places real holds: it does not depend on the outcome list and keeps the two-person check. The founder decides whether withdrawal needs a second person and whether it publishes `CLAIM_CLOSED`.
 - **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open. FIX-COM-004 must know this (hand-off H-2 of FIX-RISK-009).
+- **Not built 2026-11-28 (FIX-RISK-009 plan section 12, R25-4).** Founder round 25 decided the withdrawal; building it stopped at the event: `CLAIM_CLOSED` version 1 requires `outcome_code` and `policy_version_id`, which a claim withdrawn from OPEN or EVIDENCE_GATHERING cannot have, and Commerce's consumer (pull request #479) accepts version 1 only. See OD-RISK-009-05. Migration `0084` stays reserved and unused.
+
+### OD-RISK-009-05 Which event releases the payout hold of a withdrawn claim (owner; raised by FIX-RISK-009 plan section 12, R25-4; links OD-RISK-009-04, FIX-COM-004)
+
+- **Question.** The withdrawal decided under OD-RISK-009-04 must release the payout hold. Commerce releases a hold on `CLAIM_CLOSED`, whose version 1 schema requires an outcome code (from the approved list) and that list's version id. A withdrawn claim has neither, and no outcome code may be invented. Which event does the withdrawal publish?
+- **Why.** A withdrawal with no event would close the claim and leave its hold in place; publishing `CLAIM_CLOSED` version 1 needs a code that does not exist.
+- **Blocks.** Building the withdrawal (command, staff route, migration `0084`, the arrows OPEN -> CLOSED and EVIDENCE_GATHERING -> CLOSED).
+- **Options.**
+  - (A) `CLAIM_CLOSED` version 2: the version 1 payload with `outcome_code` and `policy_version_id` nullable and a required `closed_reason` (`DECIDED` or `WITHDRAWN_IN_ERROR`); a decided close carries both, a withdrawal neither. Catalog and registry entries for version 2 (catalog section 26; precedent W6-C4, FIX-SVC-006); version 1 retired at once since only Commerce consumes it; Commerce's `commerce.claim-closed` moves to version 2 (in pull request #479 or a follow-up). One release path for Commerce.
+  - (B) A new catalogued event `CLAIM_WITHDRAWN` version 1 (`claim_id`, `work_order_id`, `service_request_id`, `status`), which only the owner can add to the catalog; Commerce adds a consumer that releases the hold. `CLAIM_CLOSED` keeps meaning "decided and closed".
+- **Recommendation (engineering, labelled).** None chosen here (the lead's instruction). Engineering notes that (A) keeps one release path in Commerce and (B) keeps `CLAIM_CLOSED`'s meaning; both need a Commerce change.
+- **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open and keeps any hold FIX-COM-004 places.
 
 ### G-RISK-009-2 Service Execution's `CLAIM_OPENED` consumer has no builder (engineering gap; raised by the FIX-RISK-009 plan, review NOTE-4)
 
