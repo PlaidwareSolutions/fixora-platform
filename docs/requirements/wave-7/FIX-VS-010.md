@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 17 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
+**Sequence:** 18 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
 **Priority:** P0
 **Owner:** engagement
 **Participating domains:** Engagement, Customer & Identity; Diagnosis & AI, Marketplace Fulfillment and Service Execution as event producers

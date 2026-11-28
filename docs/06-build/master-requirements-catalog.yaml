@@ -890,6 +890,14 @@ requirements:
   clients: '-'
   deps: 'FIX-SVC-002, FIX-SVC-004, FIX-SVC-005, FIX-FUL-008'
   priority: P1
+- id: FIX-SVC-008
+  title: 'Service Execution: equipment identifiers on an installed part, and the technician-confirmed equipment facts they teach the Digital Twin'
+  category: Domain
+  wave: 7
+  owner: service-execution
+  clients: Technician
+  deps: 'FIX-HOME-008, FIX-TECH-011, FIX-SVC-004, FIX-SVC-002, FIX-TECH-006'
+  priority: P0
   status: PLANNED
 - id: FIX-COM-001
   title: 'Commerce: schema, aggregate and repository foundation'
@@ -1384,7 +1392,7 @@ requirements:
   wave: 7
   owner: home-intelligence/service-execution
   clients: Homeowner/Technician
-  deps: 'FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-HO-015'
+  deps: 'FIX-VS-005, FIX-SVC-004, FIX-HOME-004, FIX-HOME-008, FIX-SVC-008, FIX-HO-015'
   priority: P0
   status: PLANNED
 - id: FIX-VS-009

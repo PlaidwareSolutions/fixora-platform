@@ -180,6 +180,12 @@ So the earliest Wave 7 can begin is the founder round that approves this package
 
 The four new rows would take Wave 7 from 14 to 18 and the catalog from 227 to 231. No ID is reused or renumbered; the IDs are the next free numbers today and are confirmed when the round decides.
 
+**Added 2026-11-27 (after approval; owner question round, `docs/01-business/founder-decisions/founder-round-22.md`, gap G-HOME-008-1):**
+
+| # | Correction | Reason |
+|---|---|---|
+| W7-C12 | New row FIX-SVC-008, Wave 7, owner service-execution (Home Intelligence and the technician app participating): the part's make, model and serial number and the home equipment id in a new `CONFIDENTIAL` version of `PART_INSTALLED` (or a new catalogued event), the technician picking the equipment, and the technician-confirmed equipment facts of FIX-HOME-008 Part 2 under OD-W7-22 option A; sequence 12, before FIX-VS-008, which gains it as a dependency. Catalog Wave 7 from 18 to 19, catalog total 248 to 249 after the Wave 8 rows of round 23. Approved by the owner's merge of the pull request that adds it | G-HOME-008-1 remedy (a): no equipment datum reaches Home Intelligence today (FIX-HOME-008 plan D-3) |
+
 ## 9. Specification amendments (proposed; approved only with W7-C11; wording closed at planning)
 
 - **Engagement section 10 (consumed events):** add the events of the founder's notification catalogue (OD-W7-18), at least `SCOPE_CHANGE_APPROVED`, `SCOPE_CHANGE_REJECTED`, `CUSTOMER_SIGNED_OFF` (if reviews are in), `PRIVACY_EXPORT_READY`; and the projection and deletion events `CONSENT_WITHDRAWN`, `COMMUNICATION_PREFERENCE_CHANGED`, `USER_DELETION_DUE` (ADR-0017). Record that `PAYMENT_CAPTURED`, `PAYOUT_FAILED` and `CAMPAIGN_SEND_REQUESTED` have no producer yet.
