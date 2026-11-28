@@ -1048,6 +1048,81 @@ export type EligibilityBlockResponse = {
   readonly created_at: string;
 };
 
+/** The technician or contractor to block and the staff member's own reason (1 to 1,000 characters, no control character), which is audited and never returned. The reason code is always MANUAL_STAFF_BLOCK. */
+export type CreateEligibilityBlockRequest = {
+  readonly subject_type: "technician" | "contractor";
+  readonly subject_id: string;
+  readonly reason: string;
+};
+
+/** The blocks of one subject, newest first, at most 50. */
+export type EligibilityBlockListResponse = {
+  readonly blocks: readonly EligibilityBlockResponse[];
+};
+
+/** One recorded override: the override fields, the acting staff member, the sign-in time the command checked and the closed before and after summaries; never the reason text. */
+export type OverrideHistoryEntry = {
+  readonly manual_override_id: string;
+  readonly kind: "ELIGIBILITY_BLOCK_CLEAR" | "TECHNICIAN_REINSTATEMENT";
+  readonly subject: EligibilityBlockSubject;
+  readonly eligibility_block_id: string | null;
+  readonly clear_reason_code: "CREDENTIAL_RENEWED" | "ISSUED_IN_ERROR" | "MANUAL_STAFF_CLEAR" | null;
+  readonly policy_name: string;
+  readonly policy_version: string | null;
+  readonly created_at: string;
+  readonly actor_id: string;
+  readonly signed_in_at: string;
+  readonly before: Readonly<Record<string, unknown>>;
+  readonly after: Readonly<Record<string, unknown>>;
+};
+
+/** The overrides of one subject, newest first, at most 50. */
+export type OverrideHistoryResponse = {
+  readonly overrides: readonly OverrideHistoryEntry[];
+};
+
+/** One version of a policy without its values. */
+export type PolicyVersionSummaryResponse = {
+  readonly policy_version_id: string;
+  readonly policy_version: string;
+  readonly state: "DRAFT" | "VALIDATED" | "APPROVED" | "ACTIVE" | "RETIRED";
+  readonly version: number;
+  readonly scope: PolicyScopeResponse;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+  readonly state_changed_at: string;
+  readonly activated_at: string | null;
+  readonly retired_at: string | null;
+};
+
+/** Every version of one policy, by version number. */
+export type PolicyVersionListResponse = {
+  readonly policy_name: string;
+  readonly versions: readonly PolicyVersionSummaryResponse[];
+};
+
+/** What to evaluate: a subject reference, a subject path (each level optional, every ancestor of the deepest level present; ADR-0010 PE-3) and a context matching the policy context schema. */
+export type PreviewPolicyRequest = {
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly scope: {
+    readonly country?: string;
+    readonly state?: string;
+    readonly market?: string;
+    readonly service_region?: string;
+    readonly trade?: string;
+  };
+  readonly context: unknown;
+};
+
+/** The evaluation of the version in force; nothing was recorded. */
+export type PolicyPreviewResponse = {
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly outcome: "allow" | "deny" | "review";
+  readonly reason_codes: readonly string[];
+};
+
 /** A retention hold as a command returns it: no subject, reason or actor. */
 export type RetentionHoldResponse = {
   readonly hold_id: string;
@@ -3336,6 +3411,18 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: DispatchExceptionsResponse;
   };
+  readonly getEligibilityBlocks: {
+    readonly params: undefined;
+    readonly query: { readonly subject_type: "technician" | "contractor"; readonly subject_id: string; };
+    readonly body: undefined;
+    readonly data: EligibilityBlockListResponse;
+  };
+  readonly createEligibilityBlock: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: CreateEligibilityBlockRequest;
+    readonly data: EligibilityBlockResponse;
+  };
   readonly overrideEligibilityBlock: {
     readonly params: { readonly blockId: string; };
     readonly query: undefined;
@@ -3365,6 +3452,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: IncidentResponse;
+  };
+  readonly getOverrideHistory: {
+    readonly params: undefined;
+    readonly query: { readonly subject_type: "technician" | "contractor"; readonly subject_id: string; };
+    readonly body: undefined;
+    readonly data: OverrideHistoryResponse;
   };
   readonly listMarkets: {
     readonly params: undefined;
@@ -3425,6 +3518,18 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: PolicyListResponse;
+  };
+  readonly previewPolicy: {
+    readonly params: { readonly policyName: string; };
+    readonly query: undefined;
+    readonly body: PreviewPolicyRequest;
+    readonly data: PolicyPreviewResponse;
+  };
+  readonly listPolicyVersions: {
+    readonly params: { readonly policyName: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: PolicyVersionListResponse;
   };
   readonly createPolicyVersion: {
     readonly params: { readonly policyName: string; };

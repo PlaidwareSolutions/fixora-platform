@@ -57,6 +57,17 @@ const OVERRIDE_RESULT = Object.freeze({
   replayed: false,
 });
 
+const BLOCK = Object.freeze({
+  id: '4b4b4b4b-3a4b-4c5d-8e6f-7a8b9c0d1e2f',
+  subject: Object.freeze({ type: 'technician', id: '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f' }),
+  reasonCode: 'MANUAL_STAFF_BLOCK',
+  status: 'ACTIVE',
+  clearReasonCode: null,
+  clearedAt: null,
+  version: 1,
+  createdAt: '2026-11-28T09:00:00.000Z',
+});
+
 interface Calls {
   readonly log: string[];
   readonly inputs: unknown[];
@@ -97,6 +108,8 @@ function fakeApplication(
       decideClaim: command('decideClaim', { claim_id: 'c' }),
       startClaimRemediation: command('startClaimRemediation', { claim_id: 'c' }),
       closeClaim: command('closeClaim', { claim_id: 'c' }),
+      // FIX-RISK-014
+      createEligibilityBlock: command('createEligibilityBlock', { block: BLOCK, replayed: false }),
     },
     queries: {
       listPolicies: () => Promise.resolve({ policies: [] }),
@@ -104,6 +117,32 @@ function fakeApplication(
       getPolicyDecision: () => Promise.reject(new Error('unused')),
       getRetentionHolds: () => Promise.reject(new Error('unused')),
       listRiskQueue: () => Promise.resolve({ findings: [], truncated: false }),
+      // FIX-RISK-014
+      getEligibilityBlocks: (query: unknown) => {
+        calls.log.push('getEligibilityBlocks');
+        calls.inputs.push(query);
+        return Promise.resolve({ blocks: [] });
+      },
+      getOverrideHistory: (query: unknown) => {
+        calls.log.push('getOverrideHistory');
+        calls.inputs.push(query);
+        return Promise.resolve({ overrides: [] });
+      },
+      listPolicyVersions: (policyName: unknown) => {
+        calls.log.push('listPolicyVersions');
+        calls.inputs.push(policyName);
+        return Promise.resolve({ policy_name: policyName, versions: [] });
+      },
+      previewPolicy: (input: unknown) => {
+        calls.log.push('previewPolicy');
+        calls.inputs.push(input);
+        return Promise.resolve({
+          policy_name: 'fixture.policy',
+          policy_version: 'v1',
+          outcome: 'allow',
+          reason_codes: [],
+        });
+      },
     },
     requests: TRUST_RISK_REQUESTS,
     observations: {
@@ -149,6 +188,7 @@ function routes(
     isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
     overrideScope: REFUSING_OVERRIDE_SCOPE,
     incidentWorkOrder: () => Promise.resolve(undefined),
+    blockSubject: () => Promise.resolve(true),
     environment: 'development',
     ...options,
   });
@@ -288,9 +328,30 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
     ['POST', '/api/v1/manage/claims/:claimId/close', 'closeClaim', 'risk.claim.progress'],
     ['GET', '/api/v1/manage/claims/:claimId', 'getClaim', 'risk.claim.read'],
     ['GET', '/api/v1/manage/claims', 'listClaims', 'risk.claim.read'],
+    // FIX-RISK-014 D-1
+    [
+      'POST',
+      '/api/v1/manage/eligibility-blocks',
+      'createEligibilityBlock',
+      'risk.eligibility-block.create',
+    ],
+    [
+      'GET',
+      '/api/v1/manage/eligibility-blocks',
+      'getEligibilityBlocks',
+      'risk.eligibility-block.read',
+    ],
+    ['GET', '/api/v1/manage/manual-overrides', 'getOverrideHistory', 'risk.manual-override.read'],
+    [
+      'GET',
+      '/api/v1/manage/policies/:policyName/versions',
+      'listPolicyVersions',
+      'policy-version.read',
+    ],
+    ['POST', '/api/v1/manage/policies/:policyName/preview', 'previewPolicy', 'policy.preview'],
   ];
 
-  test('the thirty-two routes, each authenticated with access declaring its Trust & Risk permission', () => {
+  test('the thirty-seven routes, each authenticated with access declaring its Trust & Risk permission', () => {
     const list = routes({ log: [], inputs: [] });
     expect(
       list.map((route) => [
@@ -317,9 +378,9 @@ describe('Trust & Risk route declarations (AC-07, D2, D5, D14)', () => {
 
   test('every mutation is idempotent; every transition and the release is version-checked', () => {
     for (const route of routes({ log: [], inputs: [] })) {
-      expect(route.idempotency, route.operationId).toBe(
-        route.method === 'POST' ? 'required' : 'none',
-      );
+      // FIX-RISK-014 D-8: the preview is a POST that changes nothing, so it takes no key
+      const mutation = route.method === 'POST' && route.operationId !== 'previewPolicy';
+      expect(route.idempotency, route.operationId).toBe(mutation ? 'required' : 'none');
       // FIX-RISK-008 D-11: and every complaint step; FIX-RISK-009 D-7: the four claim steps (the open
       // and the evidence are not)
       const versioned =
@@ -517,6 +578,7 @@ describe('the approve and retire handlers (D4, D9)', () => {
           isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
           overrideScope: REFUSING_OVERRIDE_SCOPE,
           incidentWorkOrder: () => Promise.resolve(undefined),
+          blockSubject: () => Promise.resolve(true),
           environment: 'development',
         }),
         'retirePolicyVersion',
@@ -730,6 +792,7 @@ describe('the override route (FIX-RISK-012 D-6, D-7, D-10)', () => {
         isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
         overrideScope: () => Promise.resolve(SCOPE as never),
         incidentWorkOrder: () => Promise.resolve(undefined),
+        blockSubject: () => Promise.resolve(true),
         environment: 'development',
         telemetry,
       }),
@@ -1176,5 +1239,201 @@ describe('FIX-RISK-009 the claim routes and their work order read', () => {
       ),
     ).toBe('RISK_REQUEST_INVALID');
     expect(refused.log).toEqual([]);
+  });
+});
+
+describe('FIX-RISK-014 the staff block, history, version list and preview routes', () => {
+  const TECHNICIAN = '3a3a3a3a-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
+  const REASON = 'Reported unsafe work; under review';
+  const create = (
+    calls: Calls,
+    blockSubject: (subject: unknown) => Promise<unknown>,
+    ...given: unknown[]
+  ) =>
+    byId(routes(calls, { blockSubject: blockSubject as never }), 'createEligibilityBlock').handle(
+      request({
+        params: {},
+        // an explicit undefined is a request without a body
+        body:
+          given.length > 0
+            ? given[0]
+            : { subject_type: 'technician', subject_id: TECHNICIAN, reason: REASON },
+      } as never),
+    );
+  const counting =
+    (reads: unknown[], answer: () => Promise<unknown> = () => Promise.resolve(true)) =>
+    (subject: unknown) => {
+      reads.push(subject);
+      return answer();
+    };
+
+  test('D-2: creating a block is a staff power action; the reads and the preview are not', () => {
+    const list = routes({ log: [], inputs: [] });
+    expect(byId(list, 'createEligibilityBlock').access).toMatchObject({
+      requiredFactors: 'multi',
+      sessionAge: 'staff',
+      recentAuthentication: true,
+    });
+    expect(byId(list, 'createEligibilityBlock').idempotency).toBe('required');
+    for (const id of [
+      'getEligibilityBlocks',
+      'getOverrideHistory',
+      'listPolicyVersions',
+      'previewPolicy',
+    ]) {
+      const route = byId(list, id);
+      expect(route.access?.recentAuthentication, id).toBe(false);
+      expect(route.access?.requiredFactors, id).toBe('multi');
+      expect(route.access?.sessionAge, id).toBe('staff');
+    }
+  });
+
+  test('D-8: the preview takes a json body, no idempotency key and no expected version', () => {
+    const route = byId(routes({ log: [], inputs: [] }), 'previewPolicy');
+    expect([route.body, route.idempotency, route.concurrency]).toEqual(['json', 'none', 'none']);
+  });
+
+  test('D-2, D-4: the subject is read once, then the one command gets the manual code, the reason, the subject and the user', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const reads: unknown[] = [];
+    const response = await create(calls, counting(reads));
+    expect(response).toMatchObject({ status: 201 });
+    const data = (response as { readonly data: unknown }).data;
+    expect(reads).toEqual([{ type: 'technician', id: TECHNICIAN }]);
+    expect(calls.log).toEqual(['createEligibilityBlock']);
+    const input = calls.inputs[0] as Record<string, unknown>;
+    expect(input).toMatchObject({
+      subject: { type: 'technician', id: TECHNICIAN },
+      reasonCode: 'MANUAL_STAFF_BLOCK',
+      reason: REASON,
+      actor: { type: 'user', id: USER_ID },
+    });
+    expect(input.operationId).toMatch(/^[0-9a-f-]{36}$/);
+    // the answer is the block in the contract's names, never the reason
+    expect(data).toMatchObject({
+      eligibility_block_id: BLOCK.id,
+      reason_code: 'MANUAL_STAFF_BLOCK',
+      status: 'ACTIVE',
+    });
+    expect(JSON.stringify(data)).not.toContain(REASON);
+  });
+
+  test('D-4: an unknown subject is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed or malformed read fails closed; no command runs', async () => {
+    for (const [answer, code] of [
+      [() => Promise.resolve(false), 'ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN'],
+      [() => Promise.reject(new Error('supply is down')), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+      [() => Promise.resolve('yes'), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+      [() => Promise.resolve(undefined), 'RISK_INPUT_SOURCE_UNAVAILABLE'],
+    ] as const) {
+      const calls: Calls = { log: [], inputs: [] };
+      expect(await codeOf(create(calls, counting([], answer)))).toBe(code);
+      expect(calls.log).toEqual([]);
+    }
+  });
+
+  test('a malformed body is refused before the subject is read', async () => {
+    for (const body of [
+      undefined,
+      { subject_type: 'household', subject_id: TECHNICIAN, reason: REASON },
+      { subject_type: 'technician', subject_id: 'x', reason: REASON },
+      { subject_type: 'technician', subject_id: TECHNICIAN, reason_code: 'CREDENTIAL_EXPIRED' },
+    ]) {
+      const calls: Calls = { log: [], inputs: [] };
+      const reads: unknown[] = [];
+      expect(await codeOf(create(calls, counting(reads), body)), JSON.stringify(body)).toBe(
+        'RISK_REQUEST_INVALID',
+      );
+      expect([reads, calls.log]).toEqual([[], []]);
+    }
+  });
+
+  test('a missing reason reaches the command for it to refuse (the command holds the rule)', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    await create(calls, counting([]), { subject_type: 'contractor', subject_id: TECHNICIAN });
+    expect((calls.inputs[0] as Record<string, unknown>).reason).toBeUndefined();
+  });
+
+  test('D-6: the block and history reads pass the subject and the user; another subject type is refused', async () => {
+    for (const id of ['getEligibilityBlocks', 'getOverrideHistory']) {
+      const calls: Calls = { log: [], inputs: [] };
+      const route = byId(routes(calls), id);
+      await route.handle(
+        request({
+          method: 'GET',
+          query: new URLSearchParams({ subject_type: 'contractor', subject_id: TECHNICIAN }),
+        }),
+      );
+      expect(calls.inputs, id).toEqual([
+        { subject: { type: 'contractor', id: TECHNICIAN }, actor: { type: 'user', id: USER_ID } },
+      ]);
+      const refused: Calls = { log: [], inputs: [] };
+      expect(
+        await codeOf(
+          byId(routes(refused), id).handle(
+            request({
+              method: 'GET',
+              query: new URLSearchParams({ subject_type: 'property', subject_id: TECHNICIAN }),
+            }),
+          ),
+        ),
+        id,
+      ).toBe('RISK_REQUEST_INVALID');
+      expect(refused.log, id).toEqual([]);
+    }
+  });
+
+  test('D-7: the version list passes the policy name', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    await byId(routes(calls), 'listPolicyVersions').handle(
+      request({ method: 'GET', params: { policyName: 'fixture.policy' } }),
+    );
+    expect(calls.inputs).toEqual(['fixture.policy']);
+  });
+
+  test('D-8: the preview passes the checked request and opens no transaction of the request', async () => {
+    const calls: Calls = { log: [], inputs: [] };
+    const response = await byId(routes(calls), 'previewPolicy').handle(
+      request({
+        params: { policyName: 'fixture.policy' },
+        transaction: undefined,
+        body: {
+          subject_type: 'technician',
+          subject_id: TECHNICIAN,
+          scope: { country: 'US', state: 'US-TX' },
+          context: { count: 1 },
+        },
+      } as never),
+    );
+    expect(response.status).toBe(200);
+    expect(calls.inputs).toEqual([
+      {
+        policyName: 'fixture.policy',
+        subject: { type: 'technician', id: TECHNICIAN },
+        scope: { geography: { country: 'US', state: 'US-TX' } },
+        context: { count: 1 },
+      },
+    ]);
+    const refused: Calls = { log: [], inputs: [] };
+    expect(
+      await codeOf(
+        byId(routes(refused), 'previewPolicy').handle(
+          request({ params: { policyName: 'fixture.policy' }, body: { scope: {} } }),
+        ),
+      ),
+    ).toBe('RISK_REQUEST_INVALID');
+    expect(refused.log).toEqual([]);
+  });
+
+  test('blockSubject is required at construction', () => {
+    expect(() =>
+      trustRiskRoutes({
+        application: fakeApplication({ log: [], inputs: [] }),
+        geography: () => Promise.resolve({ found: false }),
+        isSoleActivePlatformHolder: REFUSING_SOLE_HOLDER_QUERY,
+        overrideScope: REFUSING_OVERRIDE_SCOPE,
+        incidentWorkOrder: () => Promise.resolve(undefined),
+        environment: 'development',
+      } as never),
+    ).toThrow('blockSubject must be a function');
   });
 });

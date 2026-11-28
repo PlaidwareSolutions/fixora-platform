@@ -55,6 +55,10 @@ const POWER_ACTIONS = [
   // placeholder, not a founder extension of the list
   'closeClaim',
   'closeUserAccount',
+  // FIX-RISK-014 D-2: creating an eligibility block changes a technician's eligibility, a new staff
+  // power action under OD-W8-24 A (lead-adopted, founder round 23: every new command on another
+  // person's access, money, eligibility or a governed value; the founder told with the report)
+  'createEligibilityBlock',
   // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
   // cannot be lifted (OD-ENG-001-03); the founder's list names neither, and the lead applied the
   // stricter rule (fail closed) pending the owner's word, as FIX-SVC-002 M5 and FIX-SUP-006 D-4 did
@@ -108,7 +112,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 96 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 101 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -123,7 +127,9 @@ describe('the staff-route declaration (AC-01)', () => {
     // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
     // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
     // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
-    expect(staff).toHaveLength(96);
+    // FIX-RISK-014 adds five: createEligibilityBlock, getEligibilityBlocks, getOverrideHistory,
+    // listPolicyVersions, previewPolicy (96 -> 101)
+    expect(staff).toHaveLength(101);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

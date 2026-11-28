@@ -101,6 +101,7 @@ import {
   createStepGateAdapter,
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
+import { createBlockSubjectReader } from './composition/block-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -551,6 +552,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
             ),
+            // FIX-RISK-014 D-4 (ADR-0011 S4, P1): whether the subject of a staff block exists, read
+            // from Marketplace Supply's facade on the decision pool before the command runs
+            blockSubject: createBlockSubjectReader(fulfillmentSupply),
             environment: config.runtime.APP_ENV,
             telemetry,
           },

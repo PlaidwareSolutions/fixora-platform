@@ -24,6 +24,7 @@ import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { PermissionDefinition } from '@fixora/platform-auth';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { EventConsumer } from '@fixora/platform-idempotency';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -206,6 +207,7 @@ import {
 } from '../application/queries/responses.js';
 import type { ClaimQuery } from '../application/commands/request-bodies.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
+import { POLICY_NOT_DECLARED } from '../domain/errors/risk-errors.js';
 
 export {
   COMPLAINT_CATEGORIES_NOT_APPROVED,
@@ -238,6 +240,7 @@ export {
   OVERRIDE_REINSTATEMENT_STATE_INVALID,
   OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_CONTEXT_INVALID,
   POLICY_DECISION_NOT_FOUND,
   POLICY_EFFECTIVE_WINDOW_INVALID,
   POLICY_NOT_DECLARED,
@@ -311,6 +314,8 @@ export type {
 export type * from '../application/queries/responses.js';
 /** The answer of the override route (FIX-RISK-012 D-10): ids, closed codes and instants, never the reason. */
 export { overrideEligibilityBlockResponse };
+/** The platform policy refusals the preview route answers (FIX-RISK-014 D-8). */
+export { POLICY_SOURCE_UNAVAILABLE, POLICY_UNRESOLVED } from '@fixora/platform-policy';
 /** The answer of the block create route (FIX-RISK-014 D-2): the block, never the reason. */
 export { eligibilityBlockCreatedResponse };
 export { POLICY_VERSION_RETIRED_COUNT } from '../domain/state-machines/lifecycle-metrics.js';
@@ -536,7 +541,10 @@ export interface TrustRiskQueries {
   readonly getClaim: (query: ClaimQueryInput) => Promise<ClaimDetailResponse>;
   /** `ListClaims` (FIX-RISK-009 D-9); the read is audited in its own transaction, with a count. */
   readonly listClaims: (query: ClaimListQuery) => Promise<ClaimListResponse>;
-  /** `ListPolicyVersions` (FIX-RISK-014 D-7): a catalogue read in its own transaction, unaudited. */
+  /**
+   * `ListPolicyVersions` (FIX-RISK-014 D-7): a catalogue read in its own transaction, unaudited; a
+   * name neither declared nor registered is `POLICY_NOT_DECLARED`.
+   */
   readonly listPolicyVersions: (policyName: string) => Promise<PolicyVersionListResponse>;
   /**
    * `PreviewPolicy` (FIX-RISK-014 D-8; ADR-0010 PE-22): the evaluation in a read transaction of its
@@ -870,11 +878,17 @@ export function createTrustRiskApplication(
         });
         return claimListResponse(result);
       }),
-    // FIX-RISK-014 D-7: a catalogue read, unaudited like listPolicies and getPolicyVersion
+    // FIX-RISK-014 D-7: a catalogue read, unaudited like listPolicies and getPolicyVersion; a name
+    // neither declared in code nor registered is POLICY_NOT_DECLARED (a declared policy with no
+    // version yet has no definition row, so it answers an empty list)
     listPolicyVersions: (policyName) =>
-      database.transaction(async (tx) =>
-        policyVersionListResponse(await listPolicyVersions.handle(tx, { policyName })),
-      ),
+      database.transaction(async (tx) => {
+        const result = await listPolicyVersions.handle(tx, { policyName });
+        if (result.versions.length === 0 && !options.declared.has(policyName)) {
+          throw new AppError(POLICY_NOT_DECLARED);
+        }
+        return policyVersionListResponse(result);
+      }),
     // D-8 (PE-22): the evaluation without persistence; no audit row, the transaction only reads
     previewPolicy: (request) =>
       database.transaction(async (tx) =>
