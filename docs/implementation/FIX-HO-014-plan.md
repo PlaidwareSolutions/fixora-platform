@@ -107,3 +107,18 @@ Sign-off, report a problem and the review request (Parts 2 to 4); evidence photo
 **Docs.** This plan; the requirement (IN PROGRESS, the plan note); the Service Execution and Homeowner App Specification amendments of 2026-11-28; the Wave 7 register (G-HO-014-1, G-HO-014-2, a dated note under OD-W7-09).
 
 **Pins (old -> new).** Service Execution routes 38 -> 40; homeowner pages classified 33 -> 34 (one non-critical). Permissions, policies, events, migrations: unchanged.
+
+### 8.1 Break-by-hand (all work committed before each break; each restored with `git checkout`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | `forRequestCreator` skips the creator comparison | domain integration "every other household viewer ... is refused alike for all three reads" and "the creator keeps reading in CUSTOMER_REVIEW and CLOSED ..." (the other household viewer read the outcome) |
+| B2 | `requireCompletedForHousehold` admits any state | domain integration "the creator reads the findings, parts and outcome of completed work ...; before completion the findings and parts are refused" |
+| B3 | the part's `price` field read in the allowlist (a price appearing) | `source-scan.test.ts`: the money-word scan, "reads no money field ..." and "FIX-HO-014 D-6 ... no file reads any price field ..." |
+| B4 | the completion link and the record read from any state | `load.test.ts` "before completion: TWO calls ..."; `completion-view.test.tsx` "D-3: the work status card links ..." |
+| B5 | a failed Fulfillment read treated as the creator | domain integration "S6: a failed Fulfillment read is the retryable port error ..." |
+| B6 | superseded rows shown | `completion.test.ts` "shows only the rows nothing supersedes ..." |
+| B7 | a record read sent from the screen, outside the loader | `source-scan.test.ts` "FIX-HO-014 D-4 ..." and "FIX-HO-014 Part 1: nothing is sent from the completion page ..." |
+| B8 | a refused read shown as an empty record (the non-creator refusal hidden; homeowner rebuilt) | mocked "D-7, AC-3: a 403 on the record reads is the shared refusal ..."; **unmocked** "AC-3: a household member who did not book sees the refusal ..." |
+
+The brief's breaks for the stale version and the double submit have no subject in Part 1: the page sends no command (held by the scans of B7 and by the unmocked journeys' empty write lists). They belong to Part 2. "Offline never commits" is held by the mocked offline test (a lost read is the shared offline state; a lost refresh keeps the record labelled out of date; no request but GET is sent).
