@@ -4,6 +4,7 @@ import { assertSingleDomainWrites } from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
+  CUSTOMER_GRANT,
   HOME_KEYS,
   allow,
   auditRows,
@@ -43,7 +44,8 @@ describe('FIX-HOME-009 warranty and maintenance routes', () => {
 
   async function property(): Promise<{ principal: Principal; userId: string; id: string }> {
     const found = await homeowner(a());
-    allow(a(), [{ principal: found.principal, keys: HOME_KEYS }]);
+    // review m-4: the record writes need an allow naming a household grant
+    allow(a(), [{ principal: found.principal, keys: HOME_KEYS, allowedBy: CUSTOMER_GRANT }]);
     const created = await createPropertyCall(a(), found.principal, found.householdId);
     expect(created.status).toBe(201);
     return {

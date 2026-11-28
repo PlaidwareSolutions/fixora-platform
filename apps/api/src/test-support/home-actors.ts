@@ -28,6 +28,7 @@ import {
 } from '@fixora/domain-home-intelligence/application';
 
 import {
+  CUSTOMER_GRANT,
   MEMBER_KEYS,
   STAFF_GRANT,
   allowanceAuthorizer,
@@ -79,6 +80,14 @@ export interface HomeActors {
     activeScopes(): Promise<readonly string[]>;
     withHomeowner(): Promise<{ readonly principal: Principal; readonly userId: string }>;
   };
+  /**
+   * Provider B only (FIX-HOME-009 review m-5): a new user holding the admin's platform staff
+   * assignment who is also a member of the owner's household, set up as data.
+   */
+  readonly staffHouseholdMember?: () => Promise<{
+    readonly principal: Principal;
+    readonly userId: string;
+  }>;
 }
 
 export interface HomeActorProvider {
@@ -134,11 +143,14 @@ export const allowanceActorProvider: HomeActorProvider = Object.freeze({
         principal: owner.principal,
         keys: [...keysOf(HOME_PERMISSIONS), ...SELF_SERVICE_HOME_KEYS],
         resources: ownerResources,
+        // review m-4: named as a household grant, as the real Authorizer names it
+        allowedBy: CUSTOMER_GRANT,
       },
       {
         principal: member.principal,
         keys: [...MEMBER_KEYS, ...SELF_SERVICE_HOME_KEYS],
         resources: memberResources,
+        allowedBy: CUSTOMER_GRANT,
       },
       {
         principal: stranger.principal,

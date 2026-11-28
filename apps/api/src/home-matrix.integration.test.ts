@@ -869,6 +869,46 @@ describe.each(HOME_ACTOR_PROVIDERS)('FIX-HOME-005 authorization matrix, $name', 
     expect(await homeRowCounts(a().admin)).toEqual(before);
   });
 
+  test('FIX-HOME-009 review m-5 (provider B): a staff member who is also a household member records and corrects entries as a member (201)', async () => {
+    const setUp = h().staffHouseholdMember;
+    if (setUp === undefined) return; // provider A holds no real staff assignment
+    const both = await setUp();
+    const fixture = await propertyFixture();
+    const context: Context = { fixture, householdId: h().householdId, entryId: decoyEntryId };
+    for (const operationId of [
+      'recordWarranty',
+      'correctWarranty',
+      'recordMaintenanceCompletion',
+      'correctMaintenanceRecord',
+    ]) {
+      const route = ROUTES.find((candidate) => candidate.operationId === operationId);
+      if (route === undefined) throw new Error(`no route ${operationId}`);
+      const result = await send(route, both.principal, context);
+      expect([operationId, result.status, result.code]).toEqual([operationId, 201, undefined]);
+      if (operationId === 'recordWarranty') fixture.warrantyId = result.data.warranty_id as string;
+      if (operationId === 'recordMaintenanceCompletion') {
+        fixture.maintenanceRecordId = result.data.maintenance_record_id as string;
+      }
+    }
+    // the same person's staff grant alone, on a property outside the household, is still refused
+    const outside = await a().call({
+      operationId: 'createProperty',
+      method: 'POST',
+      path: P,
+      principal: principalOf('owner'),
+      body: { household_id: h().householdId, address: ADDRESS },
+    });
+    expect(outside.status).toBe(201);
+    const foreign: Context = {
+      ...context,
+      fixture: { ...fixture, propertyId: outside.data.property_id as string },
+    };
+    const route = ROUTES.find((candidate) => candidate.operationId === 'recordWarranty');
+    if (route === undefined) throw new Error('no route recordWarranty');
+    const refused = await send(route, both.principal, foreign);
+    expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+  });
+
   test("AC-03: another property's system, equipment and fact ids under a property the caller may reach answer exactly as an unknown id does, and write nothing", async () => {
     const own = await propertyFixture();
     const other = await propertyFixture();

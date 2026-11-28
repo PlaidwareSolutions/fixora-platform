@@ -210,6 +210,9 @@ export async function visibleProperty(request: ApiRequest): Promise<Authorizatio
   return resource;
 }
 
+/** The grant kinds a record write is allowed through (review m-4): the household path only. */
+const HOUSEHOLD_PATH_KINDS: ReadonlySet<string> = new Set(['customer', 'partner']);
+
 /** The four record writes that `householdRecordProperty` guards (review M-1). */
 export const homeRecordWriteOperations: ReadonlySet<string> = new Set([
   'recordWarranty',
@@ -227,7 +230,9 @@ export const homeRecordWriteOperations: ReadonlySet<string> = new Set([
  * 2026-11-09: "a fact for the caller's rules") is read: an allow through a staff grant answers
  * `AUTH_FORBIDDEN`, before any transaction, so nothing is written. The Customer & Identity
  * Authorizer names the relationship first, so a staff member acting in their own household is
- * allowed as a member. A deny or an outage passes unchanged.
+ * allowed as a member. Fail closed (review m-4): an allow that names no grant is refused like a
+ * staff grant, so only a decision naming a `customer` or `partner` grant writes. A deny or an
+ * outage passes unchanged.
  */
 export async function householdRecordProperty(request: ApiRequest): Promise<AuthorizationResource> {
   const resource = await visibleProperty(request);
@@ -235,7 +240,12 @@ export async function householdRecordProperty(request: ApiRequest): Promise<Auth
     { principal: request.principal, permission: PROPERTY_UPDATE.permission, resource },
     { authorizer: request.authorizer },
   );
-  if ('allowedBy' in decided && isStaffGrant(decided.allowedBy)) throw new AppError(AUTH_FORBIDDEN);
+  // review m-4, fail closed: only an allow that names a customer or partner grant writes; a staff
+  // grant and an allow naming no grant at all are refused alike
+  const grant = 'allowedBy' in decided ? decided.allowedBy : undefined;
+  if (grant === undefined || isStaffGrant(grant) || !HOUSEHOLD_PATH_KINDS.has(grant.roleKind)) {
+    throw new AppError(AUTH_FORBIDDEN);
+  }
   return resource;
 }
 

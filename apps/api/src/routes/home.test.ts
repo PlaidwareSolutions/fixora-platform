@@ -315,13 +315,25 @@ describe('FIX-HOME-002 routes', () => {
       `property.read property:${PROPERTY}`,
       `property.update property:${PROPERTY}`,
     ]);
-    // a household grant (R17 (a)) and an allow that names no grant pass
+    // review m-4, fail closed: an allow that names no grant is refused like a staff grant
+    const unnamed = authorizer(() => Promise.resolve({ kind: 'allow' }));
+    const refusedUnnamed: unknown = await householdRecordProperty(request(unnamed)).catch(
+      (thrown: unknown) => thrown,
+    );
+    expect(isAppError(refusedUnnamed) && [refusedUnnamed.code, refusedUnnamed.status]).toEqual([
+      'AUTH_FORBIDDEN',
+      403,
+    ]);
+    // a household (customer) or organization (partner) grant passes (R17 (a))
     for (const decision of [
       {
         kind: 'allow' as const,
         allowedBy: { role: 'member', roleKind: 'customer' as const, scopeType: 'household' },
       },
-      { kind: 'allow' as const },
+      {
+        kind: 'allow' as const,
+        allowedBy: { role: 'org_admin', roleKind: 'partner' as const, scopeType: 'organization' },
+      },
     ]) {
       const allowing = authorizer(() => Promise.resolve(decision));
       expect(await householdRecordProperty(request(allowing))).toEqual({

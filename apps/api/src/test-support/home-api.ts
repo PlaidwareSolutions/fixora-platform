@@ -71,12 +71,31 @@ export interface Allowance {
 
 /**
  * A staff grant through platform scope, as the real Authorizer names an administrator's allow
- * (ADR-0012 note of 2026-11-09). The role label is a fixture, not a role of the vocabulary.
+ * (ADR-0012 note of 2026-11-09), for provider A's admin (FIX-HOME-009 review M-1).
+ *
+ * Review n-3: the `fixture_` labels here are not roles of the ADR-0012 vocabulary. No route or
+ * domain decides by a role label (R10); the record-write check reads only `roleKind`, so any label
+ * satisfying the grant grammar serves, and a `fixture_` prefix makes it plain that none is meant.
+ * The fixtures live in this file, not in `home-actors.ts`, because `home-policy-review.test.ts`
+ * scans the matrix suites and their actor modules for any role name or `role:` field (actors must be
+ * permission keys there); this file is the shared request and authoriser support those modules
+ * import, outside that scan by design, as `grantHousehold` and `allowanceAuthorizer` are.
  */
 export const STAFF_GRANT: AllowingGrant = Object.freeze({
   role: 'fixture_staff_role',
   roleKind: 'staff',
   scopeType: 'platform',
+});
+
+/**
+ * A household grant (R17 (a)), as the real Authorizer names a household owner's or member's allow
+ * (`customer`, household scope): the only kind besides `partner` a record write is allowed through
+ * (review m-4). Same fixture label rule as above.
+ */
+export const CUSTOMER_GRANT: AllowingGrant = Object.freeze({
+  role: 'fixture_household_role',
+  roleKind: 'customer',
+  scopeType: 'household',
 });
 
 const ALLOW: AuthorizationDecision = Object.freeze({ kind: 'allow' });
