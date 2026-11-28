@@ -9,8 +9,9 @@ import { ROUTES } from '../routes';
  * Built from the route table (review m7), so a renamed route cannot silently drop out. Every page
  * under `src/app` must be classified either here or in `NON_CRITICAL_PAGES` with a reason;
  * `critical.test.ts` walks `src/app` and fails on a page in neither list, so a new page forces a
- * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; sign-off
- * (FIX-HO-014) and payment add their routes here with their screens (plan hand-off H-2).
+ * decision. Scope approval (FIX-HO-012, `/service/[requestId]/scope-change`) is here; the completion
+ * page (FIX-HO-014 Part 1) is a read and is not; sign-off (FIX-HO-014 Part 2) and payment add their
+ * routes here with their screens (plan hand-off H-2).
  */
 
 /** A placeholder for a dynamic segment (`/households/[householdId]`). */
@@ -65,6 +66,8 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [pathOf(ROUTES.diagnoseRequest(SEGMENT))]: 'read only, single-tap actions',
   // FIX-HO-011: the scope of work is a read; FIX-HO-012's decision has its own critical route
   [ROUTES.serviceScope(SEGMENT)]: 'read only',
+  // FIX-HO-014 Part 1: the completed work is a read; sign-off (Part 2) adds its own classification
+  [ROUTES.serviceComplete(SEGMENT)]: 'read only',
   // FIX-HO-017: the inbox; marking a notice read is a single tap, nothing typed
   [ROUTES.notifications]: 'single-tap actions, nothing typed',
   // FIX-HO-017 Part 2: the preference choices; each change is a tap and an in-place confirm

@@ -60,12 +60,15 @@ export function ScopeDetails({
   stale,
   onRetry,
   changeHref,
+  completeHref,
 }: {
   readonly view: ScopeView;
   readonly stale: boolean;
   readonly onRetry: () => void;
   /** FIX-HO-012 D-1: the change page; linked from the card and from a proposed version. */
   readonly changeHref?: string;
+  /** FIX-HO-014 D-3: the completion page; linked from the card once the work is completed. */
+  readonly completeHref?: string;
 }) {
   return (
     <>
@@ -74,6 +77,7 @@ export function ScopeDetails({
         stale={stale}
         onRetry={onRetry}
         {...(changeHref === undefined ? {} : { changeHref })}
+        {...(completeHref === undefined ? {} : { completeHref })}
       />
       <section data-testid="scope-current-section" aria-labelledby="scope-current-heading">
         <h2 id="scope-current-heading">Technician-confirmed scope</h2>

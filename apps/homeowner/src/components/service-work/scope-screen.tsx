@@ -65,6 +65,7 @@ function ScopeScreen({ requestId }: { readonly requestId: string }) {
           stale={state.stale}
           onRetry={retry}
           changeHref={ROUTES.serviceScopeChange(requestId)}
+          completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
       <p>
