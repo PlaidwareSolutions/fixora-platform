@@ -377,11 +377,17 @@ describe('FIX-RISK-009 the claim tables and repository against a real PostgreSQL
     const workOrderId = newId();
     const a = (await open(claimInput({ workOrderId }))).claim;
     const b = (await open(claimInput({ workOrderId }))).claim;
+    // Oldest first, and by id when two claims share a creation instant (the query's own order:
+    // created_at, id). Two claims opened one after the other can share that instant, so the
+    // expectation is built by the same rule and never by the order of the calls alone.
+    const oldestFirst = [a, b].sort(
+      (x, y) => x.createdAt.getTime() - y.createdAt.getTime() || (x.id < y.id ? -1 : 1),
+    );
     expect(
       (await db().transaction((tx) => claimRepository.listByWorkOrder(tx, workOrderId, 10))).map(
         (c) => c.id,
       ),
-    ).toEqual([a.id, b.id]);
+    ).toEqual(oldestFirst.map((c) => c.id));
     const open_ = await db().transaction((tx) => claimRepository.listByStatus(tx, 'OPEN', 1000));
     expect(open_.map((c) => c.id)).toEqual(expect.arrayContaining([a.id, b.id]) as string[]);
     expect(open_.every((c) => c.status === 'OPEN')).toBe(true);
