@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 249  
+**Total catalog items:** 250  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
