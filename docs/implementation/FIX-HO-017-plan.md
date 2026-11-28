@@ -271,7 +271,7 @@ The `pwa` and `technician` browser projects (no worker, manifest or technician c
 | --- | --- |
 | MINOR-1 step 1 drift | `listEffectivePermissionKeys` is the union of platform-role and household-role keys, while the Authorizer's branch for a key with no resource type asks only the platform-scope role grant. That branch is now `ownAccountGrant` in `application/queries/authorizer.ts`, called by the Authorizer and by `GetCommunicationPreferences` after `findPermission`; D-16 step 1 and the comment say so. Test: domain integration "review MINOR-1: a household-role link to the update key grants nothing, as the Authorizer says" (no migration links a household role to the key, so the link is seeded in the test only and removed after; the real `decideInTransaction` answers `deny` and every `can_enable` is false) |
 | MINOR-2 erased not covered | Domain integration "review MINOR-2: an erased account can switch nothing on, as the command says (IDENTITY_USER_ERASED)": an account erased while `ACTIVE` and still holding its role, so only the erasure step refuses; each choice is compared with the real command |
-| MINOR-3 confirm reopens | When the closed confirm state is first observed, the screen clears it, keeps the confirm-closed notice in state and moves focus to that choice's heading, so a later read showing the old value never reopens it. The mocked spec "D-20: the confirm state closes ..." now flips the value back on the other device and asserts the confirm stays closed, the control is free and the notice stays |
+| MINOR-3 confirm reopens | When the closed confirm state is first observed, the screen clears it and keeps a confirm-closed notice naming the choice, both adjusted during that render (no state set in an effect, the app's lint rule), so a later read showing the old value never reopens it; an effect keyed on the kept notice moves focus to that choice's heading. The mocked spec "D-20: the confirm state closes ..." now flips the value back on the other device and asserts the confirm stays closed, the control is free and the notice stays |
 | MINOR-4 PUT accepts channels that are not on | Lead ruling: FIX-ID-002's open vocabulary unchanged. Registered **G-HO-017-2** in the Wave 7 register (recommendation B, carried by FIX-ENG-006; placeholder: rows may be stored, nothing is delivered on a channel that is not on); one hand-off sentence in `docs/requirements/wave-7/FIX-ENG-006.md` in the FIX-ID-008 form |
 | NIT-1 consequence sentence | The switch-off confirm body is now "Fixora then stops sending you these notices." (neutral, the mirror of the switch-on body); the component test pins it and a source scan refuses the removed wording; the live spec asserts the heading instead |
 
@@ -279,10 +279,143 @@ The `pwa` and `technician` browser projects (no worker, manifest or technician c
 
 | # | Rule broken | Named test that failed |
 | --- | --- | --- |
-| R1 | step 1 back to the union of effective permission keys | domain integration "review MINOR-1: a household-role link ..." |
+| R1 | step 1 back to the union of effective permission keys (before the lint fix `4ef3884f`, which changes no behaviour) | domain integration "review MINOR-1: a household-role link ..." |
+| R2 | the erasure step removed from `can_enable` | domain integration "review MINOR-2: an erased account ..." |
+| R3 | the confirm state not cleared on close (notice kept) | mocked "D-20: the confirm state closes ..." (the notice is set on every render and the outcome region is never shown as expected; first build of the round: the confirm reopened after the flip back and the control stayed locked) |
+| R3a | focus not moved on close | mocked "D-20: the confirm state closes ..." (`h3` not focused) |
+| R4 | focus always to the page heading | `focus.test.ts` "after a recorded read, focus moves to that notice's heading", "no target, or a target not on the page, moves nothing ..." |
+| R5 | the Open guard removed | `actions.test.ts` "a double tap on Open reads the record once ..." |
+| R6 | the Open button never disabled | component "review n1: the Open button of a notice whose record is being read is disabled ..." |
+| R7 | the screen's focus step never applies a target (homeowner app rebuilt) | **unmocked** "Primary Flow 1 and 2, D-6 ..." (`h2` not focused); mocked "D-8: ... check-new re-reads page one" (`h1` not focused) |
+
+### 8.3 Not run
+
+The `pwa` and `technician` browser projects (no worker, manifest or technician change; the page classification is held by the unit test); anything deployed; no push, no pull request.
+
+## 9. Part 2: the server-stated choices and the preference screen
+
+Part 2 builds G-HO-017-1 option A (lead-adopted 2026-11-27) and the preference screen over it: Primary Flow 3 and 4, acceptance criteria 2 and 3. Every decision below is the recommended option, lead-adopted under the owner's removal of the plan gate; no founder, legal or commercial value is set.
+
+### 9.1 Facts read on the branch (`dfb725d1`)
+
+| # | Fact | Where | Consequence |
+| --- | --- | --- | --- |
+| F12 | **The update command's steps, in order.** The route authorizes `communication-preference.update` on the caller's own user (`access(..., self)`); the command checks the channel is a key of the `0006` grammar (`isSnakeKey`, no closed vocabulary) and the topic one of `COMMUNICATION_TOPICS`; the runner locks the user row, refuses an erased user (`IDENTITY_USER_ERASED`), applies the actor rule (`accountMayAct`: only `ACTIVE` may `UpdateCommunicationPreference` on its own account; `PENDING_VERIFICATION` and `SUSPENDED` may not), the subject rule (`subjectAccountAllows`: a `CLOSED` subject is refused `EnableCommunicationPreference`), then, when enabling, the marketing guard (`assertMarketingAllowed`: a `marketing` topic needs the account marketing consent `GRANTED`, `IDENTITY_MARKETING_CONSENT_REQUIRED` 422) | `apps/api/src/routes/identity.ts`; `domains/customer-identity/src/application/commands/communication-preference.ts`; `infrastructure/repositories/consent-transitions.ts` `runSetCommunicationPreference`; `domain/state-machines/account.ts`; `domain/aggregates/user-account-invariants.ts` | D-16: `can_enable` is these steps, shared, not copied |
+| F13 | **Which channel is switched on is stated in one place only**, Customer & Identity's `GetContactFacts`: a transactional topic is answered (`NOT_REQUIRED` or `NOT_GRANTED`) only on `IN_APP_CHANNEL_KEY` (`in_app`); every other channel is `UNDECIDED`, which Engagement reads as refused (OD-ENG-002-01). Engagement's catalogue names `IN_APP` only, but its `IDENTITY_CHANNEL_KEYS` maps `EMAIL` too, so it states a mapping, not what is switched on; Engagement consumes Customer & Identity's basis through its `ContactFacts` port, never the other way. FIX-ID-008's `CONTACT_CHANNELS` (`email`) is where an address may be held, not a delivery switch (OD-W7-03, OD-W7-15: email off) | `domains/customer-identity/src/application/queries/contact-facts.ts`; `domains/engagement/src/contracts/application.ts`; `domain/aggregates/contact-address.ts` | D-14 |
+| F14 | **The marketing consent is withdrawn on the privacy screen**, and withdrawing it disables every marketing preference in the same transaction (the runner and the `0012` trigger; invariant 4, FD-14 statement 1). Nothing in the Engagement catalogue is a marketing notice, so nothing marketing is sent | `consent-transitions.ts` `runConsent`; `components/privacy/privacy-flow.tsx`; `catalogue.ts` | D-15, D-23 |
+| F15 | **The update is not version-checked** (reading R-1): a 409 is only a reused idempotency key with another body; `IDENTITY_MARKETING_CONSENT_REQUIRED` is 422 | `openapi.yaml` `updateCommunicationPreference` | D-21 |
+| F16 | **A withheld notice is never retried** (FIX-ENG-004 D-8): a notice withheld while a topic is off stays `QUEUED` and is never delivered later | `domains/engagement/src/application/commands/jobs.ts`; FIX-ENG-004 plan H-7 | D-20: switching off is consequential |
+| F17 | **Both permissions are the `homeowner` role's** (`communication-preference.read` and `.update`, migration `0019`); the Authorizer denies a `CLOSED` or `SUSPENDED` account both, and treats `PENDING_VERIFICATION` as `ACTIVE` (the actor rule then refuses the update) | `platform/database/migrations/0019_identity-authorization-matrix.sql`; `application/queries/authorizer.ts` | D-16 step 1 |
+
+### 9.2 Decisions (Part 2)
+
+| ID | Topic | Adopted option | Rejected alternatives |
+| --- | --- | --- | --- |
+| D-13 | **Contract** | G-HO-017-1 option A: `CommunicationPreferencesResponse` gains a required `choices` array of `CommunicationPreferenceChoice` (`channel`, `topic`, `enabled`, `can_enable`, all required, `additionalProperties: false`), ordered by channel then topic, bytewise; `preferences` unchanged. Additive in Customer & Identity: no operation, route, permission, event or migration; the contracts regenerated by `pnpm contracts:generate` | A separate read (option B: a second call for one screen); replacing `preferences` (a breaking change) |
+| D-14 | **Where "switched on" comes from** | Customer & Identity's own `GetContactFacts` basis, made one exported list: `SWITCHED_ON_CHANNELS` (`[IN_APP_CHANNEL_KEY]`) in `contact-facts.ts`, read by `GetContactFacts`'s transactional branch AND by the choices, so neither can name a channel the other does not. A domain integration test holds them equal over a candidate set of channels | Engagement's catalogue through a port (Customer & Identity would depend on Engagement, a reverse dependency of the consent basis, and Engagement's channel map names `EMAIL`); a new configuration key (a manifest key, an owner action and a second source unless `GetContactFacts` read it too; no decision asks for a switch); FIX-ID-008's `CONTACT_CHANNELS` (an address store, and email is off); a client list (G-HO-017-1 option C, refused) |
+| D-15 | **Which topics** | Every topic of the command's own vocabulary, `COMMUNICATION_TOPICS` (OD-W7-18 option A: `account_notices`, `marketing`, `service_updates`), on every switched-on channel. Marketing is listed as today: it can be switched on only with the marketing consent; nothing marketing is sent | Leaving marketing out (the requirement's Primary Flow 4 shows it) |
+| D-16 | **`can_enable`** | The update command's own steps for `enabled: true`, in its order, through ONE function the runner itself calls (`preferenceChangeRefusal` in `consent-transitions.ts`): (1) the route's authorization, by the Authorizer's own rule for a key with no resource type on the caller's own id (`ownAccountGrant`, factored out of the Authorizer and called by both: an active platform-scope role linked to the key, never a household role; review MINOR-1); its status rules are narrower than step 4's; (2) the command's input rules (channel a snake key, topic in the vocabulary); (3) not erased; (4) the actor rule; (5) the subject rule (`EnableCommunicationPreference`); (6) the marketing guard over the effective account marketing consent. Read in the read's own transaction, without the lock: a statement of now, which the command decides again under the lock. `enabled` is the stored value, `false` when none is stored (OD-W7-12 placeholder: "every preference defaults to off where it is not essential"). No `can_disable`: not in the adopted shape; switching off is refused only to an account the actor rule refuses (F12, F17: such an account cannot have switched anything on), and the screen shows the server's refusal | A copy of the steps in the query (two rules that can drift); the state rule only (would offer marketing without consent) |
+| D-17 | **OD-ENG-002-02 placeholder A** | Every topic may be switched off; nothing on the screen or in the contract claims a topic cannot be. A source scan holds it | A "cannot be turned off" label (counsel's open M-1 question 4) |
+| D-18 | **Route and entry** | `/account/preferences` (`ROUTES.accountPreferences`; Information Architecture "Account / Preferences"), protected, classified **non-critical** ("single-tap actions with an in-place confirm, nothing typed"). Linked from the inbox page and from the privacy page (the marketing consent's page) | A header entry (the header already carries five entries and the badge) |
+| D-19 | **What the screen reads** | `parseChoices` copies exactly `channel`, `topic`, `enabled`, `can_enable` of each choice; any choice it cannot read whole, or two choices for the same channel and topic, make the page unreadable (never a partial list). The screen renders exactly the server's choices in the server's order, grouped by channel; `preferences` is not read. Words exist for the known tokens (`in_app` "In this app"; the three topics); an unknown token is shown as itself, with no meaning invented | Reading `preferences` (it holds rows for channels that are not switched on) |
+| D-20 | **Confirm step** | A change is **consequential**: switching a topic off means every notice under it is withheld and never delivered later (F16), and switching on widens what Fixora may send (specification section 17). So each change gets an in-place confirm state naming the channel, the topic and the new value, with "Confirm" and "Go back"; nothing is sent until Confirm; Go back sends nothing; the confirm state closes, and the page says so, if a re-read shows that choice changed (another value, gone, or `can_enable` false for a switch-on) | No confirm (a lost notice from one tap); a modal dialog (the app's precedent is in place, FIX-HO-012) |
+| D-21 | **The send and its outcome** | `UpdateCommunicationPreference` with `{ enabled }`; one intent per choice and target value (`useCommandBook`, step `preference:<channel>:<topic>`, payload `on` or `off`), reused after a failure; a second tap while in flight sends nothing (in-flight guard). On the 200 the page says what the server answered (its `channel`, `topic`, `enabled`, which must name the choice sent) and re-reads; a 409 (a reused key) or 422 (marketing consent missing) re-reads and says nothing was changed; 403 is the shared refusal; offline or timeout is the shared state with the key kept | Showing the switch at the new value before the answer (an optimistic projection) |
+| D-22 | **Refresh** | Re-read on return to the tab, `online`, retry and after every answer (`useRevalidatingLoad`); no timed poll (only the person changes a preference; a consent withdrawn elsewhere is read on return) | Polling every minute (no other writer to follow) |
+| D-23 | **Words** | Neutral names only (OD-W7-13): the topic names and, for marketing, "Needs your marketing consent, which you manage on the Privacy page." A choice the server says cannot be switched on now shows "Not available to switch on now" and no switch-on control; why is the server's, not restated | A consequence or legal sentence (counsel) |
+| D-24 | **Storage** | Nothing stored on the device (source scan); never cached (the service worker handles no API request; F10) | |
+| D-25 | **Accessibility** | One `h1` (`tabIndex={-1}`), one `h2` per channel, each choice an `article` with its `h3` (`tabIndex={-1}`), its state as text ("On" / "Off"), the control labelled with action and topic ("Switch off: Service updates"); the confirm state a `section` whose heading takes focus when it opens; after an answer focus moves to that choice's heading; Go back returns focus to the control; the outcome in a polite region (`aria-live="polite"`, no `role="status"`); axe on the main states | |
+| D-26 | **Browser proof** | Unmocked `ho-017-preferences-live.spec.ts` (chromium): the page shows exactly the server's choices (no email); a confirmed switch-on sends one PUT for a double tap, the real read agrees, and a notice is then delivered and listed; a confirmed switch-off and the next notice is withheld (the real recheck); marketing offers no switch-on until the marketing consent is granted through the real route. Mocked, contract-guarded `ho-017-preferences-states.spec.ts` for the rest | |
+| D-27 | **Part 1's scan** | The inbox scan "shows no channel or preference control" stays over the inbox roots (it still holds); the preference roots get their own scan | |
+
+### 9.3 Acceptance criteria and rules mapped to tests (Part 2)
+
+| Acceptance criterion / rule | Tests |
+| --- | --- |
+| AC-2 A preference change is confirmed by the server and reflected before the next delivery | **API integration** `apps/api/src/communication-preference-choices.integration.test.ts` "AC-2: switched off through the route, the next notice is withheld by the recheck; switched on, it is delivered"; **unmocked** `ho-017-preferences-live.spec.ts` "AC-2 ..." |
+| AC-3 No channel setting appears for a channel that is not switched on | **Domain integration** `domains/customer-identity/src/application/queries/communication-choices.integration.test.ts` "AC-3: the choices name exactly the channels GetContactFacts answers on" and "a stored row on a channel that is not switched on is never a choice"; API integration (an `email` row stored, no `email` choice); unit `lib/preferences/read.test.ts`; **unmocked** "no email choice" |
+| D-16 `can_enable` by the command's steps | Domain integration: a choice is `can_enable` exactly when the command accepts it (each status, erased, marketing with and without consent, the permission revoked), each compared with the real command's answer (the runner and the read call the same `preferenceChangeRefusal`); API integration "D-16: can_enable agrees with the route ..." and "D-16 step 1 ..." |
+| Marketing (invariant 4, FD-14 statement 1) | Domain integration: marketing `can_enable` false without consent, true with it; withdrawing consent leaves `enabled` false; unmocked: no switch-on control until the consent is granted |
+| D-17 nothing claims a topic cannot be switched off | Source scan over the preference roots; contract has no such field |
+| D-19, D-20, D-21 screen | Unit `read.test.ts`, `change.test.ts`, `confirm.test.ts`, `actions.test.ts`; component `preferences-view.test.tsx`; mocked states spec (confirm closes on change, 409 and 422 re-read, offline keeps the key, unreadable, 403) |
+| D-24 no storage | Source scan |
+| Contract | `pnpm contracts:validate`, `pnpm test:contract`; the mocked spec holds every 2xx to the contract |
+
+### 9.4 Open decisions and gaps (Part 2)
+
+- **OD-ENG-002-02** (placeholder A): nothing is "not switch-off-able"; the requirement's rule stays vacuous (C-1).
+- **OD-W7-03, OD-W7-15**: email stays off; when it is switched on, `SWITCHED_ON_CHANNELS` (and with it `GetContactFacts`) changes in one place, by the requirement that switches it on.
+- **OD-W7-12, OD-W7-13**: counsel's answers open; the wording is neutral names only.
+
+### 9.5 Out of scope (Part 2)
+
+Email, SMS and push; contact addresses (FIX-ID-008); a `can_disable` field; any change to the privacy screen beyond one link; technician, contractor and operations preference screens.
+
+### 9.6 Completion record (Part 2)
+
+**Status:** Part 2 built on the branch; IN PROGRESS until the reconciliation after merge to `main`. Review tier proposed: **HIGH** (an additive contract change on Customer & Identity's read and the `can_enable` computation, which states an authorization-relevant answer).
+
+**Server (Customer & Identity).** `application/queries/contact-facts.ts`: `SWITCHED_ON_CHANNELS` (`[IN_APP_CHANNEL_KEY]`), now what `GetContactFacts`'s transactional branch tests. `application/commands/communication-preference.ts`: `invalidPreferenceKey`, the command's input rule, used by the command and the read. `infrastructure/repositories/consent-transitions.ts`: `preferenceChangeRefusal` (actor rule, subject rule, marketing guard), called by `runSetCommunicationPreference` and by the read. `application/queries/communication-preferences.ts`: `choices` (D-13 to D-16). No migration, permission, route, operation, event or configuration key.
+
+**Contract.** `contracts/api/openapi.yaml`: `CommunicationPreferencesResponse.choices` (required) and `CommunicationPreferenceChoice`; `contracts/generated/api/openapi.json` and `packages/api-client/src/generated/types.ts` regenerated by `pnpm contracts:generate` (not hand-edited). Operation, route and permission counts unchanged.
+
+**Client (`apps/homeowner`).** New: `app/account/preferences/page.tsx`; `components/preferences/preferences-screen.tsx`, `preferences-view.tsx`; `lib/preferences/read.ts`, `load.ts` (the only caller of `getCommunicationPreferences`), `change.ts` (the only caller of `updateCommunicationPreference`), `confirm.ts`, `actions.ts`, `focus.ts`, `words.ts`. Changed: `lib/routes.ts` (`accountPreferences`), `lib/pwa/critical.ts` (non-critical), `components/notifications/inbox-screen.tsx` and `inbox-view.tsx` (the link), `components/privacy/privacy-view.tsx` (the link), `lib/notifications/source-scan.test.ts` (name only, D-27).
+
+**Tests.** Domain integration `domains/customer-identity/src/application/queries/communication-choices.integration.test.ts` (8); API integration `apps/api/src/communication-preference-choices.integration.test.ts` (4, every answer held to the published schema); updated expectations in `queries.test.ts`, `consents.integration.test.ts`, `apps/api/src/identity-account.integration.test.ts`; homeowner unit `lib/preferences/{read,change,confirm,actions,load,focus,source-scan}.test.ts` and `components/preferences/preferences-view.test.tsx`; browser `tests/e2e/src/specs/ho-017-preferences-live.spec.ts` (unmocked, no `page.route`) and `ho-017-preferences-states.spec.ts` (stubbed, every 2xx held to the contract, none malformed on purpose).
+
+**Docs.** This section; Customer & Identity specification amendment of 2026-11-27 (the choices); Homeowner App Specification amendment of 2026-11-27 (the preference route); G-HO-017-1 marked built in the Wave 7 register; the requirement (`Part 2 built, IN PROGRESS`, dated note).
+
+**Pins (old -> new).** Homeowner unit tests 93 files / 786 tests at `dfb725d1` -> 101 files / 821 tests. Homeowner pages classified by `critical.test.ts`: one more (non-critical). Planning-docs check: 171 files.
+
+#### 9.6.1 Test evidence (2026-11-27, this worktree)
+
+| Suite | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline`, `pnpm build`, `pnpm --filter @fixora/api run build:e2e` | exit 0 |
+| `pnpm typecheck`, `pnpm lint` (the pre-existing `diagnose-views.tsx` warning), `pnpm format:check`, `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm test:contract`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs` (171 files) | all exit 0 |
+| `pnpm test` | exit 0: turbo 82 of 82 tasks; workspace node tests 1449 passed, 0 failed; homeowner app 101 files, 821 passed. The known `visit-allowance.test.ts` timeout did not occur in this run |
+| `pnpm test:integration --concurrency=1` (mutex held; `fixora_test_ho017b`, Redis database 5) | exit 0: 57 of 57 tasks; `domain-customer-identity` 28 files, 328 passed; `apps/api` 85 files, 791 passed, 1 todo |
+| Browser, `ho-017-preferences-live.spec.ts` (**unmocked**: no `page.route`) / `ho-017-preferences-states.spec.ts` (mocked, contract-held) with Part 1's two specs | 25 passed (3 live + 9 states of Part 2, 13 of Part 1) |
+| Browser, whole `chromium` project (fresh `fixora_test_ho017b_e2e`, ports 5750 to 5756) | 304: 277 passed, 27 failed, all 27 in `ho-003-dashboard` (1), `ho-003-mocked` (4), `ho-009-tracking` (17), `ho-010-technician-status` (5), the specs that hard-code the origin `http://127.0.0.1:3101` (known, FIX-HO-012 H-6; the same 27 as Part 1) |
+
+#### 9.6.2 Break-by-hand (all work committed before each break; each restored with `git checkout`; the homeowner app rebuilt after the browser break)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| S1 | a choice listed for a channel that is not switched on (`email` added to the read's channels only) | domain integration "AC-3: the choices name exactly the channels GetContactFacts answers on ...", "AC-3: a row stored on a channel that is not switched on ..." and 5 more (7 of 8) |
+| S2 | `can_enable` true where the command refuses (the shared refusal not asked) | domain integration "D-16: an ACTIVE account without the marketing consent ...", "D-16, invariant 4 ...", "D-16: an account the actor or subject rule refuses ...", "D-16 step 1 ..." |
+| S3 | the marketing consent rule skipped in the read (the choice asked as a switch-off) | domain integration "D-16: an ACTIVE account without the marketing consent ...", "D-16, invariant 4 ...", "D-16 step 1 ..." |
+| S4 | the route's permission step dropped | domain integration "D-16 step 1: without communication-preference.update ..." |
+| B5 | the stored rows read as choices | unit `read.test.ts` "AC-3: only the choices are read ...", "... a repeated choice, makes the whole list unreadable"; source scan "holds no channel or topic list ..." |
+| B6 | switch-on offered whatever `can_enable` says | unit `confirm.test.ts` "a control offers only what the server offers ..."; component "D-16, D-17: a control only where the server offers the change ..." |
+| B7 | a change sent on the first tap, without the confirm step (homeowner app rebuilt) | **unmocked** "AC-2: a confirmed change ..." and "invariant 4: marketing ..."; mocked "D-20: Go back sends nothing ...", "D-20: the confirm state closes ...", "D-21: a marketing switch-on refused ...", "D-21: a 409 ...", "D-21, D-24: a change sent offline ..." (7 of 12) |
+| B8 | the in-flight guard removed | unit `actions.test.ts` "a second confirm in the same tick ..." |
+| B9 | the confirm state never closes | unit `confirm.test.ts` "closes when the choice is gone ..." |
+| B10 | the outcome taken from the value sent, not the server answer | unit `change.test.ts` "turns the server answer into the outcome ..." |
+| B11 | the choices stored on the device | source scan "stores nothing on the device and caches nothing" |
+| B12 | a topic claimed not switch-off-able | source scan "D-17: never claims a topic cannot be switched off" |
+
+#### 9.6.3 Not run
+
+The `pwa` and `technician` browser projects (no worker, manifest or technician change; the page classification is held by `critical.test.ts`); anything deployed; no push, no pull request.
+
+### 9.7 Review fix round (2026-11-27; independent HIGH review of draft pull request #468, head `dc8f82ae`: approved with minor fixes)
+
+| Finding | What was done |
+| --- | --- |
+| MINOR-1 step 1 drift | `listEffectivePermissionKeys` is the union of platform-role and household-role keys, while the Authorizer's branch for a key with no resource type asks only the platform-scope role grant. That branch is now `ownAccountGrant` in `application/queries/authorizer.ts`, called by the Authorizer and by `GetCommunicationPreferences` after `findPermission`; D-16 step 1 and the comment say so. Test: domain integration "review MINOR-1: a household-role link to the update key grants nothing, as the Authorizer says" (no migration links a household role to the key, so the link is seeded in the test only and removed after; the real `decideInTransaction` answers `deny` and every `can_enable` is false) |
+| MINOR-2 erased not covered | Domain integration "review MINOR-2: an erased account can switch nothing on, as the command says (IDENTITY_USER_ERASED)": an account erased while `ACTIVE` and still holding its role, so only the erasure step refuses; each choice is compared with the real command |
+| MINOR-3 confirm reopens | When the closed confirm state is first observed, the screen clears it and keeps a confirm-closed notice naming the choice, both adjusted during that render (no state set in an effect, the app's lint rule), so a later read showing the old value never reopens it; an effect keyed on the kept notice moves focus to that choice's heading. The mocked spec "D-20: the confirm state closes ..." now flips the value back on the other device and asserts the confirm stays closed, the control is free and the notice stays |
+| MINOR-4 PUT accepts channels that are not on | Lead ruling: FIX-ID-002's open vocabulary unchanged. Registered **G-HO-017-2** in the Wave 7 register (recommendation B, carried by FIX-ENG-006; placeholder: rows may be stored, nothing is delivered on a channel that is not on); one hand-off sentence in `docs/requirements/wave-7/FIX-ENG-006.md` in the FIX-ID-008 form |
+| NIT-1 consequence sentence | The switch-off confirm body is now "Fixora then stops sending you these notices." (neutral, the mirror of the switch-on body); the component test pins it and a source scan refuses the removed wording; the live spec asserts the heading instead |
+
+**Break-by-hand of the round** (committed before each break; restored with `git checkout`; the homeowner app rebuilt for the browser breaks and after them):
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | step 1 back to the union of effective permission keys (before the lint fix `4ef3884f`, which changes no behaviour) | domain integration "review MINOR-1: a household-role link ..." |
 | R2 | the erasure step removed from `can_enable` | domain integration "review MINOR-2: an erased account ..." |
 | R3 | the closing step removed (no clear, no notice kept, no focus) | mocked "D-20: the confirm state closes ..." (focus not on the choice heading) |
 | R3b | the confirm state not cleared, notice and focus kept | mocked "D-20: the confirm state closes ..." (the confirm reopened after the flip back: the control stayed locked) |
 | R4 | the removed consequence sentence restored | source scan "review NIT-1 (D-23) ..."; component "D-20: the confirm state opens beside its choice only ..." |
 
-**Checks of the round** (this worktree, after the lead's merge of `main` at `dc8f82ae`): recorded in the lane report.
+**Checks of the round** (this worktree, after the lead's merge of `main` at `dc8f82ae`): `pnpm typecheck`, `pnpm lint` (the pre-existing `diagnose-views.tsx` warning), `pnpm format:check`, `check-planning-docs` exit 0; `domain-customer-identity` unit 21 files, 215 passed; homeowner unit 101 files, 822 passed; the choices domain integration suite (10 passed) and the `apps/api` choices suite (4 passed), both under the mutex; the four HO-017 browser specs 25 passed (ports 5750 to 5756, `fixora_test_ho017b_e2e`).
