@@ -24,8 +24,8 @@ const tables = [...sql.matchAll(/^CREATE TABLE (service\.[a-z_]+) \(/gm)].map((m
 const service = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('service.'));
 
 describe('FIX-SVC-001 D-14: one retention class per service table', () => {
-  test('the migrations create the fifteen tables (the rejection-path migration adds the choices, the scope-price migration the price and its lines)', () => {
-    expect(tables).toHaveLength(15);
+  test('the migrations create the seventeen tables (the rejection-path migration adds the choices, the scope-price migration the price and its lines, FIX-SVC-007 the two exception records)', () => {
+    expect(tables).toHaveLength(17);
   });
 
   test('every table has exactly one class, and every service class names a table of the migration', () => {
@@ -38,7 +38,7 @@ describe('FIX-SVC-001 D-14: one retention class per service table', () => {
     expect(service.map((entry) => entry.table).sort()).toEqual([...tables].sort());
   });
 
-  test('every work-order class is deferred and blocked by OD-W5-11; the key class is active (FIX-SVC-004 D-12)', () => {
+  test('every work-order class is deferred and blocked by OD-W5-11 (the FIX-SVC-007 records by OD-W8-12); the key class is active (FIX-SVC-004 D-12)', () => {
     for (const entry of service) {
       expect(entry.owner, entry.id).toBe('@fixora/domain-service-execution');
       expect(entry.id, entry.id).toMatch(/^service-/);
@@ -53,7 +53,13 @@ describe('FIX-SVC-001 D-14: one retention class per service table', () => {
       }
       expect(entry.status, entry.id).toBe('deferred');
       if (entry.status !== 'deferred') continue;
-      expect(entry.blockedBy, entry.id).toMatch(/OD-W5-11/);
+      // FIX-SVC-007 D-10: the needs-person and refused-completion records wait for OD-W8-12
+      expect(entry.blockedBy, entry.id).toMatch(
+        entry.table === 'service.needs_person_records' ||
+          entry.table === 'service.refused_completions'
+          ? /OD-W8-12/
+          : /OD-W5-11/,
+      );
     }
   });
 

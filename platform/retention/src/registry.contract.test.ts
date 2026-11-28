@@ -201,6 +201,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.scope_version_price_lines',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-007 D-10: the records a person must look at, deferred (OD-W8-12)
+      [
+        'service-needs-person-record',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.needs_person_records',
+        'INTERNAL',
+      ],
+      [
+        'service-refused-completion',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.refused_completions',
+        'INTERNAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -565,6 +580,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-scope-version-price',
         'service-scope-version-price-line',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
+      // FIX-SVC-007 D-10: the records a person must look at wait for OD-W8-12's period
+      ['service-needs-person-record', expect.stringContaining('OD-W8-12')],
+      ['service-refused-completion', expect.stringContaining('OD-W8-12')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
         'commerce-payment',

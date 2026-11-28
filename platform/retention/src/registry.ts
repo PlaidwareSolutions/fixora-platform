@@ -383,7 +383,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       description,
       status: 'deferred' as const,
       reason:
-        'Founder round 23 (OD-W8-12 option A) keeps the records of operations work under a deferred retention class until counsel and the owner name a period; nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+        'Founder round 23 (OD-W8-12 option A), with founder round 17 (OD-W5-11 option A) for the work-order records they belong to, keeps these records under a deferred retention class until counsel and the owner name a period; nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
       blockedBy: 'OD-W8-12 period (counsel with the owner)',
     }),
   ),
