@@ -1,0 +1,226 @@
+import type { AuditEventQuery } from '@fixora/platform-audit';
+import { definePermission } from '@fixora/platform-auth';
+import { AppError, defineError } from '@fixora/platform-errors';
+import type { JobFailureQuery } from '@fixora/platform-outbox';
+import type { JsonValue } from '@fixora/shared-types';
+
+import type { PlatformRecordReads } from '../composition/platform-records.js';
+import {
+  API_PREFIX,
+  type ApiRequest,
+  type ApiResponse,
+  type RouteDefinition,
+  defineRoute,
+} from '../http/router.js';
+import { staffAccess } from '../http/staff-access.js';
+
+/**
+ * The staff reads of platform records (FIX-PLAT-009, plan decisions D-2 to D-8; founder round 23,
+ * OD-W8-08 A and OD-W8-06 A). Two GET routes under `/api/v1/manage`, each with its own permission,
+ * bound to no resource type and held by `platform_admin` only (migration
+ * `identity-platform-record-read-permissions`); `ops_agent` and every other role hold neither. Both
+ * declare the staff session rules (two factor kinds, the staff session age) and are not power
+ * actions. The query is closed: every parameter is exact and shaped (uuids, codes, instants), an
+ * unknown or repeated parameter is refused, and nothing is read or written for a refused query. No
+ * route here writes, edits or deletes an audit row or a job failure: each read writes only its own
+ * audit row (the composition module).
+ */
+
+const OWNER = 'FIX-PLAT-009';
+
+export const AUDIT_EVENT_READ = definePermission({
+  key: 'audit-event.read',
+  owner: OWNER,
+  description:
+    'Read the platform audit history: identifiers, actions and times, never reasons or summaries (OD-W8-08 A).',
+});
+
+export const JOB_FAILURE_READ = definePermission({
+  key: 'job-failure.read',
+  owner: OWNER,
+  description:
+    'Read the persistent job and delivery failures: identifiers, codes, counts and times (OD-W5-02 option B).',
+});
+
+/** The permissions this module declares, in the shape the authorization matrix reads. */
+export const PLATFORM_RECORD_PERMISSIONS = Object.freeze([
+  Object.freeze({ permission: AUDIT_EVENT_READ, resourceType: null }),
+  Object.freeze({ permission: JOB_FAILURE_READ, resourceType: null }),
+]);
+
+export const PLATFORM_RECORD_QUERY_INVALID = defineError({
+  code: 'PLATFORM_RECORD_QUERY_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The query is not valid.',
+  owner: OWNER,
+  description:
+    'details.fields names the query parameters that are unknown, repeated or malformed; nothing was read.',
+});
+
+export const PLATFORM_RECORD_ERRORS = Object.freeze([PLATFORM_RECORD_QUERY_INVALID]);
+
+export interface PlatformRecordRoutesOptions {
+  readonly reads: PlatformRecordReads;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+const TYPE_TOKEN = /^[a-z][a-z0-9_-]{0,63}$/;
+const ACTION = /^(?=.{1,128}$)[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
+const JOB_TYPE = /^[a-z][a-z0-9_.:-]{0,127}$/i;
+const ENTITY_TYPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+const ok = (data: unknown): ApiResponse => ({ status: 200, data: data as JsonValue });
+
+function invalid(fields: readonly string[]): AppError {
+  return new AppError(PLATFORM_RECORD_QUERY_INVALID, {
+    details: { fields: [...new Set(fields)].sort() },
+  });
+}
+
+function viewer(request: ApiRequest): string {
+  const actor = request.actor;
+  if (actor?.kind !== 'user') {
+    throw new Error('a platform record route was reached without a registered actor');
+  }
+  return actor.id;
+}
+
+/**
+ * Reads the closed query: every key must be in `allowed`, given once, and pass its rule. All
+ * refusals are collected, so one answer names every bad field.
+ */
+function readQuery(
+  request: ApiRequest,
+  rules: Readonly<Record<string, RegExp>>,
+): { readonly values: Readonly<Record<string, string>>; readonly bad: string[] } {
+  const values: Record<string, string> = {};
+  const bad: string[] = [];
+  const seen = new Set<string>();
+  for (const [key, value] of request.query.entries()) {
+    const rule = rules[key];
+    if (rule === undefined || seen.has(key)) {
+      bad.push(rule === undefined ? 'query' : key);
+      seen.add(key);
+      continue;
+    }
+    seen.add(key);
+    if (!rule.test(value)) bad.push(key);
+    else values[key] = value;
+  }
+  return { values, bad };
+}
+
+function instant(value: string | undefined): Date | undefined {
+  return value === undefined ? undefined : new Date(value);
+}
+
+/** A pair given both or neither; a window whose bounds are out of order is refused. */
+function checkPairAndWindow(
+  values: Readonly<Record<string, string>>,
+  bad: string[],
+  pair: readonly [string, string],
+  window: readonly [string, string],
+): void {
+  const [left, right] = pair;
+  if ((values[left] === undefined) !== (values[right] === undefined)) bad.push(left, right);
+  const [from, before] = window;
+  for (const key of window) {
+    const value = values[key];
+    if (value !== undefined && !Number.isFinite(new Date(value).getTime())) bad.push(key);
+  }
+  const start = values[from];
+  const end = values[before];
+  if (start !== undefined && end !== undefined && !(new Date(start) < new Date(end))) {
+    bad.push(from, before);
+  }
+}
+
+export function readAuditEventQuery(request: ApiRequest): AuditEventQuery {
+  const { values, bad } = readQuery(request, {
+    resource_type: TYPE_TOKEN,
+    resource_id: UUID,
+    actor_id: UUID,
+    action: ACTION,
+    occurred_from: INSTANT,
+    occurred_before: INSTANT,
+    after: UUID,
+  });
+  checkPairAndWindow(
+    values,
+    bad,
+    ['resource_type', 'resource_id'],
+    ['occurred_from', 'occurred_before'],
+  );
+  if (bad.length > 0) throw invalid(bad);
+  const query: {
+    -readonly [K in keyof AuditEventQuery]: AuditEventQuery[K];
+  } = {};
+  if (values.resource_type !== undefined && values.resource_id !== undefined) {
+    query.resource = { type: values.resource_type, id: values.resource_id };
+  }
+  if (values.actor_id !== undefined) query.actorId = values.actor_id;
+  if (values.action !== undefined) query.action = values.action;
+  const from = instant(values.occurred_from);
+  if (from !== undefined) query.occurredFrom = from;
+  const before = instant(values.occurred_before);
+  if (before !== undefined) query.occurredBefore = before;
+  if (values.after !== undefined) query.after = values.after;
+  return Object.freeze(query);
+}
+
+export function readJobFailureQuery(request: ApiRequest): JobFailureQuery {
+  const { values, bad } = readQuery(request, {
+    status: /^(?:open|resolved)$/,
+    job_type: JOB_TYPE,
+    entity_type: ENTITY_TYPE,
+    entity_id: UUID,
+    failed_from: INSTANT,
+    failed_before: INSTANT,
+    after: UUID,
+  });
+  checkPairAndWindow(values, bad, ['entity_type', 'entity_id'], ['failed_from', 'failed_before']);
+  if (bad.length > 0) throw invalid(bad);
+  const query: {
+    -readonly [K in keyof JobFailureQuery]: JobFailureQuery[K];
+  } = {};
+  if (values.status === 'open' || values.status === 'resolved') query.status = values.status;
+  if (values.job_type !== undefined) query.jobType = values.job_type;
+  if (values.entity_type !== undefined && values.entity_id !== undefined) {
+    query.entity = { type: values.entity_type, id: values.entity_id };
+  }
+  const from = instant(values.failed_from);
+  if (from !== undefined) query.failedFrom = from;
+  const before = instant(values.failed_before);
+  if (before !== undefined) query.failedBefore = before;
+  if (values.after !== undefined) query.after = values.after;
+  return Object.freeze(query);
+}
+
+export function platformRecordRoutes(options: PlatformRecordRoutesOptions): RouteDefinition[] {
+  const { reads } = options;
+  return [
+    defineRoute({
+      method: 'GET',
+      path: `${API_PREFIX}/manage/audit`,
+      operationId: 'listAuditEvents',
+      auth: 'authenticated',
+      access: staffAccess({ permission: AUDIT_EVENT_READ }),
+      errors: PLATFORM_RECORD_ERRORS,
+      handle: async (request) =>
+        ok(await reads.listAuditEvents(viewer(request), readAuditEventQuery(request))),
+    }),
+    defineRoute({
+      method: 'GET',
+      path: `${API_PREFIX}/manage/job-failures`,
+      operationId: 'listJobFailures',
+      auth: 'authenticated',
+      access: staffAccess({ permission: JOB_FAILURE_READ }),
+      errors: PLATFORM_RECORD_ERRORS,
+      handle: async (request) =>
+        ok(await reads.listJobFailures(viewer(request), readJobFailureQuery(request))),
+    }),
+  ];
+}

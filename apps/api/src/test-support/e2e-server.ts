@@ -96,6 +96,7 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
@@ -850,6 +851,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
+          // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
+          platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),

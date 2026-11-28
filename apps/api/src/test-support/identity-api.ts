@@ -113,6 +113,7 @@ import {
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -1076,6 +1077,8 @@ export async function startIdentityApi(
         serviceExecution,
         ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
+        platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
         contractorJobReport: {
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),

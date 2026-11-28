@@ -61,6 +61,7 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { createPlatformRecordReads } from './composition/platform-records.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   COMMERCE_POLICY_DEFINITIONS,
@@ -557,6 +558,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
           engagement: { application: engagement },
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
           commerce: { application: commerce },
+          // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
+          // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
+          platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
           // decision pool: Supply's technician rows, Fulfillment's assignment counts (the lookups of
           // the decision-pool instance) and Service Execution's work-order counts

@@ -174,6 +174,15 @@ export function stubApiDomains(): ApiDomains {
       readJobReport: () => Promise.reject(new Error('the route-table stub reads no report')),
     }),
     commerce: stubCommerceRoutes(),
+    // FIX-PLAT-009: the route-table stub reads no platform record
+    platformRecords: Object.freeze({
+      reads: Object.freeze({
+        listAuditEvents: () =>
+          Promise.reject(new Error('the route-table stub reads no audit event')),
+        listJobFailures: () =>
+          Promise.reject(new Error('the route-table stub reads no job failure')),
+      }),
+    }),
     customerIdentity,
     // FIX-ID-007: the organization routes over the same refusing application and a refusing Supply stub
     organization: Object.freeze({
