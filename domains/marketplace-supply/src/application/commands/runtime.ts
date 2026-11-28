@@ -377,6 +377,13 @@ export const TECHNICIAN_SELF_AVAILABILITY_SET = declare(
   'Replace my own availability.',
   'organization',
 );
+// FIX-TECH-014: the technician's own credential status (their credentials, eligibility and account
+// status in one snapshot); the route resolves the organization only for the caller's own record
+export const TECHNICIAN_SELF_CREDENTIALS_READ = declare(
+  'technician.self.credentials.read',
+  'Read my own credential status and eligibility.',
+  'organization',
+);
 
 export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   CONTRACTOR_CREATE,
@@ -411,6 +418,7 @@ export const SUPPLY_PERMISSIONS: readonly SupplyPermission[] = Object.freeze([
   TECHNICIAN_AVAILABILITY_OVERRIDE,
   TECHNICIAN_SELF_AVAILABILITY_READ,
   TECHNICIAN_SELF_AVAILABILITY_SET,
+  TECHNICIAN_SELF_CREDENTIALS_READ,
 ]);
 
 // ports as the commands use them ------------------------------------------------------------------

@@ -18491,6 +18491,92 @@
         ]
       }
     },
+    "/api/v1/technicians/{technicianId}/my-credential-status": {
+      "get": {
+        "operationId": "getMyCredentialStatus",
+        "summary": "Read my own credential status (the technician)",
+        "description": "GetMyCredentialStatus for the technician themself (FIX-TECH-014): the account status, the credentials the technician holds (not the company's) and the GetTechnicianEligibility answer, read in one READ COMMITTED transaction (each statement sees what was committed when it ran; not one snapshot). Answered only when the technician record in the path is the caller's own, in any status; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Server-held states only: no window or lead time is computed. Permission technician.self.credentials.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "technicianId",
+            "in": "path",
+            "required": true,
+            "description": "The technician id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TechnicianCredentialStatusResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SUPPLY_REQUEST_INVALID",
+          "SUPPLY_TECHNICIAN_NOT_FOUND"
+        ]
+      }
+    },
     "/api/v1/technicians/{technicianId}/credentials": {
       "get": {
         "operationId": "listTechnicianCredentials",
@@ -34766,6 +34852,50 @@
               "integer",
               "null"
             ]
+          }
+        }
+      },
+      "TechnicianCredentialStatusResponse": {
+        "description": "The technician's own credential status, read in one READ COMMITTED transaction (not one snapshot): the account status, the credentials the technician holds (not the company's; each without licence or policy number, decider or document key) and the eligibility answer. Server-held states only.",
+        "type": "object",
+        "required": [
+          "technician_id",
+          "technician_status",
+          "credentials",
+          "eligibility"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "technician_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "technician_status": {
+            "type": "string",
+            "enum": [
+              "INVITED",
+              "PROFILE_STARTED",
+              "IDENTITY_PENDING",
+              "DOCUMENTS_PENDING",
+              "PAYMENT_PENDING",
+              "TRAINING_PENDING",
+              "SANDBOX_TEST",
+              "REVIEW",
+              "APPROVED",
+              "ACTIVE",
+              "REJECTED",
+              "SUSPENDED",
+              "INACTIVE"
+            ]
+          },
+          "credentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplyCredentialResponse"
+            }
+          },
+          "eligibility": {
+            "$ref": "#/components/schemas/TechnicianEligibilityResponse"
           }
         }
       },

@@ -66,6 +66,42 @@ export interface World {
   beforeFulfillmentRead: (() => Promise<void>) | undefined;
 }
 
+/**
+ * The race suites' barrier for `beforeFulfillmentRead`: holds the first `parties` calls until all of
+ * them have arrived, then lets every later call through at once. It is one-shot on purpose: a racer
+ * may read Fulfillment more than once (CreateWorkOrder reads the assignment of every open work order
+ * of the request it finds), and a re-arming barrier held such a second read for a partner that had
+ * already committed, leaving the racer's transaction idle in transaction for ever (the 2026-11-27 CI
+ * hang of the creation race, and the suite's `afterAll` blocked behind its locks).
+ *
+ * With `holdRestUntil`, only the first arrival goes on at once; the others go on when the promise
+ * it returns settles (the first racer's transaction finished), so they read after its commit: the
+ * interleaving in which a loser finds the winner's work order.
+ */
+export function barrier(
+  parties: number,
+  options: { readonly holdRestUntil?: () => Promise<unknown> } = {},
+): () => Promise<void> {
+  let waiting: (() => void)[] = [];
+  let released = false;
+  return () => {
+    if (released) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      if (waiting.length < parties) return;
+      released = true;
+      const [first, ...rest] = waiting;
+      waiting = [];
+      first?.();
+      const releaseRest = () => {
+        for (const release of rest) release();
+      };
+      if (options.holdRestUntil === undefined) releaseRest();
+      else void options.holdRestUntil().then(releaseRest, releaseRest);
+    });
+  };
+}
+
 export interface CompletionValues {
   readonly minimumBeforeCount: number;
   readonly minimumAfterCount: number;
