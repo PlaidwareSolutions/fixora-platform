@@ -178,6 +178,34 @@ export async function approvedScopeOf(
   }
 }
 
+/**
+ * The work-order states of Service Execution specification section 5 with its amendments, as
+ * Commerce recognises them (FIX-COM-004 review MAJOR-1; held equal to the specification by
+ * `work-order-states.test.ts`). Only `CANCELLED` refuses a charge: a cancelled work order has no work
+ * to pay for (G-SVC-003-02-1). `COMPLETED`, `CUSTOMER_REVIEW` and `CLOSED` do not: capture after
+ * completion is the decided path (OD-W6-03: a named staff member presses charge after the work),
+ * and whether a payment may still be created, held or raised after completion or close is not
+ * decided (OD-COM-004-01; placeholder: not refused, so the decided capture stays reachable).
+ */
+export const WORK_ORDER_STATES_KNOWN: ReadonlySet<string> = new Set([
+  'CREATED',
+  'ACCEPTED',
+  'TECH_REVIEW',
+  'SCOPE_CONFIRMED',
+  'SCHEDULED',
+  'EN_ROUTE',
+  'ARRIVED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CUSTOMER_REVIEW',
+  'CLOSED',
+  'SCOPE_CHANGE_PENDING',
+  'CUSTOMER_APPROVED',
+  'CUSTOMER_REJECTED',
+  'CANCELLED',
+]);
+export const WORK_ORDER_STATES_REFUSING_CHARGE: ReadonlySet<string> = new Set(['CANCELLED']);
+
 const priceUnavailable = (reason: string): AppError =>
   new AppError(COMMERCE_APPROVED_PRICE_UNAVAILABLE, { details: { reason } });
 
@@ -191,6 +219,14 @@ export function approvedPriceFrom(
   currency?: string,
 ): ApprovedPrice {
   if (view === undefined) throw priceUnavailable('WORK_ORDER_UNKNOWN');
+  // FIX-COM-004 review MAJOR-1 (G-COM-004-1 remedy a): nothing is created, held, raised or charged
+  // for a cancelled work order; a state Commerce does not know refuses too (fail closed)
+  if (!WORK_ORDER_STATES_KNOWN.has(view.workOrderState)) {
+    throw priceUnavailable('WORK_ORDER_STATE_UNKNOWN');
+  }
+  if (WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)) {
+    throw priceUnavailable('WORK_ORDER_CANCELLED');
+  }
   if (view.current === null) throw priceUnavailable('SCOPE_NOT_CONFIRMED');
   const total: Money | null = view.current.total;
   if (total === null || !isMoney(total)) throw priceUnavailable('PRICE_NOT_RECORDED');

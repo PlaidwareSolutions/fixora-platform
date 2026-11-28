@@ -298,9 +298,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
   const sink = sinkOf(deps);
   // review MINOR-3 (G-COM-002-3): a provider may be composed only with a real transition writer;
   // with the pending sink every applied answer's move would go unpublished (FIX-COM-004)
+  // review MINOR-1: an allow-list, the writer or a test's recording sink, never anything else
   if (
     deps.providers !== undefined &&
-    (sink === PENDING_TRANSITION_SINK || sink.kind === 'PENDING')
+    (sink === PENDING_TRANSITION_SINK || (sink.kind !== 'OUTBOX' && sink.kind !== 'TEST'))
   ) {
     throw new TypeError(
       'composeCommerceApplication: a payment provider needs a transition writer (FIX-COM-004); the pending sink publishes nothing',
@@ -330,8 +331,12 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
             ? {}
             : { resolverUserId: options.resolverUserId }),
           ...(options.noResend === true ? { noResend: true } : {}),
-          // FIX-COM-004 D-5: what the after-commit step writes is the system actor's
-          actor: PROVIDER_ANSWER_ACTOR,
+          // FIX-COM-004 D-5: what the after-commit step writes is the system actor's; review MINOR-5:
+          // a staff READ's advance (a re-send, a bound read) writes under that person
+          actor:
+            options.resolverUserId === undefined
+              ? PROVIDER_ANSWER_ACTOR
+              : { type: 'user', id: options.resolverUserId },
         }),
     }),
     queries: Object.freeze({

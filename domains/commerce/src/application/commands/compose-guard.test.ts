@@ -39,6 +39,21 @@ describe('composeCommerceApplication: the outbox writer and the provider guard',
     ).toThrow(/needs a transition writer/);
   });
 
+  test('review MINOR-1: with a provider only the OUTBOX writer or a TEST sink is admitted', () => {
+    for (const kind of ['PENDING', 'OTHER', undefined]) {
+      expect(
+        () =>
+          composeCommerceApplication({
+            database,
+            logger,
+            providers,
+            transitions: { kind, record: () => Promise.resolve() } as never,
+          }),
+        String(kind),
+      ).toThrow(/needs a transition writer/);
+    }
+  });
+
   test('the outbox composes the OUTBOX writer, with or without a provider', () => {
     const app = composeCommerceApplication({ database, logger, outbox });
     expect(app.transitionSink.kind).toBe('OUTBOX');

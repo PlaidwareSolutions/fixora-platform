@@ -16,10 +16,12 @@ import {
   scriptedFailure,
   succeed,
 } from '@fixora/platform-payments/testing';
+import { basisPoints } from '@fixora/money';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type { CommerceApplication, PaymentCommandData } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
   type Job,
@@ -266,6 +268,69 @@ describe('FIX-COM-004 Part 1: the ReconcilePayments sweep (record-only)', () => 
     });
     expect(one.examined).toBe(1);
     expect((await sweepLater(11)).examined).toBe(1);
+    expect(calls()).toBe(0);
+  });
+  test('review MAJOR-2: a call the provider left PENDING past the margin goes to a person and leaves the list', async () => {
+    const job = seedJob(world);
+    const { operationId } = await askedAuthorization(job);
+    fake.scripts.authorize.script(
+      succeed({
+        status: 'PENDING',
+        providerReference: 'pi_1',
+        amount: null,
+        occurredAt: PROVIDER_TIME,
+      }),
+    );
+    await sendAuthorization(job, operationId);
+    expect(await sweepLater(11)).toMatchObject({
+      examined: 1,
+      outcomes: { item_provider_outcome_unknown: 1 },
+    });
+    const row = await intentRow(operationId);
+    expect(row?.resolution).toBeNull();
+    expect(row?.reconciliation_item_id).toEqual(expect.any(String));
+    expect((await sweepLater(30)).examined).toBe(0);
+    expect(calls()).toBe(1);
+  });
+
+  test('review MAJOR-2: an intent the sweep cannot advance is handed to a person and never starves the batch', async () => {
+    // two intents that throw on every advance (a capture naming a hold that does not exist),
+    // asked before a good one; a batch of one
+    const broken: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      const operationId = randomUUID();
+      broken.push(operationId);
+      await inTx((tx) =>
+        intentRepository.recordIntent(tx, {
+          operationId,
+          paymentId: payment.id,
+          command: 'CapturePayment',
+          amount: job.price,
+          paymentAuthorizationId: randomUUID(),
+          feePolicy: {
+            policyName: 'commerce.platform-fee',
+            policyVersion: 1,
+            rate: basisPoints(TEST_FEE_BPS),
+          },
+          askedByUserId: STAFF,
+          askedAt: new Date(world.now.getTime() - (2 - i) * MINUTE),
+        }),
+      );
+    }
+    const { operationId: good } = await askedAuthorization(seedJob(world));
+    const run = () =>
+      app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 11 * MINUTE), batch: 1 });
+    expect(await run()).toMatchObject({ outcomes: { failed: 1, item_sweep_advance_failed: 1 } });
+    expect(await run()).toMatchObject({ outcomes: { failed: 1, item_sweep_advance_failed: 1 } });
+    expect(await run()).toMatchObject({ outcomes: { item_provider_call_not_sent: 1 } });
+    for (const id of broken) {
+      const row = await intentRow(id);
+      expect(row?.resolution).toBeNull();
+      expect(row?.reconciliation_item_id).toEqual(expect.any(String));
+    }
+    expect((await intentRow(good))?.reconciliation_item_id).toEqual(expect.any(String));
     expect(calls()).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import { isAppError } from '@fixora/platform-errors';
+import { getContext, runWithContext } from '@fixora/platform-observability';
 
-import { type AdvanceOutcome, advancePaymentIntent } from './advance.js';
+import { type AdvanceOutcome, advancePaymentIntent, openReconciliation } from './advance.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 
@@ -72,6 +73,12 @@ export async function reconcilePaymentsSweep(
   runtime: CommerceRuntime,
   run: SweepRun = {},
 ): Promise<SweepSummary> {
+  // the items it opens carry a correlation: the scheduler's run, or a fresh one outside any
+  if (getContext() !== undefined) return sweep(runtime, run);
+  return runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run));
+}
+
+async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSummary> {
   const database = requireDatabase(runtime);
   const now = run.now ?? runtime.clock();
   const margin = run.marginMs ?? RECONCILE_PAYMENTS_SETTINGS.marginMs;
@@ -88,6 +95,7 @@ export async function reconcilePaymentsSweep(
   };
   let examined = 0;
   let interrupted = false;
+  const codes = new Set<string>();
   for (const intent of candidates) {
     if (run.shouldStop?.() === true) {
       interrupted = true;
@@ -102,17 +110,41 @@ export async function reconcilePaymentsSweep(
       count(keyOf(outcome));
     } catch (error) {
       count('failed');
+      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+      // review MAJOR-2 (engineering limit: one failed attempt): the intent is handed to a person, so
+      // it leaves the candidate list and cannot head every later batch; if even that write fails,
+      // the next run tries again and the summary counts it
       try {
-        runtime.logger.warn('commerce reconcile-payments: an intent was not advanced', {
-          operation: 'ReconcilePayments',
-          aggregate_type: 'Payment',
-          aggregate_id: intent.paymentId,
-          error_code: isAppError(error) ? error.code : 'INTERNAL',
-        });
+        await handToPerson(runtime, intent.operationId);
+        count('item_sweep_advance_failed');
       } catch {
-        // telemetry never fails the work it observes
+        count('handoff_failed');
       }
     }
   }
+  if (codes.size > 0) {
+    try {
+      // review NOTE (D-15): counts and stable codes only, never an id
+      runtime.logger.warn('commerce reconcile-payments: intents were not advanced', {
+        operation: 'ReconcilePayments',
+        failed: outcomes.failed ?? 0,
+        error_codes: [...codes].sort().join(','),
+      });
+    } catch {
+      // telemetry never fails the work it observes
+    }
+  }
   return Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+}
+
+/** A `SWEEP_ADVANCE_FAILED` item for an intent the sweep could not advance (review MAJOR-2). */
+async function handToPerson(runtime: CommerceRuntime, operationId: string): Promise<void> {
+  await requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent?.resolution !== null || intent.reconciliationItemId !== null) return;
+    await openReconciliation(runtime, tx, intent, 'SWEEP_ADVANCE_FAILED', {
+      resolve: false,
+      actor: RECONCILE_PAYMENTS_ACTOR,
+    });
+  });
 }

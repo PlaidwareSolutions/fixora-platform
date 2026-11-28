@@ -115,4 +115,22 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       ).toBe(false);
     }
   });
+  // FIX-COM-004 review MINOR-2: the sweep can never reach the provider
+  test('the sweep names no provider call, advances record-only, and the record-only advance holds no provider', () => {
+    const sweep = sources.find((s) => s.name === 'commands/sweep.ts');
+    const advance = sources.find((s) => s.name === 'commands/advance.ts');
+    if (sweep === undefined || advance === undefined) throw new Error('scan missed a module');
+    expect(sweep.text).not.toMatch(/callPaymentProvider|resolvePaymentCall|providers/);
+    expect(sweep.text).toMatch(/advancePaymentIntent\([^)]*\{\s*recordOnly: true,/);
+    // the providers of a record-only advance are undefined, and every provider call needs them
+    expect(advance.text).toMatch(
+      /const providers = recordOnly \? undefined : requireProviders\(runtime\);/,
+    );
+    const calls = [
+      ...advance.text.matchAll(/(callPaymentProvider|resolvePaymentCall)\(database, providers,/g),
+    ];
+    expect(calls).toHaveLength(2);
+    expect(advance.text).toMatch(/prepared\.kind === 'CALL' && providers !== undefined\)/);
+    expect(advance.text).toMatch(/options\.read === true && providers !== undefined\)/);
+  });
 });

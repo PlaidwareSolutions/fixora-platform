@@ -435,4 +435,77 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
     expect(fake.scripts.authorize.callCount).toBe(1);
     expect(ofType('payment_authorized')).toHaveLength(1);
   });
+  describe('review MAJOR-3: a decline established on an intent that already holds an item', () => {
+    const capturesFailed = (paymentId: string) =>
+      ofType('payment_capture_failed').filter(
+        (e) => (e.payload as { payment_id: string }).payment_id === paymentId,
+      );
+
+    test('a person-confirmed capture decline publishes PAYMENT_CAPTURE_FAILED once, against the first item', async () => {
+      const job = seedJob(world);
+      const paymentId = await authorized(job);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+      const asked = await captureAsked(job, paymentId);
+      const unclear = await app.providerCalls.advance(followUpOf(asked));
+      expect(unclear).toMatchObject({ reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN' });
+      const itemId = (unclear as { reconciliationItemId: string }).reconciliationItemId;
+      const operationId = followUpOf(asked).operationId;
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'DECLINED',
+          providerReference: 'ch_1',
+          amount: null,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      const staffAsk = async (action: 'READ' | 'CONFIRM') => {
+        const version = (await app.queries.getPaymentAsStaff(paymentId)).version;
+        return inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            operationId,
+            action,
+            reason: 'the capture answer was lost',
+            expectedVersion: version,
+          }),
+        );
+      };
+      const read = await staffAsk('READ');
+      await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      expect(capturesFailed(paymentId)).toEqual([]);
+      await staffAsk('CONFIRM');
+      expect(capturesFailed(paymentId)).toEqual([
+        expect.objectContaining({
+          actor_type: 'user',
+          actor_id: STAFF,
+          payload: expect.objectContaining({ reconciliation_item_id: itemId }) as unknown,
+        }),
+      ]);
+      // the intent is resolved: a second confirmation is refused and publishes nothing more
+      await expect(staffAsk('CONFIRM')).rejects.toThrow();
+      await app.providerCalls.advance(followUpOf(asked));
+      expect(capturesFailed(paymentId)).toHaveLength(1);
+    });
+
+    test('a late decline after a sweep item publishes PAYMENT_CAPTURE_FAILED once; replays add nothing', async () => {
+      const job = seedJob(world);
+      const paymentId = await authorized(job);
+      const asked = await captureAsked(job, paymentId);
+      const swept = await app.jobs.reconcilePayments({
+        now: new Date(world.now.getTime() + 11 * 60_000),
+        batch: 1000,
+      });
+      expect(swept.outcomes.item_provider_call_not_sent ?? 0).toBeGreaterThanOrEqual(1);
+      fake.scripts.capture.script(answer('DECLINED', null, null));
+      const late = await app.providerCalls.advance(followUpOf(asked));
+      expect(late).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT', resolved: true });
+      expect(capturesFailed(paymentId)).toHaveLength(1);
+      await app.providerCalls.advance(followUpOf(asked));
+      await app.providerCalls.advance(followUpOf(asked));
+      expect(capturesFailed(paymentId)).toHaveLength(1);
+    });
+  });
 });

@@ -60,6 +60,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'APPLY_CONFLICT',
   // G-COM-002-2: an authorization whose call was never recorded cannot be sent again (no method kept)
   'PROVIDER_CALL_NOT_SENT',
+  // FIX-COM-004 review MAJOR-2: the sweep could not advance the intent at all (it would otherwise
+  // head every oldest-first batch for good)
+  'SWEEP_ADVANCE_FAILED',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -177,6 +180,7 @@ export async function openReconciliation(
   },
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
+  const facts: CommerceFact[] = [];
   if (itemId === null) {
     const item = await runtime.reconciliation.createReconciliationItem(tx, {
       id: runtime.newId(),
@@ -190,26 +194,29 @@ export async function openReconciliation(
     // defect; refuse rather than leave a second, orphaned item
     if (!link.linked) throw new AppError(COMMERCE_WRITE_CONFLICT);
     itemId = item.id;
-    // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction, and for a
-    // capture the provider declined, PAYMENT_CAPTURE_FAILED (OD-COM-003-03: no state follows)
-    const facts: CommerceFact[] = [
-      { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
-    ];
-    if (kind === 'PROVIDER_DECLINED' && intent.providerOperation === 'capture') {
-      facts.push({
-        kind: 'CAPTURE_DECLINED',
-        paymentId: intent.paymentId,
-        reconciliationItemId: item.id,
-      });
-    }
-    await handOver(runtime, tx, intent.command, [], options.actor, facts);
+    // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction
+    facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
   }
+  let resolvedNow = false;
   if (options.resolve) {
-    await runtime.intents.resolveIntent(tx, intent.operationId, {
+    const resolved = await runtime.intents.resolveIntent(tx, intent.operationId, {
       resolution: 'RECONCILIATION',
       resolvedAt: runtime.clock(),
     });
+    resolvedNow = resolved.resolved;
   }
+  // review MAJOR-3: a capture the provider declined publishes PAYMENT_CAPTURE_FAILED when the
+  // decline is established, against the intent's item whether it is new or was opened earlier (an
+  // unknown outcome, a confirmation, a sweep item); the decline resolves the intent, so it is
+  // published once. The item keeps the kind it was opened with (D-5: an item's kind is fixed).
+  if (kind === 'PROVIDER_DECLINED' && intent.providerOperation === 'capture' && resolvedNow) {
+    facts.push({
+      kind: 'CAPTURE_DECLINED',
+      paymentId: intent.paymentId,
+      reconciliationItemId: itemId,
+    });
+  }
+  await handOver(runtime, tx, intent.command, [], options.actor, facts);
   return Object.freeze({
     kind: 'RECONCILIATION',
     reconciliationKind: kind,
@@ -408,6 +415,11 @@ export interface AdvanceRun {
   readonly actor: CommerceEventActor;
   readonly resolverUserId?: string;
   readonly canResend?: boolean;
+  /**
+   * The sweep (review MAJOR-2): a call the provider reported PENDING and that nothing settled past
+   * the margin goes to a person as an unknown outcome instead of waiting with no item.
+   */
+  readonly recordOnly?: boolean;
 }
 
 /**
@@ -472,6 +484,12 @@ export async function applyResult(
   const actor = run.actor;
   switch (result.status) {
     case 'PENDING':
+      if (run.recordOnly === true) {
+        return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
+          resolve: false,
+          actor,
+        });
+      }
       return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
     case 'NOT_APPLIED':
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
@@ -683,6 +701,7 @@ async function advanceInContext(
     ...(options.resolverUserId === undefined ? {} : { resolverUserId: options.resolverUserId }),
     // what a person may do next: send again a call whose request can be rebuilt
     canResend: prepared.kind === 'CALL',
+    ...(recordOnly ? { recordOnly: true } : {}),
   };
   const context = {
     correlationId: getContext()?.correlation_id ?? operationId,

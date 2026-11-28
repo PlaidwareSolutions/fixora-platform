@@ -19,6 +19,12 @@ import type { TransitionRecord } from '../../domain/state-machines/common.js';
 export interface ApprovedScopeView {
   readonly workOrderId: string;
   readonly serviceRequestId: string;
+  /**
+   * The work order's Service Execution state, as the facade answers it (FIX-COM-004 review MAJOR-1):
+   * Commerce reads it only to refuse a charge on a cancelled work order, and an unknown or
+   * unreadable value refuses (fail closed). Never written or compared to a payment state.
+   */
+  readonly workOrderState: string;
   readonly current: {
     readonly scopeVersionId: string;
     /** `null` for a version recorded without a price (OD-SVC-006-02 option B). */
@@ -168,5 +174,6 @@ export interface CommerceOutboxEventInput {
 }
 
 export interface CommerceOutbox {
-  append(tx: Transaction, input: CommerceOutboxEventInput): Promise<unknown>;
+  /** A property, not a method (review NOTE): the platform's `Outbox` is checked strictly against it. */
+  readonly append: (tx: Transaction, input: CommerceOutboxEventInput) => Promise<unknown>;
 }

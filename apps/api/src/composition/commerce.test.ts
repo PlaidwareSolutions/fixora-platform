@@ -1,0 +1,38 @@
+import { money } from '@fixora/money';
+import { describe, expect, test } from 'vitest';
+
+import { createApprovedScopeAdapter } from './commerce.js';
+
+/**
+ * FIX-COM-004 review MAJOR-1: the approved-scope adapter carries Service Execution's work-order state
+ * to Commerce as the facade returns it (it dropped it before), with the price `Money` unchanged.
+ */
+describe('createApprovedScopeAdapter', () => {
+  const view = (workOrderState: string) => ({
+    workOrderId: '11111111-1111-4111-8111-111111111111',
+    serviceRequestId: '22222222-2222-4222-8222-222222222222',
+    workOrderState,
+    current: {
+      scopeVersionId: '33333333-3333-4333-8333-333333333333',
+      versionNumber: 1,
+      price: { total: money(12_550n, 'USD'), lines: [] },
+    },
+    changePending: false,
+  });
+
+  test.each(['CANCELLED', 'IN_PROGRESS', 'CLOSED'])('carries the state %s', async (state) => {
+    const adapter = createApprovedScopeAdapter({
+      getApprovedScopeVersion: () => Promise.resolve(view(state) as never),
+    });
+    const read = await adapter.approvedScope('11111111-1111-4111-8111-111111111111');
+    expect(read?.workOrderState).toBe(state);
+    expect(read?.current?.total).toEqual(money(12_550n, 'USD'));
+  });
+
+  test('an unknown work order stays undefined', async () => {
+    const adapter = createApprovedScopeAdapter({
+      getApprovedScopeVersion: () => Promise.resolve(undefined),
+    });
+    expect(await adapter.approvedScope('x')).toBeUndefined();
+  });
+});

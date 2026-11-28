@@ -26,7 +26,8 @@
         "PROVIDER_DECLINED",
         "CONFIRMATION_REQUIRED",
         "APPLY_CONFLICT",
-        "PROVIDER_CALL_NOT_SENT"
+        "PROVIDER_CALL_NOT_SENT",
+        "SWEEP_ADVANCE_FAILED"
       ]
     },
     "difference": {
