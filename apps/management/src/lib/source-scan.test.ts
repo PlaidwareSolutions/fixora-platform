@@ -1,0 +1,122 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Source scans of the application (FIX-MGMT-001 AC-2, AC-3; the FIX-OPSW-001 AC-07, AC-10, AC-11 form). Lexical and deliberately blunt: they catch
+ * a new use of browser storage, a hand-rolled HTTP call, a role literal or a vendor name before a
+ * reviewer has to.
+ */
+const SRC = join(import.meta.dirname, '..');
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return files(path);
+    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'test-services.tsx'
+      ? [path]
+      : [];
+  });
+}
+
+/**
+ * Every component file under `app/` except the root layout (which loads the configuration on the
+ * server): a page, a nested layout, a template, an error or loading file. Each must be a client
+ * component with no data.
+ */
+const PAGES = files(join(SRC, 'app'))
+  .filter((path) => path.endsWith('.tsx') && path !== join(SRC, 'app', 'layout.tsx'))
+  .map((path) => ({ path: path.slice(SRC.length + 1), text: readFileSync(path, 'utf8') }));
+
+const SOURCES = files(SRC).map((path) => ({
+  path: path.slice(SRC.length + 1),
+  text: readFileSync(path, 'utf8'),
+}));
+
+/** Matches of `pattern` per file, comments stripped so prose does not trip a scan. */
+function hits(pattern: RegExp): string[] {
+  return SOURCES.filter(({ text }) =>
+    pattern.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')),
+  ).map(({ path }) => path);
+}
+
+describe('source scans', () => {
+  it('finds the sources it is meant to scan', () => {
+    expect(SOURCES.length).toBeGreaterThan(10);
+  });
+
+  it('every component file under app/ except the root layout is a client component, not async, with no data import (review M6)', () => {
+    expect(PAGES.length).toBeGreaterThan(0);
+    for (const { path, text } of PAGES) {
+      expect(text.startsWith("'use client'"), path).toBe(true);
+      expect(text.includes('export default async function'), path).toBe(false);
+      expect(/from '\.\.?\/.*(lib\/|api)|@fixora\/api-client|fetch\(/.test(text), path).toBe(false);
+    }
+  });
+
+  it('uses no browser storage and writes no cookie, except handing the tab storage to the provider', () => {
+    expect(hits(/localStorage|indexedDB|document\.cookie|cookieStore/)).toEqual([]);
+    // the tab's sessionStorage is touched in one place: the composition root hands it to the provider
+    expect(hits(/sessionStorage/)).toEqual(['lib/app-context.tsx']);
+  });
+
+  it('makes no HTTP call of its own: the generated client is the only transport', () => {
+    expect(
+      hits(/\bfetch\s*\(|XMLHttpRequest|axios|navigator\.sendBeacon|new WebSocket|EventSource/),
+    ).toEqual([]);
+  });
+
+  it('calls exactly the three operations of the shell, only from lib/ (FIX-MGMT-001 section 3.3)', () => {
+    const calls = SOURCES.flatMap(({ path, text }) =>
+      [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),
+    ).sort();
+    expect(calls).toEqual(
+      [
+        'lib/load-access.ts:getCurrentUserContext',
+        'lib/load-access.ts:listPolicies',
+        'lib/recent-sign-in.ts:confirmRecentSignIn',
+      ].sort(),
+    );
+  });
+
+  it('reports no id, code or typed text', () => {
+    const reporting = SOURCES.filter(({ text }) => text.includes('reporter.report('));
+    expect(reporting.length).toBeGreaterThan(0);
+    for (const { path, text } of reporting) {
+      for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
+        expect(call[0], path).not.toMatch(/user_?[iI]d|email|code[^r]|draft|permissions/);
+      }
+    }
+  });
+
+  it('never renders raw HTML or a server message (AC-14)', () => {
+    expect(hits(/dangerouslySetInnerHTML|innerHTML/)).toEqual([]);
+    // the failure message is presentation text of the server: the screens read the code only
+    expect(hits(/failure\.message|\.message\b/)).toEqual([]);
+  });
+
+  it('puts no credential, token or session value in a URL, a log or a template string', () => {
+    expect(hits(/console\.(log|debug|warn|error)/)).toEqual([]);
+    expect(hits(/\?(token|session|jwt|code)=/i)).toEqual([]);
+    expect(
+      hits(/router\.(push|replace)|window\.location\.(href|assign|replace)|location\.search/),
+    ).toEqual([]);
+  });
+
+  it('holds no role name: who is staff comes from the server, as a permission', () => {
+    expect(
+      hits(
+        /platform_admin|ops_agent|ai_reviewer|finance_operator|market_admin|risk_claims_operator|homeowner/i,
+      ),
+    ).toEqual([]);
+  });
+
+  it('names no vendor outside the one composition and configuration modules', () => {
+    expect(hits(/stytch/i).sort()).toEqual([
+      'lib/public-config.ts',
+      'lib/settings.ts',
+      'lib/sign-in-provider.ts',
+    ]);
+  });
+});

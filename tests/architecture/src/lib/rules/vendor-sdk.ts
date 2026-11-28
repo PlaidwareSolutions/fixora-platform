@@ -47,6 +47,9 @@ export const GOVERNED_VENDOR_SDKS: readonly GovernedVendorSdk[] = Object.freeze(
       'apps/operations/src/lib/sign-in-provider.ts',
       'apps/operations/src/lib/public-config.ts',
       'apps/operations/src/lib/settings.ts',
+      'apps/management/src/lib/sign-in-provider.ts',
+      'apps/management/src/lib/public-config.ts',
+      'apps/management/src/lib/settings.ts',
     ]),
   }),
 ]);

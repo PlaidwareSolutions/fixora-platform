@@ -383,3 +383,14 @@ Claude must not invent founder/legal/commercial thresholds.
 # 25. Definition of Done
 
 A feature is done when implementation, tests, contracts, telemetry, accessibility, error states, and documentation agree with this specification and the parent architecture documents.
+
+---
+
+# Amendment 2026-11-28: FIX-MGMT-001 (privileged authentication and session shell)
+
+Record: `docs/implementation/FIX-MGMT-001-plan.md`. Numbered M-1 onward for this specification.
+
+- **M-1. One access gate.** Every route, including an unknown one, renders inside one gate in the root layout; nothing of the application renders until the server has admitted the person. Admission is two server reads: `GetCurrentUserContext` (registered, `ACTIVE`, the entry permission in the effective permissions) and one staff-only read under `/manage` (today `listPolicies`, data discarded), whose answer carries the staff second-factor and 8-hour session rules. The entry permission stands in for a Management key that does not exist and admits `platform_admin` only (OD-0012-3 answered "not now", founder round 23); navigation follows the effective permissions (ADR-0012 R19), never role names. Section 10 ("route guards improve UX but do not grant permission") is unchanged: every call is authorised by its route.
+- **M-2. Typed text outlives a transient failure.** Section 10 ("session expiry preserves safe drafts") is met as in Operations amendment A-43: an in-memory draft store above the gate, never in browser storage, cleared on sign-out, never given to another person and cleared when access is refused for the person.
+- **M-3. Online-only, shown.** Section 11 is met by the shell: while the browser is offline, or the last access re-ask could not be answered, every screen is told that authoritative actions are unavailable and a notice says so; on reconnect the server is asked again and screens refetch the current version before enabling edits.
+- **M-4. Recent sign-in.** Section 10 ("sensitive actions may require recent authentication") and section 17: before a power action's confirmation a screen may ask the server's recent sign-in verdict (`confirmRecentSignIn`); a refusal asks the person to sign in again in place, keeping what was typed. The server enforces the window on the command itself.
