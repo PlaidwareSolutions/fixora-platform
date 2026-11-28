@@ -1,8 +1,8 @@
 # FIX-ECO-003 - Ecosystem Platform: state-machine and invariant enforcement
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 10 - Ecosystem
-**Sequence:** 02 of 8 (PROPOSED 2026-11-27; see `docs/execution/wave-10/execution-sequence.md`). May run beside FIX-ECO-006 Part 1.
+**Sequence:** 02 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). May run beside FIX-ECO-006.
 **Priority:** P0
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ECO-001
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 5, 6, 13, 17 and 22; Architecture Constitution section 23; the FIX-ENG-003 and FIX-COM-003 records (the pattern); `docs/execution/wave-10/outline.md` (A-1, A-2); `docs/execution/wave-10/founder-decisions-needed.md`
 
-> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **READY for planning: the owner approved the Wave 10 sequence in founder round 24 (2026-11-27) (OD-W10-01 A, OD-W10-02 A; `docs/01-business/founder-decisions/founder-round-24.md`), and the catalog edit lands in the same change.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

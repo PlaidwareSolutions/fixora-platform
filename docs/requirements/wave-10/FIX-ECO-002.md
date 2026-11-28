@@ -1,16 +1,16 @@
 # FIX-ECO-002 - Ecosystem Platform: command/query application layer
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 10 - Ecosystem
-**Sequence:** 04 of 8 (PROPOSED 2026-11-27; see `docs/execution/wave-10/execution-sequence.md`)
+**Sequence:** 04 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`)
 **Priority:** P0
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform; Customer & Identity (staff permissions, through the authorization port)
 **Client applications:** - (consumed by FIX-MGMT-009 and the audited staff script)
-**Dependencies:** FIX-ECO-001, FIX-ECO-003, FIX-ECO-006 Part 1, FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014
+**Dependencies:** FIX-ECO-001, FIX-ECO-003, FIX-ECO-006, FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 7, 8, 11, 13 to 15, 18 and 24; API and Contract Specification section 18 (`/api/v1/manage/integrations`, lines 362 to 364) and section 22; Management Console Specification section 7, journey 5, and section 17; ADR-0012 (R8 to R12, R17), ADR-0014; the identity permission seed precedent `platform/database/migrations/0063_identity-engagement-permissions.sql`; the FIX-ENG-002 and FIX-COM-002 records; `docs/execution/wave-10/outline.md` (A-5, A-6, A-7, A-8); `docs/execution/wave-10/founder-decisions-needed.md`
 
-> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-001`; proposed correction W10-C1). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **READY for planning: the owner approved the Wave 10 sequence in founder round 24 (2026-11-27) (OD-W10-01 A, OD-W10-02 A; `docs/01-business/founder-decisions/founder-round-24.md`), and the catalog edit lands in the same change.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-001`; correction W10-C1, approved in founder round 24 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -22,7 +22,7 @@ A Fixora staff member holding the integration permissions (through the audited s
 
 ## Preconditions
 
-- Every dependency is DONE (for FIX-ECO-006, Part 1 merged; under OD-W10-03 A, Part 2 is dropped from that row and a real partner's adapter becomes a later new row, so FIX-ECO-006 is DONE after Part 1); OD-W10-06 and OD-W10-12 are decided or adopted.
+- Every dependency is DONE (FIX-ECO-006 is DONE after Part 1: OD-W10-03 A, founder round 24, dropped its Part 2); OD-W10-06 A and OD-W10-12 A were adopted in founder round 24.
 
 ## Primary Flow
 

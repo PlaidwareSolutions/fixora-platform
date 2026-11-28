@@ -1,7 +1,7 @@
 # FIXORA
 # Wave 10 Outline: Ecosystem
 
-**Status:** Drafted 2026-11-27. PROPOSED, not binding, NOT approved; the wave opens only with its founder round. This file is not a plan.
+**Status:** Drafted 2026-11-27. **Approved by the owner in founder round 24 (2026-11-27)** (OD-W10-01 A, OD-W10-02 A, OD-W10-03 A, OD-W10-04 A with OD-W10-05 A; the rest adopted by the lead; `docs/01-business/founder-decisions/founder-round-24.md`). Corrections W10-C1 to W10-C9 are approved; W10-C5 does not apply (OD-W10-05 A), so FIX-HOME-010 is not added. This file is not a plan.
 **Source of the wave:** Master Requirements Catalog (`docs/06-build/master-requirements-catalog.yaml`, 6 rows with `wave: 10`, lines 1210 to 1254 and 1354 to 1362); revised roadmap section 17 ("Phase K - Ecosystem & Property Intelligence Expansion", `docs/02-architecture/revised-roadmap.md:1088`); Day-4 target architecture sections 4.4 (Partners), 7.12 (Ecosystem Platform), 15.3 (Partner APIs), 33 (Ecosystem Architecture) and 52 (Evolution Stage 4); Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`); Management Console Specification (`docs/03-apps/management-app-specification.md`) sections 1, 5, 7 (journey 5), 8, 13, 17; Initial Deployment Specification sections 5.5, 26 and the `ecosystem` table list; API and Contract Specification sections 18, 22, 23 and 32; Canonical Event Catalog section 23; Data Architecture sections 8 and 9; Architecture Constitution sections 14, 23 and 33; ADR-0011, ADR-0012, ADR-0015, ADR-0017, ADR-0019; FD-14.
 **Rule:** nothing here invents a founder, legal or commercial value, chooses a vendor or partner, or approves a sequence. Open decisions are `OD-W10-nn` in `founder-decisions-needed.md`. Where a source is silent this file says "the plan decides". Wave 8 is planned in PR #447 (branch `docs/wave-8-opening`), approved by the owner in founder round 23 (2026-11-27) and not yet merged to `main`: Wave 8 = 34 rows, including the new FIX-SEC-005 (the staff backend-for-frontend that lifts rule R-1), with FIX-MGMT-010 and 011 moved to Wave 9. Where this outline needs a Wave 8 fact it cites that package; Wave 9 is not planned (no `docs/execution/wave-9/` exists), so a Wave 9 fact cites the catalog row and says "not yet planned".
 
@@ -12,14 +12,14 @@ The catalog names the wave "Ecosystem" and the progress report describes it as "
 Concretely, Wave 10 makes Fixora able to connect to an outside system safely, before any real partner exists:
 
 1. **The Ecosystem domain** (FIX-ECO-001 to 005): the `ecosystem` tables, the `Integration` and `WebhookDelivery` state machines (section 5), the six invariants (section 6), the ten commands and six queries (sections 7 and 8), the eight events (section 9) and the five jobs (section 16).
-2. **The connection mechanics** (proposed FIX-ECO-006, W10-C3): the integration port, a scripted fake partner every test runs against, the inbound `/webhooks/integrations/<partner>` route and the signed outbound delivery transport. The adapter convention requires the port to live in a platform capability, "never in a business domain" (`platform/adapters/README.md:20-24`).
-3. **The administration screen** (FIX-MGMT-009, catalog Wave 9; moved here by proposal W10-C4) and **the slice** (FIX-VS-012): a staff member configures, tests, activates, watches and disables an integration in the Management Console, and a forced partner outage leaves the core homeowner journey untouched.
+2. **The connection mechanics** (FIX-ECO-006, W10-C3, approved in founder round 24 (2026-11-27)): the integration port, a scripted fake partner every test runs against, the inbound `/webhooks/integrations/<partner>` route and the signed outbound delivery transport. The adapter convention requires the port to live in a platform capability, "never in a business domain" (`platform/adapters/README.md:20-24`).
+3. **The administration screen** (FIX-MGMT-009, moved here from Wave 9 by W10-C4, approved in founder round 24 (2026-11-27)) and **the slice** (FIX-VS-012): a staff member configures, tests, activates, watches and disables an integration in the Management Console, and a forced partner outage leaves the core homeowner journey untouched.
 
 The roadmap's exit gate for Phase K is a single sentence: "Partner integration failure cannot normally prevent core Fixora service fulfillment" (`revised-roadmap.md`, section 17, "Exit gate"). The rest of Phase K's capability list (builder templates, manufacturer catalogs, parts compatibility, supply-house, HOA and property-manager integrations, warranty integrations) has no Wave 10 row; section 3 (G-11) and correction W10-C6 explain why it is not Wave 10 evidence.
 
-**Why the wave is mostly foundation.** The business plan places partnerships after the local operation is proven: "Day 201-300 - earn the right to scale ... pursue HOA/builder/supply-house partnerships" (`docs/01-business/master-business-plan.md`, section 14.5, lines 1046 to 1051), and the B2B ecosystem is "future ... supported by proven local operations" (`master-business-plan.md:137-139`). The manufacturer ecosystem is "subject to licensing and data-use agreements" (`docs/01-business/holistic-business-capabilities.md`, capability 30, lines 552 to 560). No partner, agreement or data licence exists in any record on `main`. Whether Wave 10 connects to a real partner at all is OD-W10-03; the recommendation is a scripted test partner only.
+**Why the wave is mostly foundation.** The business plan places partnerships after the local operation is proven: "Day 201-300 - earn the right to scale ... pursue HOA/builder/supply-house partnerships" (`docs/01-business/master-business-plan.md`, section 14.5, lines 1046 to 1051), and the B2B ecosystem is "future ... supported by proven local operations" (`master-business-plan.md:137-139`). The manufacturer ecosystem is "subject to licensing and data-use agreements" (`docs/01-business/holistic-business-capabilities.md`, capability 30, lines 552 to 560). No partner, agreement or data licence exists in any record on `main`. Whether Wave 10 connects to a real partner at all was OD-W10-03; the owner answered A in founder round 24 (2026-11-27): a scripted test partner only, no agreement, no spend, no counsel.
 
-Domains built: Ecosystem Platform. Platform capability built (proposed): an integrations port package beside `platform/payments`. Client built: Management Console, partner screens only. Domains used through ports and public interfaces, already built: Customer & Identity (staff authorization, ADR-0012), Trust & Risk policy (ADR-0010), the platform packages (outbox, dedupe, webhooks, retention, audit). Domains this wave does not change: every other domain. Home Intelligence receives partner facts only if OD-W10-05 says so (proposed conditional row FIX-HOME-010, W10-C5).
+Domains built: Ecosystem Platform. Platform capability built (FIX-ECO-006): an integrations port package beside `platform/payments`. Client built: Management Console, partner screens only. Domains used through ports and public interfaces, already built: Customer & Identity (staff authorization, ADR-0012), Trust & Risk policy (ADR-0010), the platform packages (outbox, dedupe, webhooks, retention, audit). Domains this wave does not change: every other domain. Home Intelligence receives no partner facts: OD-W10-05 was answered A in founder round 24 (2026-11-27), so the conditional row FIX-HOME-010 (W10-C5) is not added.
 
 ## 2. The 6 catalog rows
 
@@ -47,9 +47,9 @@ Count check: the catalog holds 242 rows (`grep -c "^- id:"` on the YAML), 6 with
 |---|---|---|---|---|
 | FIX-ECO-001 | Ecosystem Platform: schema, aggregate and repository foundation | - | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-001, FIX-SEC-003, ADR-0011, ADR-0017 | The `ecosystem` tables of section 3 in one migration; repositories inside the domain; retention classes registered (OD-W10-07 placeholder: deferred); no secret value in any column (invariant 5, OD-W10-06) |
 | FIX-ECO-003 | Ecosystem Platform: state-machine and invariant enforcement | FIX-ECO-001 | FIX-ECO-001 | `Integration` and `WebhookDelivery` machines of section 5, with the ambiguities A-1 and A-2 closed by amendment; invariants 1 to 6 as pure rules |
-| FIX-ECO-002 | Ecosystem Platform: command/query application layer | FIX-ECO-001 | FIX-ECO-001, FIX-ECO-003, FIX-ECO-006 Part 1 (proposed), FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014; OD-W10-06, OD-W10-12 | Commands and queries of sections 7 and 8; staff routes under `/api/v1/manage/integrations` (API spec section 18); `TestIntegration` calls the partner through the port; list queries added by amendment (A-5) |
-| FIX-ECO-004 | Ecosystem Platform: canonical events and consumers | FIX-ECO-002, FIX-EVT-002 | FIX-ECO-002, FIX-ECO-006 Part 1 (proposed), FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004; OD-W10-04, OD-W10-14 | The eight events through the outbox; the consumer that turns an entitled event into a `WebhookDelivery` (A-3; placeholder: only a test event type); the five jobs of section 16 |
-| FIX-ECO-005 | Ecosystem Platform: authorization, policy, audit and failure tests | FIX-ECO-002 | FIX-ECO-002, FIX-ECO-004, FIX-ECO-006 Part 1 (proposed), FIX-ID-005, FIX-RISK-002; OD-W10-14 | Authorization matrix, entitlement deny-by-default, secret non-disclosure, duplicate inbound and outbound delivery, provider ambiguity, partner outage battery; the interim fallback |
+| FIX-ECO-002 | Ecosystem Platform: command/query application layer | FIX-ECO-001 | FIX-ECO-001, FIX-ECO-003, FIX-ECO-006, FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014; OD-W10-06, OD-W10-12 | Commands and queries of sections 7 and 8; staff routes under `/api/v1/manage/integrations` (API spec section 18); `TestIntegration` calls the partner through the port; list queries added by amendment (A-5) |
+| FIX-ECO-004 | Ecosystem Platform: canonical events and consumers | FIX-ECO-002, FIX-EVT-002 | FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004; OD-W10-04, OD-W10-14 | The eight events through the outbox; the consumer that turns an entitled event into a `WebhookDelivery` (A-3; placeholder: only a test event type); the five jobs of section 16 |
+| FIX-ECO-005 | Ecosystem Platform: authorization, policy, audit and failure tests | FIX-ECO-002 | FIX-ECO-002, FIX-ECO-004, FIX-ECO-006, FIX-ID-005, FIX-RISK-002; OD-W10-14 | Authorization matrix, entitlement deny-by-default, secret non-disclosure, duplicate inbound and outbound delivery, provider ambiguity, partner outage battery; the interim fallback |
 
 ### 2.3 Management Console (lane B)
 
@@ -61,16 +61,16 @@ Count check: the catalog holds 242 rows (`grep -c "^- id:"` on the YAML), 6 with
 
 | ID | Title | Catalog deps | Real dependencies | Scope |
 |---|---|---|---|---|
-| FIX-VS-012 | Partner integration/webhook flow | FIX-ECO-001 | Part 1: FIX-ECO-001 to FIX-ECO-005, FIX-ECO-006 Part 1; Part 2: FIX-MGMT-009, a homeowner journey already proven on Staging (FIX-VS-004); live: FIX-SEC-005 (Wave 8, approved round 23), with the OD-W8-13 owner actions (hostnames, Cloudflare Access, allow-lists) done before the Part 2 Staging run; OD-W10-03, OD-W10-14 | Exit proof of Phase K: an integration configured and activated against the scripted partner, an inbound webhook recorded once, an outbound delivery signed and acknowledged once, and with the partner forced down a homeowner journey on Staging completes unaffected |
+| FIX-VS-012 | Partner integration/webhook flow | FIX-ECO-001 | Part 1: FIX-ECO-001 to FIX-ECO-006; Part 2: FIX-MGMT-009, a homeowner journey already proven on Staging (FIX-VS-004); live: FIX-SEC-005 (Wave 8, approved round 23), with the OD-W8-13 owner actions (hostnames, Cloudflare Access, allow-lists) done before the Part 2 Staging run; OD-W10-03, OD-W10-14 | Exit proof of Phase K: an integration configured and activated against the scripted partner, an inbound webhook recorded once, an outbound delivery signed and acknowledged once, and with the partner forced down a homeowner journey on Staging completes unaffected |
 
-### 2.5 Proposed rows (section 8; none exists until the founder approves)
+### 2.5 New rows (section 8; decided in founder round 24 (2026-11-27))
 
-The early draft of FIX-ECO-006 is `docs/execution/wave-10/proposed-rows/FIX-ECO-006.md`; it moves to `docs/requirements/wave-10/` with the catalog change, because a requirement file without a catalog row fails the progress checks (`scripts/progress-metrics.mjs`, `NOT_IN_CATALOG`). FIX-HOME-010 gets a draft only if OD-W10-05 chooses B.
+FIX-ECO-006 was approved (W10-C3); its requirement moved from `docs/execution/wave-10/proposed-rows/` to `docs/requirements/wave-10/FIX-ECO-006.md` with the catalog change. FIX-HOME-010 is not added (OD-W10-05 A); its line below is kept as the proposal that was declined.
 
-| Proposed ID | Title | Real dependencies | Why |
+| ID | Title | Real dependencies | Why |
 |---|---|---|---|
-| FIX-ECO-006 (W10-C3) | Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport | FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001; OD-W10-03 (Part 2 only), OD-W10-09, OD-W10-10 | The port must live in a platform capability (G-3); no outbound HTTP exists (G-13); the Wave 6 precedent FIX-COM-006 split the provider port, fake and ingress into their own row |
-| FIX-HOME-010 (W10-C5, conditional) | Home Intelligence: partner and manufacturer facts from Ecosystem | FIX-HOME-002 to FIX-HOME-005, FIX-EVT-004, FIX-ECO-004; OD-W10-05 | Only if OD-W10-05 lets partner data enter the home record; Ecosystem may not write `home` tables |
+| FIX-ECO-006 (W10-C3, approved) | Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport | FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001; OD-W10-09, OD-W10-10 (Part 2 dropped, OD-W10-03 A) | The port must live in a platform capability (G-3); no outbound HTTP exists (G-13); the Wave 6 precedent FIX-COM-006 split the provider port, fake and ingress into their own row |
+| FIX-HOME-010 (W10-C5, not added: OD-W10-05 A) | Home Intelligence: partner and manufacturer facts from Ecosystem | FIX-HOME-002 to FIX-HOME-005, FIX-EVT-004, FIX-ECO-004; OD-W10-05 | Only if OD-W10-05 lets partner data enter the home record; Ecosystem may not write `home` tables |
 
 ## 3. Gaps, ambiguities and hand-offs inherited from earlier waves
 
@@ -117,22 +117,22 @@ The early draft of FIX-ECO-006 is `docs/execution/wave-10/proposed-rows/FIX-ECO-
 - **A-7, two namespaces for partners.** The Initial Deployment Specification gives `/api/v1/ecosystem/*` (section 26); the API spec gives staff routes under `/api/v1/manage/integrations` (section 18). This outline reads `/manage` as staff administration and `/api/v1/ecosystem` as the future partner-facing API (OD-W10-08).
 - **A-8, the inbound effect.** The specification does not say what an inbound partner webhook may change. This outline reads it as: an inbound event changes only `ecosystem` state (identifier mapping, a catalog reference, a checkpoint), and other domains learn of it only through Ecosystem's events (Constitution section 3; ADR-0011 T1). OD-W10-10.
 
-## 4. Lanes (proposed)
+## 4. Lanes (approved, founder round 24)
 
 | Lane | Requirements, in order | Owner | Notes |
 |---|---|---|---|
 | A - Ecosystem | FIX-ECO-001, 003, 002, 004, 005 | ecosystem | FIX-ECO-001 first and alone: it sets the `ecosystem` layout. The order of Waves 1 to 7 repeated |
-| A' - Integrations capability | FIX-ECO-006 (proposed) Part 1; Part 2 only if OD-W10-03 names a real partner | platform | May run beside FIX-ECO-003 (disjoint packages: a new platform package, the API webhook composition, the worker). Must merge before FIX-ECO-002 is planned for build |
-| B - Management | FIX-MGMT-009 (W10-C4) | client/management (the catalog's owner for the row is `platform`, catalog line 2060; the founder round keeps or changes it with W10-C4) | Waits for FIX-MGMT-001 (Wave 8, PR #447); live use waits for FIX-SEC-005 (Wave 8) |
+| A' - Integrations capability | FIX-ECO-006 (one part: Part 2 dropped, OD-W10-03 A) | platform | May run beside FIX-ECO-003 (disjoint packages: a new platform package, the API webhook composition, the worker). Must merge before FIX-ECO-002 is planned for build |
+| B - Management | FIX-MGMT-009 (W10-C4) | platform (the catalog's owner for the row, kept with W10-C4 in founder round 24 (2026-11-27)) | Waits for FIX-MGMT-001 (Wave 8, PR #447); live use waits for FIX-SEC-005 (Wave 8) |
 | C - Slice | FIX-VS-012 in two parts | ecosystem | Part 1 server-side in CI; Part 2 browser and Staging with a forced partner outage, as FIX-VS-001 to 005 |
 
-Same concurrency convention as earlier waves (proposed): one requirement alone first, then up to the limit the owner sets across all running waves, disjoint packages, file-ownership maps for `apps/api/src/bootstrap.ts`, `apps/worker/src/bootstrap.ts`, the identity permission seed migrations (the `00NN_identity-*-permissions.sql` pattern, for example `0063_identity-engagement-permissions.sql`) and `contracts/api/openapi.yaml`, and migration numbers reserved per lane.
+Same concurrency convention as earlier waves: one requirement alone first, then up to the limit the owner sets across all running waves, disjoint packages, file-ownership maps for `apps/api/src/bootstrap.ts`, `apps/worker/src/bootstrap.ts`, the identity permission seed migrations (the `00NN_identity-*-permissions.sql` pattern, for example `0063_identity-engagement-permissions.sql`) and `contracts/api/openapi.yaml`, and migration numbers reserved per lane.
 
 ## 5. What can start early, and how early the wave can begin
 
 The progress report's "after Wave 9" (`COFOUNDER_DEVELOPMENT_PROGRESS.md:182`) is the default wave order, not a dependency. A later wave may start early "only when dependencies are satisfied and architecture remains stable" (`claude-build-system-reference.md:388`); the start is the owner's (OD-W10-02).
 
-1. **No dependency on Waves 5 to 9; could start on approval of OD-W10-01 and OD-W10-02:** FIX-ECO-001, FIX-ECO-003, FIX-ECO-006 Part 1 (proposed), FIX-ECO-002, FIX-ECO-004, FIX-ECO-005, FIX-VS-012 Part 1. Every real dependency is a row of Waves 0 to 2, all DONE on `main`, or an accepted ADR.
+1. **No dependency on Waves 5 to 9; may start now (OD-W10-01 A, OD-W10-02 A, founder round 24):** FIX-ECO-001, FIX-ECO-003, FIX-ECO-006, FIX-ECO-002, FIX-ECO-004, FIX-ECO-005, FIX-VS-012 Part 1. Every real dependency is a row of Waves 0 to 2, all DONE on `main`, or an accepted ADR.
 2. **Gated by Wave 8:** FIX-MGMT-009 needs FIX-MGMT-001 (Wave 8, PR #447) and, for live use, FIX-SEC-005; FIX-VS-012 Part 2 needs FIX-MGMT-009, FIX-SEC-005 and the OD-W8-13 owner actions. Linking an `OpsCase` instead of the interim fallback needs the Operations domain (Wave 8).
 3. **Gated by founder and counsel answers:** FIX-ECO-006 Part 2 and any real data (OD-W10-03, 04, 05, 07); the conditional FIX-HOME-010 (OD-W10-05).
 
@@ -165,34 +165,34 @@ So the earliest Wave 10 can begin is the founder round that approves this packag
 - No personal data leaves Fixora unless the founder and counsel have answered OD-W10-04 and OD-W10-07.
 - `FIX-VS-012` passes in CI and on Staging, including the forced-outage run that ends in the interim fallback.
 
-## 8. Catalog corrections (proposed: W10-C1 to W10-C9; the founder round decides each; nothing here edits the catalog)
+## 8. Catalog corrections (W10-C1 to W10-C9, approved in founder round 24 (2026-11-27); W10-C1 to W10-C4 applied to the catalog in the same change; W10-C5 does not apply)
 
 | # | Proposal | Reason |
 |---|---|---|
 | W10-C1 | Replace the dependencies of FIX-ECO-001 (`-`) and FIX-ECO-002 to 005 with the real ones of section 2.2 | G-1 |
 | W10-C2 | FIX-VS-012: replace `FIX-ECO-001` with the real dependencies of section 2.4; record it in two parts (Part 1 CI, Part 2 Management browser and Staging) | G-1 |
-| W10-C3 | New row FIX-ECO-006, Wave 10, owner platform: the integration port, scripted fake partner, `/webhooks/integrations/<partner>` ingress and signed outbound transport with an egress guard; Part 2 (a real partner's adapter) only if OD-W10-03 names one. Under OD-W10-03 A Part 2 is dropped from the row (a real partner's adapter becomes a later new row), so FIX-ECO-006 is DONE after Part 1 and its dependants depend on Part 1 only | G-3, G-13; precedent FIX-COM-006 (W6-C3) |
+| W10-C3 | New row FIX-ECO-006, Wave 10, owner platform: the integration port, scripted fake partner, `/webhooks/integrations/<partner>` ingress and signed outbound transport with an egress guard; Part 2 (a real partner's adapter) only if OD-W10-03 names one. Under OD-W10-03 A Part 2 is dropped from the row (a real partner's adapter becomes a later new row), so FIX-ECO-006 is DONE after Part 1 and its dependants depend on Part 1 only. **Approved; OD-W10-03 answered A, so Part 2 is dropped** | G-3, G-13; precedent FIX-COM-006 (W6-C3) |
 | W10-C4 | Move FIX-MGMT-009 from Wave 9 to Wave 10, after FIX-ECO-005, with dependencies FIX-ECO-002, FIX-ECO-005, FIX-MGMT-001, FIX-SEC-004 | G-2: the screen cannot precede its backend |
-| W10-C5 | Conditional new row FIX-HOME-010, Wave 10, owner home-intelligence: a consumer that records partner or manufacturer facts as non-confirmable provenance; only if OD-W10-05 chooses B | A-8; Ecosystem may not write `home` |
+| W10-C5 | Conditional new row FIX-HOME-010, Wave 10, owner home-intelligence: a consumer that records partner or manufacturer facts as non-confirmable provenance; only if OD-W10-05 chooses B. **Does not apply: OD-W10-05 answered A** | A-8; Ecosystem may not write `home` |
 | W10-C6 | Record that the Phase K exit gate is evidenced by FIX-VS-012's forced-outage run; builder templates, manufacturer catalogues, equipment intelligence, parts compatibility, supply-house, HOA, property-manager and warranty integrations are not Wave 10 evidence unless the founder adds rows | G-11; mirrors W7-C9 |
 | W10-C7 | Record that documents, manuals and document extraction (FIX-HO-016 out-of-scope pointer) and partner warranty data (FIX-HOME-009 pointer) belong to Home Intelligence and have no row; they are unscheduled, not Wave 10, unless the founder adds a row | G-14, H-1, H-2 |
 | W10-C8 | Specification amendments (section 9), recorded as dated notes at planning | A-1 to A-8, G-9, G-10 |
 | W10-C9 | When the requirement that binds the first webhook provider changes the `webhook-receipt-marker` retention class, its blocker text drops "FD-11 open" (FD-11 decided at option level, round 18) | H-7; a code text, changed only by that requirement |
 
-Relative to `main` (catalog 242, Wave 9 = 15): with W10-C3 and W10-C4 Wave 10 holds 8 rows (6 + FIX-ECO-006 + FIX-MGMT-009), Wave 9 holds 14 and the catalog 243; with W10-C5 as well, Wave 10 holds 9 and the catalog 244.
+Relative to `main` (catalog 242, Wave 9 = 15): with W10-C3 and W10-C4 Wave 10 holds 8 rows (6 + FIX-ECO-006 + FIX-MGMT-009), Wave 9 holds 14 and the catalog 243.
 
-Combined with the Wave 8 package (PR #447, approved round 23: six new rows, catalog 242 to 248; FIX-MGMT-010 and 011 moved to Wave 9, Wave 9 15 to 17): with W10-C3 and W10-C4, Wave 10 = 8, Wave 9 = 16 and the catalog 249; with W10-C5 as well, Wave 10 = 9 and the catalog 250. Whichever package merges second states the combined figures.
+Combined with the Wave 8 package (PR #447, approved round 23: six new rows, catalog 242 to 248; FIX-MGMT-010 and 011 moved to Wave 9, Wave 9 15 to 17): with W10-C3 and W10-C4, Wave 10 = 8, Wave 9 = 16 and the catalog 249. Whichever package merges second states the combined figures.
 
-**Cross-package fix owed.** The Wave 8 outline still lists FIX-MGMT-009 under "With Wave 9" (`docs/execution/wave-8/outline.md:185` on its branch). If W10-C4 is approved, whichever of PR #447 and this package merges second corrects that line. No id is reused or renumbered; FIX-ECO-006 and FIX-HOME-010 are the next free numbers today (catalog search) and are confirmed when the round decides.
+**Cross-package fix owed.** The Wave 8 outline still lists FIX-MGMT-009 under "With Wave 9" (`docs/execution/wave-8/outline.md:185` on its branch). W10-C4 is approved (round 24); the line is corrected on PR #447's branch (FIX-MGMT-009 moves to Wave 10). No id is reused or renumbered; FIX-ECO-006 is the next free number (catalog search), confirmed by the round; FIX-HOME-010 is not used.
 
-## 9. Specification amendments (proposed; approved only with W10-C8; wording closed at planning)
+## 9. Specification amendments (approved with W10-C8 in founder round 24 (2026-11-27); wording closed at planning)
 
 - **Ecosystem section 3 and the Data Architecture Specification:** the column contract of each table (G-9), set by the FIX-ECO-001 plan; the reading of `Partner` versus `PartnerOrganization` (A-6).
 - **Initial Deployment Specification, the `ecosystem` table list:** `integration_credentials` renamed to a reference table (for example `integration_credential_refs`), and the checkpoint table added (G-10).
 - **Ecosystem section 5:** the full `Integration` edges (A-1) and `WebhookDelivery` edges (A-2), each with its command; the meaning of `ACKNOWLEDGED`; a `PENDING -> FAILED_FINAL` edge for a pre-send refusal (the destination guard or a non-deliverable endpoint), and the rule that a delivery refused because the integration is disabled leaves no receipt marker (FIX-ECO-006 draft).
 - **Ecosystem section 17:** "Provider outage degrades integration and retries" read strictly: an outage is recorded and deliveries retry, but the integration moves to `DEGRADED` automatically only under a named, versioned policy value; until one is named, only a staff command degrades, recovers or disables (OD-W10-11).
 - **Ecosystem sections 7 and 8:** commands for degrade, recover, retest and credential rotation (A-1); list queries (A-5).
-- **Ecosystem section 10 and the manifest:** the enumerated consumed events once OD-W10-04 is answered (A-3).
+- **Ecosystem section 10 and the manifest:** the enumerated consumed events: under OD-W10-04 A (founder round 24 (2026-11-27)) none from other domains; only Ecosystem's own health events and a test event are exposable (A-3).
 - **API and Contract Specification sections 18 and 23:** the `/manage` integration routes the plans add (A-5); where partner contracts live and how they are versioned (A-4).
 - **Ecosystem section 20:** the interim fallback before Operations (OD-W10-14).
 
@@ -207,8 +207,8 @@ Combined with the Wave 8 package (PR #447, approved round 23: six new rows, cata
 - **Building ahead of a partner.** A foundation built without a real partner may not fit the first real one. Mitigation: build the specification's mechanics against a scripted partner, keep the port small, and leave partner-specific mapping to Part 2.
 - **Staff surface exposure.** The Management host must stay behind ADR-0015 (Access plus origin lock) and under the staff factor and recent sign-in rules (ADR-0014) before any partner screen is usable.
 
-## 11. Open decisions (all with options in `founder-decisions-needed.md`)
+## 11. Decisions (all with options in `founder-decisions-needed.md`; answered or adopted in founder round 24 (2026-11-27))
 
 OD-W10-01 approval, catalog corrections and specification amendments; 02 start timing; 03 which partner, if any; 04 what data may leave for a partner; 05 what partner data may enter Fixora's records; 06 where integration secrets are kept; 07 counsel annex on partner data, licensing and retention; 08 partner-facing API and partner authentication; 09 outbound delivery mechanics; 10 inbound webhook mechanics; 11 integration health and automatic degrade; 12 entitlements; 13 administration before the Management screen; 14 failure fallback before Operations; 15 documents and manuals hand-off; 16 where integration jobs run.
 
-The proposed question round (four questions asked, the rest adopted by the lead and reported) is section 1.1 of `founder-decisions-needed.md`.
+The question round (four questions asked, the rest adopted by the lead and reported) is section 1.1 of `founder-decisions-needed.md`. Answers: OD-W10-01 A, 02 A, 03 A, 04 A with 05 A; adopted: 06 A, 07 B, 08 to 16 A. Still open: the OD-W10-11 policy value, the Ecosystem retention periods (counsel, with a real partner), and any real partner.

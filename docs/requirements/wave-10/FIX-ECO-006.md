@@ -1,16 +1,16 @@
 # FIX-ECO-006 - Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport
 
-**Status:** DRAFT (proposed row; exists only if the founder approves correction W10-C3)
+**Status:** READY
 **Wave:** 10 - Ecosystem
-**Sequence:** 03 of 8 (PROPOSED 2026-11-27; see `docs/execution/wave-10/execution-sequence.md`). Two parts: Part 1 (port, fake, ingress, transport) before FIX-ECO-002 is planned for build; Part 2 (a real partner's adapter) only if OD-W10-03 names a real partner. Under OD-W10-03 A (the recommendation) Part 2 is dropped from this row: a real partner's adapter becomes a later new row, and FIX-ECO-006 can be DONE after Part 1. Dependants (FIX-ECO-002, 004, 005, FIX-VS-012) depend on FIX-ECO-006 Part 1 only. May run beside FIX-ECO-003.
+**Sequence:** 03 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Merges before FIX-ECO-002 is planned for build. OD-W10-03 was answered A (a scripted partner only), so Part 2 (a real partner's adapter) is dropped from this row: a real partner's adapter becomes a later new row when a partner exists, and FIX-ECO-006 is DONE after Part 1. Dependants (FIX-ECO-002, 004, 005, FIX-VS-012) depend on this row. May run beside FIX-ECO-003.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** - (platform capability used by Ecosystem)
 **Client applications:** -
-**Dependencies:** FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001; OD-W10-03 (Part 2 only), OD-W10-09, OD-W10-10
+**Dependencies:** FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001; OD-W10-09, OD-W10-10 (both adopted A, founder round 24 (2026-11-27))
 **Required reading:** `platform/adapters/README.md` (the convention: the port lives in a platform capability, lines 20 to 24); `platform/webhooks/src/verifier.ts` (the `integrations` namespace); `apps/api/src/routes/payments-webhook.ts` and the FIX-COM-006 requirement and plan (the precedent); `apps/ai-worker/src/analysis/real-provider/anthropic.ts` (lines 41 and 163 to 166: the only outbound call on `main`, to a fixed address, behind an injected `fetch` seam that is required under a test runner; the precedent for this row's fetch seam and no-network guard); the FIX-API-005 plan (D2 and the business-record rule); `platform/retention/src/registry.ts` (`webhook-receipt-marker`); Ecosystem Platform Domain Specification sections 6, 11, 16 to 18; API and Contract Specification sections 22 and 23; Architecture Constitution sections 14 and 23; ADR-0019; `docs/execution/wave-10/outline.md` (G-3, G-13); `docs/execution/wave-10/founder-decisions-needed.md`
 
-> Draft added with proposed correction W10-C3 (`docs/execution/wave-10/outline.md` section 8). **DRAFT, not READY: the row does not exist until the founder approves W10-C3 in the Wave 10 round (OD-W10-01).** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. No founder, legal, commercial or vendor value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
+> Draft added with correction W10-C3 (`docs/execution/wave-10/outline.md` section 8), approved in founder round 24 (2026-11-27) (OD-W10-01 A; `docs/01-business/founder-decisions/founder-round-24.md`); the catalog row is added in the same change. **READY for planning.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. No founder, legal, commercial or vendor value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -22,15 +22,15 @@ Engineers and the Ecosystem domain; a partner system calling Fixora back; Fixora
 
 ## Preconditions
 
-- Every Part 1 dependency is DONE; OD-W10-09 and OD-W10-10 are decided or adopted.
-- Part 2 only: OD-W10-03 names a real partner, its agreement exists and OD-W10-06 holds its secret.
+- Every dependency is DONE; OD-W10-09 and OD-W10-10 were adopted at option A in founder round 24 (2026-11-27).
+- No real partner: OD-W10-03 was answered A (a scripted partner only; no agreement, no spend, no counsel work).
 
 ## Primary Flow
 
 1. Write `docs/implementation/FIX-ECO-006-plan.md`: the package (a new platform capability beside `platform/payments`), the port's methods (for example `testConnection`, `deliver`, `verifyInbound`, `fetchCatalogPage`), whether ADR-0019's write-before-send rule applies to deliveries as is or needs its own decision record, and the named engineering settings for timeout, retry count and backoff (OD-W10-09).
 2. Part 1: the port, a scripted fake partner (scriptable answers: success, refusal, timeout, lost answer, duplicate callback, slow answer), a Fixora-controlled test receiver for Staging, the per-partner verifier for `/webhooks/integrations/<partner>` on the FIX-API-005 framework, and the outbound transport.
 3. Part 1: compose the ingress so that without a composed partner every delivery under `/webhooks/integrations/` is refused as not found before any statement, as the payments ingress does (`apps/api/src/routes/payments-webhook.ts:37-52`).
-4. Part 2 (conditional): the named partner's adapter behind the same port, switched off until the founder's go-ahead. Under OD-W10-03 A this step is dropped from the row.
+4. (Dropped, OD-W10-03 A, founder round 24 (2026-11-27).) A real partner's adapter behind the same port is a later new row, asked when a partner exists.
 5. Part 1: the plan names where the Staging test receiver lives (no new Railway service, OD-W10-16; reached through its public HTTPS address with no guard exception).
 
 ## Business Rules / Invariants
@@ -131,10 +131,10 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W10-03 (Part 2), OD-W10-06, OD-W10-09, OD-W10-10.
+OD-W10-03 (answered A: Part 2 dropped), OD-W10-06, OD-W10-09, OD-W10-10.
 
 Register: `docs/execution/wave-10/founder-decisions-needed.md`. No value here is invented.
 
 ## Definition of Done
 
-As the Wave 6 FIX-COM-006 requirement: plan written and recorded before it starts, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`; Part 1 may merge alone. Under OD-W10-03 A, Part 2 is dropped from this row (a real partner's adapter becomes a later new row) and FIX-ECO-006 is DONE after Part 1; under OD-W10-03 B the row stays IN PROGRESS while Part 2 is owed.
+As the Wave 6 FIX-COM-006 requirement: plan written and recorded before it starts, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`; OD-W10-03 was answered A (founder round 24 (2026-11-27)): Part 2 is dropped from this row (a real partner's adapter becomes a later new row) and FIX-ECO-006 is DONE after Part 1.

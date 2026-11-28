@@ -1,16 +1,16 @@
 # FIX-ECO-005 - Ecosystem Platform: authorization, policy, audit and failure tests
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 10 - Ecosystem
-**Sequence:** 06 of 8 (PROPOSED 2026-11-27; see `docs/execution/wave-10/execution-sequence.md`). Before any screen uses the routes.
+**Sequence:** 06 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Before any screen uses the routes.
 **Priority:** P0
 **Owner:** ecosystem
 **Participating domains:** Ecosystem Platform; Customer & Identity (authorization); Trust & Risk (policy)
 **Client applications:** -
-**Dependencies:** FIX-ECO-002, FIX-ECO-004, FIX-ECO-006 Part 1, FIX-ID-005, FIX-RISK-002
+**Dependencies:** FIX-ECO-002, FIX-ECO-004, FIX-ECO-006, FIX-ID-005, FIX-RISK-002
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 6, 14, 15, 17, 18, 20 and 22; Architecture Constitution sections 23 and 33; ADR-0012, ADR-0014, ADR-0015; the FIX-ENG-005 and FIX-ID-005 records (the matrix pattern); `docs/execution/wave-10/outline.md`; `docs/execution/wave-10/founder-decisions-needed.md`
 
-> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002`; proposed correction W10-C1). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **READY for planning: the owner approved the Wave 10 sequence in founder round 24 (2026-11-27) (OD-W10-01 A, OD-W10-02 A; `docs/01-business/founder-decisions/founder-round-24.md`), and the catalog edit lands in the same change.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002`; correction W10-C1, approved in founder round 24 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -22,7 +22,7 @@ Staff with and without the integration permissions; a homeowner, a technician an
 
 ## Preconditions
 
-- Every dependency is DONE; OD-W10-14 is decided or adopted.
+- Every dependency is DONE; OD-W10-14 was adopted at A in founder round 24 (2026-11-27).
 
 ## Primary Flow
 

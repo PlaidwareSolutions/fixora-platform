@@ -1,16 +1,16 @@
 # FIX-ECO-004 - Ecosystem Platform: canonical events and consumers
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 10 - Ecosystem
-**Sequence:** 05 of 8 (PROPOSED 2026-11-27; see `docs/execution/wave-10/execution-sequence.md`)
+**Sequence:** 05 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`)
 **Priority:** P0
 **Owner:** ecosystem
-**Participating domains:** Ecosystem Platform; any domain whose event a partner is entitled to (none under the OD-W10-04 placeholder)
+**Participating domains:** Ecosystem Platform; any domain whose event a partner is entitled to (none: OD-W10-04 A, founder round 24)
 **Client applications:** -
-**Dependencies:** FIX-ECO-002, FIX-ECO-006 Part 1, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004
+**Dependencies:** FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004
 **Required reading:** Ecosystem Platform Domain Specification (`docs/04-domains/13-ecosystem.md`), sections 9, 10, 16 and 17; `domains/ecosystem/manifest.yaml` (`consumes: []`, `consumes_statement`); `contracts/events/registry.json` (the eight pending Ecosystem events, lines 1846 to 1905); Canonical Event Catalog section 23; API and Contract Specification section 23; the FIX-ENG-004 record (the pattern); `docs/execution/wave-10/outline.md` (A-3, A-4); `docs/execution/wave-10/founder-decisions-needed.md`
 
-> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **DRAFT, not READY: the Wave 10 sequence and OD-W10-01 are not yet decided.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002, FIX-EVT-002`; proposed correction W10-C1). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 10 outline (`docs/execution/wave-10/outline.md`). **READY for planning: the owner approved the Wave 10 sequence in founder round 24 (2026-11-27) (OD-W10-01 A, OD-W10-02 A; `docs/01-business/founder-decisions/founder-round-24.md`), and the catalog edit lands in the same change.** It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (`FIX-ECO-002, FIX-EVT-002`; correction W10-C1, approved in founder round 24 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W10-nn` stub in `docs/execution/wave-10/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -22,19 +22,19 @@ The system (worker); a partner receiving deliveries.
 
 ## Preconditions
 
-- Every dependency is DONE; OD-W10-04 is decided or its placeholder stands; OD-W10-14 (the fallback a terminal delivery failure reaches) is decided or adopted, because this row's `WebhookDeliveryRetry` job is the first to produce `FAILED_FINAL`.
+- Every dependency is DONE; OD-W10-04 was answered A in founder round 24 (nothing about homeowners, homes or jobs goes to any partner); OD-W10-14 (the fallback a terminal delivery failure reaches) was adopted at A in founder round 24, because this row's `WebhookDeliveryRetry` job is the first to produce `FAILED_FINAL`.
 
 ## Primary Flow
 
 1. Write `docs/implementation/FIX-ECO-004-plan.md`: the event schemas (partner and integration ids, health and sync status, never secrets, Canonical Event Catalog section 23), the partner contract and its versioning (A-4), and the exposed event list (A-3).
 2. Register `PARTNER_CREATED`, `INTEGRATION_CONFIGURED`, `INTEGRATION_ACTIVATED`, `INTEGRATION_DEGRADED`, `INTEGRATION_DISABLED`, `EXTERNAL_IDENTIFIER_MAPPED`, `WEBHOOK_DELIVERY_FAILED` and `EXTERNAL_CATALOG_SYNCED` as active, with schemas.
-3. The delivery consumer: for an entitled event type, create one `WebhookDelivery` per endpoint and deliver it through the FIX-ECO-006 transport. Under the OD-W10-04 placeholder the only exposable events are Ecosystem's own and a test event.
-4. The jobs of section 16: `WebhookDeliveryRetry`, `PartnerHealthCheck`, `IntegrationSync`, `CatalogSync` (scripted partner only, OD-W10-05) and `ExternalIdentifierReconciliation`, each with idempotency, retryability, timeout, backoff, terminal failure and the OD-W10-14 fallback.
+3. The delivery consumer: for an entitled event type, create one `WebhookDelivery` per endpoint and deliver it through the FIX-ECO-006 transport. Under OD-W10-04 A (founder round 24) the only exposable events are Ecosystem's own and a test event.
+4. The jobs of section 16: `WebhookDeliveryRetry`, `PartnerHealthCheck`, `IntegrationSync`, `CatalogSync` (scripted partner only; nothing enters a home record, OD-W10-05 A) and `ExternalIdentifierReconciliation`, each with idempotency, retryability, timeout, backoff, terminal failure and the OD-W10-14 fallback.
 
 ## Business Rules / Invariants
 
 - A duplicate event creates one delivery per endpoint; a replayed job run sends nothing twice (invariant 3).
-- No event payload or delivery carries a secret or, under the placeholder, a user, household, property or work-order identifier (OD-W10-04).
+- No event payload or delivery carries a secret or a user, household, property or work-order identifier (OD-W10-04 A, founder round 24).
 - A partner outage leaves deliveries `RETRYING` or `FAILED_FINAL` and never blocks the outbox for other consumers (invariant 4).
 - The integration queues are separate from core queues, with per-integration concurrency and timeouts (OD-W10-16).
 
@@ -56,7 +56,7 @@ The eight events above.
 
 ## Events Consumed
 
-Under the placeholder: Ecosystem's own events and a test event. Any other event only after OD-W10-04 and a manifest amendment (A-3).
+Under OD-W10-04 A (founder round 24): Ecosystem's own events and a test event only. Any other event needs a new founder decision, counsel and a manifest amendment (A-3).
 
 ## Background Jobs
 
@@ -83,8 +83,8 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Any real partner or real data (OD-W10-03, 04, 05).
-- Home Intelligence consumers of partner data (conditional FIX-HOME-010).
+- Any real partner or real data (OD-W10-03, 04, 05: each answered A in founder round 24).
+- Home Intelligence consumers of partner data (FIX-HOME-010 is not added: OD-W10-05 A, founder round 24).
 
 ## Open Decisions
 
