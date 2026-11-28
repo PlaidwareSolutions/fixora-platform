@@ -40,7 +40,7 @@ recorded for both hosts and both hosts are behind Cloudflare Access with origin 
 | M7 | Next.js bundles route handlers separately | A module-level map may not be shared by every route bundle | The store and the composed layer are held on `globalThis` under a `Symbol.for` key, so every route handler of the process sees one store. |
 | M8 | AC-14 for both apps, the edge baseline "once OD-W8-13 is done" | No hostname is bound; ADR-0015 decision 3 puts the Access JWT check in the requirement that binds the first staff host | Part 3 (section 3). Not built here; live not verified. |
 | M9 | The browser tests stub the provider and the API in the browser with `route()` | With a backend-for-frontend the provider and the API are called by the Next.js server, which `route()` cannot see | The two stubs move into a Node HTTP server inside the Playwright worker process (`e2e/server-stubs.ts`), on fixed loopback ports the Next.js server is configured with. The stubs keep their state object, so the specs keep their shape. The provider stub answers the vendor's backend API paths (`/v1/...`), not the browser SDK's. |
-| M10 | The test can point the server adapter at a stub | The server adapter's hosts are fixed vendor constants | The server sign-in adapter takes an optional `apiOrigin` that it accepts only as `http` on a loopback address, and the operations composition reads it from one development-only key that is refused unless `APP_ENV=development`. A deployed service never carries it (no deployed service is ever `APP_ENV=development`), and the project secret can only ever travel to the vendor's hosts or to loopback. |
+| M10 | The test can point the server adapter at a stub | The server adapter's hosts are fixed vendor constants | The server sign-in adapter takes an optional `apiOrigin` that it accepts only as `http` on a loopback address, and the operations composition reads it from one key, `STAFF_PROVIDER_API_ORIGIN`, that is refused unless `APP_ENV=development` **and** the process is not on the hosting platform (no non-empty `RAILWAY_*` variable; review MINOR-1, amended 2026-11-28: the deployed Development services run `APP_ENV=development`, so `APP_ENV` alone did not keep the key off a deployed service). The project secret can only ever travel to the vendor's hosts or to loopback. |
 
 ## 2. The Constitution and Initial Deployment Specification check (FIX-SEC-004 Part 4 item 1; AC-13 of FIX-SEC-004; this requirement's third criterion), for both applications
 
@@ -117,8 +117,10 @@ deployable, environment or spend.
   32-byte cookie value, so a memory read of the map does not yield a usable cookie. Entries are a
   pending sign-in (the email-code attempt, ten minutes, the adapter's existing email-code bound) or a
   session (ending at the provider's `started_at` plus `STAFF_SESSION_MAX_AGE_MS`, the existing 8-hour
-  constant; no new value). An entry past its end is removed when read and by a sweep on every write. An
-  implementation bound of 10 000 entries refuses a new sign-in as unavailable when full; not a policy.
+  constant; no new value). An entry past its end is removed when read and by a sweep on every write.
+  Implementation bounds, not policy (amended at the review, MINOR-3): 10 000 sessions (a new session is
+  refused as unavailable when full) and, separately, 1 000 pending sign-ins (when full, the oldest
+  pending sign-in is evicted). Pending sends can never take session capacity or block a real sign-in.
 - **D5. The cookie.** `__Host-fixora-ops` (Part 2: `__Host-fixora-mgmt`): `Secure`, `HttpOnly`,
   `SameSite=Strict`, `Path=/`, no `Domain`, `Max-Age` equal to the seconds left to the session's end
   (ten minutes for a pending sign-in). The value changes at sign-in (a new key for the session; the
@@ -129,7 +131,8 @@ deployable, environment or spend.
 - **D6. CSRF: an origin check, with `SameSite=Strict` beside it.** Every request other than `GET` and
   `HEAD` to `/session/*` or to the forwarder must carry `Origin` exactly equal to the configured
   application origin, and, when the browser sends `Sec-Fetch-Site`, the value `same-origin`; otherwise
-  403 `origin_refused`, nothing is called and nothing changes. A `POST` must also be
+  403 with the API's own code `API_CORS_ORIGIN_NOT_ALLOWED` (amended at the review: the plan first named
+  `origin_refused`, which the code never returns), nothing is called and nothing changes. A `POST` must also be
   `Content-Type: application/json` (a cross-site form cannot send it without a preflight). Chosen over a
   double-submit token because it needs no script-readable value (FIX-SEC-004 plan 6.2 item 3). `GET`
   handlers change no state except removing an ended session.
@@ -210,7 +213,14 @@ origin) and `PUBLIC_AUTH_PROVIDER=stytch`. No browser token is needed and none i
 authorised domains need no entry for the staff origin (the browser no longer talks to the provider),
 and `API_CORS_ALLOWED_ORIGINS` needs no staff origin (the browser no longer calls the API). Those two
 statements replace the corresponding parts of OD-W8-13's question; the lead confirms them with the
-owner before the cue. Never set `STAFF_PROVIDER_API_ORIGIN` on a deployed service.
+owner before the cue. Never set `STAFF_PROVIDER_API_ORIGIN` on any deployed service, Development
+included; the process refuses to start if it is set there (review MINOR-1).
+
+**Owner input for Part 3 (review MINOR-4, G-SEC-005-3).** Both manifests set `sleepApplication: true`
+on `operations-web` and redeploy it on every merge that touches `platform/` or `packages/`. With the
+in-memory store every staff member is signed out after each idle sleep and after most merges. Options
+for the owner before the live proof: turn sleep off for `operations-web` and `management-web` (a spend
+decision), or move the store to Redis (G-SEC-005-2). No manifest change is made in Part 1.
 
 ## 8. Out of scope
 
@@ -287,3 +297,44 @@ the rerun. Integration: every package passed except `@fixora/api` and
 `@fixora/domain-service-execution`, both with 60-second timeouts under shared load; the `@fixora/api`
 rerun passed `vs-004` but timed out in `service-matrix` instead (6 of 826, one timeout and its
 cascade). No package this change touches has an integration suite; CI on the exact head is the gate.
+
+## 10. Review fix round (security review of PR #493, 2026-11-28)
+
+The review found no blocker or major and five minors; the lead accepted the hand-edited lockfile and the
+two-module vendor-rule allow-list.
+
+- **MINOR-1.** `STAFF_PROVIDER_API_ORIGIN` is refused on any deployed service: it is accepted only with
+  `APP_ENV=development` and no non-empty `RAILWAY_*` variable (`runsOnHostingPlatform`,
+  `apps/operations/src/lib/server/staff-session-config.ts`; precedent: every manifest start command
+  already reads `RAILWAY_GIT_COMMIT_SHA`). The adapter's loopback-only rule is unchanged. M10, the key's
+  description, `.env.example`, the README and section 7 are corrected. Tests: development local
+  (accepted), development deployed by two different markers, staging local and staging deployed
+  (refused), an empty marker, the deployed service without the key (starts), a non-loopback origin.
+- **MINOR-2.** New tests: the maps are indexed by the SHA-256 of the cookie value (a test seam passes
+  the backing maps in); a JSON body with another content type is refused 400
+  `API_UNSUPPORTED_MEDIA_TYPE` and nothing is called; the pending cookie is the literal 600 seconds and
+  the entry ends at exactly 600 seconds; the forwarder's `redirect: 'manual'`; `redirect: 'error'` on
+  every one of the seven provider calls that carry the project secret.
+- **MINOR-3.** Separate bounds (D4, amended): 10 000 sessions, 1 000 pending sign-ins; when the pending
+  bound is full the oldest pending sign-in is evicted. Tests at store and layer level: with the bound
+  full a waiting sign-in confirms, the oldest is the one evicted (its code step answers `expired`),
+  sessions are untouched by any number of sends.
+- **MINOR-4.** Owner input recorded in section 7 and as G-SEC-005-3 in the Wave 8 register: the staff
+  web services sleep when idle and redeploy on most merges, so the memory store signs staff out each
+  time. No manifest change.
+- **MINOR-5.** `apps/operations/src/proxy.test.ts` runs the proxy: `connect-src` is exactly `'self'` with
+  no API, provider or vendor origin, `frame-src 'none'`, and the request goes on to the route handlers
+  with its `Origin` and `Sec-Fetch-Site` untouched and no CORS answer.
+- **Notes.** The renewal is registered before the provider is called (the call runs in a `.then` after
+  the map entry exists) and the map is keyed by the store digest; a provider whose `refresh` throws at
+  once leaves nothing behind (test). The forwarder reads at most 1 MiB of an API answer (an
+  implementation bound, not a policy) and answers 503 `API_NOT_READY` beyond it (test). D6 now names
+  the code the route returns. The authenticator step no longer sends `session_duration_minutes`, so a
+  factor cannot extend the session.
+
+**AC-14 live-proof checklist, additions (Part 3, G-SEC-005-1):** the provider's per-user lockout applies
+to the server-side email-code and authenticator checks; a session check without a duration does not
+extend the provider session (`expires_at` unchanged); an authenticator check without a duration
+attaches the factor to the session and does not extend it.
+
+**Break by hand, this round** (each after a commit, restored with `git checkout`): see section 10.1.

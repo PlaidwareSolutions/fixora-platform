@@ -3,7 +3,7 @@ import { loadServerConfig } from '@fixora/platform-config';
 import { loadPublicConfig } from '@fixora/platform-config/public';
 
 import { operationsPublicSection } from './public-config';
-import { staffSessionSection } from './server/staff-session-config';
+import { runsOnHostingPlatform, staffSessionSection } from './server/staff-session-config';
 import { type ClientSettings, clientSettingsFrom } from './settings';
 
 /**
@@ -51,9 +51,15 @@ export function loadServerSettings(
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
   });
   const providerApiOrigin = server.staff_session.STAFF_PROVIDER_API_ORIGIN;
-  // M10: the provider's host is replaced only on a development process, never on a deployed one
-  if (providerApiOrigin !== undefined && server.runtime.APP_ENV !== 'development') {
-    throw new Error('STAFF_PROVIDER_API_ORIGIN is refused outside APP_ENV=development');
+  // M10 (review MINOR-1): the provider's host is replaced only on a local development process,
+  // never on a deployed service, the Development environment's included (it runs APP_ENV=development)
+  if (
+    providerApiOrigin !== undefined &&
+    (server.runtime.APP_ENV !== 'development' || runsOnHostingPlatform(source))
+  ) {
+    throw new Error(
+      'STAFF_PROVIDER_API_ORIGIN is refused on a deployed service and outside APP_ENV=development',
+    );
   }
   if (
     client.authProvider !== 'stytch' ||

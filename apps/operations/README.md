@@ -112,9 +112,10 @@ calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the
 `PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
 it the review screens show counts and types, not media). Server only, required together with the
 identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact public origin),
-`STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, in development and
-the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API, refused
-unless `APP_ENV=development`). They are documented in comments of `.env.example` until the owner sets
+`STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
+and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
+refused unless `APP_ENV=development` and no `RAILWAY_*` variable is set, so never on a deployed service,
+Development included). They are documented in comments of `.env.example` until the owner sets
 them and the manifest carries them. Without them the app shows `not_available` and calls nothing;
 `/health` still answers, and answers 503 when the provider is selected without its server keys.
 

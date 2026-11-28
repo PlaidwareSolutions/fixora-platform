@@ -10,6 +10,7 @@ import {
   type SessionStore,
   type StoreEntry,
   createSessionStore,
+  storeDigest,
 } from './store.js';
 
 /**
@@ -65,6 +66,8 @@ export const BEARER_RENEW_MS = 4 * 60 * 1000;
 /** Implementation bounds; not policy (D8). */
 export const MAX_FORWARDED_BODY_BYTES = 64 * 1024;
 export const MAX_SESSION_BODY_BYTES = 4 * 1024;
+/** The most of an API answer the forwarder reads; larger is refused as unavailable. Not a policy. */
+export const MAX_UPSTREAM_BODY_BYTES = 1024 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 15_000;
 
 const CODE = /^\d{6}$/;
@@ -116,11 +119,11 @@ function apiError(status: number, code: string, retryable: boolean, setCookie?: 
 }
 
 /** Reads a body of at most `limit` bytes; `undefined` when it is larger or cannot be read. */
-async function readBody(request: Request, limit: number): Promise<string | undefined> {
-  const declared = request.headers.get('content-length');
+async function readBody(message: Request | Response, limit: number): Promise<string | undefined> {
+  const declared = message.headers.get('content-length');
   if (declared !== null && !(Number(declared) <= limit)) return undefined;
-  if (request.body === null) return '';
-  const reader: ReadableStreamDefaultReader<Uint8Array> = request.body.getReader();
+  if (message.body === null) return '';
+  const reader: ReadableStreamDefaultReader<Uint8Array> = message.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -198,7 +201,7 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
   const now = options.now ?? Date.now;
   const http = options.fetch ?? fetch;
   const matchers = options.operations.map(templateMatcher);
-  /** One renewal at a time per session key (concurrent calls share it). */
+  /** One renewal at a time per session, by the store digest of its key (calls share it). */
   const renewing = new Map<string, Promise<Renewal>>();
 
   const cleared = (): string => clearedCookie(cookieName);
@@ -228,10 +231,13 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
     if (!force && now() - entry.bearerAt < BEARER_RENEW_MS) {
       return Promise.resolve({ kind: 'live', entry });
     }
-    const running = renewing.get(key);
+    // keyed by the store's digest of the cookie value, and registered before the call starts, so a
+    // provider that throws at once can never leave a settled renewal behind (review note)
+    const id = storeDigest(key);
+    const running = renewing.get(id);
     if (running !== undefined) return running;
-    const task = (async (): Promise<Renewal> => {
-      try {
+    const task: Promise<Renewal> = Promise.resolve()
+      .then(async (): Promise<Renewal> => {
         const answer = await provider.refresh(entry.session.sessionToken);
         if (answer.kind === 'ended') {
           store.delete(key);
@@ -245,13 +251,12 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           endsAt: Math.min(entry.endsAt, endOf(answer.session)),
         };
         return store.update(key, next) ? { kind: 'live', entry: next } : { kind: 'ended' };
-      } catch {
-        return { kind: 'unavailable', entry };
-      } finally {
-        renewing.delete(key);
-      }
-    })();
-    renewing.set(key, task);
+      })
+      .catch((): Renewal => ({ kind: 'unavailable', entry }))
+      .finally(() => {
+        if (renewing.get(id) === task) renewing.delete(id);
+      });
+    renewing.set(id, task);
     return task;
   }
 
@@ -484,7 +489,9 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           redirect: 'manual',
           signal: controller.signal,
         });
-        text = await upstream.text();
+        const read = await readBody(upstream, MAX_UPSTREAM_BODY_BYTES);
+        if (read === undefined) return apiError(503, 'API_NOT_READY', true, setCookie);
+        text = read;
       } catch {
         return apiError(
           503,

@@ -16,8 +16,25 @@ export const staffSessionSection = defineSection('staff_session', {
   STAFF_PROVIDER_API_ORIGIN: field
     .string({
       description:
-        "Development and the browser suite only: a loopback http origin that replaces the identity provider's API host; refused unless APP_ENV is development. Never set on a deployed service",
+        "A local machine and the browser suite only: a loopback http origin that replaces the identity provider's API host; refused unless APP_ENV is development and the process is not on the hosting platform (no RAILWAY_ variable). Never set on a deployed service, Development included",
       owner: 'FIX-SEC-005',
     })
     .optional(),
 });
+
+/**
+ * The hosting platform's own runtime marker (FIX-SEC-005 review MINOR-1). Railway sets variables
+ * named `RAILWAY_*` in every deployed service's environment (the manifests already rely on one,
+ * `RAILWAY_GIT_COMMIT_SHA`, in every start command). The Development environment's deployed services
+ * run with `APP_ENV=development`, so `APP_ENV` alone cannot tell a deployed process from a local one:
+ * any non-empty `RAILWAY_*` variable marks the process as deployed. Fails closed: a variable set by
+ * mistake on a local machine only refuses the development-only key.
+ */
+export const HOSTING_PLATFORM_MARKER_PREFIX = 'RAILWAY_';
+
+export function runsOnHostingPlatform(source: Record<string, string | undefined>): boolean {
+  return Object.entries(source).some(
+    ([key, value]) =>
+      key.startsWith(HOSTING_PLATFORM_MARKER_PREFIX) && value !== undefined && value !== '',
+  );
+}

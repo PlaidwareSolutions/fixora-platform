@@ -64,16 +64,46 @@ describe('the operations backend-for-frontend composition (FIX-SEC-005 D2, D7, D
     }
   });
 
-  it('replaces the provider host only on a development process (M10)', () => {
+  it('replaces the provider host only on a local development process, never a deployed one (M10, MINOR-1)', () => {
+    const staging = {
+      ...ENV,
+      APP_ENV: 'staging',
+      PUBLIC_APP_ENV: 'staging',
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+      STAFF_APP_ORIGIN: 'https://ops.example.test',
+    } as const;
+    const cases = [
+      { name: 'development, local', env: ENV, refused: false },
+      {
+        name: 'development, deployed',
+        env: { ...ENV, RAILWAY_ENVIRONMENT_ID: 'env-1' },
+        refused: true,
+      },
+      {
+        name: 'development, deployed (commit marker)',
+        env: { ...ENV, RAILWAY_GIT_COMMIT_SHA: 'abc' },
+        refused: true,
+      },
+      { name: 'staging, local', env: staging, refused: true },
+      { name: 'staging, deployed', env: { ...staging, RAILWAY_PROJECT_ID: 'p-1' }, refused: true },
+    ];
+    for (const { name, env, refused } of cases) {
+      const run = () => createOperationsStaffSessionLayer(env);
+      if (refused) expect(run, name).toThrow(/STAFF_PROVIDER_API_ORIGIN is refused/);
+      else expect(run, name).not.toThrow();
+    }
+    // an empty marker is not a marker; without the key a deployed Development service starts
+    expect(() =>
+      createOperationsStaffSessionLayer({ ...ENV, RAILWAY_SERVICE_ID: '' }),
+    ).not.toThrow();
     expect(() =>
       createOperationsStaffSessionLayer({
         ...ENV,
-        APP_ENV: 'staging',
-        PUBLIC_APP_ENV: 'staging',
-        PUBLIC_API_BASE_URL: 'https://api.example.test',
-        STAFF_APP_ORIGIN: 'https://ops.example.test',
+        RAILWAY_ENVIRONMENT_ID: 'env-1',
+        STAFF_PROVIDER_API_ORIGIN: undefined,
       }),
-    ).toThrow(/STAFF_PROVIDER_API_ORIGIN is refused/);
+    ).not.toThrow();
+    // the loopback-only restriction of the adapter still holds locally
     expect(() =>
       createOperationsStaffSessionLayer({
         ...ENV,

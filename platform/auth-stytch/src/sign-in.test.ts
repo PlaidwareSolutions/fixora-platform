@@ -27,6 +27,7 @@ interface Call {
   readonly method: string;
   readonly headers: Record<string, string>;
   readonly body: unknown;
+  readonly redirect: RequestInit['redirect'];
 }
 
 type Script = Record<string, { status: number; body: unknown } | Error>;
@@ -43,6 +44,7 @@ function harness(
       method: init?.method ?? 'GET',
       headers: (init?.headers ?? {}) as Record<string, string>,
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      redirect: init?.redirect,
     });
     const answer = script[path] ?? { status: 404, body: { error_type: 'not_scripted' } };
     if (answer instanceof Error) return Promise.reject(answer);
@@ -87,6 +89,30 @@ describe('the Stytch server sign-in adapter (FIX-SEC-005 D10)', () => {
     expect(calls[0]?.headers.authorization).toBe(
       `Basic ${Buffer.from(`${PROJECT_ID}:${SECRET}`).toString('base64')}`,
     );
+  });
+
+  test('every call that carries the project secret refuses to follow a redirect (MINOR-2)', async () => {
+    const { provider, calls } = harness({
+      '/v1/otps/email/send': { status: 200, body: { email_id: 'e' } },
+      '/v1/otps/authenticate': sessionAnswer(),
+      '/v1/sessions/authenticate': sessionAnswer(),
+      '/v1/sessions/revoke': { status: 200, body: {} },
+      [`/v1/users/${USER_ID}`]: { status: 200, body: { totps: [] } },
+      '/v1/totps': { status: 200, body: { secret: 'S' } },
+      '/v1/totps/authenticate': sessionAnswer(),
+    });
+    const token = new BearerCredential(SESSION_TOKEN);
+    await provider.sendEmailCode(EMAIL);
+    await provider.confirmEmailCode(new BearerCredential('e'), '123456');
+    await provider.refresh(token);
+    await provider.startEnrolment(USER_ID);
+    await provider.authenticateTotp(USER_ID, token, '246810');
+    await provider.revoke(token);
+    expect(calls).toHaveLength(7);
+    for (const call of calls) {
+      expect(call.redirect, call.url).toBe('error');
+      expect(call.headers.authorization).toMatch(/^Basic /);
+    }
   });
 
   test('the email code is the login-only send, never login-or-create', async () => {
@@ -249,7 +275,6 @@ describe('the Stytch server sign-in adapter (FIX-SEC-005 D10)', () => {
       user_id: USER_ID,
       totp_code: '246810',
       session_token: SESSION_TOKEN,
-      session_duration_minutes: 480,
     });
   });
 

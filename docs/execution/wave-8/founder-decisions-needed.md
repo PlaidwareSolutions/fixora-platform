@@ -389,6 +389,15 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A now; B with the change that adds a replica.
 - **Placeholder until decided (fails closed).** A.
 
+### G-SEC-005-3 The staff web services sleep and redeploy, which signs staff out (owner input for FIX-SEC-005 Part 3; raised by the FIX-SEC-005 review, 2026-11-28)
+
+- **Question.** Both Railway manifests set `sleepApplication: true` on `operations-web` (and `management-web`) and redeploy them on every merge that touches `platform/` or `packages/`. With the in-memory session store (G-SEC-005-2) every staff member is signed out after each idle sleep and after most merges. Before the live proof, does the owner turn sleep off for the two staff web services, or does the store move to Redis?
+- **Why.** FIX-SEC-005 D4 keeps sessions in process memory; a sleeping or redeployed process forgets them.
+- **Blocks.** Nothing at build; the usability of the staff applications once live (FIX-SEC-005 Part 3).
+- **Options.** (A) Keep sleep on and accept sign-outs. (B) Turn sleep off for `operations-web` and `management-web` (spend; the owner's). (C) Move the store to Redis under the existing namespace scheme, a TTL no longer than the staff session limit, the provider authoritative (G-SEC-005-2 option B; engineering work, no new spend).
+- **Engineering recommendation.** None on spend (B is the owner's); C is the engineering alternative.
+- **Placeholder until decided (fails closed).** A: no manifest change; a staff member signs in again after a sleep or a redeploy.
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.

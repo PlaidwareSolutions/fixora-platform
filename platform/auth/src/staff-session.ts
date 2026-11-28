@@ -6,7 +6,12 @@
  */
 export { clearedCookie, readCookie, sessionCookie } from './staff-session/cookie.js';
 export { applicationOrigin, sameOriginRequest } from './staff-session/origin.js';
-export { MAX_STORE_ENTRIES, createSessionStore } from './staff-session/store.js';
+export {
+  MAX_PENDING_ENTRIES,
+  MAX_SESSION_ENTRIES,
+  createSessionStore,
+  storeDigest,
+} from './staff-session/store.js';
 export type {
   PendingEntry,
   SessionEntry,
@@ -17,6 +22,7 @@ export type {
 export {
   BEARER_RENEW_MS,
   MAX_FORWARDED_BODY_BYTES,
+  MAX_UPSTREAM_BODY_BYTES,
   MAX_SESSION_BODY_BYTES,
   PENDING_SIGN_IN_MS,
   SESSION_PATH,

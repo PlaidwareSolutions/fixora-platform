@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BearerCredential } from '../credential.js';
 import { STAFF_SESSION_MAX_AGE_MS } from '../recent.js';
-import { BEARER_RENEW_MS, PENDING_SIGN_IN_MS, createStaffSessionLayer } from './layer.js';
+import { BEARER_RENEW_MS, createStaffSessionLayer } from './layer.js';
 import type { ProviderSession, ServerSignInProvider } from './port.js';
 import { createSessionStore } from './store.js';
 
@@ -97,11 +97,17 @@ function fakeProvider(): FakeProvider {
 }
 
 interface Upstream {
-  readonly requests: { url: string; method: string; headers: Headers; body: string | undefined }[];
+  readonly requests: {
+    url: string;
+    method: string;
+    headers: Headers;
+    body: string | undefined;
+    redirect: RequestInit['redirect'];
+  }[];
   answer: { status: number; body: string; headers?: Record<string, string> };
 }
 
-function setup() {
+function setup(storeOptions: Parameters<typeof createSessionStore>[0] = {}) {
   const provider = fakeProvider();
   const upstream: Upstream = {
     requests: [],
@@ -114,6 +120,7 @@ function setup() {
       method: init?.method ?? 'GET',
       headers,
       body: typeof init?.body === 'string' ? init.body : undefined,
+      redirect: init?.redirect,
     });
     return Promise.resolve(
       new Response(upstream.answer.status === 204 ? null : upstream.answer.body, {
@@ -128,7 +135,7 @@ function setup() {
       }),
     );
   });
-  const store = createSessionStore({ now: () => clock });
+  const store = createSessionStore({ now: () => clock, ...storeOptions });
   const layer = createStaffSessionLayer({
     provider,
     origin: ORIGIN,
@@ -201,7 +208,8 @@ describe('sign-in through the layer (FIX-SEC-005 D3 to D5)', () => {
     const response = await s.layer.session(post('/session/email-code', { email: EMAIL }));
     expect(await response.json()).toEqual({ outcome: 'code_sent' });
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(cookieOf(response)?.maxAge).toBe(PENDING_SIGN_IN_MS / 1000);
+    // the literal ten minutes, not the constant (review MINOR-2)
+    expect(cookieOf(response)?.maxAge).toBe(600);
     expect(s.provider.calls).toEqual([`send ${EMAIL}`]);
   });
 
@@ -287,7 +295,9 @@ describe('sign-in through the layer (FIX-SEC-005 D3 to D5)', () => {
   it('a pending attempt ends after ten minutes', async () => {
     const s = setup();
     const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
-    clock += PENDING_SIGN_IN_MS;
+    clock += 599_999;
+    expect(s.store.get(cookieOf(sent)?.value ?? '')?.kind).toBe('pending');
+    clock += 1; // 600 seconds exactly
     const late = await s.layer.session(
       post('/session/email-code/confirm', { code: CODE }, cookieOf(sent)?.value),
     );
@@ -609,6 +619,91 @@ describe('the forwarder (AC-11, D8, D14)', () => {
     expect(JSON.stringify(body)).not.toContain('api.example.test');
     s.upstream.answer = { status: 302, body: '' };
     expect((await s.layer.forward(get('/api/v1/me'))).status).toBe(503);
+  });
+});
+
+describe('review fix round (MINOR-2, MINOR-3, notes)', () => {
+  it('a JSON body sent with another content type is refused before anything is called', async () => {
+    const s = setup();
+    for (const type of [
+      'text/plain',
+      'application/jsonx',
+      'text/json',
+      'application/json; charset=latin1',
+    ]) {
+      const answer = await s.layer.session(
+        new Request(`${ORIGIN}/session/email-code`, {
+          method: 'POST',
+          headers: { origin: ORIGIN, 'content-type': type },
+          body: JSON.stringify({ email: EMAIL }),
+        }),
+      );
+      expect(answer.status, type).toBe(400);
+      expect(((await answer.json()) as { error: { code: string } }).error.code).toBe(
+        'API_UNSUPPORTED_MEDIA_TYPE',
+      );
+    }
+    expect(s.provider.calls).toEqual([]);
+  });
+
+  it('the forwarder never follows a redirect of the API', async () => {
+    const s = setup();
+    await s.layer.forward(get('/api/v1/me'));
+    expect(s.upstream.requests[0]?.redirect).toBe('manual');
+  });
+
+  it('an API answer larger than the bound is refused as unavailable, not passed on', async () => {
+    const s = setup();
+    s.upstream.answer = { status: 200, body: `{"data":"${'x'.repeat(1024 * 1024)}"}` };
+    const answer = await s.layer.forward(get('/api/v1/me'));
+    expect(answer.status).toBe(503);
+    expect(((await answer.json()) as { error: { code: string } }).error.code).toBe('API_NOT_READY');
+  });
+
+  it('a provider that throws at once leaves no renewal behind: the next renewal asks again', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    const original = s.provider.refresh.bind(s.provider);
+    let throws = true;
+    s.provider.refresh = (token) => {
+      if (throws) throw new Error('synchronous failure');
+      return original(token);
+    };
+    const down = await s.layer.session(get('/session', key));
+    expect(down.status).toBe(503);
+    throws = false;
+    const back = await s.layer.session(get('/session', key));
+    expect(await back.json()).toMatchObject({ state: 'signed_in' });
+    expect(s.provider.calls.filter((c) => c.startsWith('refresh'))).toHaveLength(1);
+  });
+
+  it('with the pending bound full a waiting sign-in still confirms, and sessions are untouched', async () => {
+    const s = setup({ maxPending: 3 });
+    const sessionKey = await signIn(s);
+    const waiting: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+      waiting.push(cookieOf(sent)?.value ?? '');
+    }
+    // the bound is full: the newest waiting sign-in confirms
+    const confirmed = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, waiting[2]),
+    );
+    expect(await confirmed.json()).toEqual({ outcome: 'signed_in' });
+    // two more sends: the oldest waiting sign-in is the one evicted
+    await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const evicted = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, waiting[0]),
+    );
+    expect(await evicted.json()).toEqual({ outcome: 'failed', reason: 'expired' });
+    const kept = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, waiting[1]),
+    );
+    expect(await kept.json()).toEqual({ outcome: 'signed_in' });
+    expect(await (await s.layer.session(get('/session', sessionKey))).json()).toMatchObject({
+      state: 'signed_in',
+    });
   });
 });
 

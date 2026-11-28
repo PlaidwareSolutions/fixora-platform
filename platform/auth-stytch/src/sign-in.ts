@@ -27,6 +27,7 @@ import { EXPIRED_ERROR_TYPES, INVALID_ERROR_TYPES, STYTCH_PROVIDER_NAME } from '
  * - A session starts at the founder's staff length (OD-HO-001-04 item 7, `STAFF_SESSION_MAX_AGE_MS`).
  * - The session check (`/v1/sessions/authenticate`) sends no duration, so it never extends a session.
  * - An enrolment is refused when the person already has a verified authenticator (FIX-SEC-004 D13a).
+ * - The authenticator step sends no duration either: a factor joins the session, never extends it.
  *
  * Logs nothing. A failure carries a stable reason only: never the secret, a token, a code, an address
  * or the vendor's answer.
@@ -331,7 +332,8 @@ export function createStytchServerSignInProvider(
         user_id: subject,
         totp_code: code,
         session_token: sessionToken.reveal(),
-        session_duration_minutes: SESSION_MINUTES,
+        // no duration: the factor joins the held session and must not extend it (review note;
+        // whether the vendor extends a session without one is checked live, G-SEC-005-1)
       });
       return signedIn(answer, reasonOf);
     },

@@ -28,8 +28,15 @@ export interface SessionEntry {
 
 export type StoreEntry = PendingEntry | SessionEntry;
 
-/** Implementation bound on the entries held at once; not a policy (FIX-SEC-005 D4). */
-export const MAX_STORE_ENTRIES = 10_000;
+/**
+ * Implementation bounds on the entries held at once; not policy (FIX-SEC-005 D4, review MINOR-3).
+ * Sessions and pending sign-ins have separate bounds, so sends without a session (an email code was
+ * asked for, nothing confirmed yet) can never use up session capacity or block a real sign-in. When
+ * the pending bound is full, the OLDEST pending sign-in is evicted to make room (its code step then
+ * answers `expired`); a full session bound refuses the new session.
+ */
+export const MAX_SESSION_ENTRIES = 10_000;
+export const MAX_PENDING_ENTRIES = 1_000;
 
 export interface SessionStore {
   /** Stores an entry under a new random key and returns the key, or `undefined` when full. */
@@ -44,57 +51,86 @@ export interface SessionStore {
 
 export interface SessionStoreOptions {
   readonly now?: () => number;
-  readonly maxEntries?: number;
+  readonly maxSessions?: number;
+  readonly maxPending?: number;
   /** Test seam: the random key source (32 bytes). */
   readonly randomKey?: () => string;
+  /** Test seam: the two backing maps, to prove what they are indexed by. */
+  readonly maps?: {
+    readonly pending: Map<string, StoreEntry>;
+    readonly sessions: Map<string, StoreEntry>;
+  };
 }
 
-const digest = (key: string): string => createHash('sha256').update(key).digest('base64url');
+/** The index of a cookie value in the store: its SHA-256, so the maps hold no usable cookie. */
+export const storeDigest = (key: string): string =>
+  createHash('sha256').update(key).digest('base64url');
 
 export function createSessionStore(options: SessionStoreOptions = {}): SessionStore {
   const now = options.now ?? Date.now;
-  const maxEntries = options.maxEntries ?? MAX_STORE_ENTRIES;
+  const maxSessions = options.maxSessions ?? MAX_SESSION_ENTRIES;
+  const maxPending = options.maxPending ?? MAX_PENDING_ENTRIES;
   const randomKey = options.randomKey ?? (() => randomBytes(32).toString('base64url'));
-  const entries = new Map<string, StoreEntry>();
+  const pending = options.maps?.pending ?? new Map<string, StoreEntry>();
+  const sessions = options.maps?.sessions ?? new Map<string, StoreEntry>();
+  const mapOf = (entry: StoreEntry): Map<string, StoreEntry> =>
+    entry.kind === 'pending' ? pending : sessions;
 
   function sweep(): void {
     const at = now();
-    for (const [id, entry] of entries) if (entry.endsAt <= at) entries.delete(id);
+    for (const map of [pending, sessions]) {
+      for (const [id, entry] of map) if (entry.endsAt <= at) map.delete(id);
+    }
+  }
+
+  function find(id: string): Map<string, StoreEntry> | undefined {
+    return pending.has(id) ? pending : sessions.has(id) ? sessions : undefined;
   }
 
   return {
     create(entry) {
       sweep();
-      if (entry.endsAt <= now() || entries.size >= maxEntries) return undefined;
+      if (entry.endsAt <= now()) return undefined;
+      if (entry.kind === 'session' && sessions.size >= maxSessions) return undefined;
+      if (entry.kind === 'pending') {
+        // the oldest pending sign-in makes room (a Map keeps insertion order)
+        while (pending.size >= maxPending) {
+          const oldest = pending.keys().next();
+          if (oldest.done === true) break;
+          pending.delete(oldest.value);
+        }
+      }
       const key = randomKey();
-      entries.set(digest(key), entry);
+      mapOf(entry).set(storeDigest(key), entry);
       return key;
     },
     get(key) {
-      const id = digest(key);
-      const entry = entries.get(id);
-      if (entry === undefined) return undefined;
+      const id = storeDigest(key);
+      const map = find(id);
+      const entry = map?.get(id);
+      if (map === undefined || entry === undefined) return undefined;
       if (entry.endsAt <= now()) {
-        entries.delete(id);
+        map.delete(id);
         return undefined;
       }
       return entry;
     },
     update(key, entry) {
-      const id = digest(key);
-      if (!entries.has(id)) return false;
-      if (entry.endsAt <= now()) {
-        entries.delete(id);
-        return false;
-      }
-      entries.set(id, entry);
+      const id = storeDigest(key);
+      const map = find(id);
+      if (map === undefined) return false;
+      map.delete(id);
+      if (entry.endsAt <= now()) return false;
+      mapOf(entry).set(id, entry);
       return true;
     },
     delete(key) {
-      entries.delete(digest(key));
+      const id = storeDigest(key);
+      pending.delete(id);
+      sessions.delete(id);
     },
     get size() {
-      return entries.size;
+      return pending.size + sessions.size;
     },
   };
 }

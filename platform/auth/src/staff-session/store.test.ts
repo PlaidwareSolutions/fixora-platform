@@ -1,9 +1,22 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { BearerCredential } from '../credential.js';
-import { createSessionStore } from './store.js';
+import { createSessionStore, storeDigest } from './store.js';
 
 const pending = (endsAt: number) => ({ kind: 'pending' as const, endsAt });
+const session = (endsAt: number) => ({
+  kind: 'session' as const,
+  session: {
+    subject: 'user-1',
+    sessionToken: new BearerCredential('t'),
+    bearer: new BearerCredential('b'),
+    startedAt: 0,
+  },
+  bearerAt: 0,
+  endsAt,
+});
 
 describe('the server-side session store (FIX-SEC-005 D4)', () => {
   it('issues a fresh 43-character key per entry and reads it back', () => {
@@ -32,12 +45,43 @@ describe('the server-side session store (FIX-SEC-005 D4)', () => {
     expect(store.size).toBe(1);
   });
 
-  it('refuses an entry already ended, and one past the bound', () => {
-    const store = createSessionStore({ now: () => 10, maxEntries: 2 });
+  it('refuses an entry already ended, and a session past the session bound', () => {
+    const store = createSessionStore({ now: () => 10, maxSessions: 2 });
     expect(store.create(pending(10))).toBeUndefined();
-    expect(store.create(pending(20))).toBeDefined();
-    expect(store.create(pending(20))).toBeDefined();
-    expect(store.create(pending(20))).toBeUndefined();
+    expect(store.create(session(20))).toBeDefined();
+    expect(store.create(session(20))).toBeDefined();
+    expect(store.create(session(20))).toBeUndefined();
+  });
+
+  it('pending sign-ins have their own bound: they never use session capacity, and the oldest makes room (MINOR-3)', () => {
+    const store = createSessionStore({ now: () => 10, maxSessions: 2, maxPending: 3 });
+    const sessionKeys = [store.create(session(100)), store.create(session(100))];
+    const pendingKeys = [1, 2, 3].map(() => store.create(pending(100)) ?? '');
+    // with the pending bound full, every held entry is still there
+    for (const key of [...sessionKeys, ...pendingKeys]) expect(store.get(key ?? '')).toBeDefined();
+    // a further send evicts the oldest pending sign-in only
+    const fourth = store.create(pending(100)) ?? '';
+    expect(store.get(fourth)?.kind).toBe('pending');
+    expect(store.get(pendingKeys[0] ?? '')).toBeUndefined();
+    expect(store.get(pendingKeys[1] ?? '')?.kind).toBe('pending');
+    for (const key of sessionKeys) expect(store.get(key ?? '')?.kind).toBe('session');
+    // a flood of sends never refuses a session that has room, nor removes one
+    for (let i = 0; i < 50; i += 1) store.create(pending(100));
+    expect(store.size).toBe(5);
+    for (const key of sessionKeys) expect(store.get(key ?? '')?.kind).toBe('session');
+  });
+
+  it('indexes both maps by the SHA-256 of the cookie value, never the value (MINOR-2)', () => {
+    const maps = { pending: new Map(), sessions: new Map() };
+    const key = 'k'.repeat(43);
+    const store = createSessionStore({ now: () => 0, randomKey: () => key, maps });
+    store.create(pending(10));
+    const digest = createHash('sha256').update(key).digest('base64url');
+    expect([...maps.pending.keys()]).toEqual([digest]);
+    expect(storeDigest(key)).toBe(digest);
+    store.update(key, session(10));
+    expect([...maps.sessions.keys()]).toEqual([digest]);
+    expect(maps.pending.size).toBe(0);
   });
 
   it('reads an entry back by the key the cookie carries', () => {
