@@ -99,7 +99,7 @@
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
     },
     "test:contract": {
       "dependsOn": ["^build"]
