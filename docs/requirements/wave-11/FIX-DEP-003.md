@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** 01 of 9 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). Two parts: Part 1 is engineering with no spend; Part 2 is the owner's creation, then `apply` and `verify` at the owner's cue.
+**Sequence:** 01 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). Two parts: Part 1 is engineering with no spend; Part 2 is the owner's creation, then `apply` and `verify` at the owner's cue.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** none (deployment)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006, ADR-0015 (all DONE or accepted on `main`; they gate Part 1); live: OD-W11-03, OD-W11-04, OD-W11-05, OD-W11-15 (they gate Part 2 only; the `live:` convention of outline section 2)
 **Required reading:** Railway + Cloudflare Deployment Manifest (`docs/06-build/railway-cloudflare-deployment-manifest.md`) sections 1 to 13 and 19; IDS sections 23 to 32, 55 and 74; `deploy/railway/README.md` (especially "Before Production" and "Deliberately not here"); `deploy/cloudflare/README.md`; `scripts/railway/rules.mjs`, `scripts/cloudflare/rules.mjs`, `scripts/cloudflare/r2-rules.mjs`; the FIX-DEP-001, 002, 004, 005 plans; ADR-0015; operating model section 6; `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 26 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 26 and applied to the catalog). This draft does not propose creating Production: whether and when it exists is the owner's decision OD-W11-03. No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 28 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 28 and applied to the catalog). This draft does not propose creating Production: whether and when it exists is the owner's decision OD-W11-03. No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -28,7 +28,7 @@ The owner (creates the Railway project or workspace, the Cloudflare zone and R2 
 
 ## Preconditions
 
-- Part 1: every build dependency (the entries before `live:`) is DONE or accepted on `main`; Part 1 needed only question 1 of the round (OD-W11-01 with OD-W11-02), approved in founder round 26 (2026-11-28): Part 1 may start now.
+- Part 1: every build dependency (the entries before `live:`) is DONE or accepted on `main`; Part 1 needed only question 1 of the round (OD-W11-01 with OD-W11-02), approved in founder round 28 (2026-11-28): Part 1 may start now.
 - Part 2 needs OD-W11-03 (Production exists because the owner created it), OD-W11-04 (zone), OD-W11-05 (backups on), OD-W11-15 (who runs `apply`).
 
 ## Primary Flow

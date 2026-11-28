@@ -3,7 +3,7 @@
 
 | Record | |
 | --- | --- |
-| Prepared | 2026-11-28 (first draft; founder round 26 of 2026-11-28, register OD-W11-14 option A) |
+| Prepared | 2026-11-28 (first draft; founder round 28 of 2026-11-28, register OD-W11-14 option A) |
 | For | The founder's outside counsel (Texas), the founder's CPA and the founder's insurance broker |
 | From | Fixora engineering, for the founder |
 | Purpose | One list of every answer still owed before real customers, with who is asked, what is asked, which Fixora requirement waits for it, and whether the invited beta waits for it |
@@ -44,7 +44,7 @@
 
 **Counts.** 20 items: counsel alone 14 (items 1 to 6, 8 to 13, 15, 16), counsel with the founder 1 (item 14), counsel with the broker 2 (items 7 and 17), counsel with the CPA 3 (items 18 to 20). Beta-critical: items 1 and 2.
 
-**Sent separately.** The Wave 9 marketing-and-analytics annex (drafted on pull request #482, founder round 25) goes with the messaging annex; marketing stays off for real people until it is answered, and no Wave 11 requirement waits for it.
+**Sent separately.** The Wave 9 marketing-and-analytics annex (drafted on pull request #482, founder round 27) goes with the messaging annex; marketing stays off for real people until it is answered, and no Wave 11 requirement waits for it.
 
 ## What Fixora asks each adviser to return
 
@@ -57,7 +57,7 @@ Each answer is recorded as a founder decision or an amendment to the founder dec
 ## Sources
 
 - `docs/execution/wave-11/outline.md` (section 3, who does what; section 4, H-8, H-11, H-19 to H-22; section 5, refusals R-6 to R-15)
-- `docs/execution/wave-11/founder-decisions-needed.md` (OD-W11-05, OD-W11-14, OD-W11-21; round 26)
+- `docs/execution/wave-11/founder-decisions-needed.md` (OD-W11-05, OD-W11-14, OD-W11-21; round 28)
 - `docs/01-business/founder-decisions/counsel-brief-2026-11.md`, `counsel-round-14.md`, `counsel-annex-licensing-2026-11.md`, `counsel-annex-messaging-2026-11.md`, `counsel-cpa-package-2026-11-wave6.md`
 - `docs/01-business/founder-decisions/FD-13-warranty-insurance-language.md` (F-2), `FD-14-retention-consent.md` (F-3, F-4)
 - `docs/execution/wave-6/founder-decisions-needed.md` (OD-W6-16), `docs/execution/wave-7/founder-decisions-needed.md` (OD-ENG-004-02)

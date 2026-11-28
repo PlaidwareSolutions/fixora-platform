@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** 09 of 9 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The checklist document may start in group 1 with every item open; the sign-off is last.
+**Sequence:** 09 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The checklist document may start in group 1 with every item open; the sign-off is last.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** every domain the pilot uses (their release gates are listed, not changed)
@@ -10,7 +10,7 @@
 **Dependencies:** none for the checklist document (it needs only the round's approval); sign-off: FIX-DEP-003, FIX-DEP-008, FIX-PROD-001, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005, FIX-PROD-006, FIX-VS-007, FIX-VS-008, FIX-VS-010; with W11-C5, FIX-PROD-008; the Wave 8 rows founder round 23 named (OD-W8-16 A; W11-C6): FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007 before invited users (the beta, W11-C9) and FIX-OPSW-008 before real money; live: OD-W11-06, OD-W11-10, OD-W11-11, OD-W11-12, OD-W11-13, OD-W11-14. The prefixes follow outline section 2
 **Required reading:** revised roadmap section 14 (Phase H exit gate); Master Business Plan sections 14 and 16; IDS section 69 ("Hardening") and section 73; Deployment Manifest sections 19 and 20; the beta entry checklist (`docs/runbooks/diagnosis-slice.md:127-155`); every founder-decision record in `docs/01-business/founder-decisions/`; `docs/execution/wave-6/outline.md` (W6-C5); `docs/execution/wave-11/outline.md` (sections 3 to 5); `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 26 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 26 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 28 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 28 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -28,8 +28,8 @@ The owner (decides and signs go or no-go, OD-W11-13; waives items in writing if 
 
 ## Preconditions
 
-- The checklist document needs only OD-W11-01 (approved, founder round 26 (2026-11-28)).
-- The sign-off needs every dependency DONE and OD-W11-06, OD-W11-10 to OD-W11-13 decided, and the answers to the OD-W11-14 tracker received (OD-W11-14 itself decided in founder round 26: one tracker, sent by the owner; `docs/execution/wave-11/counsel-cpa-broker-tracker-draft.md`).
+- The checklist document needs only OD-W11-01 (approved, founder round 28 (2026-11-28)).
+- The sign-off needs every dependency DONE and OD-W11-06, OD-W11-10 to OD-W11-13 decided, and the answers to the OD-W11-14 tracker received (OD-W11-14 itself decided in founder round 28: one tracker, sent by the owner; `docs/execution/wave-11/counsel-cpa-broker-tracker-draft.md`).
 
 ## Primary Flow
 

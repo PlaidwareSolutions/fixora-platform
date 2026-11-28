@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** 02 of 9 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The written half may start in group 1; the first Production promotion waits for FIX-DEP-003 Part 2 and the owner's approval.
+**Sequence:** 02 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). The written half may start in group 1; the first Production promotion waits for FIX-DEP-003 Part 2 and the owner's approval.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** none (deployment); every domain's migrations pass through it
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-DEP-007, FIX-DATA-002, FIX-OBS-001; OD-W11-23 (they gate the written, no-spend half); live: FIX-DEP-003, OD-W11-07, OD-W11-15 (they gate the first Production promotion; the `live:` convention of outline section 2)
 **Required reading:** IDS sections 36 and 37; Deployment Manifest sections 14 to 16; `deploy/railway/README.md` ("Release order on Development and Staging", "A bad Staging deployment", "Deliberately not here"); `docs/implementation/FIX-DEP-007-plan.md` (D2, D9, D10, OD-DEP-007-01 to -07); `docs/implementation/FIX-DATA-002-plan.md` (findings M4, M5, M8, M13); `scripts/railway/smoke.mjs`; `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 26 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 26 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 28 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 28 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 

@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** 08 of 9 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-001, so the after-restore case can be tested.
+**Sequence:** 08 of 9 (approved, founder round 28 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-001, so the after-restore case can be tested.
 **Priority:** P0
 **Owner:** platform (privacy); participating domains own their deletion paths
 **Participating domains:** Customer & Identity, Diagnosis & AI, Home Intelligence, Engagement, Trust & Risk, Commerce (records retained by law)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-ID-006, FIX-DIAG-008, FIX-HOME-005, FIX-ENG-004, ADR-0017, FIX-PROD-001; OD-W11-14, OD-W11-21, OD-ENG-004-02
 **Required reading:** FD-14 (`docs/01-business/founder-decisions/FD-14-retention-consent.md`, statements 1 to 7, F-3, F-5); ADR-0017; `docs/runbooks/account-erasure.md`, `diagnosis-media-deletion.md`, `home-waitlist-deletion.md`, `postgresql-restore.md`; IDS section 60; counsel brief questions 1, 1.4 and 6; `docs/execution/wave-7/founder-decisions-needed.md` (OD-ENG-004-02); `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 26 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 26 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 28 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 28 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
@@ -30,7 +30,7 @@ A synthetic homeowner (created for the test, erased by it); the engineering lead
 
 - **First: the Trust & Risk consumer `trust-risk.identity-deletion-requested` (`createIdentityDeletionRequestedConsumer`) is composed in the production worker, `fixora-worker`, with its event route, the sweep job and the scheduled `runErasureHardDeletePass` (`docs/runbooks/account-erasure.md`, "Switching it on", step 2).** Since FIX-ID-006 Part B (ADR-0017) the hold check is that consumer's, not a hold port: the worker bootstrap says the old port "is accepted and ignored" (`apps/worker/src/bootstrap.ts:212-215`). Two comments still say the production compositions wire `UNRESOLVED_RETENTION_HOLDS` (`apps/worker/src/retention-holds.ts:11-12`; `domains/customer-identity/src/application/ports/retention-holds.ts:12-16`); this requirement corrects both in one small comment-only change before the test.
 - Every dependency is DONE; the owner has switched erasure on in the environment under test (runbook steps 2 to 4), which is FIX-PROD-008's switch R-12, lifted before this requirement's Production leg.
-- OD-W11-21 adopted (scope) or overruled; counsel's answers to the tracker (OD-W11-14, decided in founder round 26: one tracker, sent by the owner) set the pass criteria per processor; until they arrive each processor line stays open.
+- OD-W11-21 adopted (scope) or overruled; counsel's answers to the tracker (OD-W11-14, decided in founder round 28: one tracker, sent by the owner) set the pass criteria per processor; until they arrive each processor line stays open.
 
 ## Primary Flow
 
