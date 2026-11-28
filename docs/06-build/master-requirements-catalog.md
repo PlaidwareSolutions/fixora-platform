@@ -2,7 +2,7 @@
 # Master Requirements Catalog
 
 **Status:** Baseline catalog before detailed Wave 0 requirement generation  
-**Total catalog items:** 248  
+**Total catalog items:** 249  
 **Permanent ID rule:** Published IDs are never reused.
 
 # 1. Purpose
@@ -72,12 +72,12 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-SEC-005` | Staff session backend-for-frontend and edge access for both staff applications (W8-C3) | Security | 8 | platform | Operations/Management | FIX-SEC-004, FIX-OPSW-001, FIX-OPSW-005 | P0 |
 | `FIX-DEP-001` | Create Railway Development project and ten resources | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-002` | Create Railway Staging project and ten resources | Deployment | 0 | platform | - | - | P0 |
-| `FIX-DEP-003` | Create Railway Production project and ten resources | Deployment | 11 | platform | - | - | P0 |
+| `FIX-DEP-003` | Create Railway Production project and ten resources | Deployment | 11 | platform | - | FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006 | P0 |
 | `FIX-DEP-004` | Configure Cloudflare DNS/TLS/WAF routing | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-005` | Configure environment-isolated private R2 | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-006` | CI pipeline and protected main branch | Deployment | 0 | platform | - | - | P0 |
 | `FIX-DEP-007` | CD staging promotion and smoke checks | Deployment | 0 | platform | - | - | P0 |
-| `FIX-DEP-008` | Production promotion/rollback process | Deployment | 11 | platform | - | - | P0 |
+| `FIX-DEP-008` | Production promotion/rollback process | Deployment | 11 | platform | - | FIX-DEP-007, FIX-DATA-002, FIX-OBS-001 | P0 |
 | `FIX-ID-001` | Customer & Identity: schema, aggregate and repository foundation | Domain | 1 | customer-identity | - | - | P0 |
 | `FIX-ID-002` | Customer & Identity: command/query application layer | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
 | `FIX-ID-003` | Customer & Identity: state-machine and invariant enforcement | Domain | 1 | customer-identity | - | FIX-ID-001 | P0 |
@@ -271,13 +271,14 @@ This catalog is the implementation index connecting architecture to buildable re
 | `FIX-MGMT-013` | Audit/change history | Client | 8 | platform | Management | FIX-MGMT-001, FIX-PLAT-009 | P1 |
 | `FIX-MGMT-014` | Rollback/confirmation UX | Client | 8 | platform | Management | FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-005, FIX-MGMT-012 | P1 |
 | `FIX-MGMT-015` | Privileged security baseline | Client | 8 | platform | Management | FIX-MGMT-001, FIX-MGMT-002, FIX-MGMT-003, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-012, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-OBS-002 | P1 |
-| `FIX-PROD-001` | Production backup restore drill | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-002` | Security threat-model review and remediation | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-003` | Load/performance baseline for critical journeys | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-004` | Failure drills for AI/payment/messaging/R2/Redis/Postgres | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-005` | Privacy export/deletion operational test | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-006` | Operational runbooks and escalation ownership | Production Hardening | 11 | platform | - | - | P0 |
-| `FIX-PROD-007` | Paid-pilot readiness checklist | Production Hardening | 11 | platform | - | - | P0 |
+| `FIX-PROD-001` | Production backup restore drill | Production Hardening | 11 | platform | - | FIX-DEP-003, FIX-DEP-008, FIX-DATA-006 | P0 |
+| `FIX-PROD-002` | Security threat-model review and remediation | Production Hardening | 11 | platform | - | FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008 | P0 |
+| `FIX-PROD-003` | Load/performance baseline for critical journeys | Production Hardening | 11 | platform | - | FIX-OBS-002, FIX-DEP-002, FIX-VS-002, FIX-VS-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008 | P0 |
+| `FIX-PROD-004` | Failure drills for AI/payment/messaging/R2/Redis/Postgres | Production Hardening | 11 | platform | - | FIX-PROD-006, FIX-PROD-001, FIX-DATA-006, FIX-EVT-003B, FIX-DEP-005, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006 | P0 |
+| `FIX-PROD-005` | Privacy export/deletion operational test | Production Hardening | 11 | platform | - | FIX-ID-006, FIX-DIAG-008, FIX-HOME-005, FIX-ENG-004, FIX-PROD-001 | P0 |
+| `FIX-PROD-006` | Operational runbooks and escalation ownership | Production Hardening | 11 | platform | - | FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006, FIX-DEP-008 | P0 |
+| `FIX-PROD-007` | Paid-pilot readiness checklist | Production Hardening | 11 | platform | - | FIX-DEP-003, FIX-DEP-008, FIX-PROD-001, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005, FIX-PROD-006, FIX-PROD-008, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008 | P0 |
+| `FIX-PROD-008` | Production activation: release gates, live providers and approved content, one switch at a time (W11-C5) | Production Hardening | 11 | platform | - | FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-PROD-002 | P0 |
 
 # 4. Catalog Governance
 
@@ -294,6 +295,7 @@ This catalog is the implementation index connecting architecture to buildable re
 - 2026-11-24 (owner-approved, founder round 20, D-1 of `docs/execution/wave-4/exit-readiness-plan.md`): 8 Wave 4 rows added to close the Wave 4 exit through the real screens (FIX-DIAG-009, FIX-DIAG-010, FIX-SUP-006, FIX-FUL-006, FIX-FUL-007, FIX-FUL-008, FIX-FUL-009, FIX-TECH-020; 233 to 241, Wave 4 from 14 to 22); FIX-VS-004's dependency column gains the eight rows and its Part 2a (the local two-browser journey) is recorded in its requirement file. No ID was reused or renumbered.
 - 2026-11-26 (owner-approved by the merge of this change, founder round 21, gap G-TECH-008-1): 1 Wave 6 row added (FIX-TECH-021, the technician's price entry on the confirmed scope and on a scope change; 241 to 242, Wave 6 from 14 to 15); FIX-VS-007's dependency column gains it. No ID was reused or renumbered.
 - 2026-11-27 (owner-approved, founder round 23, OD-W8-01): 6 Wave 8 rows added (FIX-SEC-005, the staff session backend-for-frontend and edge access, W8-C3, taking FIX-SEC-004 Part 4 with AC-11, AC-12 and AC-14; FIX-PLAT-009, W8-C4; FIX-ID-009, W8-C5; FIX-SUP-007, W8-C6; FIX-RISK-014, W8-C7; FIX-SVC-007, W8-C8; 242 to 248); FIX-MGMT-010 and FIX-MGMT-011 moved from Wave 8 to Wave 9 (W8-C9, W8-C10; Wave 8 from 30 to 34, Wave 9 from 15 to 17); the Wave 8 dependency columns now carry the real dependencies as FIX identifiers (W8-C1; ADRs, decisions and `live:` gates stay in the sequence). No ID was reused or renumbered.
+- 2026-11-28 (owner-approved, founder round 26, OD-W11-01): 1 Wave 11 row added (FIX-PROD-008, Production activation: each production refusal R-2 to R-6, R-8 to R-12 and R-15 lifted by its own reviewed change once its decision record exists, W11-C5; 248 to 249, Wave 11 from 9 to 10), P0, the priority of FIX-PROD-007, which depends on it; the Wave 11 dependency columns now carry the real dependencies as FIX identifiers (W11-C1), counting a named part's entries (`application half:`, `payment and messaging:`, `Production rollback:`, `sign-off:`, `closing:`) and leaving `live:` gates, ADRs and decisions in the sequence. No Production, account or key is created by this change. No ID was reused or renumbered.
 
 # 5. Implementation Order
 

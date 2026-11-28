@@ -1,10 +1,12 @@
 # FIXORA
 # Founder Decisions Needed for Wave 11
 
-**Status:** OPEN. Drafted 2026-11-27 for the Wave 11 founder round. Nothing below is decided.
+**Status:** OPEN beyond the first round. Drafted 2026-11-27 for the Wave 11 founder round. Round (a) was answered in founder round 26 (2026-11-28), recorded in `docs/01-business/founder-decisions/founder-round-26.md` on branch `docs/founder-round-23`: OD-W11-01, 02 and 14 decided (option A each); OD-W11-16 to 23 adopted at the recommended option. Every other entry, and every value the round did not name, keeps its fail-closed placeholder until its own round (c), (d) or (e).
 **Rule:** nothing here invents a founder, legal or commercial value, chooses a vendor, or creates or proposes creating an environment, account or key. Every number, budget, window, list and wording is the founder's, counsel's, the CPA's or the broker's. Each decision has options with trade-offs, an engineering recommendation where engineering can responsibly give one (labelled as such; none is given on whether to spend, which vendor, or any value), and a fail-closed placeholder that stands until it is decided. Each entry is tagged **Must ask** (spend, vendor, legal, money, privacy, security boundary, governance) or **Adopt recommended** (sequencing, evidence, process, product mechanics, under the owner's standing rule of 2026-11-03, `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md:64`; the owner may still overrule).
 
 ## 1. What the founder must decide (needs-owner summary)
+
+> **Round (a) answered in founder round 26 (2026-11-28).** The summary and the rounds below are kept as asked; the register entries in section 2 carry their **Decided** or **Adopted** line. Still open: rounds (c) Pre-Production, (d) Pre-pilot and (e) Values, and every answer the tracker asks of counsel, the CPA and the broker.
 
 **Asked now (round (a) below):** OD-W11-01 with OD-W11-02 (approve the plan and start the no-cost preparation; blocks FIX-DEP-003 Part 1, which needs no spend) and OD-W11-14 (the "before real customers" tracker to counsel, the CPA and the broker; the terms of service and privacy notice are needed before any real user, the invited beta included).
 
@@ -81,6 +83,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-01 Approve the package, catalog corrections W11-C1 to W11-C10 and the specification amendments (owner; governance; precedent OD-W7-01, OD-W6-01) — **Must ask** (asked now, question 1, with OD-W11-02)
 
+- **Decided, founder round 26 (2026-11-28): A.** W11-C1 to W11-C10 approved, including the new row FIX-PROD-008 (W11-C5). The catalog edit lands with this change: the nine rows' dependency columns carry the real dependencies as FIX identifiers (unprefixed and named-part entries; `live:` gates, ADRs and decisions stay in the sequence) and FIX-PROD-008 is added (248 to 249). Specification amendments land as dated notes with wording closed at planning.
 - **Question.** May the 9 Wave 11 rows carry the real dependencies of outline section 2 (W11-C1); may FIX-DEP-003 be read as "engineering prepares and applies at the owner's cue" and cover Cloudflare, R2 and the Stytch live configuration (W11-C2); may FIX-DEP-008 carry M5, M8, M13 and the immutable-build question (W11-C3); may FIX-PROD-001 draft the production-readiness specification with the owner's numbers (W11-C4); may a new row FIX-PROD-008 own the production switches (W11-C5); may FIX-PROD-007 and FIX-PROD-002's application half depend on the Wave 8 rows founder round 23 named (FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007 and FIX-OPSW-011 with FIX-SVC-007 before invited users; FIX-OPSW-008 before real money; OD-W8-16 A) and on no Wave 9 or 10 row (W11-C6); may the paid-pilot evidence sit with FIX-PROD-007 (W11-C7); may FIX-PROD-006 depend on FD-15 (W11-C8); may the beta be recorded as hosted on Production first, gated on that invited-users set (W11-C9); and may the specifications be amended at planning (W11-C10)?
 - **Why.** The catalog lists `-` for all nine rows (outline G-1); eleven of the fifteen production refusals (R-2 to R-6, R-8 to R-12, R-15) have no row that lifts them (outline section 5, G-4); the production-readiness specification is named by IDS section 56 but does not exist (G-3).
 - **Blocks.** Opening the wave; FIX-DEP-003.
@@ -90,6 +93,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-02 Start timing: may the no-spend preparation begin beside Waves 5 to 8 (owner; sequence; precedent OD-W7-02) — **Must ask** (asked now, folded into question 1 with OD-W11-01)
 
+- **Decided, founder round 26 (2026-11-28): A.** Group 1 starts now beside Waves 5 to 8, inside the shared slot limit the lead sessions run, earlier waves keeping priority. Nothing in group 1 creates or pays for anything.
 - **Question.** Group 1 of outline section 7 needs no spend, no Production and no unmerged feature. May it start once this round approves the package, inside the shared slot limit the lead sessions run, earlier waves keeping priority (the owner's maximum-parallelism instruction of 2026-11-27)?
 - **Why.** "A later wave may begin early only when dependencies are satisfied and architecture remains stable" (`docs/00-governance/claude-build-system-reference.md:388`). Group 1's build dependencies (the entries before any prefix in outline section 2; `live:` and later-part entries not counted) are DONE or accepted on `main`; FIX-DEP-008's written half runs beside FIX-DEP-003 Part 1, and OD-W11-18, 19 and 23 are adopted with this round (section 1.1 (b)). The Production, owner and later-part entries still keep every row from being DONE. Waiting serialises group 1 behind four waves.
 - **Blocks.** When FIX-DEP-003 Part 1 may start.
@@ -213,6 +217,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-14 The consolidated counsel, CPA and broker package (owner; legal; tax; insurance) — **Must ask** (asked now, question 2)
 
+- **Decided, founder round 26 (2026-11-28): A, one tracker, now.** Engineering prepares one "before real customers" tracker for counsel, the CPA and the broker (`docs/execution/wave-11/counsel-cpa-broker-tracker-draft.md`, DRAFT, not sent); **the owner sends it**. Sending it answers nothing: every legal text stays a placeholder marked not for release, and every gate waiting on counsel stays shut, until each answer is recorded.
 - **Question.** May engineering draft, and the owner send, one "before real customers" package that lists every return still owed, with what each blocks?
 - **Why.** Returns are owed across five documents: terms of service and privacy notice (OD-ID-001-01, `counsel-brief-2026-11.md:169-195`); credential list, insurance minimums, document retention and agreement wording (OD-W3-02, 03, 09, OD-W3-01; `counsel-round-14.md`); safety lists and templates (OD-W2-04, OD-W2-07); messaging consent, content and retention (OD-W7-12 to 14, `counsel-annex-messaging-2026-11.md`); payments, tax and retention (OD-W6-10 to 14, `counsel-cpa-package-2026-11-wave6.md`); deletion in backups (OD-DATA-006-05); deletion at processors (brief question 1.4); holds on job records (OD-ENG-004-02); workmanship guarantee (FD-13 F-2, `FD-13-warranty-insurance-language.md:43`); licensing (`counsel-annex-licensing-2026-11.md`).
 - **Blocks.** FIX-PROD-005's pass criteria; FIX-PROD-008's content switches; FIX-PROD-007.
@@ -224,6 +229,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-16 Where drills and tests run; synthetic data in Production (evidence; process) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Question.** Do the restore drill, failure drills, load tests and privacy test run on Staging, on Production before any real user, or on Production during the pilot?
 - **Why.** FIX-PROD-001 names Production; FIX-PROD-003 and 004 do not (outline A-3). Destructive operations in Production are the owner's (operating model section 6).
 - **Options.** (A) Everything on Staging; on Production only the restore drill (into a scratch target) and one pass of each drill before the first real user, with synthetic accounts removed afterwards, each step approved by the owner. (B) Staging only. (C) Production during the pilot.
@@ -232,6 +238,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-17 What the load baseline measures (evidence) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Question.** Is FIX-PROD-003 a measured baseline with no pass/fail thresholds, and are external providers replaced by their test doubles under load?
 - **Why.** "Numeric SLOs should be finalized with production telemetry rather than invented here" (`homeowner-app-specification.md:323`). Load on live Stytch, Anthropic or a payment provider costs money and may breach terms.
 - **Options.** (A) Baseline only: p50/p95 latency, error rate, queue depth and oldest age per IDS section 47 metric, at OD-W11-10's volume and a stated multiple; doubles for providers. (B) A with thresholds the owner sets. (C) Live providers in the load.
@@ -240,6 +247,7 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-18 Threat-model method, severity scale, remediation rule and residual risk (process; residual-risk acceptance is the owner's) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Question.** Which method does FIX-PROD-002 use, how are findings rated, which are fixed before the pilot, and who accepts what remains?
 - **Options.** (A) STRIDE per trust boundary of the Production deployment and each pilot journey; four severities; Critical and High fixed before the pilot or accepted in writing by the owner; Medium and Low tracked with an owner and date. (B) A with every Medium fixed too. (C) A checklist review only.
 - **Engineering recommendation.** A. The owner's acceptance of a residual risk is recorded per finding, never in bulk.
@@ -247,30 +255,35 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-19 Runbook standard and drill cadence (process) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Options.** (A) One template for every runbook (symptom, detection, first five minutes, steps marked "owner approval", verification, escalation role, last drilled), each IDS section 57 runbook drilled once before the pilot and after every change to it. (B) A without the re-drill rule. (C) Free-form runbooks.
 - **Engineering recommendation.** A, matching the existing runbooks' owner-approval markers (`docs/runbooks/README.md`: "Each names its owner, its implementation record and the steps that need the owner's approval").
 - **Placeholder until decided (fails closed).** A.
 
 ### OD-W11-20 Release-gate activation mechanics (process; with W11-C5) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Options.** (A) Each refusal of outline section 5 lifts by one reviewed change that cites its decision record, flips one gate, adds a test that the gate is open only in the environment named, and is reversible alone. (B) Gates lifted in batches per domain. (C) A runtime flag per gate.
 - **Engineering recommendation.** A, the FIX-DIAG-007 precedent ("activation is a reviewed change at the owner's cue"). C would make a legal or vendor gate switchable without review.
 - **Placeholder until decided (fails closed).** No gate is lifted.
 
 ### OD-W11-21 Privacy-test scope (process; what counts as proof per processor is counsel's) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Options.** (A) FIX-PROD-005 covers every store and processor that holds personal data (PostgreSQL schemas, R2, Redis, Stytch, the AI provider, the email and payment providers if live, logs and the observability sink, backups), with "what proof counsel requires" an open column filled by OD-W11-14. (B) Fixora's own stores only. (C) Database only.
 - **Engineering recommendation.** A. FD-14 statement 2 and ADR-0017 require deletion to reach processors or be disclosed.
 - **Placeholder until decided (fails closed).** A, with every processor line open until counsel answers.
 
 ### OD-W11-22 Production observability minimum (process; the sink is a vendor in OD-W11-06) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Options.** (A) Before any real user: alerts on readiness failure, outbox backlog and oldest age, dead-lettered jobs, failed payments and notifications (FIX-OBS-003 metrics), error-rate spikes, backup failure; each alert naming its runbook. (B) Logs only. (C) A with dashboards first.
 - **Engineering recommendation.** A; no vendor implied.
 - **Placeholder until decided (fails closed).** A as a checklist line; blocking until a sink exists.
 
 ### OD-W11-23 Migration credential and Production release step (mechanics; carries M8, M5) — Adopt recommended
 
+- **Adopted by the lead under the standing rule (2026-11-03), reported in founder round 26 (2026-11-28): A.**
 - **Options.** (A) A separate migration login that owns the schemas, used only by the pre-deploy step; the application login granted least privilege; a ledger ahead of the build refused on Production (no ahead-tolerance) so a rollback across a migration is a roll-forward or a planned expand/contract. (B) A, with the ahead-tolerance kept on Production. (C) The single login, as the test environments.
 - **Engineering recommendation.** A; C ends no later than the first Production release by the owner's own decision (`docs/implementation/FIX-DEP-007-plan.md:27`).
 - **Placeholder until decided (fails closed).** No Production release.

@@ -1,16 +1,16 @@
 # FIX-PROD-008 - Production activation: release gates, live providers and approved content, one switch at a time
 
-**Status:** PROPOSED (not a catalog row; exists only if the founder approves correction W11-C5)
+**Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** none until approved. In `docs/execution/wave-11/execution-sequence.md` it would start once sequence 05 (FIX-PROD-002) has started, needing only 05's prerequisites; run beside 06 to 08 (FIX-PROD-003, FIX-PROD-004, FIX-PROD-005); lift R-12 (erasure) before sequence 08's Production leg; and close before 09 (FIX-PROD-007).
-**Priority:** P0 (proposed)
+**Sequence:** unnumbered row (`-`) between sequences 05 and 09 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). It starts once sequence 05 (FIX-PROD-002) has started, needing only 05's prerequisites; runs beside 06 to 08 (FIX-PROD-003, FIX-PROD-004, FIX-PROD-005); lifts R-12 (erasure) before sequence 08's Production leg; and closes before 09 (FIX-PROD-007).
+**Priority:** P0
 **Owner:** platform; each switch is reviewed with its owning domain
 **Participating domains:** Diagnosis & AI, Marketplace Supply, Marketplace Fulfillment, Engagement, Customer & Identity, Commerce, Trust & Risk (each only for its own gate)
 **Client applications:** - (the operations scope view of `apps/operations/src/components/review/action-forms.tsx:164-165` only if its gate is lifted)
 **Dependencies:** FIX-SEC-001 to FIX-SEC-004, ADR-0013 to ADR-0015 (sequence 05's prerequisites, all DONE or accepted on `main`); per switch: its decision record (OD-W11-06, OD-W11-20, and the counsel returns gathered by OD-W11-14) and FIX-PROD-002's review of the boundary that switch opens; live: FIX-DEP-003, FIX-DEP-008 (a switch takes effect in Production only once Production exists and releases through FIX-DEP-008); closing: FIX-PROD-002. The prefixes follow outline section 2
 **Required reading:** `docs/execution/wave-11/outline.md` section 5 (refusals R-1 to R-15 and the permanent refusals); the FIX-DIAG-007 record (activation "a reviewed change at the owner's cue"); `docs/01-business/founder-decisions/anthropic-terms-acceptance-2026-11-14.md`; `deploy/railway/README.md` ("Sealed variables", "Before Production"); `docs/runbooks/account-erasure.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Draft of a **proposed** row (outline section 2.5, correction W11-C5). It is kept here, not in `docs/requirements/wave-11/`, because it has no catalog row; if the founder approves W11-C5 it moves there as DRAFT with the next free number confirmed. No founder, legal or commercial value is invented here; no switch is lifted by this draft.
+> Draft written with correction W11-C5 (`docs/execution/wave-11/outline.md` sections 2.5 and 10), approved in founder round 26 (2026-11-28) (OD-W11-01 A; `docs/01-business/founder-decisions/founder-round-26.md`); the catalog row lands in the same change. **READY for planning.** It has no plan and its body is not approved as written. No founder, legal or commercial value is invented here; no switch is lifted by this draft, and each switch still waits for its own decision record.
 
 ## Scope: which refusals this row lifts
 

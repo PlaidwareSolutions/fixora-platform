@@ -1,8 +1,8 @@
 # FIX-PROD-004 - Failure drills for AI/payment/messaging/R2/Redis/Postgres
 
-**Status:** DRAFT
+**Status:** READY
 **Wave:** 11 - Production Hardening / Controlled Paid Pilot
-**Sequence:** 07 of 9 (PROPOSED; see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-006, so each drill follows a written runbook.
+**Sequence:** 07 of 9 (approved, founder round 26 (2026-11-28); see `docs/execution/wave-11/execution-sequence.md`). After FIX-PROD-006, so each drill follows a written runbook.
 **Priority:** P0
 **Owner:** platform
 **Participating domains:** Diagnosis & AI, Commerce, Engagement (their failure paths are exercised, not changed unless a drill finds a defect)
@@ -10,7 +10,7 @@
 **Dependencies:** FIX-PROD-006, FIX-PROD-001, FIX-DATA-006, FIX-EVT-003B, FIX-DEP-005, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006; OD-W11-16
 **Required reading:** IDS sections 15, 19, 51, 55 to 57 and 67 ("Failure testing"); Constitution section 23; `docs/runbooks/` (all); the FIX-DATA-006 record (finding DATA6-1, the Redis position); the FIX-EVT-003B, FIX-DIAG-007, FIX-COM-006 and FIX-ENG-006 records; ADR-0019; `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
-> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **DRAFT: the Wave 11 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
+> Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **READY for planning: the owner approved the Wave 11 sequence in founder round 26 (2026-11-28), for its no-cost preparation, and the catalog edit of that approval lands in the same change, as the Wave 3 to Wave 9 drafts did.** Approval creates nothing: Production, every account and every key stay the owner's decisions (OD-W11-03, OD-W11-06). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, approved in founder round 26 and applied to the catalog). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
 
 ## Business Objective
 
