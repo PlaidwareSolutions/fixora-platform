@@ -149,6 +149,35 @@ const engagementRecord = (
 const OD_W7_14_PLACEHOLDER =
   'Until then (OD-W7-14 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE outside the ADR-0017 account-erasure path (FIX-ENG-004 D-12). Activated, with a window, by one reviewed registry change.';
 
+const OPERATIONS_OWNER = '@fixora/domain-operations';
+const OPERATIONS_RECORD_BLOCKER = 'OD-W8-12 period (founder with counsel; FD-14 follow-up F-4)';
+
+/** The OD-W8-12 placeholder, as the Wave 8 register states it, closing every operations reason. */
+const OD_W8_12_PLACEHOLDER =
+  'Until then (OD-W8-12 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE; no Operations account-erasure participant exists yet (G-OPS-001-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+
+/**
+ * One Operations table under the OD-W8-12 deferral (FIX-OPS-001 decision D-13; founder round 23:
+ * a deferred retention class for every operations table). Each class states its own reason.
+ */
+const operationsRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: OPERATIONS_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${OD_W8_12_PLACEHOLDER}`,
+    blockedBy: OPERATIONS_RECORD_BLOCKER,
+  });
+
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
@@ -725,6 +754,63 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       'How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.',
     blockedBy: ENGAGEMENT_RECORD_BLOCKER,
   }),
+  // FIX-OPS-001 (D-13): every table of the operations schema, deferred (OD-W8-12, founder round 23)
+  operationsRecord(
+    'operations-queue',
+    'operations.ops_queues',
+    'INTERNAL',
+    'Operations work queues: one opaque key each (no person, no customer data).',
+    'A queue holds no personal data, but every case names its queue, so a queue is kept as long as such a case; its period follows the case period OD-W8-12 asks founder and counsel to name.',
+  ),
+  operationsRecord(
+    'operations-case',
+    'operations.ops_cases',
+    'CONFIDENTIAL',
+    'Human exception cases: the kind, the record of another domain the case is about (by reference), the queue, the state and when it opened.',
+    'How long cases are kept is OD-W8-12 (founder with counsel; FD-14 statement 8 covers outbox and dedupe markers, not operations records).',
+  ),
+  operationsRecord(
+    'operations-assignment',
+    'operations.ops_assignments',
+    'CONFIDENTIAL',
+    'Who held a case and when: the staff assignee, who assigned, the start and the end.',
+    'Kept with the case it belongs to until OD-W8-12 (founder with counsel) names a period.',
+  ),
+  operationsRecord(
+    'operations-escalation',
+    'operations.ops_escalations',
+    'CONFIDENTIAL',
+    'Escalations of a case: who raised it, the reason code and when (append only).',
+    'Kept with the case it belongs to until OD-W8-12 (founder with counsel) names a period.',
+  ),
+  operationsRecord(
+    'operations-internal-note',
+    'operations.internal_notes',
+    'RESTRICTED',
+    'Free-text staff notes on a case (OD-W8-07 option A: staff only, never shown to customers; append only).',
+    'How long notes are kept, and whether they go into a privacy export, are counsel questions in the OD-W8-12 annex (founder round 23, OD-W8-07 option A: a deferred retention class, never purged until counsel and the owner name a period). A note may name a person in its text, which no erasure by user id can find.',
+  ),
+  operationsRecord(
+    'operations-manual-action',
+    'operations.manual_actions',
+    'CONFIDENTIAL',
+    'Manual actions on another domain\'s record through its owning command: the proposal, its reason code, the authorization, the execution and the result (each step written once).',
+    'How long manual-action records are kept is OD-W8-12 (founder with counsel); they record staff authority over other domains\' records and are kept meanwhile.',
+  ),
+  operationsRecord(
+    'operations-sla',
+    'operations.slas',
+    'INTERNAL',
+    'Service-level targets of a queue (none exists: OD-W8-05 option B, age only; the table refuses every row).',
+    'The table holds no row while OD-W8-05 stands; whatever period applies once targets exist is OD-W8-12 (founder with counsel).',
+  ),
+  operationsRecord(
+    'operations-runbook-reference',
+    'operations.runbook_references',
+    'INTERNAL',
+    'References from Operations to runbooks in the repository (docs/runbooks), optionally for one queue.',
+    'A runbook reference holds no personal data; its period is named with the other operations records under OD-W8-12 (founder with counsel).',
+  ),
 ] satisfies readonly RetentionClass[]);
 
 /** The active classes of a registry, in run order. */

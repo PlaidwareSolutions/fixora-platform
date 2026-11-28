@@ -1,0 +1,419 @@
+import { randomUUID } from 'node:crypto';
+
+import type { QueryRow, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
+
+import type {
+  EndOpsAssignment,
+  InternalNote,
+  NewOpsAssignment,
+  OpsAssignment,
+  OpsCase,
+  OpsCaseRepository,
+  OpsEscalation,
+} from '../../domain/aggregates/model.js';
+import {
+  OPERATIONS_ASSIGNMENT_NOT_FOUND,
+  OPERATIONS_CASE_ALREADY_ASSIGNED,
+  OPERATIONS_CASE_NOT_FOUND,
+} from '../../domain/errors/operations-errors.js';
+import {
+  assertThat,
+  isCode,
+  isDate,
+  isNoteText,
+  isRecord,
+  isUuid,
+  isVersionNumber,
+} from '../../domain/value-objects/checks.js';
+import { type OpsCaseState, isOpsCaseState } from '../../domain/value-objects/vocabulary.js';
+import { assertTransaction, bumpCase, saveVersioned, writeOne } from './sql.js';
+
+/**
+ * The OpsCase repository (FIX-OPS-001 decisions D-1, D-4 to D-7, D-16): the case and its
+ * assignments, escalations and internal notes. The case is saved by compare-and-set; every child
+ * write compares and bumps the case version first, so it lands only under the version the command
+ * read. A case holds at most one current assignment. Escalations and notes are append only; a note
+ * is RESTRICTED and is never logged (D-7, D-19). Which moves are legal is FIX-OPS-003's.
+ */
+
+const CASE_COLUMNS = `id, case_kind, subject_type, subject_id, ops_queue_id, state, state_changed_at,
+  opened_at, version, created_at, updated_at`;
+const ASSIGNMENT_COLUMNS = `id, ops_case_id, assignee_user_id, assigned_by_user_id, assigned_at,
+  ended_at, created_at`;
+const ESCALATION_COLUMNS = `id, ops_case_id, escalated_by_user_id, reason_code, escalated_at,
+  created_at`;
+const NOTE_COLUMNS = 'id, ops_case_id, author_user_id, body_text, written_at, created_at';
+
+interface CaseRow extends QueryRow {
+  readonly id: string;
+  readonly case_kind: string;
+  readonly subject_type: string;
+  readonly subject_id: string;
+  readonly ops_queue_id: string | null;
+  readonly state: OpsCaseState;
+  readonly state_changed_at: Date;
+  readonly opened_at: Date;
+  readonly version: number;
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+interface AssignmentRow extends QueryRow {
+  readonly id: string;
+  readonly ops_case_id: string;
+  readonly assignee_user_id: string;
+  readonly assigned_by_user_id: string;
+  readonly assigned_at: Date;
+  readonly ended_at: Date | null;
+  readonly created_at: Date;
+}
+
+interface EscalationRow extends QueryRow {
+  readonly id: string;
+  readonly ops_case_id: string;
+  readonly escalated_by_user_id: string;
+  readonly reason_code: string;
+  readonly escalated_at: Date;
+  readonly created_at: Date;
+}
+
+interface NoteRow extends QueryRow {
+  readonly id: string;
+  readonly ops_case_id: string;
+  readonly author_user_id: string;
+  readonly body_text: string;
+  readonly written_at: Date;
+  readonly created_at: Date;
+}
+
+const toCase = (row: CaseRow): OpsCase =>
+  Object.freeze({
+    id: row.id,
+    caseKind: row.case_kind,
+    subjectType: row.subject_type,
+    subjectId: row.subject_id,
+    opsQueueId: row.ops_queue_id,
+    state: row.state,
+    stateChangedAt: row.state_changed_at,
+    openedAt: row.opened_at,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+
+const toAssignment = (row: AssignmentRow): OpsAssignment =>
+  Object.freeze({
+    id: row.id,
+    opsCaseId: row.ops_case_id,
+    assigneeUserId: row.assignee_user_id,
+    assignedByUserId: row.assigned_by_user_id,
+    assignedAt: row.assigned_at,
+    endedAt: row.ended_at,
+    createdAt: row.created_at,
+  });
+
+const toEscalation = (row: EscalationRow): OpsEscalation =>
+  Object.freeze({
+    id: row.id,
+    opsCaseId: row.ops_case_id,
+    escalatedByUserId: row.escalated_by_user_id,
+    reasonCode: row.reason_code,
+    escalatedAt: row.escalated_at,
+    createdAt: row.created_at,
+  });
+
+const toNote = (row: NoteRow): InternalNote =>
+  Object.freeze({
+    id: row.id,
+    opsCaseId: row.ops_case_id,
+    authorUserId: row.author_user_id,
+    bodyText: row.body_text,
+    writtenAt: row.written_at,
+    createdAt: row.created_at,
+  });
+
+const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM operations.ops_cases WHERE id = $1`;
+const SAVE_CASE_SQL = `UPDATE operations.ops_cases SET
+  state_changed_at = CASE WHEN state IS DISTINCT FROM $2 THEN now() ELSE state_changed_at END,
+  state = $2, ops_queue_id = $3, updated_at = now(), version = version + 1
+  WHERE id = $1 AND version = $4 RETURNING version`;
+const SELECT_CASE_VERSION_SQL = 'SELECT version FROM operations.ops_cases WHERE id = $1';
+const CURRENT_ASSIGNMENT_SQL = `SELECT ${ASSIGNMENT_COLUMNS} FROM operations.ops_assignments
+  WHERE ops_case_id = $1 AND ended_at IS NULL`;
+const INSERT_ASSIGNMENT_SQL = `INSERT INTO operations.ops_assignments
+  (id, ops_case_id, assignee_user_id, assigned_by_user_id, assigned_at)
+  VALUES ($1, $2, $3, $4, $5) RETURNING ${ASSIGNMENT_COLUMNS}`;
+const END_ASSIGNMENT_SQL = `UPDATE operations.ops_assignments SET ended_at = $3
+  WHERE id = $1 AND ops_case_id = $2 AND ended_at IS NULL RETURNING ${ASSIGNMENT_COLUMNS}`;
+
+function assertCaseWrite(
+  operation: string,
+  caseId: unknown,
+  expectedVersion: unknown,
+  input: unknown,
+): void {
+  assertThat(isUuid(caseId), operation, 'caseId', 'a lowercase uuid');
+  assertThat(isVersionNumber(expectedVersion), operation, 'expectedVersion', 'a positive integer');
+  assertThat(isRecord(input), operation, 'input', 'an object');
+}
+
+function assertNewAssignment(operation: string, input: NewOpsAssignment): string {
+  assertThat(isRecord(input), operation, 'next', 'an object');
+  const id = input.id ?? randomUUID();
+  assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+  assertThat(isUuid(input.assigneeUserId), operation, 'assigneeUserId', 'a lowercase uuid');
+  assertThat(isUuid(input.assignedByUserId), operation, 'assignedByUserId', 'a lowercase uuid');
+  assertThat(isDate(input.assignedAt), operation, 'assignedAt', 'a valid Date');
+  return id;
+}
+
+function assertEnd(operation: string, input: EndOpsAssignment): void {
+  assertThat(isRecord(input), operation, 'end', 'an object');
+  assertThat(isUuid(input.assignmentId), operation, 'assignmentId', 'a lowercase uuid');
+  assertThat(isDate(input.endedAt), operation, 'endedAt', 'a valid Date');
+}
+
+async function currentAssignmentRow(
+  tx: Transaction,
+  caseId: string,
+): Promise<AssignmentRow | undefined> {
+  return (await tx.query<AssignmentRow>(CURRENT_ASSIGNMENT_SQL, [caseId])).rows[0];
+}
+
+/**
+ * The assignment named must be the case's current one; checked before the case version is touched,
+ * so a wrong id is `OPERATIONS_ASSIGNMENT_NOT_FOUND` and never a version conflict (the FIX-ENG-001
+ * review m7 lesson).
+ */
+async function assertCurrent(tx: Transaction, caseId: string, assignmentId: string): Promise<void> {
+  const current = await currentAssignmentRow(tx, caseId);
+  if (current?.id !== assignmentId) throw new AppError(OPERATIONS_ASSIGNMENT_NOT_FOUND);
+}
+
+async function endCurrent(
+  tx: Transaction,
+  operation: string,
+  caseId: string,
+  input: EndOpsAssignment,
+): Promise<OpsAssignment> {
+  const row = await writeOne<AssignmentRow>(tx, operation, END_ASSIGNMENT_SQL, [
+    input.assignmentId,
+    caseId,
+    input.endedAt,
+  ]);
+  return toAssignment(row);
+}
+
+async function insertAssignment(
+  tx: Transaction,
+  operation: string,
+  caseId: string,
+  id: string,
+  input: NewOpsAssignment,
+): Promise<OpsAssignment> {
+  const row = await writeOne<AssignmentRow>(tx, operation, INSERT_ASSIGNMENT_SQL, [
+    id,
+    caseId,
+    input.assigneeUserId,
+    input.assignedByUserId,
+    input.assignedAt,
+  ]);
+  return toAssignment(row);
+}
+
+export function createOpsCaseRepository(): OpsCaseRepository {
+  return Object.freeze<OpsCaseRepository>({
+    async createCase(tx: Transaction, input) {
+      const operation = 'createCase';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      const id = input.id ?? randomUUID();
+      const opsQueueId = input.opsQueueId ?? null;
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isCode(input.caseKind), operation, 'caseKind', 'an upper-case code');
+      assertThat(isCode(input.subjectType), operation, 'subjectType', 'an upper-case code');
+      assertThat(isUuid(input.subjectId), operation, 'subjectId', 'a lowercase uuid');
+      assertThat(
+        opsQueueId === null || isUuid(opsQueueId),
+        operation,
+        'opsQueueId',
+        'a lowercase uuid or null',
+      );
+      assertThat(isDate(input.openedAt), operation, 'openedAt', 'a valid Date');
+      const row = await writeOne<CaseRow>(
+        tx,
+        operation,
+        `INSERT INTO operations.ops_cases (id, case_kind, subject_type, subject_id, ops_queue_id,
+           opened_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${CASE_COLUMNS}`,
+        [id, input.caseKind, input.subjectType, input.subjectId, opsQueueId, input.openedAt],
+      );
+      return toCase(row);
+    },
+
+    async loadCase(tx: Transaction, id) {
+      assertTransaction(tx, 'loadCase');
+      assertThat(isUuid(id), 'loadCase', 'id', 'a lowercase uuid');
+      const row = (await tx.query<CaseRow>(SELECT_CASE_SQL, [id])).rows[0];
+      return row === undefined ? undefined : toCase(row);
+    },
+
+    async listCasesBySubject(tx: Transaction, subjectType, subjectId) {
+      const operation = 'listCasesBySubject';
+      assertTransaction(tx, operation);
+      assertThat(isCode(subjectType), operation, 'subjectType', 'an upper-case code');
+      assertThat(isUuid(subjectId), operation, 'subjectId', 'a lowercase uuid');
+      const { rows } = await tx.query<CaseRow>(
+        `SELECT ${CASE_COLUMNS} FROM operations.ops_cases
+         WHERE subject_type = $1 AND subject_id = $2 ORDER BY opened_at, id`,
+        [subjectType, subjectId],
+      );
+      return Object.freeze(rows.map(toCase));
+    },
+
+    async saveCase(tx: Transaction, change) {
+      const operation = 'saveCase';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(change), operation, 'change', 'an object');
+      assertThat(isUuid(change.id), operation, 'id', 'a lowercase uuid');
+      assertThat(isOpsCaseState(change.state), operation, 'state', 'a case state');
+      assertThat(
+        change.opsQueueId === null || isUuid(change.opsQueueId),
+        operation,
+        'opsQueueId',
+        'a lowercase uuid or null',
+      );
+      assertThat(isVersionNumber(change.version), operation, 'version', 'a positive integer');
+      await saveVersioned(tx, {
+        id: change.id,
+        updateSql: SAVE_CASE_SQL,
+        updateParams: [change.id, change.state, change.opsQueueId, change.version],
+        currentVersionSql: SELECT_CASE_VERSION_SQL,
+        notFound: OPERATIONS_CASE_NOT_FOUND,
+      });
+      const row = (await tx.query<CaseRow>(SELECT_CASE_SQL, [change.id])).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the saved row cannot be read`);
+      return toCase(row);
+    },
+
+    async startAssignment(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'startAssignment';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      const id = assertNewAssignment(operation, input);
+      // refused before the case version is touched; the unique index is the last line
+      if ((await currentAssignmentRow(tx, caseId)) !== undefined) {
+        throw new AppError(OPERATIONS_CASE_ALREADY_ASSIGNED);
+      }
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const record = await insertAssignment(tx, operation, caseId, id, input);
+      return Object.freeze({ record, caseVersion });
+    },
+
+    async endAssignment(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'endAssignment';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      assertEnd(operation, input);
+      await assertCurrent(tx, caseId, input.assignmentId);
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const record = await endCurrent(tx, operation, caseId, input);
+      return Object.freeze({ record, caseVersion });
+    },
+
+    async reassign(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'reassign';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      assertEnd(operation, input.end);
+      const id = assertNewAssignment(operation, input.next);
+      await assertCurrent(tx, caseId, input.end.assignmentId);
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const ended = await endCurrent(tx, operation, caseId, input.end);
+      const started = await insertAssignment(tx, operation, caseId, id, input.next);
+      return Object.freeze({ ended, started, caseVersion });
+    },
+
+    async currentAssignment(tx: Transaction, caseId) {
+      assertTransaction(tx, 'currentAssignment');
+      assertThat(isUuid(caseId), 'currentAssignment', 'caseId', 'a lowercase uuid');
+      const row = await currentAssignmentRow(tx, caseId);
+      return row === undefined ? undefined : toAssignment(row);
+    },
+
+    async listAssignments(tx: Transaction, caseId) {
+      assertTransaction(tx, 'listAssignments');
+      assertThat(isUuid(caseId), 'listAssignments', 'caseId', 'a lowercase uuid');
+      const { rows } = await tx.query<AssignmentRow>(
+        `SELECT ${ASSIGNMENT_COLUMNS} FROM operations.ops_assignments
+         WHERE ops_case_id = $1 ORDER BY assigned_at, created_at, id`,
+        [caseId],
+      );
+      return Object.freeze(rows.map(toAssignment));
+    },
+
+    async recordEscalation(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'recordEscalation';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.escalatedByUserId), operation, 'escalatedByUserId', 'a lowercase uuid');
+      assertThat(isCode(input.reasonCode), operation, 'reasonCode', 'an upper-case code');
+      assertThat(isDate(input.escalatedAt), operation, 'escalatedAt', 'a valid Date');
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const row = await writeOne<EscalationRow>(
+        tx,
+        operation,
+        `INSERT INTO operations.ops_escalations (id, ops_case_id, escalated_by_user_id, reason_code,
+           escalated_at) VALUES ($1, $2, $3, $4, $5) RETURNING ${ESCALATION_COLUMNS}`,
+        [id, caseId, input.escalatedByUserId, input.reasonCode, input.escalatedAt],
+      );
+      return Object.freeze({ record: toEscalation(row), caseVersion });
+    },
+
+    async listEscalations(tx: Transaction, caseId) {
+      assertTransaction(tx, 'listEscalations');
+      assertThat(isUuid(caseId), 'listEscalations', 'caseId', 'a lowercase uuid');
+      const { rows } = await tx.query<EscalationRow>(
+        `SELECT ${ESCALATION_COLUMNS} FROM operations.ops_escalations
+         WHERE ops_case_id = $1 ORDER BY escalated_at, created_at, id`,
+        [caseId],
+      );
+      return Object.freeze(rows.map(toEscalation));
+    },
+
+    async addNote(tx: Transaction, caseId, expectedVersion, input) {
+      const operation = 'addNote';
+      assertTransaction(tx, operation);
+      assertCaseWrite(operation, caseId, expectedVersion, input);
+      const id = input.id ?? randomUUID();
+      assertThat(isUuid(id), operation, 'id', 'a lowercase uuid');
+      assertThat(isUuid(input.authorUserId), operation, 'authorUserId', 'a lowercase uuid');
+      assertThat(isNoteText(input.bodyText), operation, 'bodyText', 'note text');
+      assertThat(isDate(input.writtenAt), operation, 'writtenAt', 'a valid Date');
+      const caseVersion = await bumpCase(tx, caseId, expectedVersion);
+      const row = await writeOne<NoteRow>(
+        tx,
+        operation,
+        `INSERT INTO operations.internal_notes (id, ops_case_id, author_user_id, body_text,
+           written_at) VALUES ($1, $2, $3, $4, $5) RETURNING ${NOTE_COLUMNS}`,
+        [id, caseId, input.authorUserId, input.bodyText, input.writtenAt],
+      );
+      return Object.freeze({ record: toNote(row), caseVersion });
+    },
+
+    async listNotes(tx: Transaction, caseId) {
+      assertTransaction(tx, 'listNotes');
+      assertThat(isUuid(caseId), 'listNotes', 'caseId', 'a lowercase uuid');
+      const { rows } = await tx.query<NoteRow>(
+        `SELECT ${NOTE_COLUMNS} FROM operations.internal_notes
+         WHERE ops_case_id = $1 ORDER BY written_at, created_at, id`,
+        [caseId],
+      );
+      return Object.freeze(rows.map(toNote));
+    },
+  });
+}
+
+export const opsCaseRepository: OpsCaseRepository = createOpsCaseRepository();

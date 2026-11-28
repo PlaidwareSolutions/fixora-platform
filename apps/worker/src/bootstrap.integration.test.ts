@@ -442,6 +442,15 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-maintenance-record',
         // FIX-ID-008 D-10: the contact address, deferred (OD-W7-14)
         'identity-contact-address',
+        // FIX-OPS-001 D-13: every operations table, deferred (OD-W8-12)
+        'operations-queue',
+        'operations-case',
+        'operations-assignment',
+        'operations-escalation',
+        'operations-internal-note',
+        'operations-manual-action',
+        'operations-sla',
+        'operations-runbook-reference',
       ],
     });
     const finished = sink.records.find(
