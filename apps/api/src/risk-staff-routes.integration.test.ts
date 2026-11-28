@@ -323,7 +323,13 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
       expect(versions.status, JSON.stringify(versions.body)).toBe(200);
       expect(versions.data).toMatchObject({
         policy_name: policy.name,
-        versions: [{ policy_version: 'v1', state: 'ACTIVE', scope: { geography: { country: 'US', state: 'US-TX' } } }],
+        versions: [
+          {
+            policy_version: 'v1',
+            state: 'ACTIVE',
+            scope: { geography: { country: 'US', state: 'US-TX' } },
+          },
+        ],
       });
       expect(JSON.stringify(versions.body)).not.toContain('"values"');
       // a declared policy with no version yet is an empty list; an unknown name is POLICY_NOT_DECLARED
@@ -363,14 +369,31 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
       const before = await rowCounts(a().admin);
       const outcomes: unknown[] = [];
       for (const jobCount of [1, 3, 5]) {
-        const response = await a().call(preview(staff.principal, policy.name, previewBody(jobCount)));
+        const response = await a().call(
+          preview(staff.principal, policy.name, previewBody(jobCount)),
+        );
         expect(response.status, JSON.stringify(response.body)).toBe(200);
         outcomes.push(response.data);
       }
       expect(outcomes).toEqual([
-        { policy_name: policy.name, policy_version: 'v1', outcome: 'allow', reason_codes: ['WITHIN_LIMIT'] },
-        { policy_name: policy.name, policy_version: 'v1', outcome: 'review', reason_codes: ['AT_LIMIT'] },
-        { policy_name: policy.name, policy_version: 'v1', outcome: 'deny', reason_codes: ['OVER_LIMIT'] },
+        {
+          policy_name: policy.name,
+          policy_version: 'v1',
+          outcome: 'allow',
+          reason_codes: ['WITHIN_LIMIT'],
+        },
+        {
+          policy_name: policy.name,
+          policy_version: 'v1',
+          outcome: 'review',
+          reason_codes: ['AT_LIMIT'],
+        },
+        {
+          policy_name: policy.name,
+          policy_version: 'v1',
+          outcome: 'deny',
+          reason_codes: ['OVER_LIMIT'],
+        },
       ]);
       // no decision, audit, idempotency, outbox or identity row
       expect(await rowCounts(a().admin)).toEqual(before);
@@ -382,7 +405,12 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
         ['fixture.never-declared', previewBody(1), 404, 'POLICY_NOT_DECLARED'],
         [unwalked.name, previewBody(1), 403, 'POLICY_UNRESOLVED'],
         [policy.name, previewBody('many'), 422, 'POLICY_CONTEXT_INVALID'],
-        [policy.name, { ...previewBody(1), scope: { state: 'US-TX' } }, 400, 'RISK_REQUEST_INVALID'],
+        [
+          policy.name,
+          { ...previewBody(1), scope: { state: 'US-TX' } },
+          400,
+          'RISK_REQUEST_INVALID',
+        ],
         [policy.name, { scope: {}, context: {} }, 400, 'RISK_REQUEST_INVALID'],
       ];
       for (const [name, body, status, code] of cases) {
