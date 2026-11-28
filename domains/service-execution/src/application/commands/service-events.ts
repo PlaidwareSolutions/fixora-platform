@@ -43,8 +43,8 @@ import type { TransitionContext } from '../ports/transition-sink.js';
  * correlation (and, inside a consumer, the causation) from the unit of work and validates the whole
  * envelope against the registered schema before any statement (FIX-EVT-002). Payloads carry
  * identifiers, closed codes, counts and instants: never a work description, a finding text, a part
- * description, make, model or serial number, a summary, a bucket or object key, a price line or an
- * address. The one amount is the approved price total on `SCOPE_CONFIRMED` and
+ * description, a summary, a bucket or object key, a price line or an address. A make, model or
+ * serial number is carried by `PART_INSTALLED` version 2 only (FIX-SVC-008 D-3, `CONFIDENTIAL`). The one amount is the approved price total on `SCOPE_CONFIRMED` and
  * `SCOPE_CHANGE_APPROVED` version 2 (FIX-SVC-006, correction W6-C4). A builder refuses a row that does not show the fact its event announces (a `TypeError`,
  * so the command fails closed and rolls back).
  */

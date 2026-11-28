@@ -544,3 +544,10 @@ Recorded under founder round 18, OD-W6-01 option A, which approved correction W6
 
 - `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` (owner `service-execution`) gain version 2: the version 1 payload plus the total of the named scope version's technician-confirmed price as the ADR-0018 M-7 object, `null` when the version has no price. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied: version 2 is published for every confirmation and approval; nothing consumed version 1, so no dual publishing was planned and version 1 is retired at once (it stays registered so delivered events still validate).
+
+# Amendment 2026-11-28: FIX-SVC-008 (`PART_INSTALLED` version 2; `PROPERTY_FACT_CONFIRMED` registered)
+
+Recorded under the owner's question round of 2026-11-27 (round 22, G-HOME-008-1 remedy (a): a new Service Execution event version carrying the identifier facts and the home's equipment id; `docs/01-business/founder-decisions/founder-round-22.md`; `docs/implementation/FIX-SVC-008-plan.md`, D-3 and D-13). The tables above are unchanged and read together with this note.
+
+- `PART_INSTALLED` (owner `service-execution`) gains version 2: the version 1 payload plus the work order's request, the equipment the part was fitted to and the part's make, model and serial number, each nullable; `CONFIDENTIAL`. Section 26 applied: Home Intelligence lists version 2 in the same change, so version 1 is retired at once (it stays registered so delivered events still validate).
+- `PROPERTY_FACT_CONFIRMED` (owner `home-intelligence`) is registered at version 1 (from `pending`): a confirmed fact with the fact it superseded, never a value; `INTERNAL`.
