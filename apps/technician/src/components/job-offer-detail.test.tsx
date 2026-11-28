@@ -2,7 +2,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { DetailOffer } from '../lib/offer-actions';
-import { type Detail, DetailBody } from './job-offer-detail';
+import {
+  type Detail,
+  DetailBody,
+  announcementOf,
+  focusKeyOf,
+  takesFocus,
+} from './job-offer-detail';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const offer = (over: Partial<DetailOffer> = {}): DetailOffer => ({
@@ -36,6 +42,57 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(out).not.toMatch(/<textarea|<input|<select/);
     expect(out).not.toContain('REQUEST-ID-NEVER-SHOWN');
     expect(out).not.toMatch(/street|address|\$|price|earn|distance|miles/i);
+  });
+
+  it('FIX-TECH-016 Part 2: an accept refused offline says nothing was sent or kept, keeps the buttons, and is announced', () => {
+    const detail: Detail = {
+      phase: 'ready',
+      offer: offer(),
+      confirmingDecline: false,
+      offline: true,
+    };
+    const out = html(detail);
+    expect(out).toContain('data-state="accept_offline"');
+    expect(out).toContain('This device is offline, so the job was not accepted');
+    expect(out).toContain('Nothing was sent and nothing is kept on this device.');
+    expect(out).toContain('accept the job when you are back online');
+    expect(out).not.toMatch(/queued|will be sent|not confirmed/i);
+    expect(out).not.toMatch(/Accepted\./);
+    expect(out).toContain('Accept this job');
+    expect(announcementOf(detail)).toBe(
+      'This device is offline, so the job was not accepted. Nothing was sent.',
+    );
+    expect(takesFocus(detail)).toBe(true);
+    expect(html({ phase: 'ready', offer: offer(), confirmingDecline: false })).not.toContain(
+      'accept_offline',
+    );
+  });
+
+  it('review MINOR-2: a repeated offline refusal moves focus and is announced again', () => {
+    const refused = (seq: number): Detail => ({
+      phase: 'ready',
+      offer: offer(),
+      confirmingDecline: false,
+      offline: true,
+      seq,
+    });
+    expect(focusKeyOf(refused(2))).not.toBe(focusKeyOf(refused(1)));
+    expect(announcementOf(refused(2))).not.toBe(announcementOf(refused(1)));
+    expect(announcementOf(refused(3))).not.toBe(announcementOf(refused(2)));
+  });
+
+  it('review MAJOR-1: a stored response shown on opening is "not confirmed", offers the check, and takes no focus', () => {
+    const detail: Detail = {
+      phase: 'unconfirmed',
+      offer: offer(),
+      action: 'decline',
+      initial: true,
+    };
+    const out = html(detail);
+    expect(out).toContain('We could not confirm your decline');
+    expect(out).toContain('Check with Fixora');
+    expect(takesFocus(detail)).toBe(false);
+    expect(takesFocus({ phase: 'unconfirmed', offer: offer(), action: 'accept' })).toBe(true);
   });
 
   it('decline asks one confirmation with no reason and no text field', () => {

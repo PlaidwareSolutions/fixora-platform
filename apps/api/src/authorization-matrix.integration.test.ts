@@ -120,6 +120,8 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     // FIX-SUP-006 (the identity-supply-reference-permissions migration): the technician's own availability
     'technician.self.availability.read',
     'technician.self.availability.set',
+    // FIX-TECH-014 (0080): the technician's own credential status
+    'technician.self.credentials.read',
   ],
   platform_admin: [
     // FIX-ID-002 privileged keys (0019)

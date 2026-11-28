@@ -14,6 +14,7 @@ import { workOrderRepository } from '../../infrastructure/repositories/work-orde
 import {
   type Party,
   type World,
+  barrier,
   composeFor,
   newWorld,
   op,
@@ -37,19 +38,6 @@ const LOSER_CODES = new Set([
   'SERVICE_OPEN_WORK_ORDER_EXISTS',
   'SERVICE_WRITE_CONFLICT',
 ]);
-
-function barrier(parties: number): () => Promise<void> {
-  let waiting: (() => void)[] = [];
-  return () =>
-    new Promise<void>((resolve) => {
-      waiting.push(resolve);
-      if (waiting.length === parties) {
-        const all = waiting;
-        waiting = [];
-        for (const release of all) release();
-      }
-    });
-}
 
 describe('FIX-SVC-002: concurrent decisions and creations', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
@@ -176,6 +164,45 @@ describe('FIX-SVC-002: concurrent decisions and creations', () => {
       world.beforeFulfillmentRead = undefined;
       expect(won).toBe(1);
       for (const code of codes) expect(LOSER_CODES.has(code), code).toBe(true);
+      const all = await inTx((tx) =>
+        workOrderRepository.listWorkOrdersForServiceRequest(tx, first.requestId),
+      );
+      expect(all).toHaveLength(1);
+    }
+  });
+
+  test('two creations for one request, the loser reading after the winner committed: the loser is refused, nothing hangs', async () => {
+    // The interleaving behind the 2026-11-27 CI hang: the loser's transaction is open (it found no
+    // work order for its assignment) while the winner commits; its request scan then finds the
+    // winner's CREATED work order and reads THAT assignment from Fulfillment, a second read.
+    for (let round = 0; round < ROUNDS; round += 1) {
+      fresh();
+      const first = seedAssignment(world);
+      const second = seedAssignment(world, { requestId: first.requestId });
+      const racers: Promise<unknown>[] = [];
+      const firstSettled = () =>
+        Promise.race(racers.map((racer) => racer.then(undefined, () => undefined)));
+      world.beforeFulfillmentRead = barrier(2, { holdRestUntil: firstSettled });
+      const createFor = (party: Party) =>
+        inTx((tx) =>
+          app.commands.createWorkOrder(tx, {
+            actor: user(op()),
+            operationId: op(),
+            assignmentId: party.assignmentId,
+          }),
+        );
+      racers.push(createFor(first), createFor(second));
+      const results = await Promise.allSettled(racers);
+      world.beforeFulfillmentRead = undefined;
+      const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      expect(
+        results.filter((r) => r.status === 'fulfilled'),
+        `round ${String(round)}`,
+      ).toHaveLength(1);
+      expect(lost).toHaveLength(1);
+      // the pure refusal of prepareWorkOrder (it saw the committed work order), not the index's
+      expect(lost[0]?.reason).toMatchObject({ code: 'SERVICE_OPEN_WORK_ORDER_EXISTS' });
+      expect((lost[0]?.reason as { cause?: unknown }).cause).toBeUndefined();
       const all = await inTx((tx) =>
         workOrderRepository.listWorkOrdersForServiceRequest(tx, first.requestId),
       );

@@ -65,4 +65,6 @@ export const ROUTES = Object.freeze({
     `/service/${encodeURIComponent(requestId)}/scope-change`,
   /** FIX-HO-017: the caller's in-app notices, with marking read. */
   notifications: '/notifications',
+  /** FIX-HO-017 Part 2: the notification choices the server states, each change confirmed in place. */
+  accountPreferences: '/account/preferences',
 });

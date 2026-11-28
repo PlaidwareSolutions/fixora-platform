@@ -1,0 +1,263 @@
+import Link from 'next/link';
+
+import type { Change } from '../../lib/preferences/change';
+import { offeredChange } from '../../lib/preferences/confirm';
+import { CONFIRM_HEADING_ID, choiceControlId, choiceHeadingId } from '../../lib/preferences/focus';
+import { type Choice, byChannel, choiceKey } from '../../lib/preferences/read';
+import {
+  CHANGE_COPY,
+  PREFERENCE_WORDS,
+  channelName,
+  confirmWords,
+  topicName,
+  topicNote,
+} from '../../lib/preferences/words';
+import { ROUTES } from '../../lib/routes';
+import { StateView, type ViewState } from '../state-view';
+
+/**
+ * The preference screen's presentation (FIX-HO-017 Part 2, plan D-19, D-20, D-23, D-25). It renders
+ * exactly the choices the server stated, in its order, grouped by channel; a control appears only
+ * where the server offers the change (`enabled` to switch off; `can_enable` to switch on). Nothing
+ * here says a topic cannot be switched off (OD-ENG-002-02 placeholder A).
+ */
+
+export interface ItemFailure {
+  readonly state: ViewState;
+  readonly reference?: string;
+}
+
+/** The outcome shown in the polite region, from the server's answer only. */
+export type PreferenceNotice =
+  | { readonly kind: 'recorded'; readonly topic: string; readonly enabled: boolean }
+  | { readonly kind: 'conflict' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'unreadable_answer' }
+  /** Review MINOR-3: the confirm state for this choice closed because a read changed it. */
+  | { readonly kind: 'confirm_closed'; readonly key: string }
+  | undefined;
+
+export function preferenceNoticeWords(notice: PreferenceNotice): string {
+  if (notice === undefined) return '';
+  switch (notice.kind) {
+    case 'recorded':
+      return CHANGE_COPY.recorded(notice);
+    case 'conflict':
+      return CHANGE_COPY.conflict;
+    case 'refused':
+      return CHANGE_COPY.refused;
+    case 'unreadable_answer':
+      return CHANGE_COPY.unreadable;
+    case 'confirm_closed':
+      return CHANGE_COPY.confirmClosed;
+  }
+}
+
+export function PreferenceNoticeRegion({ notice }: { readonly notice: PreferenceNotice }) {
+  return (
+    <p aria-live="polite" data-testid="preference-outcome">
+      {preferenceNoticeWords(notice)}
+    </p>
+  );
+}
+
+export function PreferencesUnreadable({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <section data-testid="preferences-unreadable">
+      <p>{PREFERENCE_WORDS.unreadable}</p>
+      <button type="button" onClick={onRetry}>
+        {PREFERENCE_WORDS.tryAgain}
+      </button>
+    </section>
+  );
+}
+
+export interface PreferenceListProps {
+  readonly choices: readonly Choice[];
+  readonly stale: boolean;
+  /** The confirm state shown, when one is open and still holds. */
+  readonly confirming: Change | undefined;
+  /** The choices whose change is being sent. */
+  readonly sending: ReadonlySet<string>;
+  readonly failures: ReadonlyMap<string, ItemFailure>;
+  readonly onChoose: (change: Change) => void;
+  readonly onConfirm: () => void;
+  readonly onBack: () => void;
+}
+
+function ConfirmState({
+  change,
+  sending,
+  onConfirm,
+  onBack,
+}: {
+  readonly change: Change;
+  readonly sending: boolean;
+  readonly onConfirm: () => void;
+  readonly onBack: () => void;
+}) {
+  const words = confirmWords(change, change.enabled);
+  return (
+    <section
+      data-testid="preference-confirm"
+      data-enabled={change.enabled ? 'true' : 'false'}
+      aria-labelledby={CONFIRM_HEADING_ID}
+    >
+      <h4 id={CONFIRM_HEADING_ID} tabIndex={-1}>
+        {words.heading}
+      </h4>
+      <p>{words.body}</p>
+      <p>
+        <button
+          type="button"
+          data-testid="preference-confirm-send"
+          disabled={sending}
+          onClick={onConfirm}
+        >
+          {PREFERENCE_WORDS.confirm}
+        </button>{' '}
+        <button
+          type="button"
+          data-testid="preference-confirm-back"
+          disabled={sending}
+          onClick={onBack}
+        >
+          {PREFERENCE_WORDS.back}
+        </button>
+      </p>
+    </section>
+  );
+}
+
+export function ChoiceView({
+  choice,
+  confirming,
+  sending,
+  failure,
+  locked,
+  onChoose,
+  onConfirm,
+  onBack,
+}: {
+  readonly choice: Choice;
+  /** The confirm state, when it is open for this choice. */
+  readonly confirming: Change | undefined;
+  readonly sending: boolean;
+  readonly failure: ItemFailure | undefined;
+  /** A confirm state is open (for any choice) or a send is in flight: no other change starts. */
+  readonly locked: boolean;
+  readonly onChoose: (change: Change) => void;
+  readonly onConfirm: () => void;
+  readonly onBack: () => void;
+}) {
+  const key = choiceKey(choice);
+  const name = topicName(choice.topic);
+  const note = topicNote(choice.topic);
+  const offered = offeredChange(choice);
+  return (
+    <article
+      aria-labelledby={choiceHeadingId(key)}
+      data-testid="preference-choice"
+      data-channel={choice.channel}
+      data-topic={choice.topic}
+      data-enabled={choice.enabled ? 'true' : 'false'}
+      data-can-enable={choice.canEnable ? 'true' : 'false'}
+    >
+      <h3 id={choiceHeadingId(key)} tabIndex={-1}>
+        {name}
+      </h3>
+      {note === undefined ? null : <p>{note}</p>}
+      <p data-testid="preference-state">
+        {choice.enabled ? PREFERENCE_WORDS.on : PREFERENCE_WORDS.off}
+      </p>
+      {offered === undefined ? (
+        <p data-testid="preference-not-now">{PREFERENCE_WORDS.notNow}</p>
+      ) : (
+        <p>
+          <button
+            type="button"
+            id={choiceControlId(key)}
+            data-testid="preference-toggle"
+            aria-label={`${offered.enabled ? PREFERENCE_WORDS.switchOn : PREFERENCE_WORDS.switchOff}: ${name}`}
+            disabled={locked || sending}
+            onClick={() => {
+              onChoose(offered);
+            }}
+          >
+            {offered.enabled ? PREFERENCE_WORDS.switchOn : PREFERENCE_WORDS.switchOff}
+          </button>
+        </p>
+      )}
+      {confirming === undefined ? null : (
+        <ConfirmState change={confirming} sending={sending} onConfirm={onConfirm} onBack={onBack} />
+      )}
+      {failure === undefined ? null : (
+        <StateView
+          state={failure.state}
+          {...(failure.reference === undefined ? {} : { reference: failure.reference })}
+        />
+      )}
+    </article>
+  );
+}
+
+export function PreferenceList(props: PreferenceListProps) {
+  const stale = props.stale ? (
+    <p data-testid="preferences-stale">{PREFERENCE_WORDS.stale}</p>
+  ) : null;
+  if (props.choices.length === 0) {
+    return (
+      <>
+        {stale}
+        <p data-testid="preferences-none">{PREFERENCE_WORDS.none}</p>
+      </>
+    );
+  }
+  const locked = props.confirming !== undefined || props.sending.size > 0;
+  return (
+    <>
+      {stale}
+      <div data-testid="preference-list">
+        {byChannel(props.choices).map((group) => (
+          <section
+            key={group.channel}
+            data-testid="preference-channel"
+            data-channel={group.channel}
+            aria-labelledby={`channel-${group.channel}`}
+          >
+            <h2 id={`channel-${group.channel}`}>{channelName(group.channel)}</h2>
+            {group.choices.map((choice) => {
+              const key = choiceKey(choice);
+              const confirming =
+                props.confirming !== undefined && choiceKey(props.confirming) === key
+                  ? props.confirming
+                  : undefined;
+              return (
+                <ChoiceView
+                  key={key}
+                  choice={choice}
+                  confirming={confirming}
+                  sending={props.sending.has(key)}
+                  failure={props.failures.get(key)}
+                  locked={locked}
+                  onChoose={props.onChoose}
+                  onConfirm={props.onConfirm}
+                  onBack={props.onBack}
+                />
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function PreferenceLinks() {
+  return (
+    <p>
+      <Link href={ROUTES.notifications}>{PREFERENCE_WORDS.inbox}</Link> ·{' '}
+      <Link href={ROUTES.accountPrivacy}>{PREFERENCE_WORDS.privacy}</Link>
+    </p>
+  );
+}
