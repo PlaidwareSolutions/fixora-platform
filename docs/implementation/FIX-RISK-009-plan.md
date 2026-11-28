@@ -245,7 +245,7 @@ Results: `pnpm contracts:generate`; `pnpm build` 55 of 55; `pnpm contracts:valid
 | Decider rule per environment | `claim-commands.test.ts` (stubs): the opener deciding is refused for `production`, unset and unknown values, accepted for `development` and `staging`; `claim-commands.integration.test.ts`: the same over PostgreSQL for `production` and `development` with nothing written on refusal |
 | The route passes the configured environment, never a client's | `routes/trust-risk.test.ts`: the decide command receives the configured `environment`; a body field `environment` is refused (`RISK_REQUEST_INVALID`) and never reaches the command; `risk-claim-routes.integration.test.ts`: the opener deciding is refused on a production composition and accepted on a staging one |
 | Recent sign-in still required | the existing `POWER_ACTIONS` pin and the MINOR-6 route test (renamed) |
-| TEST values refused in Production | `separation`-adjacent unit test of the `approve` transition: refused for `production` and an unknown value, accepted for `development` and `staging`, a list entry and a plain string value, no value in the error; `approve-policy-version` integration test: nothing written on refusal; `risk-routes` route error list carries the new code |
+| TEST values refused in Production | `policy-version-transitions.test.ts` (`approve`): refused for `production` (a list entry and a plain string value, no value in the error), an unset or unknown value approves nothing (`separationOfDuties` throws first), accepted for `development` and `staging`, separation checked first; `deployment-environment.test.ts` (`holdsTestValue`); `risk-claim-routes.integration.test.ts` (production composition): 422 `POLICY_TEST_VALUES_NOT_PERMITTED`, row counts unchanged, the version stays `VALIDATED` |
 
 ### 12.4 Register entries
 
@@ -254,3 +254,23 @@ Results: `pnpm contracts:generate`; `pnpm build` 55 of 55; `pnpm contracts:valid
 ### 12.5 Out of scope
 
 The withdrawal (R25-4); activating any TEST list (the owner does it); Production values of any list; Commerce and Service Execution code.
+
+### 12.6 As built
+
+- **Files.** New: `domains/trust-risk/src/domain/value-objects/deployment-environment.ts` (+ test), `docs/runbooks/risk-test-lists.md`. Changed: `claim-commands.ts` (`DecideClaimInput.environment: AppEnvironment`, the opener check), `policy-version-transitions.ts` (`approve`), `risk-errors.ts` (`POLICY_TEST_VALUES_NOT_PERMITTED`, owner `FIX-RISK-009`) and its two tests, `contracts/application.ts` (export), `apps/api/src/routes/trust-risk.ts` (the decision passes `environment`; the approve route lists the new code; comments), `contracts/api/openapi.yaml` (decide and close descriptions; approve: the new code and a `422` response) and the regenerated `contracts/generated/api/{openapi,operations}.json`, the unit, integration and route tests named in 12.3, `staff-routes.test.ts` (comments only, the `POWER_ACTIONS` list unchanged), the Trust & Risk README, the specification amendment of 2026-11-28, the Wave 5 and Wave 6 registers (Built notes; OD-RISK-009-05), `docs/runbooks/README.md`.
+- **No migration** (0084 unused), no configuration key, no manifest change, no event change, no permission change.
+- **Delta from 12.2:** `DecideClaimInput.environment` is typed `AppEnvironment` (required, so the compiler forces every caller to pass it); at run time any value is accepted and only exactly `development` or `staging` relaxes the rule.
+
+### 12.7 Break-by-hand (round 25)
+
+Commits made before each break; each file restored with `git checkout`; `git status` clean after.
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-A | `relaxesProductionRules` returns `environment !== 'production'` | `deployment-environment.test.ts`: unset, null, empty, another letter case ... behaves as Production |
+| BH-B | the opener check ignores the environment (always refuses) | `claim-commands.test.ts`: development / staging: the opener may decide |
+| BH-C | the opener check never refuses | `claim-commands.test.ts`: production, unset, empty ...: the opener may not decide |
+| BH-D | the route passes `'development'` instead of the configured environment | `routes/trust-risk.test.ts`: the decision passes the configured environment (staging, production) |
+| BH-E | the `TEST_` check in `approve` disabled | `policy-version-transitions.test.ts`: production: a version with a TEST_ list entry or string is POLICY_TEST_VALUES_NOT_PERMITTED |
+| BH-F | `holdsTestValue` ignores list values | `deployment-environment.test.ts` and `policy-version-transitions.test.ts` |
+| BH-G | BH-E under PostgreSQL (under the lock) | `risk-claim-routes.integration.test.ts`: a TEST_ list is POLICY_TEST_VALUES_NOT_PERMITTED at approval and stays VALIDATED |
