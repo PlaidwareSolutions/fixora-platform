@@ -12,6 +12,8 @@ export const ROUTES = Object.freeze({
   schedule: '/schedule',
   /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
   availability: '/availability',
+  /** The technician's own credential status and eligibility (FIX-TECH-014). */
+  credentials: '/credentials',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

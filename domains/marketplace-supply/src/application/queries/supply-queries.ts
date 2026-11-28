@@ -12,12 +12,16 @@ import {
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_TECHNICIAN_NOT_FOUND,
 } from '../../domain/errors/supply-errors.js';
-import { evaluateEligibility } from '../../domain/state-machines/eligibility.js';
+import {
+  type EligibilityResult,
+  evaluateEligibility,
+} from '../../domain/state-machines/eligibility.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { activeAgreementVersion } from '../commands/contractor-commands.js';
 import { readOutsideInputs } from '../commands/eligibility-inputs.js';
 import { SELF_AVAILABILITY_CLOSED } from '../commands/technician-commands.js';
 import type { SupplyRuntime } from '../commands/runtime.js';
+import type { TechnicianAggregate } from '../../domain/aggregates/model.js';
 import {
   type AvailabilityResponse,
   type ClaimableTechniciansResponse,
@@ -25,6 +29,7 @@ import {
   type ContractorCredentialsResponse,
   type CredentialsResponse,
   type EligibilityResponse,
+  type MyCredentialStatusResponse,
   type ServiceZonesResponse,
   type SkillsResponse,
   type TechniciansResponse,
@@ -37,6 +42,7 @@ import {
   toContractorCredentialsResponse,
   toCredentialsResponse,
   toEligibilityResponse,
+  toMyCredentialStatusResponse,
   toServiceZonesResponse,
   toSkillsResponse,
   toTechnicianViewOf,
@@ -99,6 +105,13 @@ export interface SupplyQueries {
    */
   listContractorCredentials(contractorId: string): Promise<ContractorCredentialsResponse>;
   getTechnicianEligibility(technicianId: string): Promise<EligibilityResponse>;
+  /**
+   * The caller's own credential status (FIX-TECH-014 D-2): the account status, the credentials the
+   * technician holds and the eligibility answer of `getTechnicianEligibility`, in one READ COMMITTED transaction.
+   * `SUPPLY_TECHNICIAN_NOT_FOUND` unless the record is this user's, in any status. The route has
+   * already proved it (`contractorOfOwnTechnicianRecord`); this is the domain's own guard behind it.
+   */
+  getMyCredentialStatus(technicianId: string, userId: string): Promise<MyCredentialStatusResponse>;
   contractorOfTechnician(technicianId: string): Promise<string | undefined>;
   /**
    * The contractor of a technician record **only when that record is this user's own** (FIX-SUP-006):
@@ -109,6 +122,16 @@ export interface SupplyQueries {
    * (review m1): the technician's own availability routes are closed on a terminal record.
    */
   contractorOfOwnTechnician(technicianId: string, userId: string): Promise<string | undefined>;
+  /**
+   * The contractor of a technician record **only when that record is this user's own, in any status**
+   * (FIX-TECH-014 D-2): a suspended, rejected or inactive person still reads why they cannot work.
+   * `undefined` for an unknown or malformed id, another person's record and an invited slot with no
+   * person, so the authoriser refuses each with the one `AUTH_FORBIDDEN`.
+   */
+  contractorOfOwnTechnicianRecord(
+    technicianId: string,
+    userId: string,
+  ): Promise<string | undefined>;
   contractorOfCredential(credentialId: string): Promise<string | undefined>;
   contractorExists(contractorId: string): Promise<string | undefined>;
   /** The agreement status of a company: never the wording (FIX-CON-002). */
@@ -125,6 +148,30 @@ export function createSupplyQueries(
     const aggregate = isUuid(id) ? await runtime.technicians.loadTechnician(tx, id) : undefined;
     if (aggregate === undefined) throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
     return aggregate;
+  }
+
+  /**
+   * `GetTechnicianEligibility`'s answer (invariants 1 and 3): the technician's and the company's
+   * credentials, the skills and the outside inputs, read on `tx`. One function, so the administrator's
+   * read and the technician's own read answer alike (FIX-TECH-014 D-2).
+   */
+  async function eligibilityOf(
+    tx: Transaction,
+    aggregate: TechnicianAggregate,
+    own: Awaited<ReturnType<SupplyRuntime['credentials']['listCredentialsForTechnician']>>,
+  ): Promise<EligibilityResult> {
+    const { technician } = aggregate;
+    const held = await runtime.credentials.listCredentialsForContractor(
+      tx,
+      technician.contractorId,
+    );
+    const outside = await readOutsideInputs(runtime, tx, aggregate);
+    return evaluateEligibility(technician.status, {
+      ...outside,
+      credentials: [...own, ...held],
+      skillIds: aggregate.skillIds,
+      now: runtime.clock(),
+    });
   }
 
   return Object.freeze<SupplyQueries>({
@@ -269,21 +316,30 @@ export function createSupplyQueries(
     getTechnicianEligibility: (technicianId) =>
       read(async (tx) => {
         const aggregate = await technicianOrThrow(tx, technicianId);
-        const { technician } = aggregate;
-        const own = await runtime.credentials.listCredentialsForTechnician(tx, technician.id);
-        const held = await runtime.credentials.listCredentialsForContractor(
+        const own = await runtime.credentials.listCredentialsForTechnician(
           tx,
-          technician.contractorId,
+          aggregate.technician.id,
         );
-        const outside = await readOutsideInputs(runtime, tx, aggregate);
         return toEligibilityResponse(
+          aggregate.technician.id,
+          await eligibilityOf(tx, aggregate, own),
+        );
+      }),
+
+    getMyCredentialStatus: (technicianId, userId) =>
+      read(async (tx) => {
+        const aggregate = await technicianOrThrow(tx, technicianId);
+        const { technician } = aggregate;
+        if (technician.userId === null || technician.userId !== userId) {
+          throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
+        }
+        // the technician's own credentials only (D-3); the company's count in the eligibility answer
+        const own = await runtime.credentials.listCredentialsForTechnician(tx, technician.id);
+        return toMyCredentialStatusResponse(
           technician.id,
-          evaluateEligibility(technician.status, {
-            ...outside,
-            credentials: [...own, ...held],
-            skillIds: aggregate.skillIds,
-            now: runtime.clock(),
-          }),
+          technician.status,
+          own,
+          await eligibilityOf(tx, aggregate, own),
         );
       }),
 
@@ -297,6 +353,14 @@ export function createSupplyQueries(
         if (aggregate?.technician.userId !== userId) return undefined;
         // FIX-SUP-006 review m1: a terminal record is nobody's to declare availability on
         if (SELF_AVAILABILITY_CLOSED.includes(aggregate.technician.status)) return undefined;
+        return aggregate.technician.contractorId;
+      }),
+
+    contractorOfOwnTechnicianRecord: (technicianId, userId) =>
+      read(async (tx) => {
+        if (!isUuid(technicianId) || !isUuid(userId)) return undefined;
+        const aggregate = await runtime.technicians.loadTechnician(tx, technicianId);
+        if (aggregate?.technician.userId !== userId) return undefined;
         return aggregate.technician.contractorId;
       }),
 
