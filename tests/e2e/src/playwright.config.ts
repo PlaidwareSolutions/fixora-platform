@@ -33,7 +33,7 @@ export default defineConfig({
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-018-.*\.spec\.ts$/,
-        /ho-01[12]-.*-live\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -60,7 +60,7 @@ export default defineConfig({
       // chromium project's fail-closed specs need ABSENT, so it runs here, after chromium
       // FIX-HO-011, FIX-HO-012: the homeowner's unmocked scope journeys run here too (they need
       // `seedVisit`'s fixtures) and open the homeowner app at its own origin
-      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-01[12]-.*-live\.spec\.ts$/],
+      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-01[124]-.*-live\.spec\.ts$/],
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],
