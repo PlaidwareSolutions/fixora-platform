@@ -67,6 +67,8 @@ describe('FIX-RISK-010 the API composes Supply with the real block feed', () => 
         trustRisk.commands.createEligibilityBlock(tx, {
           subject: { type, id },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: staff,
         }),

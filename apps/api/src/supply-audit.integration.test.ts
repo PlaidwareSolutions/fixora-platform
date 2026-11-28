@@ -472,6 +472,8 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
       a().risk.commands.createEligibilityBlock(tx, {
         subject: { type: 'technician', id: technician.id },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        // FIX-RISK-014 D-3: a person's block records a reason
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: { type: 'user', id: world.reviewer.userId },
       }),

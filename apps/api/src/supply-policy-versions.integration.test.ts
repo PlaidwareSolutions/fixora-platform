@@ -337,6 +337,8 @@ describe('FIX-SUP-005 Supply across the policy-version lifecycle (acceptance cri
         risk().createEligibilityBlock(tx, {
           subject: { type, id },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: creator,
         }),

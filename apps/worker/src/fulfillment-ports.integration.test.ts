@@ -354,6 +354,8 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
       const created = await risk().createEligibilityBlock(tx, {
         subject: { type: 'technician', id: world.technicianId },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        // FIX-RISK-014 D-3: a person's block records a reason
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: { type: 'user', id: approver.id },
       });
