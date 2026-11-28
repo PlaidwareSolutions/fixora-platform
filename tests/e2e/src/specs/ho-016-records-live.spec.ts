@@ -133,9 +133,11 @@ test('AC-2: a recorded entry, confirmed in place and sent once, reads as the hou
     .fill('Changed the filter.\nCleaned the drain line.');
   await maintenance.getByTestId('record-review').click();
   await expect(maintenance.getByTestId('record-confirm')).toBeVisible();
-  await expect(maintenance.locator('[data-testid="record-confirm"] h4')).toBeFocused();
+  await expect(maintenance.locator('[data-testid="record-confirm"] h3')).toBeFocused();
   await checkAccessibility();
   await maintenance.getByTestId('record-confirm-back').click();
+  // review m-1: focus returns to the form's Review button
+  await expect(maintenance.getByTestId('record-review')).toBeFocused();
   await expect(maintenance.getByTestId('record-description-input')).toHaveValue(
     'Changed the filter.\nCleaned the drain line.',
   );
@@ -211,6 +213,11 @@ test('AC-1, D-5, D-9: a warranty entry on the equipment page, dates as entered; 
   await expect(warranty.getByTestId('record-field-error')).toHaveText(
     'Use 200 characters or fewer.',
   );
+  // review m-2: the refused field takes focus and names its message
+  await expect(warranty.getByTestId('record-provider-input')).toBeFocused();
+  await expect(warranty.getByTestId('record-provider-input')).toHaveAccessibleDescription(
+    /Use 200 characters or fewer\./,
+  );
   await warranty.getByTestId('record-provider-input').fill('Acme Home Plans');
   await warranty.getByTestId('record-start-input').fill('2024-03-01');
   await warranty.getByTestId('record-end-input').fill('2024-02-01');
@@ -218,6 +225,7 @@ test('AC-1, D-5, D-9: a warranty entry on the equipment page, dates as entered; 
   await expect(warranty.getByTestId('record-field-error')).toHaveText(
     'The end date is before the start date.',
   );
+  await expect(warranty.getByTestId('record-end-input')).toBeFocused();
   await expect(warranty.getByTestId('record-confirm')).toHaveCount(0);
   expect(sent).toHaveLength(0);
 

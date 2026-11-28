@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { formatInstant } from '../../lib/property-dashboard/time';
-import { confirmHeadingId, openerId, outcomeId } from '../../lib/records/focus';
+import { confirmHeadingId, fieldId, openerId, outcomeId, reviewId } from '../../lib/records/focus';
 import {
   type Draft,
   type FieldErrors,
@@ -62,6 +62,13 @@ export function RecordsNotAvailable() {
 
 const shownDate = (value: string | null): string => value ?? RECORD_WORDS.notEntered;
 
+/** The record kind, decided outside the markup (a key, not wording; review M-2). */
+function isWarranty<T extends { readonly kind: string }>(
+  value: T,
+): value is Extract<T, { readonly kind: 'warranty' }> {
+  return value.kind === 'warranty';
+}
+
 /** One entry with its source, status and values as entered. */
 export function EntryView({
   entry,
@@ -76,7 +83,7 @@ export function EntryView({
     <dl className="summary" data-testid="record-values">
       <dt>{RECORD_WORDS.subjectLabel}</dt>
       <dd data-testid="record-subject">{subjectName(entry.subject, options)}</dd>
-      {entry.kind === 'warranty' ? (
+      {isWarranty(entry) ? (
         <>
           <dt>{RECORD_WORDS.providerLabel}</dt>
           <dd data-testid="record-provider">{entry.providerName}</dd>
@@ -236,7 +243,7 @@ function Field({
     readonly invalid: boolean;
   }) => ReactNode;
 }) {
-  const id = `${form}-${name}`;
+  const id = fieldId(form, name);
   const hintId = hint === undefined ? undefined : `${id}-hint`;
   const errorId = error === undefined ? undefined : `${id}-error`;
   const describedBy = [hintId, errorId].filter((part) => part !== undefined).join(' ') || undefined;
@@ -307,7 +314,7 @@ export function RecordForm({
           )}
         </Field>
       )}
-      {draft.kind === 'warranty' ? (
+      {isWarranty(draft) ? (
         <>
           <Field
             form={form}
@@ -412,7 +419,7 @@ export function RecordForm({
         </>
       )}
       <p>
-        <button type="submit" data-testid="record-review">
+        <button type="submit" id={reviewId(form)} data-testid="record-review">
           {RECORD_WORDS.review}
         </button>{' '}
         <button type="button" data-testid="record-cancel" onClick={onCancel}>
@@ -444,13 +451,13 @@ export function ConfirmView({
   const id = confirmHeadingId(form);
   return (
     <section data-testid="record-confirm" data-form={form} aria-labelledby={id}>
-      <h4 id={id} tabIndex={-1}>
+      <h3 id={id} tabIndex={-1}>
         {correction ? RECORD_WORDS.confirmCorrectHeading : RECORD_WORDS.confirmAddHeading}
-      </h4>
+      </h3>
       <dl className="summary">
         <dt>{RECORD_WORDS.subjectLabel}</dt>
         <dd>{subjectName(draft.subject, options)}</dd>
-        {draft.kind === 'warranty' ? (
+        {isWarranty(draft) ? (
           <>
             <dt>{RECORD_WORDS.providerLabel}</dt>
             <dd data-testid="confirm-provider">{draft.providerName}</dd>

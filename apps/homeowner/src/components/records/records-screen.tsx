@@ -21,12 +21,19 @@ import {
   type SubjectChoice,
   emptyMaintenanceDraft,
   emptyWarrantyDraft,
+  firstInvalidField,
   hasErrors,
   validateDraft,
 } from '../../lib/records/form';
 import { loadRecordList, loadTwin } from '../../lib/records/load';
 import type { RecordNotice } from '../../lib/records/notice';
-import { type RecordEntry, type RecordKind, aboutSubject, chains } from '../../lib/records/read';
+import {
+  type RecordEntry,
+  type RecordKind,
+  aboutSubject,
+  chains,
+  statesEmpty,
+} from '../../lib/records/read';
 import { recordScreensShown } from '../../lib/records/release';
 import {
   type RecordAction,
@@ -202,7 +209,12 @@ function RecordSection(props: SectionProps) {
     const errors = validateDraft(editing.draft);
     setEditing({ ...editing, errors });
     // D-9: nothing is sent, and no confirm opens, while a field would be refused
-    if (hasErrors(errors)) return;
+    if (hasErrors(errors)) {
+      // review m-2: the first refused field takes focus, so its linked message is read out
+      const field = firstInvalidField(errors);
+      if (field !== undefined) focus.current = { kind: 'field', form: editing.form, field };
+      return;
+    }
     setNotice(undefined);
     setConfirming({
       propertyId,
@@ -213,7 +225,8 @@ function RecordSection(props: SectionProps) {
   }
 
   function back(): void {
-    // Go back: the form again, the values kept, nothing sent
+    // Go back: the form again, the values kept, nothing sent; focus on its Review button (m-1)
+    if (editing !== undefined) focus.current = { kind: 'review', form: editing.form };
     setConfirming(undefined);
   }
 
@@ -291,7 +304,9 @@ function RecordSection(props: SectionProps) {
     <>
       {state.stale ? <RecordsStale onRetry={retry} /> : null}
       {visible.length === 0 ? (
-        <p data-testid="records-empty">{props.empty}</p>
+        statesEmpty(visible.length, more) ? (
+          <p data-testid="records-empty">{props.empty}</p>
+        ) : null
       ) : (
         <ul aria-label={props.heading} data-testid="records-list">
           {visible.map((chain) => {
@@ -461,18 +476,8 @@ function ChooseHome() {
   );
 }
 
-function CenterHome() {
-  const { settings } = useServices();
+function CenterShown() {
   const selected = useSearchParams().get('property');
-  if (!recordScreensShown(settings.appEnv)) {
-    // D-2: a production build shows none of the interim record wording and reads nothing
-    return (
-      <>
-        <h1>{RECORD_WORDS.navLabel}</h1>
-        <RecordsNotAvailable />
-      </>
-    );
-  }
   return (
     <>
       <h1>{RECORD_WORDS.pageHeading}</h1>
@@ -486,6 +491,20 @@ function CenterHome() {
       )}
     </>
   );
+}
+
+function CenterHome() {
+  const { settings } = useServices();
+  if (!recordScreensShown(settings.appEnv)) {
+    // D-2: a production build shows none of the interim record wording and reads nothing
+    return (
+      <>
+        <h1>{RECORD_WORDS.navLabel}</h1>
+        <RecordsNotAvailable />
+      </>
+    );
+  }
+  return <CenterShown />;
 }
 
 /** `/maintenance?property=` (FIX-HO-016 Primary Flow 1). */

@@ -165,3 +165,16 @@ export function subjectFromValue(value: string): SubjectChoice | undefined {
   if (match === null) return undefined;
   return Object.freeze({ type: match[1] as 'system' | 'equipment', id: match[2] ?? '' });
 }
+
+/** The fields in the order the form shows them (review m-2: focus goes to the first refused one). */
+const FIELD_ORDER: readonly FieldName[] = [
+  'providerName',
+  'startDate',
+  'endDate',
+  'performedOn',
+  'description',
+];
+
+export function firstInvalidField(errors: FieldErrors): FieldName | undefined {
+  return FIELD_ORDER.find((field) => errors[field] !== undefined);
+}

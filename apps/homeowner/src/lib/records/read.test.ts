@@ -20,6 +20,7 @@ import {
   parsePage,
   readEntry,
   sourceLabel,
+  statesEmpty,
   statusLabel,
 } from './read';
 import { RECORD_WORDS } from './words';
@@ -153,5 +154,13 @@ describe('FIX-HO-016 D-7: a correction supersedes; the current entry and its ear
     const [entry] = entries;
     expect(entry !== undefined && aboutSubject(entry, { type: 'equipment', id: EQ })).toBe(true);
     expect(entry !== undefined && aboutSubject(entry, { type: 'property', id: null })).toBe(false);
+  });
+});
+
+describe('FIX-HO-016 review m-3: a list says it is empty only when the server has nothing more', () => {
+  it('an empty first page of a filtered list with more pages states nothing', () => {
+    expect(statesEmpty(0, true)).toBe(false);
+    expect(statesEmpty(0, false)).toBe(true);
+    expect(statesEmpty(1, false)).toBe(false);
   });
 });

@@ -204,3 +204,11 @@ export function isCurrent(entries: readonly RecordEntry[] | undefined, id: strin
 /** The subject of an entry matches the item a section is about. */
 export const aboutSubject = (entry: RecordEntry, subject: SubjectChoice): boolean =>
   entry.subject.type === subject.type && entry.subject.id === subject.id;
+
+/**
+ * Whether a list may say it is empty (review m-3, the lead's no-text ruling): only when nothing is
+ * shown AND the server says there is no next page. A filtered list (the equipment page) with no
+ * match on the pages read so far but more pages to read says nothing; it offers "Show older entries".
+ */
+export const statesEmpty = (shownCount: number, more: boolean): boolean =>
+  shownCount === 0 && !more;

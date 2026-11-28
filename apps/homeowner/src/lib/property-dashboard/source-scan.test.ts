@@ -2,7 +2,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { PROPERTY_ROOTS, violations } from '../records/wording-scan.test-support';
+import {
+  PROPERTY_ROOTS,
+  identifierViolations,
+  violations,
+} from '../records/wording-scan.test-support';
 
 /**
  * AC-10 (no warranty or document claim) and AC-05 (no zone literal) as source scans. FIX-HO-016
@@ -44,6 +48,10 @@ describe('source scans', () => {
 
   it('shows no coverage, document, manual or photo wording, and warranty only through the approved list (AC-10, FIX-HO-016 D-3)', () => {
     expect(violations(files, false)).toEqual([]);
+  });
+
+  it('names no coverage or expiry state in an identifier (review M-2, the raw-token scan)', () => {
+    expect(identifierViolations(files)).toEqual([]);
   });
 
   it('holds no time zone literal (AC-05)', () => {

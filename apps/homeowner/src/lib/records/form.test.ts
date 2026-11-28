@@ -6,6 +6,7 @@ import {
   PROVIDER_NAME_MAX,
   emptyMaintenanceDraft,
   emptyWarrantyDraft,
+  firstInvalidField,
   isCalendarDate,
   maintenanceBody,
   subjectFromValue,
@@ -111,5 +112,20 @@ describe('FIX-HO-016 D-9: local validation against the server-stated limits', ()
     expect(subjectFromValue(subjectValue(item))).toEqual(item);
     expect(subjectFromValue('property')).toEqual(HOME_SUBJECT);
     expect(subjectFromValue('installed_part:x')).toBeUndefined();
+  });
+
+  it('review m-2: names the first refused field in the order the form shows them', () => {
+    expect(firstInvalidField(validateDraft(warranty({ providerName: '', endDate: 'x' })))).toBe(
+      'providerName',
+    );
+    expect(
+      firstInvalidField(
+        validateDraft(warranty({ startDate: '2026-03-01', endDate: '2026-02-01' })),
+      ),
+    ).toBe('endDate');
+    expect(
+      firstInvalidField(validateDraft(maintenance({ performedOn: '', description: '' }))),
+    ).toBe('performedOn');
+    expect(firstInvalidField({})).toBeUndefined();
   });
 });
