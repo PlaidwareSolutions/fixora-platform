@@ -396,3 +396,21 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether campaigns and marketplace analytics were meant to ship before the Growth and Intelligence domains (W8-C9, W8-C10).
 - Whether an AI review is an Operations case or stays a Diagnosis queue (OD-W8-15).
 - Whether the Management console may create markets before an expansion decision (OD-W8-09, deferred).
+
+## 5. Raised by Wave 8 plans
+
+### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
+
+**Not blocking; the read fails closed.** `GetCredentialEvidence` gives a staff reviewer the restricted credential view (kind, opaque code, status, expiry, decision reason code) and short-lived links to the documents. Every Supply read so far withholds the typed licence number, issuing authority, jurisdiction, carrier and policy number (FIX-SUP-002, FIX-CON-005, FIX-TECH-014). A reviewer checking a licence against the board's search (`docs/01-business/founder-decisions/texas-trade-licensing-evidence-2026-11.md`) needs the number, which today they read in the document itself.
+
+- **Question.** May the reviewer's read also show the typed licence or policy detail beside the document?
+- **Options.** (A) Yes, in the reviewer's read only, audited as the read is. (B) No; the reviewer reads it in the document.
+- **Engineering recommendation.** A (the reviewer already sees the document that carries the same facts; the typed value lets them compare what the company typed with the document).
+- **Placeholder until decided (fails closed).** B: not shown.
+
+### OD-SUP-007-02 Booking a published result whose trade was later retired (product mechanics; the lead may adopt; raised by the FIX-SUP-007 plan, D-7)
+
+- **Question.** A homeowner holds a published result naming a trade staff later retire. May it still be booked and matched?
+- **Options.** (A) Yes: retirement is "kept for history" and the result is immutable; only new results are refused. (B) No: refuse booking and matching for a retired trade.
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A: `techniciansForTrade` is unchanged.

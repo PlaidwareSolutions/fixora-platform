@@ -150,13 +150,20 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       const tradeB = await createTrade({ trade_code: second });
       const tradeA = await createTrade({ trade_code: first });
       expect(tradeA.outcome).toBe('created');
-      expect(tradeA.data).toEqual({ id: tradeA.aggregateId, trade_code: first, skills: [] });
+      // FIX-SUP-007: a new trade is active (retired_at null)
+      expect(tradeA.data).toEqual({
+        id: tradeA.aggregateId,
+        trade_code: first,
+        retired_at: null,
+        skills: [],
+      });
       const skill = await createSkill(tradeA.data.id, { skill_code: 'FIXTURE_SERVICE' });
       expect(skill.data).toEqual({
         id: skill.aggregateId,
         trade_id: tradeA.data.id,
         trade_code: first,
         skill_code: 'FIXTURE_SERVICE',
+        retired_at: null,
       });
       // the same skill code under another trade is another skill (unique within its trade)
       await createSkill(tradeB.data.id, { skill_code: 'FIXTURE_SERVICE' });
@@ -165,7 +172,9 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       const listed = await r().app.queries.listTradesWithSkills();
       const mine = listed.trades.filter((t) => [first, second].includes(t.trade_code));
       expect(mine.map((t) => t.trade_code)).toEqual([first, second]);
-      expect(mine[0]?.skills).toEqual([{ id: skill.data.id, skill_code: 'FIXTURE_SERVICE' }]);
+      expect(mine[0]?.skills).toEqual([
+        { id: skill.data.id, skill_code: 'FIXTURE_SERVICE', retired_at: null },
+      ]);
       // the contractor-facing ListTrades reads the same rows
       expect((await r().app.queries.listTrades()).trades.map((t) => t.trade_code)).toEqual(
         expect.arrayContaining([first, second]),
