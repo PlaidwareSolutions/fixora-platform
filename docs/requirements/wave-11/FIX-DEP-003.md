@@ -7,7 +7,7 @@
 **Owner:** platform
 **Participating domains:** none (deployment)
 **Client applications:** - (all five web clients are deployed by it)
-**Dependencies:** FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006, ADR-0015; OD-W11-03, OD-W11-04, OD-W11-05, OD-W11-15
+**Dependencies:** FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006, ADR-0015 (all DONE or accepted on `main`; they gate Part 1); live: OD-W11-03, OD-W11-04, OD-W11-05, OD-W11-15 (they gate Part 2 only; the `live:` convention of outline section 2)
 **Required reading:** Railway + Cloudflare Deployment Manifest (`docs/06-build/railway-cloudflare-deployment-manifest.md`) sections 1 to 13 and 19; IDS sections 23 to 32, 55 and 74; `deploy/railway/README.md` (especially "Before Production" and "Deliberately not here"); `deploy/cloudflare/README.md`; `scripts/railway/rules.mjs`, `scripts/cloudflare/rules.mjs`, `scripts/cloudflare/r2-rules.mjs`; the FIX-DEP-001, 002, 004, 005 plans; ADR-0015; operating model section 6; `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
 > Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **DRAFT: the Wave 11 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, a proposal). This draft does not propose creating Production: whether and when it exists is the owner's decision OD-W11-03. No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -24,19 +24,18 @@ The owner (creates the Railway project or workspace, the Cloudflare zone and R2 
 
 | Engineering | Owner | Vendors |
 | --- | --- | --- |
-| `deploy/railway/production.json`, `deploy/cloudflare/production.json`, `deploy/cloudflare/r2/production.json` with every ID `null`; the rules extended to accept `production` with stricter checks; sealed-variable names; provider backups declared; `apply`/`verify` runs at the owner's cue | Decides whether, when, where and the budget (OD-W11-03); the domain (OD-W11-04); backups (OD-W11-05); creates every account, project, zone and bucket; seals every key; says go for each `apply` | Railway (project, services), Cloudflare (zone, R2), Stytch (live environment) |
+| `deploy/railway/production.json`, `deploy/cloudflare/production.json`, `deploy/cloudflare/r2/production.json` with every ID `null` and region, budget, `providerBackups` and `pitr` unset (`null`); the rules extended to accept `production` with stricter checks, refusing `apply` while any of them is unset; sealed-variable names; `apply`/`verify` runs at the owner's cue | Decides whether, when, where and the budget (OD-W11-03); the domain (OD-W11-04); backups (OD-W11-05); creates every account, project, zone and bucket; seals every key; says go for each `apply` | Railway (project, services), Cloudflare (zone, R2), Stytch (live environment) |
 
 ## Preconditions
 
-- Every dependency is DONE.
-- Part 1 needs only OD-W11-01 and OD-W11-02.
+- Part 1: every build dependency (the entries before `live:`) is DONE or accepted on `main`; Part 1 needs only question 1 of the round (OD-W11-01 with OD-W11-02).
 - Part 2 needs OD-W11-03 (Production exists because the owner created it), OD-W11-04 (zone), OD-W11-05 (backups on), OD-W11-15 (who runs `apply`).
 
 ## Primary Flow
 
-1. **Part 1.** Write the Production manifests with `null` IDs: the ten resources of Manifest section 2, the region the owner names, `providerBackups` and `pitr` as OD-W11-05 decides, no `budget.shared` with the test environments, sealed-variable names only (Manifest section 10).
+1. **Part 1.** Write the Production manifests with `null` IDs: the ten resources of Manifest section 2; `region`, `budget`, `providerBackups` and `pitr` left unset (`null`) until the owner's decisions (OD-W11-03 for region and budget, OD-W11-05 for backups and PITR) are recorded; no `budget.shared` with the test environments; sealed-variable names only (Manifest section 10).
 2. Extend `RAILWAY_ENVIRONMENTS` (`scripts/railway/rules.mjs:83`) and the Cloudflare and R2 environment lists (`scripts/cloudflare/rules.mjs:41`, `scripts/cloudflare/r2-rules.mjs:43-44`) to accept `production`, with Production-only rules the plan sets (for example: no shared IDs with any other manifest; no Development-only acceptance such as OD-DEP-004-05's; the edge baseline of FIX-SEC-002 applied in full; staff hosts only under ADR-0015).
-3. Keep `apply` refusing while any ID is `null` (already the rule, `deploy/railway/README.md` IDs row). Merge Part 1 with Production still non-existent.
+3. Keep `apply` refusing while any ID is `null` (already the rule, `deploy/railway/README.md` IDs row), and add the rule that `apply` on `production` refuses while `region`, `budget`, `providerBackups` or `pitr` is unset. Merge Part 1 with Production still non-existent.
 4. **Part 2, at the owner's cue.** The owner creates the resources and records the IDs; engineering (or the owner, per OD-W11-15) runs `apply` then `verify`; `verify` reports every sealed name present or absent, never a value.
 5. Record the provisioning evidence (versions of PostgreSQL and Redis, region, IDs) as the existing manifests do.
 
@@ -83,7 +82,7 @@ Set by the plan, following the FIX-DEP-001 and FIX-DEP-002 records (`apply` is i
 ## Acceptance Criteria
 
 - [ ] The Production manifests exist with `null` IDs and pass the rules; a manifest sharing any ID, reference or secret with Development or Staging is refused (tested).
-- [ ] `apply` refuses Production while any ID is `null` (tested).
+- [ ] `apply` refuses Production while any ID is `null`, and while any of `region`, `budget`, `providerBackups` and `pitr` is unset (each tested).
 - [ ] Part 2 only: after the owner's creation, `verify` reports no drift and every sealed name present.
 - [ ] Every adapter reads `none` or refusing in Production after `apply`.
 

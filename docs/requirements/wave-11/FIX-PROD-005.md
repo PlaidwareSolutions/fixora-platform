@@ -24,11 +24,12 @@ A synthetic homeowner (created for the test, erased by it); the engineering lead
 
 | Engineering | Owner | Counsel |
 | --- | --- | --- |
-| The test script and evidence per store and processor; confirms the production composition wires the real hold adapter; the after-restore check | Performs the "Switching it on" steps of `docs/runbooks/account-erasure.md` (veto-window policy version, then the 14-day delay); decides OD-ENG-004-02 with counsel; approves Production steps | Proof required per processor (brief question 1.4); deleted data in backups (question 6); holds on job records (OD-ENG-004-02) |
+| The test script and evidence per store and processor; confirms the `trust-risk.identity-deletion-requested` consumer is composed in the production worker; one small change correcting the two stale hold-port comments; the after-restore check | Performs the "Switching it on" steps of `docs/runbooks/account-erasure.md` (veto-window policy version, then the 14-day delay); decides OD-ENG-004-02 with counsel; approves Production steps | Proof required per processor (brief question 1.4); deleted data in backups (question 6); holds on job records (OD-ENG-004-02) |
 
 ## Preconditions
 
-- Every dependency is DONE; the owner has switched erasure on in the environment under test (runbook steps 2 to 4).
+- **First: the Trust & Risk consumer `trust-risk.identity-deletion-requested` (`createIdentityDeletionRequestedConsumer`) is composed in the production worker, `fixora-worker`, with its event route, the sweep job and the scheduled `runErasureHardDeletePass` (`docs/runbooks/account-erasure.md`, "Switching it on", step 2).** Since FIX-ID-006 Part B (ADR-0017) the hold check is that consumer's, not a hold port: the worker bootstrap says the old port "is accepted and ignored" (`apps/worker/src/bootstrap.ts:212-215`). Two comments still say the production compositions wire `UNRESOLVED_RETENTION_HOLDS` (`apps/worker/src/retention-holds.ts:11-12`; `domains/customer-identity/src/application/ports/retention-holds.ts:12-16`); this requirement corrects both in one small comment-only change before the test.
+- Every dependency is DONE; the owner has switched erasure on in the environment under test (runbook steps 2 to 4), which is FIX-PROD-008's switch R-12, lifted before this requirement's Production leg.
 - OD-W11-21 adopted (scope) or overruled; counsel's answers (OD-W11-14) set the pass criteria per processor.
 
 ## Primary Flow
@@ -39,7 +40,6 @@ A synthetic homeowner (created for the test, erased by it); the engineering lead
 4. Prove a hold vetoes: place a hold on the person; then, per OD-ENG-004-02's decision, on a related work order.
 5. After erasure, check each store and processor in OD-W11-21's scope: PostgreSQL schemas, R2, Redis, logs, the observability sink, Stytch, the AI provider, the email and payment providers if live. Record what counsel accepts as proof for each.
 6. Restore a backup taken before the erasure into a scratch target (FIX-PROD-001) and show what reappears; apply counsel's rule for re-applying erasures (OD-DATA-006-05).
-7. Confirm which retention-hold adapter the production worker composes before step 4 (`apps/worker/src/retention-holds.ts:11-12` describes an unresolved adapter; ADR-0017 has since been accepted).
 
 ## Business Rules / Invariants
 
@@ -49,7 +49,7 @@ A synthetic homeowner (created for the test, erased by it); the engineering lead
 
 ## Policy Decisions
 
-The veto window and delay are governed values already decided or placeholders (14 days, founder round 15, per `account-erasure.md`); no new value is set here.
+Both governed values are already decided by the founder and applied only at activation: the grace delay before a deletion request is due is 14 days (founder round 15, `docs/01-business/founder-decisions/founder-round-15.md`, OD-ID-006-03 (b)); the Trust & Risk veto window's initial value is 24 hours (founder round 13, ADR-0017, as the policy `trust-risk.deletion-veto-window`). No new value is set here.
 
 ## Authorization
 

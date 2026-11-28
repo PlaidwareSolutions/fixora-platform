@@ -7,7 +7,7 @@
 **Owner:** platform (security)
 **Participating domains:** every domain the pilot uses (findings are fixed inside the owning domain)
 **Client applications:** Homeowner, Technician, Contractor, Operations, Management (as used in the pilot)
-**Dependencies:** FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, ADR-0013, ADR-0014, ADR-0015, FIX-DEP-003, FIX-DEP-008, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008, FIX-VS-010; the Wave 8 rows OD-W11-13 names; OD-W11-08, OD-W11-18
+**Dependencies:** FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, ADR-0013, ADR-0014, ADR-0015; OD-W11-18 (they gate the infrastructure half, reviewed from the configuration and Staging); application half: FIX-VS-005, FIX-VS-006 (Wave 5), FIX-VS-007 (Wave 6), FIX-VS-008, FIX-VS-010 (Wave 7), and the Wave 8 rows founder round 23 named (OD-W8-16 A; W11-C6): FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007 (before invited users) and FIX-OPSW-008 (before real money), none merged; live: FIX-DEP-003, FIX-DEP-008, OD-W11-08 (the review of the Production deployment as created). The prefixes follow outline section 2
 **Required reading:** Architecture Constitution section 20; IDS sections 58 to 61; Client Experience Standard section 30; `platform/security/edge/baseline.json` and its README; ADR-0013 to ADR-0015; the FIX-SEC-001 to 004 records; `docs/runbooks/diagnosis-slice.md` (beta checklist item 19); `docs/implementation/FIX-DIAG-009-plan.md` (section 3a, L-1); `docs/runbooks/account-erasure.md` (bucket-wide credential); `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
 > Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **DRAFT: the Wave 11 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -28,7 +28,7 @@ The engineering lead and the independent review stack (write and review the mode
 
 ## Preconditions
 
-- Every dependency is DONE for the half under review.
+- Every dependency is DONE for the half under review: the infrastructure half needs only the entries before any prefix (DONE or accepted on `main`); the application half its named rows; the Production confirmation its `live:` entries.
 - OD-W11-18 adopted (method, severity, remediation rule) or overruled.
 
 ## Primary Flow
@@ -97,7 +97,7 @@ Set by the plan. Each fix carries a regression test that fails on the pre-fix co
 
 ## Open Decisions
 
-OD-W11-08, OD-W11-13, OD-W11-15, OD-W11-18; carried ADR-0015 R-1, FIX-SEC-004 Parts 2 and 4, FIX-DIAG-009 L-1.
+OD-W11-08, OD-W11-15, OD-W11-18; carried ADR-0015 R-1, FIX-SEC-004 Parts 2 and 4, FIX-DIAG-009 L-1.
 
 Register: `docs/execution/wave-11/founder-decisions-needed.md`. No value here is invented.
 

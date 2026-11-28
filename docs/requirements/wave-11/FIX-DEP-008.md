@@ -7,7 +7,7 @@
 **Owner:** platform
 **Participating domains:** none (deployment); every domain's migrations pass through it
 **Client applications:** - (all five web clients)
-**Dependencies:** FIX-DEP-003, FIX-DEP-007, FIX-DATA-002, FIX-OBS-001; OD-W11-07, OD-W11-15, OD-W11-23
+**Dependencies:** FIX-DEP-007, FIX-DATA-002, FIX-OBS-001; OD-W11-23 (they gate the written, no-spend half); live: FIX-DEP-003, OD-W11-07, OD-W11-15 (they gate the first Production promotion; the `live:` convention of outline section 2)
 **Required reading:** IDS sections 36 and 37; Deployment Manifest sections 14 to 16; `deploy/railway/README.md` ("Release order on Development and Staging", "A bad Staging deployment", "Deliberately not here"); `docs/implementation/FIX-DEP-007-plan.md` (D2, D9, D10, OD-DEP-007-01 to -07); `docs/implementation/FIX-DATA-002-plan.md` (findings M4, M5, M8, M13); `scripts/railway/smoke.mjs`; `docs/execution/wave-11/outline.md`; `docs/execution/wave-11/founder-decisions-needed.md`
 
 > Early draft from the Wave 11 outline (`docs/execution/wave-11/outline.md`). **DRAFT: the Wave 11 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W11-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W11-nn` stub in `docs/execution/wave-11/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -28,7 +28,7 @@ The owner (approves each promotion; holds the migration credential); the enginee
 
 ## Preconditions
 
-- Every dependency is DONE; the first promotion needs FIX-DEP-003 Part 2.
+- The written half: FIX-DEP-007, FIX-DATA-002 and FIX-OBS-001 are DONE on `main`, and OD-W11-23 is adopted with the round (or overruled). The first promotion needs FIX-DEP-003 Part 2.
 - OD-W11-07 decided before the promotion design is final; OD-W11-15 before any promotion; OD-W11-23 adopted (or overruled) before the migration step is built.
 
 ## Primary Flow
