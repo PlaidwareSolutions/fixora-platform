@@ -371,6 +371,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
+
+- **Question.** The backend-for-frontend's server adapter (`platform/auth-stytch`, FIX-SEC-005 D10) calls the identity provider's backend API: the login-only email send, the code check, the session check without a duration, revocation, the user read and the authenticator calls. Their field names, the answer to an unknown address, the error types of a project without the authenticator setting, and whether a session check without a duration leaves the session's expiry alone are taken from the vendor's public reference. Do they hold on the real project?
+- **Why.** No live project variables exist on `operations-web` (OD-W8-13 and the sealed variables of the FIX-SEC-005 plan section 7).
+- **Blocks.** Lifting rule R-1 (the AC-14 live proof of FIX-SEC-005 Part 3 checks each call). Not the build.
+- **Options.** (A) Check them in the AC-14 live proof and fix the adapter there. (B) Check them earlier against the Development project from an engineer's machine (needs the owner's variables locally).
+- **Engineering recommendation.** A. A wrong guess fails closed (a person cannot sign in or pass the second factor), never open.
+- **Placeholder until decided (fails closed).** A: R-1 stands; nothing is live.
+
+### G-SEC-005-2 The staff session store is one process's memory (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
+
+- **Question.** The backend-for-frontend keeps each staff session in the memory of the application's Next.js process (FIX-SEC-005 D4). A restart signs every staff member out; a second replica would split the sessions between replicas. When the service runs more than one replica, does the store move to the existing Redis?
+- **Why.** The FIX-SEC-004 plan (section 6.1 item 2) proposed memory for one replica; both staff services run one replica today.
+- **Blocks.** Nothing today; any change that adds a replica to `operations-web` or `management-web`.
+- **Options.** (A) Memory, one replica, a restart signs staff out. (B) Redis under the existing namespace scheme, a TTL no longer than the staff session limit, the provider authoritative, recorded in the change that adds the replica.
+- **Engineering recommendation.** A now; B with the change that adds a replica.
+- **Placeholder until decided (fails closed).** A.
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.
