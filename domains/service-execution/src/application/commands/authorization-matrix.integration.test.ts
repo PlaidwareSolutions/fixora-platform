@@ -785,14 +785,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
           workOrderId: done.id,
           outcomeCode: 'TEST_RESOLVED',
           summary: 'The trap was replaced.',
-        } as never),
+        }),
       );
       await inTx((tx) =>
         app.commands.closeWorkOrder(tx, {
           actor: user(STAFF),
           operationId: op(),
           workOrderId: done.id,
-        } as never),
+        }),
       );
       expect((await app.queries.getWorkOrder(creator, done.id)).state).toBe('CLOSED');
       expect((await app.queries.getTechnicianFindings(creator, done.id)).findings).toHaveLength(1);
