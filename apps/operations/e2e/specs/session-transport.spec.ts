@@ -168,6 +168,28 @@ test('AC-12: the refusal for age removes the cookie and the server-held session'
   expect(await state.json()).toEqual({ state: 'signed_out' });
 });
 
+test('AC-12: the server itself ends the session on the refusal for age, before the page reacts', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const { stubs } = await signInFully(page);
+  const value = (await page.context().cookies()).find((c) => c.name === COOKIE)?.value ?? '';
+  stubs.sessionTooOld = true;
+  const revokesBefore = stubs.providerRequests.filter((r) => r === 'POST /sessions/revoke').length;
+  // a forwarded call outside the page's code: only the server can end the session here
+  const refused = await page.request.get('/api/v1/manage/diagnostic-reviews');
+  expect(refused.status()).toBe(401);
+  expect(refused.headers()['set-cookie']).toMatch(new RegExp(`^${COOKIE}=; Path=/; Max-Age=0;`));
+  expect(stubs.providerRequests.filter((r) => r === 'POST /sessions/revoke').length).toBe(
+    revokesBefore + 1,
+  );
+  // the old cookie value, replayed by hand, names nothing on the server any more
+  const replayed = await page.request.get('/session', {
+    headers: { cookie: `${COOKIE}=${value}` },
+  });
+  expect(await replayed.json()).toEqual({ state: 'signed_out' });
+});
+
 test('the session routes and the forwarder answer with no-store and leak no session value', async ({
   page,
 }) => {
