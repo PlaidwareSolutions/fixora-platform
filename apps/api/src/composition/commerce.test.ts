@@ -1,3 +1,5 @@
+import { WORK_ORDER_STATES_KNOWN } from '@fixora/domain-commerce/application';
+import { WORK_ORDER_STATES } from '@fixora/domain-service-execution';
 import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
@@ -34,5 +36,15 @@ describe('createApprovedScopeAdapter', () => {
       getApprovedScopeVersion: () => Promise.resolve(undefined),
     });
     expect(await adapter.approvedScope('x')).toBeUndefined();
+  });
+});
+
+/**
+ * Re-review N-4: a work-order state added to Service Execution's code must be known to Commerce,
+ * or every payment of a work order in it would be refused as WORK_ORDER_STATE_UNKNOWN.
+ */
+describe('Commerce knows every work-order state Service Execution exports', () => {
+  test('the two lists are equal', () => {
+    expect([...WORK_ORDER_STATES_KNOWN].sort()).toEqual([...WORK_ORDER_STATES].sort());
   });
 });

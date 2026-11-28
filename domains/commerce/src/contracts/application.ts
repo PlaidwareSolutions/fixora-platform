@@ -68,6 +68,10 @@ import {
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
 import {
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
+} from '../application/commands/runtime.js';
+import {
   COMMERCE_COMMANDS_COUNTER,
   type CommandResult,
   type CommerceRuntime,
@@ -146,6 +150,9 @@ export {
   PROVIDER_ANSWER_ACTOR,
   RECONCILE_PAYMENTS_ACTOR,
   RECONCILE_PAYMENTS_SETTINGS,
+  // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
 };
 export type {
   CommerceConsumedEvent,

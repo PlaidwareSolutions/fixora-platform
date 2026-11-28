@@ -30,7 +30,15 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import { type CommerceRuntime, handOver, requireDatabase, requireProviders } from './runtime.js';
+import {
+  type CommerceRuntime,
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
+  approvedScopeOf,
+  handOver,
+  requireDatabase,
+  requireProviders,
+} from './runtime.js';
 
 /**
  * The advance of a recorded intent (FIX-COM-002 plan D-4, D-5; ADR-0019 PC-3 to PC-5, PC-8): what
@@ -63,6 +71,8 @@ export const RECONCILIATION_KINDS = Object.freeze([
   // FIX-COM-004 review MAJOR-2: the sweep could not advance the intent at all (it would otherwise
   // head every oldest-first batch for good)
   'SWEEP_ADVANCE_FAILED',
+  // re-review N-1: a call not sent because the work order was cancelled or its state unknown
+  'WORK_ORDER_NOT_CHARGEABLE',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -614,7 +624,12 @@ async function prepare(
   paymentMethodReference: string | undefined,
 ): Promise<
   | { readonly kind: 'RESOLVED'; readonly resolution: 'APPLIED' | 'RECONCILIATION' }
-  | { readonly kind: 'CALL'; readonly request: PaymentCallRequest; readonly provider: string }
+  | {
+      readonly kind: 'CALL';
+      readonly request: PaymentCallRequest;
+      readonly provider: string;
+      readonly workOrderId: string;
+    }
   | { readonly kind: 'RECORD'; readonly provider: string }
 > {
   const intent = await runtime.intents.loadIntent(tx, operationId);
@@ -625,7 +640,7 @@ async function prepare(
   const request = await requestOf(runtime, tx, intent, payment, paymentMethodReference);
   return request === undefined
     ? { kind: 'RECORD', provider: payment.provider }
-    : { kind: 'CALL', request, provider: payment.provider };
+    : { kind: 'CALL', request, provider: payment.provider, workOrderId: payment.workOrderId };
 }
 
 /** What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt. */
@@ -639,6 +654,50 @@ async function recordedOutcome(
   if (result === undefined) return undefined;
   if (result.status === 'UNKNOWN') return Object.freeze({ kind: 'RECONCILE', result });
   return Object.freeze({ kind: 'RESULT', result, replayed: true, conflict: false });
+}
+
+/**
+ * Re-review N-1: immediately before a call is SENT (none recorded yet, or a re-send of one the
+ * provider did not take), the work order must still be chargeable. Its state is read through the
+ * approved-scope port, outside any transaction; on `CANCELLED` nothing is sent and the intent is
+ * handed to a person and closed (`WORK_ORDER_NOT_CHARGEABLE`); on an unknown or unreadable state, or
+ * with no port composed, nothing is sent and the item stays open for a person (fail closed). A call
+ * already recorded (answered, unclear, in flight) sends nothing, so its answer is still applied.
+ */
+async function withholdIfNotChargeable(
+  runtime: CommerceRuntime,
+  operationId: string,
+  workOrderId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
+  const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
+  if (!sends) return undefined;
+  let state: 'CHARGEABLE' | 'CANCELLED' | 'UNKNOWN';
+  try {
+    const view = await approvedScopeOf(runtime, workOrderId);
+    state =
+      view === undefined || !WORK_ORDER_STATES_KNOWN.has(view.workOrderState)
+        ? 'UNKNOWN'
+        : WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)
+          ? 'CANCELLED'
+          : 'CHARGEABLE';
+  } catch {
+    state = 'UNKNOWN';
+  }
+  if (state === 'CHARGEABLE') return undefined;
+  return database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
+      resolve: state === 'CANCELLED',
+      actor: run.actor,
+    });
+  });
 }
 
 export interface AdvanceOptions {
@@ -717,6 +776,8 @@ async function advanceInContext(
     // READ, which may send again (canResend keeps describing what a person may do)
     outcome = held;
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
+    const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
+    if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context);
   } else {
     const recorded = await recordedOutcome(runtime, operationId);

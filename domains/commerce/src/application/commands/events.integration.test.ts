@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
@@ -512,5 +512,42 @@ describe('FIX-COM-004 Part 1: Commerce events through the outbox writer', () => 
       await app.providerCalls.advance(followUpOf(asked));
       expect(capturesFailed(paymentId)).toHaveLength(1);
     });
+  });
+  test('re-review N-3: a staff READ re-send whose answer is applied is audited and published under that person', async () => {
+    const job = seedJob(world);
+    const paymentId = await authorized(job);
+    fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+    const asked = await captureAsked(job, paymentId);
+    await app.providerCalls.advance(followUpOf(asked));
+    const operationId = followUpOf(asked).operationId;
+    const version = (await app.queries.getPaymentAsStaff(paymentId)).version;
+    const read = await inTx((tx) =>
+      app.commands.reconcilePayment(tx, {
+        actor: person(STAFF),
+        paymentId,
+        operationId,
+        action: 'READ',
+        reason: 'send the capture again',
+        expectedVersion: version,
+      }),
+    );
+    fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+    expect(
+      await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF }),
+    ).toMatchObject({
+      kind: 'APPLIED',
+    });
+    expect(ofType('payment_captured')).toEqual([
+      expect.objectContaining({ actor_type: 'user', actor_id: STAFF }),
+    ]);
+    const applied = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+      (r) => r.resource_id === paymentId && r.action === 'payment.provider-answer.apply',
+    );
+    expect(applied.map((r) => r.actor_type)).toEqual(['user']);
+    expect(
+      (await readAuditEvents(db(), { actorId: ANSWER_ACTOR })).filter(
+        (r) => r.resource_id === paymentId && r.action === 'payment.provider-answer.apply',
+      ),
+    ).toHaveLength(1); // the authorization only, applied by the after-commit step
   });
 });
