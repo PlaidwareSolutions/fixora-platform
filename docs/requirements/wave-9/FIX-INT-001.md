@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 04 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). May start once FIX-GROW-001 merges; lane B is disjoint from lane A.
+**Sequence:** 04 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). May start once FIX-GROW-001 merges; lane B is disjoint from lane A.
 **Priority:** P0
 **Owner:** intelligence
 **Participating domains:** Intelligence Platform

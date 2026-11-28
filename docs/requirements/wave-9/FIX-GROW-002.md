@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 03 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 03 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration; Customer & Identity (consent and preferences, through a port); Home Intelligence (properties and geography, through a port); Trust & Risk (promotional policy)
@@ -18,7 +18,7 @@ Give authorized staff governed commands to build, validate, approve, schedule, r
 
 ## User / Actor
 
-Staff holding the Growth permissions OD-W9-06 decides; the system for recipient evaluation.
+Staff holding the Growth permissions OD-W9-06 decides (`platform_admin` only; the operations-agent role of founder round 23 holds none); the system for recipient evaluation.
 
 ## Preconditions
 
@@ -29,7 +29,7 @@ Staff holding the Growth permissions OD-W9-06 decides; the system for recipient 
 
 1. Implement the commands of specification section 7 in scope: `CreateCampaign`, `CreateCampaignVersion`, `ValidateCampaign`, `ScheduleCampaign`, `StartCampaignRun`, `PauseCampaign`, `EvaluateRecipient`, `RequestCampaignSend`, `RecordCampaignConversion`, `CreateSegment`, `UpdateLifecycleState`; `CreateOffer` only if OD-W9-08 brings offers in. Each follows the section 7 handler order and persists state and outbox in one transaction.
 2. Implement the queries of section 8 in scope: `GetCampaign`, `GetCampaignRun`, `GetRecipientStatus`, `GetSegment`, `GetLifecycleState`, `GetAttribution`; `GetCapacityOpportunity` is not built while capacity campaigns are not recommended (OD-W9-04, outline A-9).
-3. Declare ports under `src/application/ports/` (ADR-0011 S2) for: current consent and communication preference (Customer & Identity, as Home Intelligence reads `GetEffectiveConsent` in the Wave 1 port graph); property, service region and, if OD-W9-07 allows, equipment type (Home Intelligence); the promotional policy decision (Trust & Risk, `EvaluatePolicy`). The plan confirms the port graph stays acyclic (S4) and each failed read fails closed (S6): the recipient is suppressed.
+3. Declare ports under `src/application/ports/` (ADR-0011 S2) for: current consent and communication preference (Customer & Identity, as Home Intelligence reads `GetEffectiveConsent` in the Wave 1 port graph); service region and, only if OD-W9-07 allows after counsel, property or equipment facts (Home Intelligence; equipment recorded for service is a purpose-limitation question, OD-W9-07 and OD-W9-22); the promotional policy decision (Trust & Risk, `EvaluatePolicy`). The plan confirms the port graph stays acyclic (S4) and each failed read fails closed (S6): the recipient is suppressed.
 4. Evaluate the promotional frequency policy (OD-W9-05) and the suppression rules before `RequestCampaignSend`; record the policy decision (section 14 fields).
 5. Expose staff routes under `/api/v1/manage/` (names set by the plan, added to `contracts/api/openapi.yaml`), idempotent where externally retryable (FIX-API-003) and with an expected version (FIX-API-004); high-impact actions (schedule, start a run) require a recent sign-in (ADR-0014).
 
@@ -88,7 +88,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - Events, consumers and jobs (FIX-GROW-004); the authorization and failure battery (FIX-GROW-005).
-- Delivery (proposed FIX-ENG-007); the Management screen (FIX-MGMT-010, Wave 8, proposed to move here by W8-C9).
+- Delivery (proposed FIX-ENG-007); the Management screen (FIX-MGMT-010, moved here by W8-C9, approved in founder round 23; sequence 10).
 - Monetary offers (OD-W9-08); referrals (OD-W9-09).
 
 ## Hand-offs Carried In

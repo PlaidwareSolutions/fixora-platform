@@ -2,17 +2,17 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 13 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Proposed to leave the wave until something exists to administer (OD-W9-19, correction W9-C9).
+**Sequence:** 15 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Held in Wave 9, blocked until a price list exists (OD-W9-19, correction W9-C9): a move needs a destination wave, and no later wave has a price list either.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** none identified: "Pricing config | Relevant policy/config owners | governed commands" (Management App Specification section 8) names no owner
 **Client applications:** Management
-**Dependencies:** FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014 (Wave 8, proposed); a pricing or configuration owner that does not exist
+**Dependencies:** FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005 (Wave 8, round 23); a pricing or configuration owner that does not exist
 **Required reading:** Management App Specification sections 3, 4, 5, 7 and 8 (`docs/03-apps/management-app-specification.md`); Architecture Constitution sections 13 and 33; founder round 21 (`docs/01-business/founder-decisions/founder-round-21.md`); `docs/execution/wave-6/outline.md` (G-1, "With Wave 9"); ADR-0018; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
 > Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C2, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
 
-> **Nothing to administer today (outline G-7).** No price list exists: the technician enters the price per job on the scope version (FIX-SVC-006; round 21 places the technician's price entry in a new Wave 6 requirement). The fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions through the policy authoring routes (`docs/execution/wave-6/outline.md`, "With Wave 9"), whose screens are FIX-MGMT-004 and 005 (Wave 8, proposed). The API specification lists no pricing route. Operational configuration is load-once environment configuration (FIX-PLAT-007 discrepancy 3). The founder decides the scope (OD-W9-19).
+> **Nothing to administer today (outline G-7).** No price list exists: the technician enters the price per job on the scope version (FIX-SVC-006; the technician's price entry that round 21 asked for is FIX-TECH-021, DONE, #459). The fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions through the policy authoring routes (`docs/execution/wave-6/outline.md`, "With Wave 9"), whose screens are FIX-MGMT-004 and 005 (Wave 8, round 23). The API specification lists no pricing route. Operational configuration is load-once environment configuration (FIX-PLAT-007 discrepancy 3). The founder decides the scope (OD-W9-19).
 
 ## Business Objective
 
@@ -24,11 +24,12 @@ Staff with the authority OD-W9-19 and OD-W9-06's shape decide.
 
 ## Preconditions
 
-- OD-W9-19 is decided, and a domain owns whatever is administered.
+- OD-W9-19 is decided, a price list or other pricing configuration exists, and a domain owns whatever is administered.
+- FIX-SEC-005 (Wave 8, round 23) is merged and its live proof recorded before real data (Rule R-1).
 
 ## Primary Flow
 
-1. Set by the plan once OD-W9-19 is decided. Under option A the row leaves Wave 9; under option B it is a read-only view of the Commerce policy versions; under option C a new platform row and an ADR-level decision come first.
+1. Set by the plan once OD-W9-19 is decided. Under option A the row stays in Wave 9 and waits for a price list; under option B it is a read-only view of the Commerce policy versions; under option C a new platform row and an ADR-level decision come first.
 
 ## Business Rules / Invariants
 

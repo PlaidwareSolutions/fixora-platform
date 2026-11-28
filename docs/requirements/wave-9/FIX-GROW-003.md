@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 02 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 02 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration
@@ -27,7 +27,7 @@ Engineers; no end user.
 ## Primary Flow
 
 1. Implement the `Campaign` machine (`DRAFT -> VALIDATED -> SCHEDULED -> RUNNING -> PAUSED -> COMPLETED`, `SCHEDULED -> CANCELLED`) and the `Recipient` machine (`CANDIDATE -> ELIGIBLE -> SEND_REQUESTED -> SENT -> CONVERTED`; `SUPPRESSED`, `INELIGIBLE`, `FAILED`) of specification section 5 as pure operations, each with its test.
-2. If OD-W9-06 adds an approval step between `VALIDATED` and `SCHEDULED`, model it as an explicit operation carrying the approver, and refuse an approver who drafted the version where OD-W9-06 says so (the ADR-0010 PE-19 shape recorded in ADR-0012 R12).
+2. If OD-W9-06 adds an approval step between `VALIDATED` and `SCHEDULED`, model it as an explicit operation carrying the approver, and refuse an approver who drafted the version if question 7 of the Wave 9 round puts campaign approval on the second-person list (founder round 23 put only policy version approval and staff role changes on it) (the ADR-0010 PE-19 shape recorded in ADR-0012 R12).
 3. Express invariants 1 to 6 as pure rules: Growth never delivers (1); a recipient becomes `SEND_REQUESTED` only from `ELIGIBLE` with a consent and preference read whose time the rule checks (2); no rule takes eligibility from AI output (3); a version is immutable once a run starts (4); attribution never changes a transactional record (5); a capacity-driven campaign is refused while economics rules are undecided (6; outline A-9).
 4. Refuse with stable codes: an undecided campaign type (OD-W9-04 placeholder), an inactive frequency policy (OD-W9-05 placeholder), a segment attribute outside the allowlist (OD-W9-07 placeholder).
 

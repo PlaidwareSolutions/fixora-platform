@@ -2,12 +2,12 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 15 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
+**Sequence:** 16 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Two parts: CI, then browsers and Staging with a forced-failure run.
 **Priority:** P0
 **Owner:** growth
-**Participating domains:** Growth & Demand Orchestration, Engagement, Customer & Identity, Home Intelligence; Intelligence for conversion facts; the producers of the chosen trigger
-**Client applications:** Homeowner/Management (catalog); Homeowner (inbox and preferences, FIX-HO-017) and Management only if FIX-MGMT-010 moves here (W8-C9); otherwise staff steps run through the audited staff script
-**Dependencies:** FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007 (proposed, correction W9-C6), FIX-ID-008, FIX-HO-017, FIX-INT-004; FIX-MGMT-010 if moved
+**Participating domains:** Growth & Demand Orchestration (including the conversion facts, which are Growth's), Engagement, Customer & Identity, Home Intelligence; the producers of the chosen trigger
+**Client applications:** Homeowner/Management (catalog); Homeowner (inbox and preferences, FIX-HO-017) and Management (the campaign screens, FIX-MGMT-010, moved here by W8-C9, approved in founder round 23)
+**Dependencies:** FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-GROW-004 Part B (the named follow-up), FIX-ENG-007 (proposed, correction W9-C6), FIX-ID-008, FIX-HO-017, FIX-MGMT-010
 **Required reading:** Growth & Demand Orchestration Domain Specification (`docs/04-domains/10-growth.md`); Engagement Domain Specification and its Wave 7 notes; Architecture Constitution section 24; Day-4 target architecture sections 26 and 27; revised roadmap section 16 (Phase J exit gate); FD-14 statement 1; the counsel messaging annex (`docs/01-business/founder-decisions/counsel-annex-messaging-2026-11.md`); the FIX-VS-010 requirement (the slice pattern with email in test mode); `docs/runbooks/staff-script.md`; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
 > Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C3, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -18,18 +18,19 @@ Prove that a lifecycle campaign built by staff reaches only the homeowners it ma
 
 ## User / Actor
 
-The staff member who builds the campaign, the second staff member who approves it (OD-W9-06), synthetic homeowners, the system, and the person running the fallback.
+The staff member who builds the campaign, the staff member who approves it (`platform_admin`, OD-W9-06; whether it must be a second person is question 7 of the Wave 9 round), synthetic homeowners, the system, and the person running the fallback.
 
 ## Preconditions
 
 - Every dependency is DONE and the Wave 9 plan is approved.
 - OD-W9-04 has enabled one campaign type; OD-W9-05 has an active frequency policy or Part 2 runs with test fixtures only.
-- Real people are reached only after OD-W9-03 and counsel's answers (OD-W9-22); otherwise every run uses synthetic homeowners, test addresses and the provider's test mode.
+- Real people are reached only after OD-W9-03, OD-W9-23 and counsel's answers (OD-W9-22); otherwise every run uses synthetic homeowners, test addresses and the provider's test mode.
+- Part 2's email leg needs the Wave 7 email provider choice (OD-W7-15) and FIX-ENG-006 merged; without them Part 2 proves the in-app leg only and the run record says so.
 
 ## Primary Flow
 
 1. Part 1, server-side in CI against real PostgreSQL and Redis: build, validate, approve, schedule and start a campaign of the enabled type; evaluate an audience that includes a homeowner without marketing consent, one who withdraws consent between evaluation and send, one with the `marketing` preference off, one suppressed and one over the frequency cap; only the eligible ones get a send request; Engagement (FIX-ENG-007) rechecks at delivery and delivers once even on a duplicated event; an unsubscribe creates a suppression and stops the next send; a forced job failure pauses the run, changes no service record and reaches the fallback; a later service request or completed job by a recipient is recorded as a conversion fact (OD-W9-10 placeholder: no attribution claim).
-2. Part 2, browser and Staging: the staff steps through FIX-MGMT-010 if it has moved here, otherwise through the audited staff script; a synthetic homeowner sees the promotional notice in the inbox (FIX-HO-017) and, with email in test mode, the test address receives it with its unsubscribe link; the unsubscribe stops the next send; a forced failure ends in a recorded resolution by a person.
+2. Part 2, browser and Staging: the staff steps through FIX-MGMT-010; a synthetic homeowner sees the promotional notice in the inbox (FIX-HO-017) and, with email in test mode, the test address receives it with its unsubscribe link; the unsubscribe stops the next send; a forced failure ends in a recorded resolution by a person.
 3. Record the evidence with actor, time and outcome per step; no real customer data unless OD-W9-03 and OD-W9-22 allow it.
 
 ## Business Rules / Invariants
@@ -85,7 +86,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 ## Out of Scope
 
 - Monetary offers, referrals, experiments, capacity campaigns.
-- SMS and push (round 19).
+- SMS and push (kept out of Wave 9 (proposal), as round 19 did for Wave 7).
 - Maintenance-due and warranty-expiring triggers (no producer, W9-C12).
 
 ## Hand-offs Carried In
@@ -95,7 +96,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Open Decisions
 
-OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-06, OD-W9-10, OD-W9-22, OD-W9-23, OD-W9-24.
+OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-06, OD-W9-10 (not a send gate: its placeholder records facts only), OD-W9-22, OD-W9-23, OD-W9-24; OD-W7-15 (the email provider, Wave 7).
 
 Register: `docs/execution/wave-9/founder-decisions-needed.md`. No value here is invented.
 

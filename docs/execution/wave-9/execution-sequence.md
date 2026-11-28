@@ -2,12 +2,12 @@
 
 # Wave 9 Execution Sequence
 
-> **PROPOSED.** This sequence is a proposal for the founder's Wave 9 round (OD-W9-01). Nothing here is approved: not the order, the lanes, the entry gates, the corrections W9-C1 to W9-C13 or the four proposed rows. The 15 drafts in `docs/requirements/wave-9/` are DRAFT and move to READY for planning only when the founder approves this sequence. Approval would not approve any draft's body; each still needs its plan.
+> **PROPOSED.** This sequence is a proposal for the founder's Wave 9 round (OD-W9-01). Nothing here is approved: not the order, the lanes, the entry gates, the corrections W9-C1 to W9-C13 or the four proposed rows. The 14 drafts in `docs/requirements/wave-9/` that keep a position here (all but FIX-MGMT-009, which moved to Wave 10), and the FIX-MGMT-010 and 011 drafts once pull request #447 moves them, are DRAFT and move to READY for planning only when the founder approves this sequence. Approval would not approve any draft's body; each still needs its plan.
 
 **Status:** PROPOSED (drafted 2026-11-27). Not approved.
-**Requirements:** the 15 catalog rows of Wave 9 (`docs/execution/wave-9/outline.md` section 2): FIX-GROW-001 to 005, FIX-INT-001 to 005, FIX-MGMT-006 to 009 and FIX-VS-011. The proposed rows FIX-PLAT-010, FIX-DIAG-011, FIX-ENG-007 and FIX-ENG-008 (corrections W9-C4 to W9-C7) appear below only as dependencies and in the notes; they get a sequence position only if the founder adds them. Their early drafts are in `docs/execution/wave-9/proposed-rows/` and move to `docs/requirements/wave-9/` with the catalog change.
+**Requirements:** 16 catalog rows once the recorded moves land (`docs/execution/wave-9/outline.md` sections 2 and 2.7): the catalog's 15 (FIX-GROW-001 to 005, FIX-INT-001 to 005, FIX-MGMT-006 to 009, FIX-VS-011), plus FIX-MGMT-010 and FIX-MGMT-011 (moved here by W8-C9 and W8-C10, approved in founder round 23), less FIX-MGMT-009 (moved to Wave 10 by founder round 24). The proposed rows FIX-PLAT-010, FIX-DIAG-011, FIX-ENG-007 and FIX-ENG-008 (corrections W9-C4 to W9-C7) and the follow-up FIX-GROW-004 Part B are listed in their own table below with the positions they would take; they get a sequence number only if the founder adds them. Their early drafts are in `docs/execution/wave-9/proposed-rows/` and move to `docs/requirements/wave-9/` with the catalog change. The FIX-MGMT-010 and 011 drafts are moved by pull request #447 from `docs/requirements/wave-8/`; they are not duplicated here.
 **Wave:** 9 - Growth + Intelligence
-**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph, the code on `main` and `docs/execution/wave-9/outline.md`, not the catalog's dependency column (corrections W9-C1 to W9-C3, proposals). Wave 8 rows named here are drafts on branch `docs/wave-8-opening` (Wave 8, proposed), not on `main`.
+**Authority:** this plan follows `CLAUDE.md`'s order. Real dependencies come from the specifications, ADR-0011's port graph, the code on `main` and `docs/execution/wave-9/outline.md`, not the catalog's dependency column (corrections W9-C1 to W9-C3, proposals). Wave 8 rows named here were approved in founder round 23 (`docs/01-business/founder-decisions/founder-round-23.md` on branch `docs/founder-round-23`) and are drafts on pull request #447, not on `main`; round 24 (`founder-round-24.md`, same branch, being written) moved FIX-MGMT-009 to Wave 10.
 
 ## Purpose
 
@@ -15,53 +15,66 @@ Fixora can run one governed, consent-checked lifecycle campaign end to end, Grow
 
 ## Count reconciliation
 
-The catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`), 15 in Wave 9: FIX-GROW-001 to 005 (5), FIX-INT-001 to 005 (5), FIX-MGMT-006 to 009 (4), FIX-VS-011 (1). The progress report agrees (Wave 9, 0 / 15). If the founder approves the outline's corrections, Wave 9 would hold between 16 and 21 rows depending on W9-C7 (referrals), W9-C8 (FIX-MGMT-009 to Wave 10), W9-C9 (FIX-MGMT-008) and W9-C10 (FIX-MGMT-010 and 011 from Wave 8); the outline's section 8 gives each count.
+The catalog has 242 rows (`docs/06-build/master-requirements-catalog.md`), 15 in Wave 9: FIX-GROW-001 to 005 (5), FIX-INT-001 to 005 (5), FIX-MGMT-006 to 009 (4), FIX-VS-011 (1). The progress report agrees (Wave 9, 0 / 15). Founder round 23 moved FIX-MGMT-010 and 011 here and founder round 24 moved FIX-MGMT-009 to Wave 10: 15 + 2 - 1 = 16 catalog rows, numbered 01 to 16 below. With the four proposed rows, Wave 9 would hold 16 + 4 = 20 (19 without FIX-ENG-008). FIX-MGMT-008 stays in the count (W9-C9). The catalog would go from 242 to 242 + 6 (round 23's new Wave 8 rows) + 1 (FIX-ECO-006, round 24) + 4 = 253 (252 without FIX-ENG-008).
 
 ## Entry gates (proposed)
 
-1. The founder approves this sequence and the outline (OD-W9-01).
-2. Start timing (OD-W9-02): whether lanes A, B, B' and C may start beside Waves 5 to 8, those waves taking priority when both are ready.
+1. The founder approves this sequence and the outline (OD-W9-01, question 1).
+2. Start timing (OD-W9-02, an ask folded into question 1): whether lanes A, B, B' and C may start beside Waves 5 to 8, those waves keeping priority when both are ready.
 3. Each requirement's plan approved before it starts.
-4. Per-row gates: OD-W9-06 and OD-W9-07 before sequence 03 is planned for build; OD-W9-13 and OD-W9-15 before sequence 06; OD-W9-14 before sequence 08 evaluates any case; OD-W9-18 before sequence 11; OD-W9-17 before sequence 12; OD-W9-19 before sequence 13; FIX-ECO-002 and 005 (Wave 10) before sequence 14 unless W9-C8 moves it; OD-W9-03, 04, 05, 10 and the counsel answers of OD-W9-22 before sequence 15 sends to anyone but test addresses. Every other OD-W9 has a fail-closed placeholder and blocks no build.
+4. Per-row gates: OD-W9-06 and OD-W9-07 before sequence 03 is planned for build; OD-W9-12, OD-W9-13 and OD-W9-15 before sequence 06; OD-W9-14 before sequence 08 evaluates any case; OD-W9-15 before sequence 12 shows any count; OD-W9-18 before sequence 13 and the proposed FIX-PLAT-010; OD-W9-17 before sequence 14 and the proposed FIX-DIAG-011; OD-W9-19 and a price list before sequence 15; OD-W9-04 before sequence 16 starts; OD-W9-03, 05, 22 and 23, the counsel answers of OD-W9-22 and, for email, the Wave 7 provider choice (OD-W7-15) before sequence 16 or the proposed FIX-ENG-007 sends to anyone but test addresses. OD-W9-10 is not a send gate: its placeholder records facts only. Every other OD-W9 has a fail-closed placeholder and blocks no build, so the dependency lists below name only these gates.
 
 ## Ordered sequence (PROPOSED)
 
 | Seq | Requirement | Title | Dependencies (real) |
 | ---: | --- | --- | --- |
-| 01 | `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012, OD-W9-08, OD-W9-21 |
+| 01 | `FIX-GROW-001` | Growth & Demand Orchestration: schema, aggregate and repository foundation | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 |
 | 02 | `FIX-GROW-003` | Growth & Demand Orchestration: state-machine and invariant enforcement | FIX-GROW-001 |
 | 03 | `FIX-GROW-002` | Growth & Demand Orchestration: command/query application layer | FIX-GROW-001, FIX-GROW-003, FIX-ID-002, FIX-ID-005, FIX-HOME-002, FIX-HOME-006, FIX-RISK-002, FIX-PLAT-006, FIX-API-003, FIX-API-004, FIX-PLAT-008, ADR-0010, ADR-0011, ADR-0012, ADR-0014, OD-W9-06, OD-W9-07 |
-| 04 | `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012, OD-W9-12, OD-W9-16, OD-W9-21 |
+| 04 | `FIX-INT-001` | Intelligence Platform: schema, aggregate and repository foundation | FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001, ADR-0011, ADR-0012 |
 | 05 | `FIX-INT-003` | Intelligence Platform: state-machine and invariant enforcement | FIX-INT-001 |
-| 06 | `FIX-INT-002` | Intelligence Platform: command/query application layer | FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, OD-W9-13, OD-W9-15 |
-| 07 | `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers | FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004, FIX-ENG-007 |
-| 08 | `FIX-INT-004` | Intelligence Platform: canonical events and consumers | FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004, OD-W9-14 |
-| 09 | `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003, OD-W9-24 |
-| 10 | `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002 |
-| 11 | `FIX-MGMT-006` | Feature flag management | FIX-MGMT-001, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-PLAT-007, FIX-PLAT-010, OD-W9-18 |
-| 12 | `FIX-MGMT-007` | AI/model rollout management | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004, ADR-0016, OD-W9-17 |
-| 13 | `FIX-MGMT-008` | Pricing/configuration administration | FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, OD-W9-19 |
-| 14 | `FIX-MGMT-009` | Partner/integration administration | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-ECO-002, FIX-ECO-005 |
-| 15 | `FIX-VS-011` | Lifecycle growth campaign | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-INT-004, OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-10, OD-W9-22 |
+| 06 | `FIX-INT-002` | Intelligence Platform: command/query application layer | FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, OD-W9-12, OD-W9-13, OD-W9-15 |
+| 07 | `FIX-GROW-004` | Growth & Demand Orchestration: canonical events and consumers (Part A; Part B is the follow-up below) | FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004 |
+| 08 | `FIX-INT-004` | Intelligence Platform: canonical events and consumers | FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-002, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004, FIX-GROW-004, OD-W9-14 |
+| 09 | `FIX-GROW-005` | Growth & Demand Orchestration: authorization, policy, audit and failure tests | FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003 |
+| 10 | `FIX-MGMT-010` | Campaign/growth configuration (moved here, W8-C9, round 23) | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-GROW-002, FIX-GROW-005 |
+| 11 | `FIX-INT-005` | Intelligence Platform: authorization, policy, audit and failure tests | FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002 |
+| 12 | `FIX-MGMT-011` | Analytics/marketplace-health dashboards (moved here, W8-C10, round 23) | FIX-MGMT-001, FIX-SEC-005, FIX-INT-002, FIX-INT-005, FIX-OBS-003, OD-W9-15 |
+| 13 | `FIX-MGMT-006` | Feature flag management | FIX-MGMT-001, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-PLAT-007, FIX-PLAT-010, OD-W9-18 |
+| 14 | `FIX-MGMT-007` | AI/model rollout management | FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004, ADR-0016, OD-W9-17 |
+| 15 | `FIX-MGMT-008` | Pricing/configuration administration (held until a price list exists, W9-C9) | FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005, OD-W9-19 |
+| 16 | `FIX-VS-011` | Lifecycle growth campaign | FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-004 Part B, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010, OD-W9-03, OD-W9-04, OD-W9-05, OD-W9-22, OD-W9-23, OD-W7-15 |
 
-Rows named above and not on `main`: FIX-ENG-005, FIX-ENG-006, FIX-ID-008 and FIX-HO-017 are Wave 7, READY (`docs/requirements/wave-7/`); FIX-MGMT-001, 004, 005, 013, 014 and FIX-SEC-005 are Wave 8, proposed (`docs/execution/wave-8/execution-sequence.md` on `docs/wave-8-opening`); FIX-ECO-002 and 005 are Wave 10; FIX-PLAT-010, FIX-DIAG-011 and FIX-ENG-007 are proposed here (W9-C4 to W9-C6). FIX-GROW-004 lists FIX-ENG-007 because the row is DONE only with Part B; its plan may land Part A first.
+### Proposed rows and the named follow-up (positions they would take if the founder adds them)
+
+| Position | Requirement | Title | Dependencies (real) |
+| --- | --- | --- | --- |
+| before 13 | `FIX-PLAT-010` (W9-C4) | Feature flag store and governed write path | FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0012, ADR-0014, OD-W9-18 |
+| before 14 | `FIX-DIAG-011` (W9-C5) | Diagnosis & AI: version registration and AI rollout record | FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003, ADR-0016, OD-W9-17 |
+| after 07 | `FIX-ENG-007` (W9-C6) | Engagement: promotional delivery from Growth | FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-002, FIX-ID-008, FIX-HO-017, FIX-GROW-004 Part A; the Customer & Identity `marketing`-topic amendment |
+| after FIX-ENG-007 | `FIX-GROW-004 Part B` (follow-up of sequence 07) | Growth: recipients move to `SENT` or `FAILED` from Engagement's outcome | FIX-GROW-004 Part A, FIX-ENG-007 |
+| after 07 | `FIX-ENG-008` (W9-C7; only if OD-W9-09 brings referrals in) | Engagement: referrals | FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ID-005, FIX-GROW-004; the Customer & Identity sign-up change; OD-W9-09 |
+
+"FIX-GROW-004 Part A" is the row FIX-GROW-004 itself (sequence 07): the row is DONE with Part A, and Part B is a named follow-up, so FIX-ENG-007 depends on FIX-GROW-004 and nothing in FIX-GROW-004 depends on FIX-ENG-007. No row cycle exists once FIX-ENG-007 is a catalog row.
+
+Rows named above and not on `main`: FIX-ENG-006 is Wave 7, READY, and FIX-HO-017 is Wave 7, IN PROGRESS (Part 1 merged, #458) (`docs/requirements/wave-7/`); FIX-ENG-005 (#451) and FIX-ID-008 (#452) are DONE. FIX-MGMT-001, 004, 005, 013, 014 and FIX-SEC-005 are Wave 8, approved in founder round 23 (`docs/execution/wave-8/execution-sequence.md` on pull request #447), not built. FIX-PLAT-010, FIX-DIAG-011, FIX-ENG-007 and FIX-ENG-008 are proposed here (W9-C4 to W9-C7).
 
 ## Notes on the order
 
 - **Domain pattern.** FIX-GROW-001, 003, 002, 004, 005 and FIX-INT-001, 003, 002, 004, 005: the order Waves 1 to 8 used. FIX-GROW-001 goes first and alone: it sets the `growth` layout. FIX-INT-001 may start as soon as FIX-GROW-001 merges; the two lanes touch disjoint packages (`domains/growth`, `domains/intelligence`).
-- **FIX-GROW-004 in two parts.** Part A registers the Growth events and consumes the producers that exist today (`DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `WORK_COMPLETED`, and the Identity consent, preference and deletion events by amendment A-2); Part B moves recipients to `SENT` or `FAILED` from Engagement's outcome once FIX-ENG-007 merges (amendment A-1). `MAINTENANCE_DUE`, `WARRANTY_EXPIRING` and `REVIEW_SUBMITTED` have no producer and their consumers wait (W9-C12).
-- **Proposed rows, if added.** FIX-PLAT-010 (flag store) and FIX-DIAG-011 (AI versions and rollout) depend only on merged work and would start early, before the screens that use them (sequences 11 and 12). FIX-ENG-007 would follow FIX-GROW-004 Part A and the Wave 7 email rows. FIX-ENG-008 (referrals) exists only if OD-W9-09 brings referrals in and would follow FIX-GROW-004.
+- **FIX-GROW-004 and its follow-up.** The row (Part A) registers the Growth events and consumes the producers that exist today (`DIAGNOSTIC_RESULT_READY`, `TECHNICIAN_AVAILABILITY_CHANGED`, `WORK_COMPLETED`, and the Identity consent, preference and deletion events by amendment A-2); the named follow-up FIX-GROW-004 Part B moves recipients to `SENT` or `FAILED` from Engagement's outcome once FIX-ENG-007 merges (amendment A-1). FIX-GROW-005's duplicate-delivery battery gains Part B's consumers when Part B lands. `MAINTENANCE_DUE`, `WARRANTY_EXPIRING` and `REVIEW_SUBMITTED` have no producer and their consumers wait (W9-C12).
+- **Proposed rows, if added.** FIX-PLAT-010 (flag store) and FIX-DIAG-011 (AI versions and rollout) depend only on merged work and would start early, before the screens that use them (sequences 13 and 14). FIX-ENG-007 would follow FIX-GROW-004 (Part A), FIX-ENG-006, FIX-HO-017 and the Customer & Identity `marketing`-topic amendment. FIX-ENG-008 (referrals) exists only if OD-W9-09 brings referrals in and would follow FIX-GROW-004.
 - **The safety tests before any screen or slice.** FIX-GROW-005 and FIX-INT-005 before the Management screens and the slice use their routes, the Wave 4 to Wave 8 convention.
-- **Management rows wait for the Wave 8 shell.** FIX-MGMT-006 to 008 are built on FIX-MGMT-001 and the FIX-MGMT-014 confirmation pattern and, for real data, FIX-SEC-005 (Wave 8, proposed). They share the `apps/management` owner slot with Wave 8 lane C. If W8-C9 and W8-C10 (Wave 8 package, pull request #447) are approved, FIX-MGMT-010 follows FIX-GROW-005 and FIX-MGMT-011 follows FIX-INT-005 (W9-C10).
-- **FIX-MGMT-008 and FIX-MGMT-009 may leave the wave.** FIX-MGMT-008 has nothing to administer today (outline G-7, OD-W9-19); FIX-MGMT-009 sits on the Ecosystem domain of Wave 10 (W9-C8), and the Wave 10 package proposes the same move (W10-C4; outline section 2.7). They are listed in catalog order so the sequence names every Wave 9 row.
-- **The slice last, in two parts.** Part 1 server-side in CI with real PostgreSQL and Redis; Part 2 browser and Staging with a forced-failure run. Until counsel answers and the founder switches marketing on (OD-W9-03, OD-W9-22), Part 2 uses synthetic homeowners with test addresses and the provider's test mode only, as FIX-VS-010 does for email.
+- **Management rows wait for the Wave 8 shell.** FIX-MGMT-006, 007, 008, 010 and 011 are built on FIX-MGMT-001 and, for real data, FIX-SEC-005 (Wave 8, round 23); all but FIX-MGMT-011 also use the FIX-MGMT-014 confirmation pattern. They share the `apps/management` owner slot with Wave 8 lane C. FIX-MGMT-010 follows FIX-GROW-005 and FIX-MGMT-011 follows FIX-INT-005 (W9-C10, recorded move).
+- **FIX-MGMT-008 is held, FIX-MGMT-009 has left.** FIX-MGMT-008 has nothing to administer today (outline G-7, OD-W9-19); it stays in Wave 9 blocked until a price list exists, because a move needs a destination wave and none has a price list (W9-C9). FIX-MGMT-009 moved to Wave 10 in round 24 (W9-C8, W10-C4); its draft stays in `docs/requirements/wave-9/` until the catalog edit, with no position here.
+- **The slice last, in two parts.** Part 1 server-side in CI with real PostgreSQL and Redis; Part 2 browser and Staging with a forced-failure run. The staff steps run through FIX-MGMT-010. Email in Part 2 needs the Wave 7 provider choice (OD-W7-15). Until counsel answers and the founder switches marketing on (OD-W9-03, OD-W9-22), Part 2 uses synthetic homeowners with test addresses and the provider's test mode only, as FIX-VS-010 does for email.
 - **No money, no warehouse.** No row builds a discount, credit, price book or fee (outline section 6); no row adds a warehouse, analytics vendor or new database technology (OD-W9-12; Constitution section 31).
-- **Not in this wave:** SMS or push marketing, capacity campaigns tied to economics, forecasts unless OD-W9-16 brings them in, public ratings, partner integrations (Wave 10), Production (Wave 11).
+- **Not in this wave:** SMS or push marketing (kept out of Wave 9 (proposal), as round 19 did for Wave 7), capacity campaigns tied to economics, forecasts unless OD-W9-16 brings them in, public ratings, partner integrations (Wave 10), Production (Wave 11).
 
 ## What the founder is asked to approve
 
-The order above, the lane split, the start timing (OD-W9-02), the entry gates and the corrections W9-C1 to W9-C13 of the outline, including the proposed rows. Approval would move the 15 drafts (and any added rows' drafts) from DRAFT to READY for planning.
+The order above, the lane split, the start timing (OD-W9-02), the entry gates and the corrections W9-C1 to W9-C13 of the outline other than W9-C8 and W9-C10 (decided by rounds 24 and 23), including the proposed rows. Approval would move the 16 sequenced drafts (and any added rows' drafts) from DRAFT to READY for planning.
 
 ## What approval would not settle
 
-No requirement has started. Approval would not approve any draft's body, decide any `OD-W9-nn` value beyond those the round records, switch marketing on for real people, choose or change a vendor, authorise spend, approve any wording, or decide the cross-wave moves W8-C9 and W8-C10 (the Wave 8 round) or W10-C4 (the Wave 10 round). Each draft needs its plan.
+No requirement has started. Approval would not approve any draft's body, decide any `OD-W9-nn` value beyond those the round records, switch marketing on for real people, choose or change a vendor, authorise spend, approve any wording, or reopen the cross-wave moves W8-C9 and W8-C10 (decided in round 23) or W10-C4 (decided in round 24). Each draft needs its plan.

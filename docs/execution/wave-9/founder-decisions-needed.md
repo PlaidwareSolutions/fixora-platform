@@ -2,83 +2,81 @@
 
 # Founder Decisions Needed for Wave 9
 
-**Status:** OPEN. Drafted 2026-11-27 with the Wave 9 outline (`docs/execution/wave-9/outline.md`) and the PROPOSED sequence (`docs/execution/wave-9/execution-sequence.md`). Nothing here is decided. Every placeholder below stands, and fails closed, until the founder or counsel answers.
+**Status:** OPEN. Drafted 2026-11-27 with the Wave 9 outline (`docs/execution/wave-9/outline.md`) and the PROPOSED sequence (`docs/execution/wave-9/execution-sequence.md`); revised the same day for founder round 23 (Wave 8; `docs/01-business/founder-decisions/founder-round-23.md` on branch `docs/founder-round-23`) and founder round 24 (Wave 10; `founder-round-24.md` on the same branch, being written). Nothing here is decided; the two cross-wave moves those rounds decided are recorded, not asked. Every placeholder below stands, and fails closed, until the founder or counsel answers.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, window, list and wording is the founder's or counsel's; each decision has options with trade-offs, an engineering recommendation where engineering can responsibly give one (labelled as such), and a fail-closed placeholder that stands until it is decided. Each entry is tagged **ask** (spend, vendor, legal, money, privacy, governance or a founder value: it must be put to the founder) or **adopt** (sequencing, evidence, process or product mechanics: under the founder's standing rule of 2026-11-03 the lead adopts the recommended option and reports it; the founder may overturn it).
 
 ## 1. What the founder must decide (needs-owner summary)
 
 **Blocks the first requirement (FIX-GROW-001):**
 
-1. **OD-W9-01**, approve the sequence, the outline and the catalog corrections W9-C1 to W9-C13 (owner; governance: execution sequences and catalog changes need the founder).
-2. **OD-W9-02**, only if Wave 9 is to start before Wave 8 is complete (sequence; adopt).
+1. **OD-W9-01**, approve the sequence, the outline and the catalog corrections W9-C1 to W9-C13 (owner; governance: execution sequences and catalog changes need the founder). W9-C8 (FIX-MGMT-009 to Wave 10) was decided in founder round 24 and W9-C10 (FIX-MGMT-010 and 011 here) in founder round 23; both are recorded, not asked.
+2. **OD-W9-02**, whether Wave 9 starts beside the running waves (owner; governance and sequence: an ask, asked with OD-W9-01 in question 1).
 
 Nothing else blocks FIX-GROW-001. OD-W9-08 (offers), OD-W9-11 (experiments) and OD-W9-21 (retention) shape which tables it creates, and each has a placeholder that lets it start.
 
 **Blocks a later step, not the start:**
 
 3. **OD-W9-06** (who may build, approve and send) and **OD-W9-07** (audience attributes) before FIX-GROW-002 is planned for build.
-4. **OD-W9-12**, **OD-W9-13** and **OD-W9-15** before FIX-INT-002; **OD-W9-14** before FIX-INT-004 evaluates any case.
-5. **OD-W9-18** before FIX-MGMT-006 (and the proposed FIX-PLAT-010); **OD-W9-17** before FIX-MGMT-007 (and the proposed FIX-DIAG-011); **OD-W9-19** before FIX-MGMT-008.
-6. **OD-W9-03**, **04**, **05**, **10**, **22** and **23** before FIX-VS-011 sends to anyone but test addresses, and before the proposed FIX-ENG-007 is switched on.
+4. **OD-W9-12**, **OD-W9-13** and **OD-W9-15** before FIX-INT-002 (and OD-W9-15 before FIX-MGMT-011 shows a count); **OD-W9-14** before FIX-INT-004 evaluates any case.
+5. **OD-W9-18** before FIX-MGMT-006 (and the proposed FIX-PLAT-010); **OD-W9-17** before FIX-MGMT-007 (and the proposed FIX-DIAG-011); **OD-W9-19** and a price list before FIX-MGMT-008.
+6. **OD-W9-04** before FIX-VS-011 starts; **OD-W9-03**, **05**, **22** and **23**, and for email the Wave 7 provider choice (OD-W7-15), before FIX-VS-011 sends to anyone but test addresses and before the proposed FIX-ENG-007 is switched on. OD-W9-10 is not a send gate (its placeholder records facts only).
 7. **OD-W9-09** decides whether the proposed FIX-ENG-008 (referrals) exists at all.
 
-**Everything else (OD-W9-11, 16, 20, 21, 24 to 26) blocks no build.** Each has a fail-closed placeholder; nothing is sent to or shown about real people until the founder and, where named, counsel answer.
+**Everything else (OD-W9-10, 11, 16, 20, 21, 24 to 26) blocks no build.** Each has a fail-closed placeholder; nothing is sent to or shown about real people until the founder and, where named, counsel answer.
 
-### 1.1 The proposed question round: twelve plain-language questions, in order
+### 1.1 The proposed question round: eight plain-language questions, in order
 
-Asked as one short round (the founder-decision interview format), each with the options and the engineering recommendation below. Items marked **ask** must be answered by the founder; items marked **adopt** are listed so the founder can object, and otherwise the recommended option is adopted and reported.
+Asked as one short round (the founder-decision interview format). Each question gives the options, what each costs in plain terms, and the engineering recommendation where engineering can defend one. Question 7 carries no engineering recommendation: round 23 chose the second-person list itself, and extending it is the founder's call.
 
-| # | Question (plain language) | Decision | Tag | Why it is in the round |
+| # | Question (plain language) | Options and what each costs | Decisions | Tag |
 | ---: | --- | --- | --- | --- |
-| 1 | Approve the Wave 9 plan, including moving the partner screen to Wave 10 and the four new pieces of work (flag storage, AI version control, marketing delivery, and referrals if you want them)? | OD-W9-01 | ask (governance) | Unblocks every row |
-| 2 | May the Growth and analytics foundations start now, beside the waves still running, with the earlier waves keeping priority? | OD-W9-02 | adopt (sequencing) | Decides how early the wave begins; recommended yes, as for Wave 7 |
-| 3 | Will Fixora send any marketing or "we thought you'd want to know" messages to homeowners in the pilot at all, and if so in the app only, or in the app and by email, and only to people who said yes to marketing? | OD-W9-03 | ask (legal, privacy) | Decides whether FIX-VS-011 can ever leave test mode |
-| 4 | Which kind of campaign should be the first one: a seasonal maintenance reminder, a follow-up for people who got a diagnosis but did not book, a post-job message, or a "technician has free time nearby" offer? | OD-W9-04 | ask (founder product choice) | Shapes FIX-VS-011 and which events Growth must consume |
-| 5 | How many marketing messages may one household get in a week or month, and are there hours when nothing is sent? | OD-W9-05 | ask (founder value) | No source sets any number (Constitution section 24) |
-| 6 | Can a campaign ever carry money (a discount, a credit, a free inspection), or are messages information-only for now? | OD-W9-08 | ask (money) | Any monetary offer touches Commerce and the take rate |
-| 7 | Referrals: should homeowners be able to share a link with neighbours now, with no reward; with a reward later; or not yet? | OD-W9-09 | ask (money, privacy) | Round 19 moved referrals here; decides whether FIX-ENG-008 exists |
-| 8 | How do we decide a campaign worked: a booking within how many days of the message, and which measures matter to you (completed jobs, satisfaction, route density, contribution)? | OD-W9-10 | ask (founder value) | The attribution window is a number Fixora has not chosen |
-| 9 | Which facts about a home may decide who gets a campaign (area, equipment type, past diagnosis, past service), and how small a group may a dashboard show before it must be hidden? | OD-W9-07, OD-W9-15 | ask (privacy) | Sensitive targeting and re-identification in a two-ZIP pilot |
-| 10 | AI evaluation: compare the AI's answer with what the technician found only for homeowners who agreed to "AI training and evaluation use", without copying their videos? And who must approve switching the AI to a different model version? | OD-W9-14, OD-W9-17 | ask (privacy, vendor, spend) | FD-14 consent; a model change can change cost under the $50 AI ceiling |
-| 11 | There is no price list to manage yet (technicians price each job; the fee is still open). Should the "pricing administration" screen wait until there is one? | OD-W9-19 | ask (money) | FIX-MGMT-008 has nothing to administer |
-| 12 | Send counsel a short marketing-and-analytics annex now, and should marketing email go through the same email provider as service messages, accepting any added cost? | OD-W9-22, OD-W9-23, OD-W9-21 | ask (legal, vendor, spend) | Counsel's answers are the long pole for any real send |
+| 1 | **Approve the Wave 9 plan and let it start now?** The plan adds four new pieces of work: (a) a stored on/off switch list for features, the "flag store" you kept out of Wave 1 on 2026-11-02 ("No database-backed feature-flag store in Wave 1"); (b) control over which AI model, prompt and rule version runs; (c) the delivery path for marketing messages; (d) neighbour referrals, only if you say yes in question 4. The partner screen has already moved to Wave 10 (your round 24 answer; nothing to decide). The pricing screen stays in Wave 9 but is held until a price list exists, since technicians price each job and no later wave has a price list either. Start the Growth and analytics foundations now, beside the running waves, with the earlier waves keeping priority? | **(A) Approve all, start now** (recommended): Wave 9 work shares the lead sessions' slots with Waves 5 to 8, which go first when both are ready; no outside cost; nothing reaches a customer until questions 2 to 8 allow it. **(B) Approve, start only the foundations** (tables and rules, no consumers or routes): the same cost, the wave ends later. **(C) Approve, wait for Wave 8 to finish**: no overlap, the wave starts weeks later. **(D) Approve without the flag store**: flags stay fixed in code and every change needs a deployment; the flag screen (FIX-MGMT-006) cannot be built | OD-W9-01, OD-W9-02, OD-W9-19 | ask (governance, sequence, money) |
+| 2 | **Will Fixora send any marketing in the pilot?** Always only to homeowners who said yes to marketing, only after counsel answers, information only, with no discounts or credits | **(A) None in the pilot**: the chain is built and tested with made-up homeowners only; no cost; growth messages wait. **(B) In-app only**: no email cost; reaches only people who open the app. **(C) In-app and email** (recommended to build for; switched on only after counsel and a provider): reaches more people; adds email volume and possibly a provider marketing plan (question 8 and the deferred OD-W9-23) | OD-W9-03, OD-W9-08 | ask (legal, privacy, money) |
+| 3 | **What should the first campaign be?** | **(A) A seasonal maintenance reminder** (recommended): staff pick the date; needs no new trigger and no wait period. **(B) A follow-up for people who got a diagnosis but did not book**: needs you to name a wait period; touches a sensitive moment. **(C) A message after a completed job**: needs no new trigger; may only ask for a referral if question 4 says yes. Capacity offers ("a technician has free time nearby") are not offered: they depend on the fee decision (FD-12) | OD-W9-04 | ask (product) |
+| 4 | **Referrals: may a homeowner share a link with neighbours?** | **(A) A share link with no reward**: the homeowner shares it themselves; Fixora never messages the neighbour and never tells the homeowner who joined; small build (FIX-ENG-008 plus a sign-up change); no money. **(B) Rewards later**: as A now, a reward you name later (a money decision then). **(C) Not yet**: no build, no cost; round 19 moved referrals here, and they would move again | OD-W9-09 | ask (money, privacy) |
+| 5 | **What may we use or show about a home?** (a) To choose who gets a campaign; (b) the smallest group a staff dashboard may show as a number | (a) **Area only** (recommended until counsel answers): open service region, marketing consent and preference; nothing about the house. **Also equipment type or past service**: more relevant messages, but using equipment facts recorded for service is a purpose-limitation question for counsel, and past service can reveal a household's circumstances. (b) **A number you name** (N): smaller groups show "fewer than N" at every level, region included; with two ZIP codes even a region can be small. Until you name N, no count is shown (as round 23 did for waitlist counts) | OD-W9-07, OD-W9-15 | ask (privacy) |
+| 6 | **AI evaluation: compare the AI's answer with what the reviewer and technician found?** Only for homeowners who agreed to "AI training and evaluation use", with no video or audio copied. And if a homeowner later withdraws, do we delete their past comparison records? | **(A) Consenting homeowners only, no video or audio** (recommended): small build; lets you judge an AI version before switching. Then on withdrawal: **delete past records** (simplest to explain; past results lose that case) or **keep them de-identified** (results stay comparable; needs counsel's yes). **(B) Do not evaluate in Wave 9**: no build; AI version changes are judged without evidence | OD-W9-14 | ask (privacy) |
+| 7 | **Who approves?** (a) Must you personally approve switching the AI to a different model version (same provider)? (b) Should a second staff member approve campaign sends, AI prompt and rule changes, and feature-flag changes? Round 23 required a second person only for policy version approval and staff role changes | (a) **You approve each model change**: slower, you stay in control of AI behaviour and cost under the $50 monthly ceiling. **Staff may switch**: faster, the cost risk sits with staff. (b) For each of the three: **a second staff member**: needs two staff in the pilot, slower; **one person with a reason and a fresh sign-in** (as round 23 did for account closure): faster, one person can act alone. No engineering recommendation | OD-W9-17, the second-person parts of OD-W9-06 and OD-W9-18 | ask (governance, vendor, spend) |
+| 8 | **Send counsel a short marketing-and-analytics annex now, together with the messaging annex?** It asks about promotional email rules, in-app promotions, consent records, which home facts may be used, referrals, AI evaluation use, small-group display, and how long these records are kept | **(A) Now, with the messaging annex** (recommended): one counsel review; counsel's fee for one more short annex; the answers are the long pole for any real send. **(B) Later, when Wave 9 is built**: no cost now; real sends start later. **(C) No counsel**: marketing stays off for good | OD-W9-22, OD-W9-21 | ask (legal) |
 
-**Adopted under the standing rule unless the founder objects (not in the twelve questions):** OD-W9-06 (who builds, approves and sends: a staff member builds, a second staff member approves), OD-W9-11 (no live experiment on real people in Wave 9), OD-W9-12 (PostgreSQL projections, no warehouse or vendor), OD-W9-13 (the initial metric list, values only, no targets), OD-W9-16 (no forecasts or geospatial cells beyond what a count needs), OD-W9-18 (flag mechanics), OD-W9-20 (no AI-written campaign content), OD-W9-24 (failure fallback), OD-W9-25 (Management analytics and accessibility), OD-W9-26 (lifecycle states). OD-W9-06 changes the role vocabulary only if a new role is needed; that ADR-0012 amendment would go to the founder as its own decision.
+**Deferred to the round that switches marketing on** (not asked now; each placeholder fails closed): OD-W9-05 (frequency and quiet hours: until decided every recipient is suppressed), OD-W9-10 (attribution: until decided conversions are recorded as facts with no "converted" claim), OD-W9-23 (marketing email provider and spend: until decided no promotional email channel exists).
 
-Carried from earlier registers and relevant here (references only, section 3): OD-W7-05 (maintenance source), OD-W7-10 (reminders, quiet hours, frequency), OD-W7-12 to 15 (messaging counsel and provider), OD-W7-21 (homeowner analytics), OD-ENG-001-01 (the feedback questions), FD-09, FD-12, FD-13, FD-14 statement 1, FD-16, HOME6-F2, OD-0012-3, the Wave 8 corrections W8-C9 and W8-C10 and OD-W8-03, OD-W8-04, OD-W8-22, OD-W8-28 (Wave 8, proposed).
+**Adopted under the standing rule of 2026-11-03 and reported** (the founder may overturn any): OD-W9-06 as corrected (only `platform_admin` holds the campaign permissions; the operations-agent role of round 23 holds no campaign, flag or AI permission; the second-person part is question 7), OD-W9-11 (no live experiment on real people), OD-W9-12 (PostgreSQL projections, no warehouse or vendor), OD-W9-13 (the initial metric list, values only, no targets), OD-W9-16 (no forecasts or geospatial cells beyond what a count needs), OD-W9-18 except its second-person part (flag mechanics), OD-W9-20 (no AI-written campaign content), OD-W9-24 (failure fallback), OD-W9-25 (Management analytics and accessibility), OD-W9-26 (lifecycle states).
+
+Carried from earlier registers and relevant here (references only, section 3): OD-W7-05 (maintenance source), OD-W7-10 (reminders, quiet hours, frequency), OD-W7-12 to 15 (messaging counsel and provider), OD-W7-21 (homeowner analytics), OD-ENG-001-01 (the feedback questions), OD-ID-008-01 (who verifies a contact address), FD-09, FD-12, FD-13, FD-14 statement 1, FD-16, HOME6-F2, and founder round 23's answers (OD-W8-01 with W8-C9 and W8-C10, OD-W8-03 and OD-0012-3, OD-W8-04, OD-W8-11, OD-W8-22, OD-W8-28) and round 24's (FIX-MGMT-009 to Wave 10, FIX-ECO-006, a pretend partner only).
 
 ## 2. Register
 
 ### (a) Founder, governance and commercial decisions
 
-### OD-W9-01 Approve the package, catalog corrections W9-C1 to W9-C13 and the specification amendments (owner; governance; ask)
+### OD-W9-01 Approve the package, catalog corrections W9-C1 to W9-C13 and the specification amendments (owner; governance; ask, question 1)
 
-- **Question.** May the 15 Wave 9 rows carry the real dependencies of outline section 2; may the proposed rows FIX-PLAT-010, FIX-DIAG-011, FIX-ENG-007 and, with OD-W9-09, FIX-ENG-008 be added; may FIX-MGMT-009 move to Wave 10 (W9-C8) and FIX-MGMT-008 follow OD-W9-19 (W9-C9); may the exit gate be read as W9-C11 proposes; and may the specifications be amended at planning (outline section 9)?
-- **Why.** The catalog's column lists `-` or only the domain's own foundation for every row (outline G-1); no row builds the flag store, the AI version commands or the promotional delivery path (G-2 to G-4); the partner screen sits on Wave 10's domain (G-6).
+- **Question.** May the 16 Wave 9 rows (the catalog's 15, plus FIX-MGMT-010 and 011 moved here by round 23, less FIX-MGMT-009 moved to Wave 10 by round 24) carry the real dependencies of outline section 2; may the proposed rows FIX-PLAT-010 (the database-backed flag store the owner kept out of Wave 1 on 2026-11-02), FIX-DIAG-011, FIX-ENG-007 and, with OD-W9-09, FIX-ENG-008 be added; may FIX-MGMT-008 stay in Wave 9 held until a price list exists (W9-C9, OD-W9-19); may the exit gate be read as W9-C11 proposes; and may the specifications be amended at planning (outline section 9)? W9-C8 and W9-C10 are recorded moves (rounds 24 and 23), not part of this question.
+- **Why.** The catalog's column lists `-` or only the domain's own foundation for every row (outline G-1); no row builds the flag store, the AI version commands or the promotional delivery path (G-2 to G-4). The flag store reverses the owner's rule "No database-backed feature-flag store in Wave 1" (`docs/execution/wave-1/execution-sequence.md` line 17; `docs/implementation/FIX-DIAG-007-plan.md` line 218), so it is the owner's to approve.
 - **Blocks.** Opening the wave; FIX-GROW-001.
-- **Options.** (A) Approve W9-C1 to W9-C13 as proposed, amendments as dated notes with wording closed at planning. (B) Approve the dependency corrections (W9-C1 to W9-C3), W9-C8, W9-C11, W9-C12 and the two rows that need no product decision (W9-C4, W9-C5); decide W9-C6, W9-C7 and W9-C9 with OD-W9-03, OD-W9-09 and OD-W9-19. (C) Keep the catalog and treat the outline as advisory: the screens would then have to build server code inside a client row.
-- **Engineering recommendation.** A if the founder answers questions 3, 7 and 11 in the same round; otherwise B.
+- **Options.** (A) Approve W9-C1 to W9-C13 as proposed (W9-C8 and W9-C10 already decided), amendments as dated notes with wording closed at planning. (B) Approve the dependency corrections (W9-C1 to W9-C3), W9-C9, W9-C11, W9-C12 and the two rows that need no product decision (W9-C4, W9-C5); decide W9-C6 and W9-C7 with OD-W9-03 and OD-W9-09. (C) Keep the catalog and treat the outline as advisory: the screens would then have to build server code inside a client row.
+- **Engineering recommendation.** A if the founder answers questions 2 and 4 in the same round; otherwise B.
 - **Placeholder until decided (fails closed).** The catalog column is not edited; the sequence's real dependencies govern; the proposed rows are unmet tokens, so FIX-MGMT-006, FIX-MGMT-007, FIX-GROW-004 Part B and FIX-VS-011 cannot start; no specification is amended.
 
-### OD-W9-02 Start timing: may Wave 9 begin beside Waves 5 to 8 (owner; sequence; adopt; precedent OD-W7-02)
+### OD-W9-02 Start timing: may Wave 9 begin beside Waves 5 to 8 (owner; governance and sequence; ask, in question 1; precedent OD-W7-02 and round 23's OD-W8-02)
 
 - **Question.** Group 1 of outline section 5 (Growth and Intelligence foundations, and the proposed FIX-PLAT-010 and FIX-DIAG-011) depends on nothing unmerged. May it start once the round approves the package, beside the running waves, or does Wave 9 wait for the Wave 8 exit?
 - **Why.** "A later wave may start early only when its dependencies are satisfied and the architecture is stable" (progress report section 5).
 - **Blocks.** When FIX-GROW-001 may start.
-- **Options.** (A) Start group 1 now inside the three-in-implementation limit, earlier waves taking priority when both are ready. (B) Start only FIX-GROW-001 to 003 and FIX-INT-001 to 003 (no consumers, no routes in use). (C) Wait for the Wave 8 exit.
+- **Options.** (A) Start group 1 now inside the shared slot limit the lead sessions run, earlier waves keeping priority when both are ready (the owner's maximum-parallelism instruction of 2026-11-27). (B) Start only FIX-GROW-001 to 003 and FIX-INT-001 to 003 (no consumers, no routes in use). (C) Wait for the Wave 8 exit.
 - **Engineering recommendation.** A: disjoint packages (`domains/growth`, `domains/intelligence`, `platform/feature-flags`, `domains/diagnosis-ai`) and no external effect until the slice.
 - **Placeholder until decided (fails closed).** C.
 
-### OD-W9-03 Marketing in the pilot: whether, to whom and through which channels (founder with counsel; legal, privacy; ask)
+### OD-W9-03 Marketing in the pilot: whether, to whom and through which channels (founder with counsel; legal, privacy; ask, question 2)
 
-- **Question.** Does Fixora send promotional or lifecycle messages to homeowners in the pilot at all? If so, only to people who granted the marketing consent (FD-14 statement 1), and through which channels: in-app only, or in-app and email (round 19 rules out SMS and push)?
-- **Why.** The messaging annex states that nothing in Wave 7 sends a marketing message and the marketing consent "stays unused" (`counsel-annex-messaging-2026-11.md`, point 3); counsel's marketing-contact item is unanswered (H-15). Email needs FIX-ENG-006 and FIX-ID-008 (Wave 7, READY) and the provider (OD-W7-15).
+- **Question.** Does Fixora send promotional or lifecycle messages to homeowners in the pilot at all? If so, only to people who granted the marketing consent (FD-14 statement 1), and through which channels: in-app only, or in-app and email (SMS and push kept out of Wave 9 (proposal), as round 19 did for Wave 7)?
+- **Why.** The messaging annex states that nothing in Wave 7 sends a marketing message and the marketing consent "stays unused" (`counsel-annex-messaging-2026-11.md`, point 3); counsel's marketing-contact item is unanswered (H-15). Email needs FIX-ENG-006 (Wave 7, READY), FIX-ID-008 (DONE, #452, but no address counts as verified until a verifier exists, OD-ID-008-01) and the provider (OD-W7-15).
 - **Blocks.** FIX-VS-011 Part 2 with real people; switching on the proposed FIX-ENG-007. Not the domain foundation.
 - **Options.** (A) No marketing to real people in Wave 9: the chain is built and proved with synthetic homeowners in test mode only. (B) In-app promotional notices only, to consented homeowners, after counsel answers. (C) In-app and email to consented homeowners, after counsel answers and with the provider's marketing terms checked.
 - **Engineering recommendation.** Build for C, switch on nothing until counsel answers; A stands meanwhile. No volume or spend figure is proposed.
 - **Placeholder until decided (fails closed).** A: no promotional notice or email reaches a real person; only test addresses in the provider's test mode.
 
-### OD-W9-04 The first campaign (founder; product; ask)
+### OD-W9-04 The first campaign (founder; product; ask, question 3)
 
 - **Question.** Which campaign does FIX-VS-011 prove: (i) a seasonal maintenance reminder to homeowners in the open service region with a property on file, scheduled by staff; (ii) re-engagement of a homeowner who received a diagnosis result and did not book, after a founder-named wait; (iii) a post-job message after `WORK_COMPLETED` (for example a referral ask if OD-W9-09 allows); (iv) a capacity campaign when a technician has open time nearby?
 - **Why.** Growth's maintenance and warranty triggers have no producer (outline G-8; FD-13 "show dates" with no computed state; OD-W7-05 open). Capacity campaigns must respect "economics rules" (Growth invariant 6) that depend on FD-12 (OPEN). Deferred-diagnosis re-engagement needs a wait period and touches a sensitive moment (holistic addendum F: "more relevant over time, not simply more frequent").
@@ -87,7 +85,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** (i): it needs no unbuilt producer, no economics rule and no founder wait period (staff pick the date per run). (ii) next if the founder names the wait. (iv) is not recommended before FD-12.
 - **Placeholder until decided (fails closed).** No campaign type is enabled; `ValidateCampaign` refuses every campaign with a stable "campaign type undecided" code.
 
-### OD-W9-05 Promotional frequency and quiet hours (founder; founder value; ask; links OD-W7-10)
+### OD-W9-05 Promotional frequency and quiet hours (founder; founder value; ask, deferred to the round that switches marketing on; links OD-W7-10)
 
 - **Question.** At most how many promotional messages may one household receive per period, per channel or in total; is there a minimum gap after a service visit or a complaint; and in which hours (and time zone) may nothing be sent?
 - **Why.** "Promotional delivery MUST recheck applicable consent, preference, suppression, and frequency policy immediately before delivery" (Constitution section 24); no source sets a value; OD-W7-10 ("no external message without a quiet-hours configuration") is open. Holistic addendum U asks to suppress customers with a low rating, complaint, open claim or unresolved problem.
@@ -96,25 +94,25 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** B's shape as a policy, with every value the founder's; C is an acceptable pilot interim. No number is proposed.
 - **Placeholder until decided (fails closed).** The frequency policy has no active version, so every recipient is `SUPPRESSED` with reason "frequency policy undecided"; quiet hours unset means no send.
 
-### OD-W9-06 Who builds, approves and sends a campaign (owner; product mechanics; adopt, except a new role)
+### OD-W9-06 Who builds, approves and sends a campaign (owner; product mechanics; adopt for the role, ask for a second person in question 7)
 
 - **Question.** Which staff may draft a campaign, who approves it before it is scheduled, and must the approver be a different person?
-- **Why.** No staff role exists for campaigns (ADR-0012 classes such administrators as "permission sets held by staff roles, not roles"; OD-0012-3 is open at FIX-MGMT-001). The Management specification requires separating "draft, validation, approval, activation, and rollback" (section 3). The policy engine's second-person rule (ADR-0010; ADR-0012 R12) is the precedent.
+- **Why.** No staff role exists for campaigns (ADR-0012 classes such administrators as "permission sets held by staff roles, not roles"). Round 23 added only an operations-agent role (`ops_agent`: cases, queues, dispatch, credential reviews; "no money, policy, role-change or account-closure action"), seeded no `market_admin` and no separate `management` role (OD-0012-3: not now), and limited a second person to policy version approval and staff role changes (OD-W8-04). The Management specification requires separating "draft, validation, approval, activation, and rollback" (section 3).
 - **Blocks.** FIX-GROW-002 planned for build.
-- **Options.** (A) Permissions `campaign.draft`, `campaign.approve`, `campaign.run` held by `platform_admin` (and `market_admin` once Wave 8 seeds it); the approver differs from the drafter in Staging and Production, as R12. (B) A new `growth_admin` role (ADR-0012 amendment). (C) Only `platform_admin`, no second person.
-- **Engineering recommendation.** A (adopted unless the founder objects); B only if the founder wants growth staff without platform authority, which is an ADR-0012 amendment the founder accepts separately.
-- **Placeholder until decided (fails closed).** No permission is seeded; every Growth staff route refuses.
+- **Options.** (A) Permissions `campaign.draft`, `campaign.approve`, `campaign.run` held by `platform_admin` only; `ops_agent` holds no campaign, flag or AI permission. Whether the approver must be a second person is question 7. (B) A new `growth_admin` role (an ADR-0012 amendment, which round 23 did not make).
+- **Engineering recommendation.** A for the role (adopted unless the founder objects). No recommendation on the second person: round 23 chose its list, and extending it to campaign approval is the founder's (question 7).
+- **Placeholder until decided (fails closed).** No permission is seeded; every Growth staff route refuses. Until question 7 is answered, approval by the drafter is refused for real sends (the stricter reading); test-mode runs may be approved by one `platform_admin` with a recorded reason.
 
-### OD-W9-07 Which facts may decide an audience (founder with counsel; privacy; ask)
+### OD-W9-07 Which facts may decide an audience (founder with counsel; privacy; ask, question 5)
 
 - **Question.** Which attributes may an audience or segment use: open service region and ZIP; property on file; equipment type or age; a past diagnosis or its category; past service; household role?
 - **Why.** "Segmentation must avoid inappropriate sensitive targeting; preserve consent and suppression evidence" (`10-growth.md` section 18). A segment built on a safety-related diagnosis or a recent repair can read as surveillance and raises consumer-protection questions for counsel.
 - **Blocks.** FIX-GROW-002 (`CreateSegment`, `EvaluateRecipient`).
 - **Options.** (A) A closed allowlist: marketing consent, communication preference, open service region, a property on file, equipment type as the homeowner or technician recorded it. (B) A plus past completed service by trade. (C) B plus diagnosis outcomes (counsel essential).
-- **Engineering recommendation.** A for the pilot; B when the founder names a reason. C not recommended before counsel. The allowlist is a closed vocabulary in code reviewed by the founder, never free-form queries.
+- **Engineering recommendation.** Open service region, marketing consent and communication preference only, until counsel answers (the placeholder below). Equipment type is not recommended yet: it was recorded to serve the home, and using it to choose marketing recipients is a purpose-limitation question for counsel (OD-W9-22). B and C only after counsel. The allowlist is a closed vocabulary in code reviewed by the founder, never free-form queries.
 - **Placeholder until decided (fails closed).** A segment may use only marketing consent, communication preference and open service region; anything else is refused.
 
-### OD-W9-08 Offers and promotions with money (founder; money; ask)
+### OD-W9-08 Offers and promotions with money (founder; money; ask, question 2)
 
 - **Question.** May a campaign carry a discount, a credit, a free inspection or any other monetary benefit; who funds it (Fixora or the contractor); and how is it applied to a payment?
 - **Why.** `Offer` and `Promotion` are Growth entities (`10-growth.md` section 3) with no state machine and no Commerce counterpart (the Commerce specification names no discount or credit). The fee shape (FD-12) is "a percentage deducted from the contractor's share" (round 18, as the progress report's register records it, section 2); a funded discount changes it. Constitution section 33 lists "membership pricing/benefits" and "take rate" as unresolved.
@@ -123,16 +121,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A. No amount is proposed.
 - **Placeholder until decided (fails closed).** No offer or promotion table holds an amount; `CreateOffer` is not built.
 
-### OD-W9-09 Referrals and rewards (founder; money, privacy; ask; round 19 "Referrals move to Wave 9 with Growth")
+### OD-W9-09 Referrals and rewards (founder; money, privacy; ask, question 4; round 19 "Referrals move to Wave 9 with Growth")
 
 - **Question.** Does Wave 9 build homeowner referrals (a homeowner shares a link or code with a neighbour), technician referrals (holistic addendum Q), both or neither; and is there any reward?
 - **Why.** `Referral` (`CREATED -> SHARED -> ATTRIBUTED -> QUALIFIED/EXPIRED`) is Engagement's and attribution is Growth's (outline G-5). A reward is commercial. Fixora contacting the invitee would be a message to a person who never consented; a link the homeowner shares themselves is not.
 - **Blocks.** Whether the proposed FIX-ENG-008 exists.
-- **Options.** (A) Homeowner referral link with no reward: the homeowner shares it themselves, Fixora sends nothing to the invitee, a sign-up through the link is attributed; technician referrals deferred. (B) A plus a founder-named reward on a founder-named qualifying event (for example a completed paid job). (C) Defer referrals past Wave 9.
+- **Options.** (A) Homeowner referral link with no reward: the homeowner shares it themselves, Fixora sends nothing to the invitee, a sign-up through the link is attributed, and Fixora never tells the referrer which neighbour joined (`GetReferral` returns the referrer's own link and its state, never who used it, a name or an address; a counsel annex point, OD-W9-22); technician referrals deferred. (B) A plus a founder-named reward on a founder-named qualifying event (for example a completed paid job). (C) Defer referrals past Wave 9.
 - **Engineering recommendation.** A if the founder wants referrals in the pilot; C otherwise. No reward is proposed.
 - **Placeholder until decided (fails closed).** C: no referral table, command, route or link exists.
 
-### OD-W9-10 Attribution and how a campaign is judged (founder; founder value; ask)
+### OD-W9-10 Attribution and how a campaign is judged (founder; founder value; ask, deferred to the round that switches marketing on; not a send gate)
 
 - **Question.** What counts as a conversion (a service request, a booking, a completed job), within how many days of a send, and which of the Phase J measures (incremental completed work, satisfaction, route density, contribution) the founder wants reported?
 - **Why.** "Attribution is derived and never mutates transactional truth" (Growth invariant 5); roadmap Phase J's exit gate names four measures (outline G-12); no window exists in any source.
@@ -168,23 +166,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A (adopted unless the founder objects).
 - **Placeholder until decided (fails closed).** No metric is defined; dashboards show nothing.
 
-### OD-W9-14 AI evaluation data and consent (founder with counsel; privacy; ask)
+### OD-W9-14 AI evaluation data and consent (founder with counsel; privacy; ask, question 6)
 
 - **Question.** May Intelligence compare the AI's preliminary answer with the human review, the technician's finding and the final outcome for every case, or only for cases whose homeowner granted the "AI training and evaluation use" consent; and may any media or transcript be copied into the evaluation dataset?
 - **Why.** FD-14 statement 1 makes AI training and evaluation use a separate consent; Day-4 section 19.1 describes the loop; Intelligence invariant 5 keeps the stages separable; ADR-0016 keeps the provider from training on customer data.
 - **Blocks.** FIX-INT-004 (`EvaluateModels`), FIX-MGMT-007's evaluation evidence.
 - **Options.** (A) Consented cases only; structured fields only (classification, confidence, reviewer decision, technician finding codes, outcome), no media, no transcript, no free text; a withdrawal removes the case from future evaluations. (B) Aggregate counts over all cases with no per-case record, plus A for per-case records. (C) All cases (counsel essential).
+- **Also asked (question 6).** (i) When a homeowner withdraws the consent, are their existing evaluation records deleted or de-identified (kept with no link to the home or person)? (ii) Is consent judged at capture (the consent in force when the case was analysed) or at evaluation time (the consent in force when the record is computed)? Engineering note, not a recommendation of a value: checking at evaluation time through the Customer & Identity consent port, and on `CONSENT_WITHDRAWN`, is the stricter reading; deletion is simpler to prove than de-identification, which needs counsel to confirm the result is no longer personal data.
 - **Engineering recommendation.** A; B only if counsel confirms aggregate counts are not an "evaluation use".
-- **Placeholder until decided (fails closed).** No evaluation record is created.
+- **Placeholder until decided (fails closed).** No evaluation record is created. Once records exist and until (i) and (ii) are answered: consent is checked at evaluation time, and a withdrawal deletes the person's existing evaluation records.
 
-### OD-W9-15 Minimum group size for counts and density (founder with counsel; privacy; ask; HOME6-F2)
+### OD-W9-15 Minimum group size for counts and density (founder with counsel; privacy; ask, question 5; HOME6-F2)
 
 - **Question.** Below what number of households or homes must a count, rate, density or map cell be hidden on a staff dashboard?
 - **Why.** The pilot zone is two ZIPs and six communities (FD-01 F-4); small cells can identify a household. HOME6-F2 left the question open.
-- **Blocks.** FIX-INT-002 (`GetGeoDensity`, `GetDashboardProjection`) and FIX-MGMT-011 if it moves here.
-- **Options.** (A) A founder-named minimum; smaller groups show "fewer than N". (B) No geographic breakdown below the service region in the pilot. (C) No minimum (not recommended).
-- **Engineering recommendation.** B now; A when the founder names N. No number is proposed.
-- **Placeholder until decided (fails closed).** B: counts only per service region or market, never per ZIP, community or cell.
+- **Blocks.** FIX-INT-002 (`GetGeoDensity`, `GetDashboardProjection`), FIX-MGMT-011 (moved here by round 23) and FIX-MGMT-007's evaluation evidence.
+- **Options.** (A) A founder-named minimum N at every level, the service region included; smaller groups show "fewer than N". (B) A plus no geographic breakdown below the service region in the pilot. (C) No minimum (not recommended).
+- **Engineering recommendation.** B, with N applying at region level too: in a two-ZIP pilot a whole region can be a small group. No number is proposed.
+- **Placeholder until decided (fails closed).** No count, rate or density is shown at any level until N is named (as round 23 did for waitlist counts, OD-W8-11); after that, counts only per service region or market, never per ZIP, community or cell, each under N.
 
 ### OD-W9-16 Forecasts and geospatial cells (owner; product mechanics; adopt)
 
@@ -195,32 +194,32 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A (adopted unless the founder objects).
 - **Placeholder until decided (fails closed).** A.
 
-### OD-W9-17 AI rollout authority and mechanics (founder; vendor, spend; ask)
+### OD-W9-17 AI rollout authority and mechanics (founder; governance, vendor, spend; ask, question 7)
 
 - **Question.** Who may register a new prompt, rule or model version and switch the live analysis to it; must evaluation evidence (OD-W9-14) be attached; may a rollout be staged by market or percentage; and does a change of model version inside the chosen provider need the founder's approval?
 - **Why.** ADR-0016 names one provider and model and the $50 monthly AI ceiling; today the version ids are environment variables on the AI worker (outline section 2.1). The Management journey: "Use case -> model/prompt version -> evaluation evidence -> staged rollout -> monitor -> rollback/expand". A different provider is a vendor decision; a different model can change cost.
 - **Blocks.** Proposed FIX-DIAG-011; FIX-MGMT-007.
-- **Options.** (A) Prompt and rule versions: `platform_admin` with a second person and evaluation evidence attached; model versions: also the founder's recorded approval (an ADR-0016 note); one version live per environment, no percentage rollout in the pilot; rollback is a new governed change. (B) A with market or percentage staging. (C) Staff may change any version without the founder.
-- **Engineering recommendation.** A. A provider change stays a founder decision with its own ADR.
+- **Options.** Mechanics: one version live per environment, no market or percentage staging in the pilot, evaluation evidence attached (OD-W9-14), rollback a new governed change, only `platform_admin` (never `ops_agent`). Authority, asked in question 7: (A) model version changes need the founder's recorded approval; (B) staff may switch model versions; and, for prompt and rule changes, a second staff member or one person with a reason and a fresh sign-in.
+- **Engineering recommendation.** The mechanics above. No recommendation on authority or a second person (question 7). A provider change stays a founder decision with its own ADR (ADR-0016).
 - **Placeholder until decided (fails closed).** No rollout command exists; the active versions stay the environment variables set at activation, `DIAGNOSIS_AI_PROVIDER=none` the default.
 
-### OD-W9-18 Feature flag administration mechanics (owner; product mechanics; adopt)
+### OD-W9-18 Feature flag administration mechanics (owner; product mechanics; adopt, except the second person, asked in question 7)
 
 - **Question.** Who may change a flag; must a second person approve in Staging and Production; is a flag change audited and announced; which targeting is offered?
 - **Why.** FIX-PLAT-007 F-8 ("no approval or audit step"), F-9 (no event), F-10 (route name); D-3 fixed the targeting to environment, market, trade, cohort and percentage (`docs/implementation/FIX-PLAT-007-plan.md`). Flags must not replace authorization, consent or safety (Constitution section 13).
 - **Blocks.** Proposed FIX-PLAT-010; FIX-MGMT-006.
-- **Options.** (A) `platform_admin` only; a second person in Staging and Production; every change an audit row with reason and expected version; rollback restores the previous state as a new version; no canonical event (an audit row suffices). (B) A plus a canonical `FEATURE_FLAG_CHANGED` event. (C) One person, no second approval.
-- **Engineering recommendation.** A (adopted unless the founder objects).
+- **Options.** (A) `platform_admin` only (`ops_agent` holds no flag permission); every change an audit row with reason and expected version; rollback restores the previous state as a new version; no canonical event (an audit row suffices). (B) A plus a canonical `FEATURE_FLAG_CHANGED` event. Whether a second person approves a flag change is question 7 (round 23 did not put it on the list).
+- **Engineering recommendation.** A (adopted unless the founder objects); no recommendation on the second person.
 - **Placeholder until decided (fails closed).** No write path; every flag resolves off.
 
-### OD-W9-19 Pricing and configuration administration scope (founder; money; ask)
+### OD-W9-19 Pricing and configuration administration scope (founder; money; ask, question 1)
 
-- **Question.** What should FIX-MGMT-008 administer, given that no price list exists (technicians price each job, round 21), the fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions?
+- **Question.** What should FIX-MGMT-008 administer, given that no price list exists (technicians price each job: FIX-TECH-021, DONE, #459), the fee percentage is FD-12 (OPEN) and money policy values are entered as policy versions?
 - **Why.** Outline G-7; no pricing route exists in the API specification.
 - **Blocks.** FIX-MGMT-008.
-- **Options.** (A) Move the row out of Wave 9 until a price list, membership or other pricing configuration is decided (W9-C9); fee and money values stay policy versions on the Wave 8 policy screens. (B) Keep it as a read-only view of the Commerce policy versions (duplicates FIX-MGMT-004). (C) Define a configuration store for non-policy operational values now (a new platform row and ADR-level decision).
+- **Options.** (A) Keep the row in Wave 9, held until a price list, membership or other pricing configuration is decided (W9-C9); fee and money values stay policy versions on the Wave 8 policy screens. A move out of the wave is not offered: it needs a destination wave, and no later wave has a price list either. (B) Keep it as a read-only view of the Commerce policy versions (duplicates FIX-MGMT-004). (C) Define a configuration store for non-policy operational values now (a new platform row and ADR-level decision).
 - **Engineering recommendation.** A. No price or fee is proposed.
-- **Placeholder until decided (fails closed).** The row stays in the sequence and cannot be planned for build; no pricing route or screen exists.
+- **Placeholder until decided (fails closed).** The row stays in the sequence (15) and cannot be planned for build; no pricing route or screen exists.
 
 ### OD-W9-20 AI-written campaign content (owner; product mechanics; adopt)
 
@@ -232,7 +231,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### (b) Counsel and vendor decisions
 
-### OD-W9-21 Retention and deletion of growth and intelligence records (counsel with founder; legal, privacy; ask; precedent OD-W7-14)
+### OD-W9-21 Retention and deletion of growth and intelligence records (counsel with founder; legal, privacy; ask, question 8; precedent OD-W7-14)
 
 - **Question.** How long are campaign recipients, send requests, suppression evidence, attribution facts, projections and evaluation records kept, and how does an erasure (ADR-0017) reach them?
 - **Why.** "Retention durations" are unresolved (Constitution section 33); FD-14 F-4 left other classes open; suppression evidence must outlive a send for consent proof.
@@ -241,16 +240,16 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder until decided (fails closed).** Deferred retention class: nothing is deleted by a job; erasure removes person-linked rows and keeps only de-identified counts.
 
-### OD-W9-22 The counsel marketing-and-analytics annex (founder sends; legal; ask)
+### OD-W9-22 The counsel marketing-and-analytics annex (founder sends; legal; ask, question 8)
 
-- **Question.** Send counsel a short annex now on: promotional email content and opt-out timing (the messaging annex's M-2 asks it for transactional mail); whether in-app promotional notices are marketing; record-keeping of marketing consent; sensitive targeting (OD-W9-07); referrals (OD-W9-09); AI evaluation use (OD-W9-14); small-group display (OD-W9-15); retention (OD-W9-21)?
+- **Question.** Send counsel a short annex now on: promotional email content and opt-out timing (the messaging annex's M-2 asks it for transactional mail); whether in-app promotional notices are marketing; record-keeping of marketing consent; sensitive targeting and whether equipment facts recorded for service may choose marketing recipients (purpose limitation, OD-W9-07); referrals, including that the referrer is never told who joined (OD-W9-09); AI evaluation use and whether a de-identified record survives a withdrawal (OD-W9-14); small-group display (OD-W9-15); retention (OD-W9-21)?
 - **Why.** Counsel's answers gate every real send (outline risks). The messaging annex is drafted but not sent (`counsel-annex-messaging-2026-11.md` header); the two could go together.
 - **Blocks.** Any real send; FIX-VS-011 Part 2 beyond test mode.
 - **Options.** (A) Engineering drafts the annex now; the founder sends it with the messaging annex. (B) Wait until Wave 9 is built. (C) No counsel; marketing stays off.
 - **Engineering recommendation.** A.
 - **Placeholder until decided (fails closed).** No promotional message reaches a real person.
 
-### OD-W9-23 Marketing email provider and spend (founder; vendor, spend; ask)
+### OD-W9-23 Marketing email provider and spend (founder; vendor, spend; ask, deferred to the round that switches marketing on)
 
 - **Question.** Should promotional email go through the transactional provider the founder picks for Wave 7 (OD-W7-15), on a separate stream or sending identity, or through a different provider; and is any added monthly cost acceptable?
 - **Why.** Mixing marketing and transactional traffic can harm the delivery of service messages; providers price and contract marketing differently; today's monitored budgets are hosting, CI and AI (progress report section 1; ADR-0016), none for messaging.
@@ -288,12 +287,14 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - FD-09 (quality thresholds), FD-12 (take rate), FD-16 (Day-100 to 300 thresholds): no Wave 9 row computes a score, a contribution or a target.
 - FD-14 statement 1 (marketing and AI training consents): the basis of OD-W9-03 and OD-W9-14.
 - HOME6-F2 (minimum cell size): OD-W9-15.
-- OD-0012-3 (a distinct `management` role): decided at FIX-MGMT-001 (Wave 8); OD-W9-06 follows it.
-- Wave 8, proposed: W8-C9 and W8-C10 (FIX-MGMT-010 and 011 move here), OD-W8-03 (staff roles), OD-W8-04 (second-person authorization), OD-W8-22 (rollback), OD-W8-28 (the shared staff shell and backend-for-frontend).
+- OD-0012-3 (a distinct `management` role): answered in round 23, not now; FIX-MGMT-001 admits `platform_admin`. OD-W9-06 follows it.
+- Founder round 23 (Wave 8, `founder-round-23.md` on branch `docs/founder-round-23`): W8-C9 and W8-C10 approved (FIX-MGMT-010 and 011 move here); OD-W8-03 (an operations-agent role only, seeded at platform scope; no `market_admin`, no separate management role); OD-W8-04 (a second person only for policy version approval and staff role changes; money above an amount the owner has not named); OD-W8-11 (no waitlist count shown until a minimum is named); OD-W8-22 (rollback is a new governed change); OD-W8-28 (the shared staff shell and backend-for-frontend).
+- Founder round 24 (Wave 10, `founder-round-24.md`, same branch, being written): FIX-MGMT-009 moves to Wave 10 (W9-C8 decided), FIX-ECO-006 added, a pretend partner only.
 
 ## 4. Questions engineering cannot answer from the sources
 
 - Whether the founder meant "Growth" in Wave 9 to include any real send during the pilot, or only the capability (OD-W9-03).
 - Whether the founder still wants referrals now that round 19 moved them here (OD-W9-09).
 - Whether "pricing administration" was meant for a price list Fixora does not have (OD-W9-19).
+- Whether round 23's second-person list was meant to be complete or only the Wave 8 list (question 7).
 - Whether a change of model version within Anthropic is a vendor decision for the founder or an operational one for staff (OD-W9-17).

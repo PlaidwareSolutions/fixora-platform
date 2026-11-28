@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 06 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 06 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** intelligence
 **Participating domains:** Intelligence Platform
@@ -23,14 +23,14 @@ Staff holding the analytics read permissions the plan proposes (OD-W9-06 shape);
 ## Preconditions
 
 - FIX-INT-001 and FIX-INT-003 are DONE.
-- OD-W9-13 and OD-W9-15 are decided or their placeholders accepted for build.
+- OD-W9-12, OD-W9-13 and OD-W9-15 are decided or their placeholders accepted for build.
 
 ## Primary Flow
 
 1. Implement the commands of specification section 7 in scope: `DefineMetric` (versioned), `RecordModelEvaluation`, `RebuildProjection`; `RecordExperiment` and `AssignExperimentVariant` as OD-W9-11 decides; `GenerateDemandForecast` and `GenerateSupplyForecast` not while OD-W9-16's placeholder stands.
 2. Implement the queries of section 8 in scope: `GetMetric`, `GetDashboardProjection`, `GetModelEvaluation`, `GetExperimentAssignment` (if in scope); `GetGeoDensity` only at the service-region level under OD-W9-15's placeholder; `GetDemandForecast` and `GetSupplyForecast` not built.
 3. Define the initial metric list OD-W9-13 adopts (values only; no target, band or colour); the plan states for each its source events and its definition version, and does not duplicate FIX-OBS-003's workflow health metrics.
-4. Apply small-group suppression to every count, rate or density read: below the founder's minimum, or under the placeholder anything below service-region level, the value is withheld (OD-W9-15).
+4. Apply small-group suppression to every count, rate or density read, at every level including the service region: below the founder's minimum N the value is withheld; under the placeholder (N not named) every count is withheld, as round 23 did for waitlist counts, and nothing below service-region level is ever returned (OD-W9-15).
 5. Expose staff read routes under `/api/v1/manage/` (names set by the plan; OpenAPI updated), idempotent writes with an expected version.
 
 ## Business Rules / Invariants
@@ -84,7 +84,7 @@ Set by the plan. Each key rule is broken by hand once and the named test must fa
 
 ## Out of Scope
 
-- Consumers and jobs (FIX-INT-004); the dashboards (FIX-MGMT-011, Wave 8, proposed to move here by W8-C10).
+- Consumers and jobs (FIX-INT-004); the dashboards (FIX-MGMT-011, moved here by W8-C10, approved in founder round 23; sequence 12).
 - Targets and thresholds (FD-16, Wave 11).
 
 ## Hand-offs Carried In

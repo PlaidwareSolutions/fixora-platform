@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 09 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Runs on FIX-GROW-004 Part A; Part B's consumers join its duplicate-delivery battery as Part B lands.
+**Sequence:** 09 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Runs on FIX-GROW-004 Part A; Part B's consumers join its duplicate-delivery battery as Part B lands.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration; Customer & Identity and Trust & Risk through ports
@@ -32,7 +32,7 @@ Engineers and reviewers; the actors of the authorization matrix.
 4. Prove the policy integration: no active frequency policy suppresses everyone; a policy version change applies to the next evaluation only; each decision record carries the section 14 fields.
 5. Prove the audit of every staff action (creation, version, validation, approval, schedule, start, pause), with the actor, reason and version, and no message content or contact data in the audit payload.
 6. Prove failure isolation: a failing campaign job never blocks or slows a service request, assignment, work order or payment path; a terminal failure pauses the run and reaches the fallback (OD-W9-24).
-7. Prove the second-person rule OD-W9-06 decides (placeholder: no permission seeded, every route refuses).
+7. Prove the authorization OD-W9-06 decides: only `platform_admin` holds the campaign permissions and the operations-agent role holds none; prove the second-person rule only if question 7 adds campaign approval to the list (placeholder: no permission seeded, every route refuses).
 
 ## Business Rules / Invariants
 

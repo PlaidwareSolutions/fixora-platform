@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 01 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
+**Sequence:** 01 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`). Goes first and alone: it sets the `growth` layout.
 **Priority:** P0
 **Owner:** growth
 **Participating domains:** Growth & Demand Orchestration
@@ -66,7 +66,7 @@ None.
 
 ## Data Changes
 
-One migration creating the `growth` tables above, with the next free migration number at the time (the last on `main` today is `0067`). Set by the plan: column lists, indexes, how a recipient identifies its person without a contact address, how suppression evidence is kept for consent proof (OD-W9-21).
+One migration creating the `growth` tables above, with the next free migration number at the time (the last on `main` today is `0079`, `0079_identity-claim-permissions.sql`). Set by the plan: column lists, indexes, how a recipient identifies its person without a contact address, how suppression evidence is kept for consent proof (OD-W9-21).
 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 

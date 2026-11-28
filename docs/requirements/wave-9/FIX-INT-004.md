@@ -2,12 +2,12 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 08 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 08 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** intelligence
-**Participating domains:** Intelligence Platform; every domain with registered events, as producers
+**Participating domains:** Intelligence Platform; every domain with registered events, as producers; Customer & Identity (the AI training and evaluation consent, read through its consent port)
 **Client applications:** -
-**Dependencies:** FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004; FIX-GROW-004 for campaign facts
+**Dependencies:** FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-002, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004, FIX-GROW-004 (campaign facts)
 **Required reading:** Intelligence Platform Domain Specification sections 9, 10, 16 to 18 (`docs/04-domains/12-intelligence.md`); Day-4 target architecture sections 19 and 30; Diagnosis & AI Domain Specification section 16 (`ModelEvaluationProjection`); `contracts/events/registry.json` (status and `pii_classification` per event); FD-14 statement 1; ADR-0016, ADR-0017; the FIX-ENG-004 record; `docs/execution/wave-9/outline.md`; `docs/execution/wave-9/founder-decisions-needed.md`
 
 > Early draft from the Wave 9 outline (`docs/execution/wave-9/outline.md`). **DRAFT: the Wave 9 sequence is a PROPOSAL and the founder has not approved it.** On approval this draft moves to READY for planning, as the Wave 3 to Wave 7 drafts did. It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (correction W9-C1, a proposal). No founder, legal or commercial value is invented here: every unknown is an `OD-W9-nn` stub in `docs/execution/wave-9/founder-decisions-needed.md` with a fail-closed placeholder.
@@ -28,9 +28,9 @@ The system (consumers and jobs).
 
 1. Write the explicit list of consumed events the metrics and evaluation need (amendment to section 10, outline G-17), chosen from `registered` events only, each with its `pii_classification` and the minimal fields kept. Commerce events are all `pending` and are not consumed.
 2. Implement `ProjectCanonicalEvents` (idempotent per event id, source reference kept), `ComputeMetrics` (per metric definition version) and `RebuildAnalyticsProjection` (rebuild into a shadow, swap when complete, `PROJECTION_REBUILT`).
-3. Implement `EvaluateModels` for cases OD-W9-14 allows (placeholder: none): join, by identifiers only, the AI result (`DIAGNOSTIC_RESULT_READY`), the human review (`HUMAN_REVIEW_COMPLETED`), the technician finding (`TECHNICIAN_FINDING_RECORDED`) and the outcome (`SERVICE_OUTCOME_RECORDED`) into a `ModelEvaluation` with separate stages (invariant 5), and record the model, prompt and rule versions of the AI result (Day-4 section 19). The `DIAGNOSTIC_RESULT_READY` v1 payload carries a `case_version` but no model, prompt or rule version (`contracts/events/diagnosis-ai/diagnostic_result_ready.v1.schema.json`), so the plan chooses between a Diagnosis read through a port and a new event version, and records the choice. A withdrawn AI training and evaluation consent excludes the case from later evaluations.
+3. Implement `EvaluateModels` for cases OD-W9-14 allows (placeholder: none): join, by identifiers only, the AI result (`DIAGNOSTIC_RESULT_READY`), the human review (`HUMAN_REVIEW_COMPLETED`), the technician finding (`TECHNICIAN_FINDING_RECORDED`) and the outcome (`SERVICE_OUTCOME_RECORDED`) into a `ModelEvaluation` with separate stages (invariant 5), and record the model, prompt and rule versions of the AI result (Day-4 section 19). The `DIAGNOSTIC_RESULT_READY` v1 payload carries a `case_version` but no model, prompt or rule version (`contracts/events/diagnosis-ai/diagnostic_result_ready.v1.schema.json`), so the plan chooses between a Diagnosis read through a port and a new event version, and records the choice. The consent is read live through the Customer & Identity consent port (`GetEffectiveConsent`, FIX-ID-002, under ADR-0011's port graph) before a case is evaluated, and `CONSENT_WITHDRAWN` (FIX-ID-004) is consumed so that a withdrawal reaches records already made; the plan chooses which of the two carries which duty and records it. A withdrawn consent excludes the case from later evaluations; what happens to records made before the withdrawal, and whether consent is judged at capture or at evaluation time, are OD-W9-14's (question 6; placeholder: judged at evaluation time, and a withdrawal deletes the person's existing records).
 4. Register and publish the section 9 events in scope (all `pending` today): `MODEL_EVALUATION_RECORDED`, `PROJECTION_REBUILT`; `EXPERIMENT_*` only with OD-W9-11; forecast events not built (OD-W9-16).
-5. Consume `USER_DELETION_DUE` to erase person-linked rows (ADR-0017), keeping only de-identified aggregates.
+5. Consume `USER_DELETION_DUE` to erase person-linked rows (ADR-0017), keeping only de-identified aggregates; consume `CONSENT_WITHDRAWN` for the AI training and evaluation consent as step 3 says.
 
 ## Business Rules / Invariants
 
@@ -57,7 +57,7 @@ As step 4, version 1 each.
 
 ## Events Consumed
 
-As steps 1 and 5.
+As steps 1, 3 and 5.
 
 ## Background Jobs
 

@@ -2,7 +2,7 @@
 
 **Status:** DRAFT
 **Wave:** 9 - Growth + Intelligence
-**Sequence:** 10 of 15 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
+**Sequence:** 11 of 16 (PROPOSED; see `docs/execution/wave-9/execution-sequence.md`).
 **Priority:** P0
 **Owner:** intelligence
 **Participating domains:** Intelligence Platform
