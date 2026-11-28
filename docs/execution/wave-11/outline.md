@@ -1,9 +1,9 @@
 # FIXORA
 # Wave 11 Outline: Production Hardening / Controlled Paid Pilot
 
-**Status:** Drafted 2026-11-27. NOT approved; the wave opens with its founder round. This file is not a plan. PROPOSED, not binding.
+**Status:** Drafted 2026-11-27. **Approved by the owner, founder round 26 (2026-11-28), for its no-cost preparation** (OD-W11-01 A, OD-W11-02 A; `docs/01-business/founder-decisions/founder-round-26.md` on branch `docs/founder-round-23`): the order, the lanes, the start timing and corrections W11-C1 to W11-C10 with the new row FIX-PROD-008. Approval creates nothing: Production, every account and key, every spend and every value stay the owner's, counsel's, the CPA's or the broker's. This file is not a plan.
 **Source of the wave:** Master Requirements Catalog (`docs/06-build/master-requirements-catalog.yaml`, 9 rows with `wave: 11`: lines 363-371, 408-416 and 2119-2181); Initial Deployment Specification (IDS, `docs/02-architecture/initial-deployment-specification.md`) sections 31, 32, 36, 37, 55 to 58, 67, 69 ("Hardening", items 28 to 33) and 73; Railway + Cloudflare Deployment Manifest (`docs/06-build/railway-cloudflare-deployment-manifest.md`) sections 1, 10, 14 to 16, 19 and 20; revised roadmap section 14 (Phase H exit gate, "Controlled paid pilot can complete transaction, refund, scope-change, failed-payment, failed-payout, and reconciliation scenarios", `docs/02-architecture/revised-roadmap.md:1000-1003`); Master Business Plan section 14 (release path "Sandbox -> internal alpha -> invited homeowner beta -> controlled paid pilot -> corridor expansion", `docs/01-business/master-business-plan.md:1006`) and section 16 (FD-15, FD-16); the operating model's permission boundaries (`docs/00-governance/claude-led-engineering-operating-model.md` section 6); every record that hands work to Wave 11 (section 4).
-**Rule:** nothing here invents a founder, legal or commercial value, chooses a vendor, creates or proposes creating an environment, account or key, or approves a sequence. Open decisions are `OD-W11-nn` in `founder-decisions-needed.md`. Where a source is silent this file says "the plan decides". Waves 5 to 7 are in progress. Wave 8 was opened by the owner in founder round 23 (2026-11-27; record `docs/01-business/founder-decisions/founder-round-23.md` on branch `docs/founder-round-23`, pull request pending; the Wave 8 package on PR #447), but none of its rows is built. Waves 9 and 10 are not planned on `main`. Where this outline needs a fact from them it cites the row and says "not merged" or "not planned".
+**Rule:** nothing here invents a founder, legal or commercial value, chooses a vendor, or creates or proposes creating an environment, account or key. Open decisions are `OD-W11-nn` in `founder-decisions-needed.md`. Where a source is silent this file says "the plan decides". Waves 5 to 7 are in progress. Wave 8 was opened by the owner in founder round 23 (2026-11-27; record `docs/01-business/founder-decisions/founder-round-23.md` on branch `docs/founder-round-23`); its package merged with PR #447 on 2026-11-28, but none of its rows is built. Waves 9 and 10 were opened in rounds 25 and 24 (PRs #482 and #473, not merged). Where this outline needs a fact from them it cites the row and says "not merged" or "not planned".
 
 ## 1. What Wave 11 is for
 
@@ -17,9 +17,9 @@ Domains built: none. Every row is platform, deployment or evidence work. Domain 
 
 ## 2. The 9 catalog rows
 
-Count check: the catalog has 242 rows (`grep -c '^- id:'` on the YAML), 9 with `wave: 11`: FIX-DEP-003, FIX-DEP-008 and FIX-PROD-001 to 007. The progress report's Wave 11 total (9, `COFOUNDER_DEVELOPMENT_PROGRESS.md:183`) agrees. Every row carries `deps: '-'` in the catalog.
+Count check: the catalog on `main` has 248 rows (`grep -c '^- id:'` on the YAML; 242 until PR #447 added Wave 8's six rows on 2026-11-28), 9 with `wave: 11`: FIX-DEP-003, FIX-DEP-008 and FIX-PROD-001 to 007. The progress report's Wave 11 total (9, `COFOUNDER_DEVELOPMENT_PROGRESS.md:183`) agrees. Every row carried `deps: '-'`; this change fills the column (W11-C1) and adds FIX-PROD-008 (W11-C5), so this branch holds 10 Wave 11 rows and 249 in all (section 10.1).
 
-"Real dependencies" come from the specifications, the merged records and the code. A named predecessor is DONE on `main` unless marked "Wave 5/6/7, not merged", "Wave 8, not merged" (approved in round 23, not built) or "proposed". Owner, counsel and vendor gates are `OD-W11-nn` tokens.
+"Real dependencies" come from the specifications, the merged records and the code. A named predecessor is DONE on `main` unless marked "Wave 5/6/7, not merged", "Wave 8, not merged" (approved in round 23, not built). Owner, counsel and vendor gates are `OD-W11-nn` tokens.
 
 **Reading a dependency cell (Wave 8's convention, extended).** Entries before any prefix gate the start of the row's first part (its no-cost, no-Production part). A prefix applies to every entry after it in the cell, up to the next prefix: `live:` marks a Production step, an owner gate or live use (it gates the part that touches Production or real people, not the build); a named part (for example `application half:`, `payment and messaging:`, `Production rollback:`, `sign-off:`, `closing:`) gates only that part. Prefixed entries are not counted for eligibility to start, and every one of them must be met before the row is DONE. The progress tooling reads any token it does not recognise as unmet, so a prefixed entry can never make a row look eligible early.
 
@@ -58,15 +58,15 @@ Count check: the catalog has 242 rows (`grep -c '^- id:'` on the YAML), 9 with `
 
 | ID | Title | Catalog deps | Real dependencies | Scope |
 |---|---|---|---|---|
-| FIX-PROD-007 | Paid-pilot readiness checklist | - | none for the checklist document; sign-off: FIX-DEP-003, FIX-DEP-008, FIX-PROD-001 to FIX-PROD-006, FIX-PROD-008 (proposed), FIX-VS-007 (Wave 6), FIX-VS-008, FIX-VS-010 (Wave 7), FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007 (Wave 8, before invited users), FIX-OPSW-008 (Wave 8, before real money); live: OD-W11-06, OD-W11-10 to OD-W11-14 | The checklist (every deferred item of section 4 and every gate of section 5, each with its owner and evidence), an executable check of the release gates, and the pilot evidence record (OD-W11-12) |
+| FIX-PROD-007 | Paid-pilot readiness checklist | - | none for the checklist document; sign-off: FIX-DEP-003, FIX-DEP-008, FIX-PROD-001 to FIX-PROD-006, FIX-PROD-008, FIX-VS-007 (Wave 6), FIX-VS-008, FIX-VS-010 (Wave 7), FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007 (Wave 8, before invited users), FIX-OPSW-008 (Wave 8, before real money); live: OD-W11-06, OD-W11-10 to OD-W11-14 | The checklist (every deferred item of section 4 and every gate of section 5, each with its owner and evidence), an executable check of the release gates, and the pilot evidence record (OD-W11-12) |
 
-### 2.5 Proposed row (section 10; none exists until the founder approves)
+### 2.5 The new row (section 10; approved in founder round 26 (2026-11-28); catalog row added in this change)
 
-Its early draft is `docs/execution/wave-11/proposed-rows/FIX-PROD-008.md`, kept outside `docs/requirements/` because a requirement file without a catalog row fails the progress tooling.
+Its draft is `docs/requirements/wave-11/FIX-PROD-008.md` (READY for planning), moved from `docs/execution/wave-11/proposed-rows/` with the catalog edit.
 
-| Proposed ID | Title | Real dependencies | Why |
+| ID | Title | Real dependencies | Why |
 |---|---|---|---|
-| FIX-PROD-008 (W11-C5) | Production activation: release gates, live providers and approved content, one switch at a time | FIX-SEC-001 to FIX-SEC-004, ADR-0013 to ADR-0015 (sequence 05's prerequisites; it starts once 05 has started); per switch: its decision record (OD-W11-06, OD-W11-20, counsel returns of OD-W11-14) and FIX-PROD-002's review of the boundary that switch opens; live: FIX-DEP-003, FIX-DEP-008; closing: FIX-PROD-002 | Section 5 lists fifteen production refusals in code and tooling; eleven of them (R-2 to R-6, R-8 to R-12, R-15) have no row that lifts them. Each lifts only by a reviewed change citing a decision record (precedent: FIX-DIAG-007, "activation is a reviewed change at the owner's cue", `docs/requirements/wave-2/FIX-DIAG-007.md` status line). No row owns those changes; FIX-DEP-003 holds variable names only and FIX-PROD-007 is a checklist (G-4) |
+| FIX-PROD-008 (W11-C5) | Production activation: release gates, live providers and approved content, one switch at a time | FIX-SEC-001 to FIX-SEC-004, ADR-0013 to ADR-0015 (sequence 05's prerequisites; it starts once 05 has started); per switch: its decision record (OD-W11-06, OD-W11-20, counsel returns of OD-W11-14) and FIX-PROD-002's review of the boundary that switch opens; live: FIX-DEP-003, FIX-DEP-008; closing: FIX-PROD-002 | Section 5 lists fifteen production refusals in code and tooling; eleven of them (R-2 to R-6, R-8 to R-12, R-15) have no row that lifts them. Each lifts only by a reviewed change citing a decision record (precedent: FIX-DIAG-007, "activation is a reviewed change at the owner's cue", `docs/requirements/wave-2/FIX-DIAG-007.md` status line). No other row owns those changes; FIX-DEP-003 holds variable names only and FIX-PROD-007 is a checklist (G-4) |
 
 ## 3. Who does what
 
@@ -116,7 +116,7 @@ Wave 11 is mostly not engineering. The split below is what every draft repeats i
 - **G-1, the catalog's dependency column is empty for all nine rows.** Every row carries `deps: '-'` (catalog YAML lines 369, 414, 2125, 2134, 2143, 2152, 2161, 2170 and 2179), although FIX-PROD-001 cannot run without a Production database (FIX-DEP-003) and FIX-PROD-007 gathers every other row. Correction W11-C1.
 - **G-2, FIX-DEP-003's title names Railway only.** The Cloudflare zone, hostnames and edge baseline, the Production R2 bucket and the Stytch live configuration are all handed to FIX-DEP-003 by the rules (section 2.1, H-1) but not by its title. And "Create" reads as an action engineering may not take (operating model section 6). Correction W11-C2.
 - **G-3, the production-readiness specification does not exist.** IDS section 56 says "The production-readiness specification should assign numeric RPO/RTO" (`initial-deployment-specification.md:2255`) and OD-DATA-006-03 points to it; no such document is in `docs/` (`ls docs/02-architecture docs/05-platform`). Correction W11-C4.
-- **G-4, no row lifts the production refusals.** Section 5 lists them; each needs a reviewed change citing a decision record; FIX-PROD-007 is a checklist and FIX-DEP-003 holds variable names. Proposed FIX-PROD-008 (W11-C5).
+- **G-4, no row lifts the production refusals.** Section 5 lists them; each needs a reviewed change citing a decision record; FIX-PROD-007 is a checklist and FIX-DEP-003 holds variable names. FIX-PROD-008 (W11-C5, approved in founder round 26).
 - **G-5, the minimal Operations surfaces of H-17 had no row; round 23 named them.** The invited-users set is FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007 and FIX-OPSW-011 with FIX-SVC-007; the real-money screen is FIX-OPSW-008 (OD-W8-16 A). Correction W11-C6 records Wave 11's dependency on exactly those rows without pulling any of them into Wave 11.
 - **G-6, Wave 11 has no vertical slice.** The Phase H gate's paid-pilot half (W6-C5) lands on FIX-PROD-007, whose catalog title is a checklist. Whether the six scenarios must happen with real money is undefined (A-2; OD-W11-12). Correction W11-C7.
 - **G-7, nine of the twelve IDS section 57 runbooks are missing** (section 2.1); "Bad deployment rollback" exists for Staging only. FIX-PROD-006 writes them; FIX-DEP-008 owns the rollback one.
@@ -165,24 +165,24 @@ Every item below fails closed in production today. Four already have a row that 
 
 The plan of FIX-PROD-007 confirms this list is complete by searching the code again when it starts; this table is the 2026-11-27 reading, not a guarantee.
 
-## 6. Lanes (proposed)
+## 6. Lanes (approved, founder round 26 (2026-11-28))
 
 | Lane | Requirements, in order | Owner | Notes |
 |---|---|---|---|
 | A - Environment and release | FIX-DEP-003 (Part 1, then Part 2 at the owner's cue), FIX-DEP-008, FIX-PROD-001 | platform | Part 1 of FIX-DEP-003 and the written half of FIX-DEP-008 need no spend and no Production; everything live waits for OD-W11-03 |
 | B - Hardening evidence | FIX-PROD-006, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005 | platform | Mostly on Staging and in CI; each Production step at the owner's cue. FIX-PROD-006 before FIX-PROD-004 so drills follow written runbooks |
-| C - Activation and pilot | FIX-PROD-008 (proposed), FIX-PROD-007 | platform | FIX-PROD-008 is many small reviewed changes, each waiting on its own record; FIX-PROD-007 last |
+| C - Activation and pilot | FIX-PROD-008, FIX-PROD-007 | platform | FIX-PROD-008 is many small reviewed changes, each waiting on its own record; FIX-PROD-007 last |
 
-Concurrency (proposed): Wave 11 runs inside the shared slot limit the lead sessions run, earlier waves keeping priority (the owner's maximum-parallelism instruction of 2026-11-27), with disjoint files, the integration mutex and reserved migration numbers of the lane tooling. Wave 11 rows touch `deploy/`, `scripts/`, `docs/runbooks/` and `docs/` mostly, so they conflict little with domain lanes.
+Concurrency: Wave 11 runs inside the shared slot limit the lead sessions run, earlier waves keeping priority (the owner's maximum-parallelism instruction of 2026-11-27), with disjoint files, the integration mutex and reserved migration numbers of the lane tooling. Wave 11 rows touch `deploy/`, `scripts/`, `docs/runbooks/` and `docs/` mostly, so they conflict little with domain lanes.
 
 ## 7. What can start when
 
-1. **No feature dependency, no spend; could start once question 1 of the round (OD-W11-01 with OD-W11-02) is approved:** FIX-DEP-003 Part 1 (configuration with `null` IDs and the owner's values unset; the rules extended); the written half of FIX-DEP-008 (procedure, migration-credential design, the release and rollback procedure rehearsed on Staging, smoke check against a fixture); FIX-PROD-006's runbooks for dependencies that exist (PostgreSQL, Redis, R2, Railway, Cloudflare, authentication, AI); the threat model's infrastructure part (FIX-PROD-002); the checklist document (FIX-PROD-007, open items only). Each of these parts' build dependencies (the entries before any prefix in section 2, `live:` and later-part entries not counted) is DONE or accepted on `main` today; OD-W11-18, 19 and 23 are adopted with the round (register section 1.1 (b)). Their Production, owner and later-part entries keep each row from being DONE until they are met.
+1. **No feature dependency, no spend; may start now (question 1 of the round, OD-W11-01 with OD-W11-02, approved in founder round 26 (2026-11-28)):** FIX-DEP-003 Part 1 (configuration with `null` IDs and the owner's values unset; the rules extended); the written half of FIX-DEP-008 (procedure, migration-credential design, the release and rollback procedure rehearsed on Staging, smoke check against a fixture); FIX-PROD-006's runbooks for dependencies that exist (PostgreSQL, Redis, R2, Railway, Cloudflare, authentication, AI); the threat model's infrastructure part (FIX-PROD-002); the checklist document (FIX-PROD-007, open items only). Each of these parts' build dependencies (the entries before any prefix in section 2, `live:` and later-part entries not counted) is DONE or accepted on `main` today; OD-W11-18, 19 and 23 were adopted with the round (register section 1.1 (b)). Their Production, owner and later-part entries keep each row from being DONE until they are met.
 2. **Needs Production to exist (OD-W11-03 and the owner's creation):** FIX-DEP-003 Part 2, FIX-DEP-008's first Production promotion, FIX-PROD-001, the Production legs of FIX-PROD-004 and FIX-PROD-005.
 3. **Needs the pilot's features merged (Waves 5 to 7, and the Wave 8 rows round 23 named: FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007, and FIX-OPSW-008 for real money):** FIX-PROD-002's application part, FIX-PROD-003, the payment and messaging drills of FIX-PROD-004, FIX-PROD-006's payment and messaging runbooks.
 4. **Needs the owner, counsel, the CPA, the broker and vendors:** FIX-PROD-008's switches (it starts once sequence 05 has started and runs beside 06 to 08; R-12 is lifted before FIX-PROD-005's Production leg; it closes before 09) and FIX-PROD-007's sign-off.
 
-No Wave 11 row depends on Wave 9 (Growth, Intelligence) or Wave 10 (Ecosystem) by its real dependencies. The catalog's wave order puts them first; that is order, not dependency (Build System Reference: "A later wave may begin early only when dependencies are satisfied", `docs/00-governance/claude-build-system-reference.md:388`). Starting group 1 early is OD-W11-02.
+No Wave 11 row depends on Wave 9 (Growth, Intelligence) or Wave 10 (Ecosystem) by its real dependencies. The catalog's wave order puts them first; that is order, not dependency (Build System Reference: "A later wave may begin early only when dependencies are satisfied", `docs/00-governance/claude-build-system-reference.md:388`). Starting group 1 early is OD-W11-02, decided A in round 26.
 
 ## 8. Boundaries
 
@@ -206,7 +206,7 @@ No Wave 11 row depends on Wave 9 (Growth, Intelligence) or Wave 10 (Ecosystem) b
 - Every IDS section 57 runbook exists with a named escalation owner (FIX-PROD-006).
 - The paid-pilot checklist is complete; every item is met, waived in writing by the owner, or marked as blocking; the executable gate check matches section 5; the owner signs go or no-go (FIX-PROD-007). The pilot evidence is recorded as OD-W11-12 decides.
 
-## 10. Catalog corrections (proposed: W11-C1 to W11-C10; the founder round decides each; nothing here edits the catalog)
+## 10. Catalog corrections (W11-C1 to W11-C10; approved in founder round 26 (2026-11-28); the catalog edit of section 10.1 lands in this change)
 
 | # | Proposal | Reason |
 |---|---|---|
@@ -221,9 +221,24 @@ No Wave 11 row depends on Wave 9 (Growth, Intelligence) or Wave 10 (Ecosystem) b
 | W11-C9 | Record that Production hosts the invited beta before the paid pilot if the founder keeps the release path; that the beta on Production waits for the invited-users set of round 23 (FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011 with FIX-SVC-007); and that FIX-PROD-007's checklist absorbs the beta entry checklist of `docs/runbooks/diagnosis-slice.md` | G-12, H-13, H-17 |
 | W11-C10 | Specification amendments (section 11), recorded as dated notes at planning | A-5, H-6, H-24 |
 
-With W11-C5 Wave 11 holds 10 rows. The catalog has 242 rows on `main` today; with every pending package approved it holds 250: 248 with Wave 8's six new rows (round 23, catalog edit pending), 249 with Wave 10's proposed FIX-ECO-006, and 250 with FIX-PROD-008. The ID is the next free number today (no `FIX-PROD-008` in the catalog) and is confirmed when the round decides.
+With W11-C5 Wave 11 holds 10 rows. The catalog has 248 rows on `main` (Wave 8's six rows merged with PR #447); this branch holds 249. With every pending package merged it holds 254: 248, plus FIX-ECO-006 (Wave 10, round 24, PR #473), plus Wave 9's four rows (round 25, PR #482: FIX-PLAT-010, FIX-DIAG-011, FIX-ENG-007, FIX-ENG-008), plus FIX-PROD-008. Checked 2026-11-28: FIX-PROD-008 collides with no new row of PRs #447, #473 or #482.
 
-## 11. Specification amendments (proposed; approved only with W11-C10; wording closed at planning)
+### 10.1 The catalog edit in this change, and its textual conflicts
+
+This change edits `docs/06-build/master-requirements-catalog.md` and `.yaml`: the header total (248 to 249); FIX-PROD-008 after FIX-PROD-007 (Production Hardening, owner platform, P0, the priority of FIX-PROD-007, which depends on it); the dependency columns of the nine Wave 11 rows (W11-C1) as FIX identifiers, counting entries before any prefix and after a named-part prefix (`application half:`, `payment and messaging:`, `Production rollback:`, `sign-off:`, `closing:`), and leaving `live:` gates, ADRs and `OD-W11` tokens in the sequence (the Wave 8 convention, which kept `live:` gates out of the catalog); and one change-log line. FIX-PROD-007's column gains FIX-PROD-008.
+
+Conflicts (checked with `git merge-tree` on 2026-11-28, each resolved by keeping both sides and recounting the total):
+
+| Against | File | Hunk | Note |
+|---|---|---|---|
+| #482 (Wave 9) | `.md` | header total (249 here, 252 there) | textual conflict; recount |
+| #482 | `.md` | the change-log line appended after round 23's | textual conflict; keep both, in date order |
+| #473 (Wave 10) | `.md` | header total | **no textual conflict but a wrong result**: both branches change 248 to 249, so git merges them silently to 249 while the file then holds 250 rows; the second of the two to merge must recount |
+| #473 | `.md` | the change-log line | merges cleanly (#473's line sits before round 23's) |
+
+The `.yaml` merges cleanly against both: the Wave 11 rows are far from the rows #473 and #482 touch.
+
+## 11. Specification amendments (approved with W11-C10 in founder round 26; wording closed at planning)
 
 - **Deployment Manifest section 14 and IDS section 36:** the release order as FIX-DEP-008 defines it for Production, and the recorded test-environment deviation (OD-DEP-007-03).
 - **Deployment Manifest section 15 and IDS section 36:** what "immutable artifact" means for Fixora, after OD-W11-07.
@@ -247,5 +262,7 @@ With W11-C5 Wave 11 holds 10 rows. The catalog has 242 rows on `main` today; wit
 - **Vendor terms change.** Anthropic's terms update on 30 days' notice and its DPA has a 15-day subprocessor objection window (`anthropic-terms-acceptance-2026-11-14.md:40-41`); the checklist re-checks every processor's terms at sign-off.
 
 ## 13. Open decisions (all with options in `founder-decisions-needed.md`)
+
+> **Founder round 26 (2026-11-28)** decided 01, 02 and 14 (option A each: approve and start the no-cost preparation; one tracker, sent by the owner, drafted in `docs/execution/wave-11/counsel-cpa-broker-tracker-draft.md`); the lead adopted 16 to 23. Every other decision stays open for its own round.
 
 OD-W11-01 approval and corrections; 02 start timing (asked with 01); 03 Production: whether, when, where, budget; 04 product domain; 05 backups, PITR, RPO, RTO, retention, encryption, storage protection; 06 live providers and keys for the pilot; 07 immutable build promotion; 08 independent security assessment; 09 incident ownership, support hours and paging (the FD-15 values, due before the pilot); 10 pilot shape (beta, participants, duration, volume); 11 real-money limits in the pilot and the amount above which a second person approves a money action (OD-W8-04 B); 12 paid-pilot evidence; 13 go/no-go authority and which open founder decisions must close first; 14 the consolidated counsel, CPA and broker package; 15 Production access, promotion and rollback authority; 16 where drills and tests run and synthetic data in Production; 17 what the load baseline measures; 18 threat-model method, severity and remediation rule; 19 runbook standard and drill cadence; 20 release-gate activation mechanics; 21 privacy-test scope; 22 Production observability minimum; 23 migration credential and release step.
