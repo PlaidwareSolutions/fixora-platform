@@ -53,6 +53,7 @@ import { routeErrorCodes } from './http/route-errors.js';
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
+import { PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
 import { stubApiDomains } from './test-support/domains.js';
 
 /**
@@ -110,6 +111,8 @@ const CATALOG = createErrorCatalog([
   ...COMMERCE_ERRORS,
   ...COMMERCE_RULE_ERRORS,
   ...COMMERCE_APPLICATION_ERRORS,
+  // FIX-PLAT-009: the staff reads of platform records
+  ...PLATFORM_RECORD_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -210,7 +213,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-014: +1 (getMyCredentialStatus)
     // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
     // recordMaintenanceCompletion, correctMaintenanceRecord)
-    expect(published).toBe(263);
+    // FIX-PLAT-009: +2 (listAuditEvents, listJobFailures)
+    expect(published).toBe(265);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
