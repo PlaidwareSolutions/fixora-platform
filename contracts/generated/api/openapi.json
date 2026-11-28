@@ -5106,7 +5106,7 @@
       "post": {
         "operationId": "assignRole",
         "summary": "Assign a role (privileged)",
-        "description": "AssignRole with a reason: a catalog role at its scope (platform in Wave 1; a market scope needs its id; organization is refused). Permission role.assign.",
+        "description": "AssignRole with a reason: a catalog role at its scope (platform in Wave 1; a market scope needs its id; organization is refused). A staff role is refused IDENTITY_SECOND_PERSON_REQUIRED (409): it is changed through proposeRoleChange and approveRoleChange (FIX-ID-009, OD-W8-04 B). Permission role.assign.",
         "security": [
           {
             "bearerAuth": []
@@ -5220,6 +5220,7 @@
           "IDENTITY_REQUEST_INVALID",
           "IDENTITY_ROLE_NOT_FOUND",
           "IDENTITY_ROLE_SCOPE_NOT_ALLOWED",
+          "IDENTITY_SECOND_PERSON_REQUIRED",
           "IDENTITY_STATE_INVALID",
           "IDENTITY_TRANSITION_NOT_ALLOWED",
           "IDENTITY_USER_ERASED",
@@ -5233,7 +5234,7 @@
       "post": {
         "operationId": "revokeRole",
         "summary": "Revoke a role assignment (privileged)",
-        "description": "RevokeRole with a reason; takes effect on the next request. Permission role.revoke.",
+        "description": "RevokeRole with a reason; takes effect on the next request. An assignment of a staff role is refused IDENTITY_SECOND_PERSON_REQUIRED (409): it is revoked through proposeRoleChange and approveRoleChange (FIX-ID-009, OD-W8-04 B). Permission role.revoke.",
         "security": [
           {
             "bearerAuth": []
@@ -5345,6 +5346,997 @@
           "IDENTITY_ACCOUNT_RESTRICTED",
           "IDENTITY_REASON_REQUIRED",
           "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_SECOND_PERSON_REQUIRED",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_TRANSITION_NOT_ALLOWED",
+          "IDENTITY_USER_ERASED",
+          "IDENTITY_USER_NOT_FOUND",
+          "IDENTITY_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/users": {
+      "get": {
+        "operationId": "listUsers",
+        "summary": "List users (staff)",
+        "description": "ListUsers (FIX-ID-009 D-6; OD-W8-06 A): one keyset page of users ordered by id, each with identifiers, status, instants and active role assignments only; never a contact address, provider subject or household. Optionally by status or by an active role. Every read writes one audit row (identity.user.list) naming the count and the filters. Not idempotent. Staff route: two factors and the staff session. Permission user.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "A user status: PENDING_VERIFICATION, ACTIVE, SUSPENDED or CLOSED.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_VERIFICATION",
+                "ACTIVE",
+                "SUSPENDED",
+                "CLOSED"
+              ]
+            }
+          },
+          {
+            "name": "role_key",
+            "in": "query",
+            "required": false,
+            "description": "A role key: only users holding it now.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (the last id it answered).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 50; 50 when absent. Another value is refused 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffUserPageResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/users/{userId}": {
+      "get": {
+        "operationId": "getUser",
+        "summary": "Read a user (staff)",
+        "description": "GetUser (FIX-ID-009 D-6): one user's identifiers, status, instants and active role assignments; never a contact address. An unknown id is 404 and writes nothing; a read writes one audit row (identity.user.read). Staff route: two factors and the staff session. Permission user.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "The user id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffUserResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/users/{userId}/contact-details/reveal": {
+      "post": {
+        "operationId": "revealUserContactDetails",
+        "summary": "Reveal a person's contact details (staff)",
+        "description": "RevealUserContactDetails (FIX-ID-009 D-8; OD-W8-06 A): the person's contact addresses, on an explicit act that is logged: one audit row (identity.user.contact_reveal) naming the user and the number of channels, never an address. An erased person answers an empty list; an unknown id is 404 and writes nothing. No body; not idempotent (a stored response would keep the address). Staff route: two factors and the staff session. Permission user.contact.reveal (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "The user id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The contact addresses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RevealedContactDetailsResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/user-lookups/email": {
+      "post": {
+        "operationId": "findUsersByEmail",
+        "summary": "Find users by email (staff)",
+        "description": "FindUsersByEmail (FIX-ID-009 D-7; OD-W8-06 A, the named permission): the users whose stored email address equals the text exactly (no case folding), at most 50, as user summaries without any address. A POST so the address is never in a URL or a request log line; not idempotent. One audit row (identity.user.find_by_email) naming the count, never the address. Staff route: two factors and the staff session. Permission user.find-by-email (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindUsersByEmailRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The matching users.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffUserLookupResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/role-assignments": {
+      "get": {
+        "operationId": "listRoleAssignments",
+        "summary": "List role assignments (staff)",
+        "description": "ListRoleAssignments (FIX-ID-009 D-6): one keyset page of role assignments ordered by id, active ones unless include_revoked is true; optionally one user's or one role's. One audit row (identity.role_assignment.list). Staff route: two factors and the staff session. Permission role-assignment.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Only this user's assignments.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "role_key",
+            "in": "query",
+            "required": false,
+            "description": "Only assignments of this role.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_revoked",
+            "in": "query",
+            "required": false,
+            "description": "true to include ended assignments; false or absent for active ones only.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (the last id it answered).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 50; 50 when absent. Another value is refused 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffRoleAssignmentPageResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/role-change-requests": {
+      "get": {
+        "operationId": "listRoleChangeRequests",
+        "summary": "List staff role change requests (staff)",
+        "description": "ListRoleChangeRequests (FIX-ID-009 D-12): one keyset page of proposed staff role changes ordered by id, optionally by status. One audit row (identity.role_change.list). Staff route: two factors and the staff session. Permission role-assignment.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "PROPOSED, APPROVED or DECLINED.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PROPOSED",
+                "APPROVED",
+                "DECLINED"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (the last id it answered).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The page size, 1 to 50; 50 when absent. Another value is refused 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RoleChangeRequestPageResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_USER_NOT_FOUND",
+          "INTERNAL_UNEXPECTED"
+        ]
+      },
+      "post": {
+        "operationId": "proposeRoleChange",
+        "summary": "Propose a staff role change (privileged)",
+        "description": "ProposeRoleChange (FIX-ID-009 D-11, D-12; founder round 23, OD-W8-04 B): records a proposed assignment (kind assign: user_id and role_key) or revocation (kind revoke: role_assignment_id) of a staff role, with a reason; it grants nothing until another person approves it. A role of another kind is refused 400 (assignRole serves it); an ended or unknown assignment 409; a second open proposal of the same change 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.propose (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeRoleChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Proposed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RoleChangeRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "IDENTITY_ACCOUNT_RESTRICTED",
+          "IDENTITY_REASON_REQUIRED",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED",
+          "IDENTITY_ROLE_NOT_FOUND",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_TRANSITION_NOT_ALLOWED",
+          "IDENTITY_USER_ERASED",
+          "IDENTITY_USER_NOT_FOUND",
+          "IDENTITY_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/role-change-requests/{requestId}/approve": {
+      "post": {
+        "operationId": "approveRoleChange",
+        "summary": "Approve a staff role change (privileged)",
+        "description": "ApproveRoleChange (FIX-ID-009 D-12, D-13; OD-W8-04 B): applies a PROPOSED change, with a reason, through the AssignRole or RevokeRole rules, in one transaction with their audit rows and the ROLE_ASSIGNED or ROLE_REVOKED event, the approver as actor; the request becomes APPROVED. Refused IDENTITY_SECOND_PERSON_REQUIRED (409) for the proposer and for the user whose role changes; a decided request is 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The role change request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRoleChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved and applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RoleChangeRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "IDENTITY_ACCOUNT_RESTRICTED",
+          "IDENTITY_REASON_REQUIRED",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND",
+          "IDENTITY_ROLE_SCOPE_NOT_ALLOWED",
+          "IDENTITY_SECOND_PERSON_REQUIRED",
+          "IDENTITY_STATE_INVALID",
+          "IDENTITY_TRANSITION_NOT_ALLOWED",
+          "IDENTITY_USER_ERASED",
+          "IDENTITY_USER_NOT_FOUND",
+          "IDENTITY_WRITE_REJECTED",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
+    "/api/v1/manage/role-change-requests/{requestId}/decline": {
+      "post": {
+        "operationId": "declineRoleChange",
+        "summary": "Decline a staff role change (privileged)",
+        "description": "DeclineRoleChange (FIX-ID-009 D-12): closes a PROPOSED change without applying it, with a reason; the proposer may withdraw their own. A decided request is 409. Staff route: two factors and the staff session. Permission role-change.decide (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The role change request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideRoleChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Declined.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RoleChangeRequestResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "IDENTITY_ACCOUNT_RESTRICTED",
+          "IDENTITY_REASON_REQUIRED",
+          "IDENTITY_REQUEST_INVALID",
+          "IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND",
           "IDENTITY_STATE_INVALID",
           "IDENTITY_TRANSITION_NOT_ALLOWED",
           "IDENTITY_USER_ERASED",
@@ -29922,6 +30914,448 @@
           "state": {
             "type": "string",
             "const": "revoked"
+          }
+        }
+      },
+      "StaffUserResponse": {
+        "description": "A user as staff see it by default (FIX-ID-009 D-6; OD-W8-06 A): identifiers, status, instants and active role assignments only.",
+        "type": "object",
+        "required": [
+          "user_id",
+          "status",
+          "status_changed_at",
+          "created_at",
+          "erased",
+          "version",
+          "role_assignments"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_VERIFICATION",
+              "ACTIVE",
+              "SUSPENDED",
+              "CLOSED"
+            ]
+          },
+          "status_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "erased": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "role_assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role_assignment_id",
+                "role_key",
+                "role_kind",
+                "scope",
+                "assigned_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "role_assignment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "role_key": {
+                  "type": "string"
+                },
+                "role_kind": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "assigned_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "StaffUserPageResponse": {
+        "description": "One keyset page of users.",
+        "type": "object",
+        "required": [
+          "users",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffUserResponse"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StaffUserLookupResponse": {
+        "description": "The users an exact email lookup found, without any address.",
+        "type": "object",
+        "required": [
+          "users"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffUserResponse"
+            }
+          }
+        }
+      },
+      "FindUsersByEmailRequest": {
+        "description": "An exact email lookup (FIX-ID-009 D-7).",
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "The address as stored; compared exactly, no case folding."
+          }
+        }
+      },
+      "RevealedContactDetailsResponse": {
+        "description": "A person's contact addresses, revealed on a logged act (FIX-ID-009 D-8).",
+        "type": "object",
+        "required": [
+          "user_id",
+          "contact_addresses"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contact_addresses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "channel",
+                "address",
+                "state",
+                "verified_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "channel": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "UNVERIFIED",
+                    "VERIFIED"
+                  ]
+                },
+                "verified_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "StaffRoleAssignmentPageResponse": {
+        "description": "One keyset page of role assignments.",
+        "type": "object",
+        "required": [
+          "role_assignments",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "role_assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role_assignment_id",
+                "user_id",
+                "role_key",
+                "role_kind",
+                "scope",
+                "assigned_at",
+                "revoked_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "role_assignment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "role_key": {
+                  "type": "string"
+                },
+                "role_kind": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "object",
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "assigned_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "revoked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RoleChangeRequestResponse": {
+        "description": "A proposed change of a staff role (FIX-ID-009 D-11).",
+        "type": "object",
+        "required": [
+          "role_change_request_id",
+          "kind",
+          "user_id",
+          "role_key",
+          "scope",
+          "role_assignment_id",
+          "status",
+          "proposed_by",
+          "proposed_at",
+          "decided_by",
+          "decided_at",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "role_change_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "assign",
+              "revoke"
+            ]
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role_key": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "platform"
+                ]
+              }
+            }
+          },
+          "role_assignment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROPOSED",
+              "APPROVED",
+              "DECLINED"
+            ]
+          },
+          "proposed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "RoleChangeRequestPageResponse": {
+        "description": "One keyset page of role change requests.",
+        "type": "object",
+        "required": [
+          "role_change_requests",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "role_change_requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleChangeRequestResponse"
+            }
+          },
+          "next_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ProposeRoleChangeRequest": {
+        "description": "A proposed staff role change, with a reason: kind assign names user_id and role_key; kind revoke names role_assignment_id.",
+        "type": "object",
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "assign",
+              "revoke"
+            ]
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "assign only."
+          },
+          "role_key": {
+            "type": "string",
+            "description": "assign only; a staff role key."
+          },
+          "role_assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "revoke only; an active assignment of a staff role."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for the audit record: not blank, at most 500 characters."
+          }
+        }
+      },
+      "DecideRoleChangeRequest": {
+        "description": "A decision on a role change request, with a reason.",
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, for the audit record: not blank, at most 500 characters."
           }
         }
       },

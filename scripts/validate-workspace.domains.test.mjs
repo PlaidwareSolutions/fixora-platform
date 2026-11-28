@@ -239,6 +239,9 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'IssueExportDownloadLink',
       'SetContactAddress',
       'VerifyContactAddress',
+      'ProposeRoleChange',
+      'ApproveRoleChange',
+      'DeclineRoleChange',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 8), [
       'ListOrganizationMembers',
@@ -248,6 +251,12 @@ describe('FIX-REPO-004 domain package skeletons and manifests', () => {
       'GetContactFacts',
       'GetContactAddresses',
       'GetDeliveryAddress',
+      'ListUsers',
+      'GetUser',
+      'FindUsersByEmail',
+      'RevealUserContactDetails',
+      'ListRoleAssignments',
+      'ListRoleChangeRequests',
     ]);
     assert.deepEqual(amendedNames(identitySpec, 9), [
       'USER_REINSTATED',

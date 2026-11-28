@@ -58,6 +58,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(await select('SELECT key, kind, scope_type FROM identity.roles ORDER BY key')).toEqual([
       { key: 'contractor_admin', kind: 'partner', scope_type: 'organization' },
       { key: 'homeowner', kind: 'customer', scope_type: 'platform' },
+      // FIX-ID-009 (identity-ops-agent-and-staff-reads): OD-W8-03 B, platform scope until a second market
+      { key: 'ops_agent', kind: 'staff', scope_type: 'platform' },
       { key: 'platform_admin', kind: 'staff', scope_type: 'platform' },
       { key: 'technician', kind: 'partner', scope_type: 'organization' },
     ]);
@@ -65,6 +67,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(roles.map((role) => [role.key, role.kind, role.scopeType])).toEqual([
       ['contractor_admin', 'partner', 'organization'],
       ['homeowner', 'customer', 'platform'],
+      ['ops_agent', 'staff', 'platform'],
       ['platform_admin', 'staff', 'platform'],
       ['technician', 'partner', 'organization'],
     ]);
@@ -98,7 +101,9 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
     // FIX-ID-008's 0073_identity-contact-addresses adds contact-address.read and .set (homeowner)
-    expect(keys).toHaveLength(160); // FIX-TECH-014's identity-technician-credential-status-permission (0080) adds technician.self.credentials.read (technician only); 129 plus the four claim keys of FIX-RISK-009 (0079, platform_admin only), OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
+    // FIX-ID-009 adds user.read, user.find-by-email, user.contact.reveal, role-assignment.read,
+    // role-change.propose and role-change.decide (platform_admin only): 160 -> 166
+    expect(keys).toHaveLength(166); // FIX-TECH-014's identity-technician-credential-status-permission (0080) adds technician.self.credentials.read (technician only); 129 plus the four claim keys of FIX-RISK-009 (0079, platform_admin only), OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
     // FIX-RISK-008's 0076_identity-complaint-permissions adds the three complaint keys (platform_admin only)
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
@@ -107,12 +112,67 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(linked).toEqual([
       { role: 'contractor_admin', links: 19 },
       { role: 'homeowner', links: 25 },
+      // FIX-ID-009: the seven dispatch and credential-review keys (plan D-2)
+      { role: 'ops_agent', links: 7 },
       // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (92 -> 93); FIX-RISK-009 (0079): + the
       // four claim keys (93 -> 97)
-      { role: 'platform_admin', links: 97 },
+      // FIX-ID-009: + the six staff administration keys (97 -> 103)
+      { role: 'platform_admin', links: 103 },
       // FIX-TECH-014 (0080): + technician.self.credentials.read (19 -> 20)
       { role: 'technician', links: 20 },
     ]);
+  });
+
+  // FIX-ID-009 D-2, D-3 (founder round 23, OD-W8-03 B): cases, queues, dispatch and credential
+  // reviews; no money, policy, role-change or account-closure action. The case and queue keys join
+  // OPS_AGENT_KEYS when FIX-OPS-002 declares them (hand-off H-1).
+  test('FIX-ID-009 D-2, D-3: ops_agent is staff at platform scope with exactly the dispatch and credential-review keys, and no forbidden family', async () => {
+    const OPS_AGENT_KEYS = [
+      'credential.read',
+      'credential.reject',
+      'credential.verify',
+      'dispatch.assign',
+      'dispatch.escalate',
+      'dispatch.exception.read',
+      'dispatch.match',
+    ];
+    const OPS_AGENT_FORBIDDEN_PREFIXES = [
+      'payment.',
+      'policy-version.',
+      'policy-decision.',
+      'role.',
+      'role-change.',
+      'role-assignment.',
+      'user.',
+      'risk.',
+      'retention-hold.',
+      'account.',
+    ];
+    const held = (
+      await select<{ key: string }>(
+        "SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'ops_agent' ORDER BY p.key COLLATE \"C\"",
+      )
+    ).map((row) => row.key);
+    expect(held).toEqual(OPS_AGENT_KEYS);
+    for (const key of held) {
+      expect(
+        OPS_AGENT_FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix)),
+        key,
+      ).toBe(false);
+    }
+    // the staff roles are exactly these two; no management or market role (OD-0012-3, OD-W8-09)
+    expect(
+      await select("SELECT key, scope_type FROM identity.roles WHERE kind = 'staff' ORDER BY key"),
+    ).toEqual([
+      { key: 'ops_agent', scope_type: 'platform' },
+      { key: 'platform_admin', scope_type: 'platform' },
+    ]);
+    // platform_admin keeps every key ops_agent holds
+    expect(
+      await select(
+        "SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'ops_agent' EXCEPT SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'platform_admin'",
+      ),
+    ).toEqual([]);
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {

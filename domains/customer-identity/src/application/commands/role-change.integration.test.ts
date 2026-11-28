@@ -1,0 +1,357 @@
+import type { Database } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+  recordTransactionWrites,
+} from '@fixora/platform-database/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type Harness,
+  codeOf,
+  createHarness,
+  userAt,
+  valueOf,
+} from './application-integration.test-support.js';
+import {
+  appRejection,
+  connectTestDatabase,
+  constraintOf,
+} from '../../infrastructure/repositories/identity.test-support.js';
+
+/**
+ * FIX-ID-009 against a real PostgreSQL (plan decisions D-10 to D-14; founder round 23, OD-W8-04
+ * option B): a staff role is changed only by a proposal a second person approves. The proposer and
+ * the subject cannot approve; `assignRole` and `revokeRole` refuse a staff role; an approval applies
+ * the change with the FIX-ID-002 audit row and event, the approver as actor; a decline applies
+ * nothing; the schema repeats the rules. "Nothing written" is the recorded writes of the attempt
+ * and the row counts.
+ */
+
+describe('FIX-ID-009 a second person for staff role changes', () => {
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  let harness: Harness | undefined;
+  const h = (): Harness => {
+    if (harness === undefined) throw new Error('harness not initialised');
+    return harness;
+  };
+  const db = (): Database => {
+    if (database === undefined) throw new Error('database not initialised');
+    return database;
+  };
+  const as = (userId: string) => ({ type: 'user' as const, userId });
+  const sql = <Row extends Record<string, unknown>>(
+    text: string,
+    params: readonly unknown[] = [],
+  ) => db().transaction(async (tx) => [...(await tx.query<Row>(text, params as never)).rows]);
+  const count = async (text: string, params: readonly unknown[] = []) =>
+    Number((await sql<{ n: string }>(text, params))[0]?.n ?? '0');
+  const activeStaffAssignments = (userId: string) =>
+    count(
+      "SELECT count(*)::text AS n FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND a.revoked_at IS NULL AND r.kind = 'staff'",
+      [userId],
+    );
+  const propose = (actor: string, body: unknown) =>
+    h().run((tx) => h().app.commands.proposeRoleChange(tx, { actor: as(actor), body }));
+  const approve = (actor: string, requestId: string, reason: unknown = 'Second person') =>
+    h().run((tx) =>
+      h().app.commands.approveRoleChange(tx, {
+        actor: as(actor),
+        requestId,
+        body: reason === undefined ? {} : { reason },
+      }),
+    );
+  const decline = (actor: string, requestId: string) =>
+    h().run((tx) =>
+      h().app.commands.declineRoleChange(tx, {
+        actor: as(actor),
+        requestId,
+        body: { reason: 'Not needed' },
+      }),
+    );
+  /** An ACTIVE user holding `platform_admin` (a fixture: the route's authorisation is not under test). */
+  const administrator = async (): Promise<string> => {
+    const user = await userAt(h(), 'ACTIVE');
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'platform_admin' RETURNING id",
+      [user.userId],
+    );
+    return user.userId;
+  };
+
+  beforeAll(async () => {
+    database = connectTestDatabase();
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+    harness = createHarness(recordTransactionWrites(database));
+  });
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  test('D-12: the proposer and the subject cannot approve; a second person applies the assignment with its audit row and ROLE_ASSIGNED', async () => {
+    const proposer = await administrator();
+    const second = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    const proposed = valueOf(
+      await propose(proposer, {
+        kind: 'assign',
+        user_id: subject,
+        role_key: 'ops_agent',
+        reason: 'Joins operations',
+      }),
+    );
+    expect(proposed.data).toMatchObject({
+      kind: 'assign',
+      user_id: subject,
+      role_key: 'ops_agent',
+      scope: { type: 'platform' },
+      role_assignment_id: null,
+      status: 'PROPOSED',
+      proposed_by: proposer,
+      decided_by: null,
+      version: 1,
+    });
+    const requestId = proposed.data.role_change_request_id;
+    // a proposal grants nothing
+    expect(await activeStaffAssignments(subject)).toBe(0);
+
+    for (const who of [proposer, subject]) {
+      const refused = await approve(who, requestId);
+      expect(codeOf(refused)).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+      expect(refused.tables).toEqual([]);
+    }
+    expect(await activeStaffAssignments(subject)).toBe(0);
+    expect(
+      await count(
+        "SELECT count(*)::text AS n FROM identity.role_change_requests WHERE id = $1 AND status = 'PROPOSED'",
+        [requestId],
+      ),
+    ).toBe(1);
+
+    const approved = valueOf(await approve(second, requestId, 'Confirmed by a second person'));
+    expect(approved.data).toMatchObject({
+      status: 'APPROVED',
+      decided_by: second,
+      proposed_by: proposer,
+      version: 2,
+    });
+    expect(approved.data.role_assignment_id).not.toBeNull();
+    expect(await activeStaffAssignments(subject)).toBe(1);
+
+    const audits = [
+      ...(await readAuditEvents(db(), { actorId: proposer })),
+      ...(await readAuditEvents(db(), { actorId: second })),
+    ].filter(
+      (entry) =>
+        entry.resource_id === requestId || entry.resource_id === approved.data.role_assignment_id,
+    );
+    expect(audits.map((entry) => [entry.action, entry.actor_id, entry.reason])).toEqual([
+      ['identity.role_change.propose', proposer, 'Joins operations'],
+      ['identity.role_assignment.assign', second, 'Confirmed by a second person'],
+      ['identity.role_change.approve', second, 'Confirmed by a second person'],
+    ]);
+    const events = await readOutboxEvents(db(), {
+      aggregateId: approved.data.role_assignment_id as string,
+    });
+    expect(events.map((event) => [event.event_type, event.actor_id])).toEqual([
+      ['ROLE_ASSIGNED', second],
+    ]);
+    // decided once
+    expect(codeOf(await approve(second, requestId))).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
+  });
+
+  test('D-12: a revocation of a staff role is applied only by a second person, with ROLE_REVOKED', async () => {
+    const proposer = await administrator();
+    const second = await administrator();
+    const subject = await administrator();
+    const [assignment] = await sql<{ id: string }>(
+      'SELECT a.id FROM identity.role_assignments a WHERE a.user_id = $1 AND a.revoked_at IS NULL',
+      [subject],
+    );
+    const assignmentId = assignment?.id ?? '';
+    const requestId = valueOf(
+      await propose(proposer, {
+        kind: 'revoke',
+        role_assignment_id: assignmentId,
+        reason: 'Leaves',
+      }),
+    ).data.role_change_request_id;
+    expect(await activeStaffAssignments(subject)).toBe(1);
+    expect(codeOf(await approve(proposer, requestId))).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(codeOf(await approve(subject, requestId))).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(await activeStaffAssignments(subject)).toBe(1);
+    const approved = valueOf(await approve(second, requestId));
+    expect(approved.data).toMatchObject({ kind: 'revoke', status: 'APPROVED' });
+    expect(approved.data.role_assignment_id).toBe(assignmentId);
+    expect(await activeStaffAssignments(subject)).toBe(0);
+    const events = await readOutboxEvents(db(), { aggregateId: assignmentId });
+    expect(events.map((event) => [event.event_type, event.actor_id])).toEqual([
+      ['ROLE_REVOKED', second],
+    ]);
+  });
+
+  test('D-14: assignRole and revokeRole refuse a staff role and write nothing; a customer role is unchanged', async () => {
+    const operator = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    for (const roleKey of ['platform_admin', 'ops_agent']) {
+      const refused = await h().run((tx) =>
+        h().app.commands.assignRole(tx, {
+          actor: as(operator),
+          userId: subject,
+          body: { role_key: roleKey, scope: { type: 'platform' }, reason: 'One person' },
+        }),
+      );
+      expect(codeOf(refused)).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+      expect(refused.tables).toEqual([]);
+    }
+    const [own] = await sql<{ id: string }>(
+      "SELECT a.id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND r.key = 'platform_admin'",
+      [operator],
+    );
+    const revoked = await h().run((tx) =>
+      h().app.commands.revokeRole(tx, {
+        actor: as(operator),
+        assignmentId: own?.id ?? '',
+        body: { reason: 'One person' },
+      }),
+    );
+    expect(codeOf(revoked)).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(revoked.tables).toEqual([]);
+    expect(await activeStaffAssignments(operator)).toBe(1);
+    // the homeowner assignment keeps its one-person path (the registration assigned it; a repeat
+    // answers the FIX-ID-003 refusal, not the second-person rule)
+    const repeat = await h().run((tx) =>
+      h().app.commands.assignRole(tx, {
+        actor: as(operator),
+        userId: subject,
+        body: { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'Repeat' },
+      }),
+    );
+    expect(codeOf(repeat)).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
+  });
+
+  test('D-11, D-12: a decline applies nothing; a second open proposal, a customer role, an ended assignment and a missing reason are refused', async () => {
+    const proposer = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    const body = { kind: 'assign', user_id: subject, role_key: 'platform_admin', reason: 'r' };
+    const requestId = valueOf(await propose(proposer, body)).data.role_change_request_id;
+    expect(codeOf(await propose(proposer, body))).toBe('IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED');
+    // the proposer may withdraw their own proposal
+    const declined = valueOf(await decline(proposer, requestId));
+    expect(declined.data).toMatchObject({ status: 'DECLINED', decided_by: proposer });
+    expect(await activeStaffAssignments(subject)).toBe(0);
+    expect(codeOf(await decline(proposer, requestId))).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
+    // a declined proposal no longer blocks a new one
+    valueOf(await propose(proposer, body));
+
+    expect(codeOf(await propose(proposer, { ...body, role_key: 'homeowner' }))).toBe(
+      'IDENTITY_REQUEST_INVALID',
+    );
+    expect(codeOf(await propose(proposer, { ...body, role_key: 'chief_wizard' }))).toBe(
+      'IDENTITY_ROLE_NOT_FOUND',
+    );
+    expect(
+      codeOf(await propose(proposer, { kind: 'assign', user_id: subject, role_key: 'ops_agent' })),
+    ).toBe('IDENTITY_REASON_REQUIRED');
+    expect(codeOf(await propose(proposer, { ...body, kind: 'promote' }))).toBe(
+      'IDENTITY_REQUEST_INVALID',
+    );
+    const [ended] = await sql<{ id: string }>(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, revoked_at) SELECT $1, id, 'platform', now() FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      [subject],
+    );
+    expect(
+      codeOf(
+        await propose(proposer, { kind: 'revoke', role_assignment_id: ended?.id, reason: 'r' }),
+      ),
+    ).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
+    // a revocation of a customer role is assignRole's path, not a proposal
+    const [customer] = await sql<{ id: string }>(
+      "SELECT a.id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND r.key = 'homeowner'",
+      [subject],
+    );
+    expect(
+      codeOf(
+        await propose(proposer, { kind: 'revoke', role_assignment_id: customer?.id, reason: 'r' }),
+      ),
+    ).toBe('IDENTITY_REQUEST_INVALID');
+    // an approval needs a reason
+    const open = valueOf(
+      await propose(proposer, {
+        kind: 'assign',
+        user_id: subject,
+        role_key: 'ops_agent',
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const second = await administrator();
+    expect(codeOf(await approve(second, open, undefined))).toBe('IDENTITY_REASON_REQUIRED');
+    expect(codeOf(await approve(second, '00000000-0000-4000-8000-000000000000'))).toBe(
+      'IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND',
+    );
+  });
+
+  test('D-11: the schema refuses an approval by the proposer, a second decision, a changed identity column and a delete', async () => {
+    const proposer = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    const requestId = valueOf(
+      await propose(proposer, {
+        kind: 'assign',
+        user_id: subject,
+        role_key: 'ops_agent',
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const [assignment] = await sql<{ id: string }>(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      [subject],
+    );
+    const attempt = (text: string, params: readonly unknown[]) => appRejection(sql(text, params));
+    expect(
+      constraintOf(
+        await attempt(
+          "UPDATE identity.role_change_requests SET status = 'APPROVED', decided_by = proposed_by, decided_at = now(), role_assignment_id = $2, version = 2 WHERE id = $1",
+          [requestId, assignment?.id],
+        ),
+      ),
+    ).toBe('role_change_requests_second_person_check');
+    expect(
+      constraintOf(
+        await attempt('UPDATE identity.role_change_requests SET user_id = $2 WHERE id = $1', [
+          requestId,
+          proposer,
+        ]),
+      ),
+    ).toBe('role_change_requests_identity_fixed');
+    expect(
+      constraintOf(
+        await attempt('DELETE FROM identity.role_change_requests WHERE id = $1', [requestId]),
+      ),
+    ).toBe('role_change_requests_no_delete');
+    valueOf(await decline(proposer, requestId));
+    expect(
+      constraintOf(
+        await attempt(
+          "UPDATE identity.role_change_requests SET status = 'PROPOSED', decided_by = NULL, decided_at = NULL, version = version + 1 WHERE id = $1",
+          [requestId],
+        ),
+      ),
+    ).toBe('role_change_requests_decided_once');
+  });
+});

@@ -404,6 +404,108 @@ export type RevokedPropertyAccessGrantResponse = {
   readonly state: "revoked";
 };
 
+/** A user as staff see it by default (FIX-ID-009 D-6; OD-W8-06 A): identifiers, status, instants and active role assignments only. */
+export type StaffUserResponse = {
+  readonly user_id: string;
+  readonly status: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED";
+  readonly status_changed_at: string;
+  readonly created_at: string;
+  readonly erased: boolean;
+  readonly version: number;
+  readonly role_assignments: ReadonlyArray<{
+    readonly role_assignment_id: string;
+    readonly role_key: string;
+    readonly role_kind: string;
+    readonly scope: {
+      readonly type: string;
+      readonly id?: string;
+    };
+    readonly assigned_at: string;
+  }>;
+};
+
+/** One keyset page of users. */
+export type StaffUserPageResponse = {
+  readonly users: readonly StaffUserResponse[];
+  readonly next_after: string | null;
+};
+
+/** The users an exact email lookup found, without any address. */
+export type StaffUserLookupResponse = {
+  readonly users: readonly StaffUserResponse[];
+};
+
+/** An exact email lookup (FIX-ID-009 D-7). */
+export type FindUsersByEmailRequest = {
+  readonly email: string;
+};
+
+/** A person's contact addresses, revealed on a logged act (FIX-ID-009 D-8). */
+export type RevealedContactDetailsResponse = {
+  readonly user_id: string;
+  readonly contact_addresses: ReadonlyArray<{
+    readonly channel: string;
+    readonly address: string;
+    readonly state: "UNVERIFIED" | "VERIFIED";
+    readonly verified_at: string | null;
+  }>;
+};
+
+/** One keyset page of role assignments. */
+export type StaffRoleAssignmentPageResponse = {
+  readonly role_assignments: ReadonlyArray<{
+    readonly role_assignment_id: string;
+    readonly user_id: string;
+    readonly role_key: string;
+    readonly role_kind: string;
+    readonly scope: {
+      readonly type: string;
+      readonly id?: string;
+    };
+    readonly assigned_at: string;
+    readonly revoked_at: string | null;
+  }>;
+  readonly next_after: string | null;
+};
+
+/** A proposed change of a staff role (FIX-ID-009 D-11). */
+export type RoleChangeRequestResponse = {
+  readonly role_change_request_id: string;
+  readonly kind: "assign" | "revoke";
+  readonly user_id: string;
+  readonly role_key: string;
+  readonly scope: {
+    readonly type: "platform";
+  };
+  readonly role_assignment_id: string | null;
+  readonly status: "PROPOSED" | "APPROVED" | "DECLINED";
+  readonly proposed_by: string;
+  readonly proposed_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly version: number;
+};
+
+/** One keyset page of role change requests. */
+export type RoleChangeRequestPageResponse = {
+  readonly role_change_requests: readonly RoleChangeRequestResponse[];
+  readonly next_after: string | null;
+};
+
+/** A proposed staff role change, with a reason: kind assign names user_id and role_key; kind revoke names role_assignment_id. */
+export type ProposeRoleChangeRequest = {
+  readonly kind: "assign" | "revoke";
+  readonly user_id?: string;
+  readonly role_key?: string;
+  readonly role_assignment_id?: string;
+  readonly reason: string;
+};
+
+/** A decision on a role change request, with a reason. */
+export type DecideRoleChangeRequest = {
+  readonly reason: string;
+};
+
 /** A role assignment, with a reason. */
 export type AssignRoleRequest = {
   readonly role_key: string;
@@ -3498,11 +3600,41 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: RiskQueueResponse;
   };
+  readonly listRoleAssignments: {
+    readonly params: undefined;
+    readonly query: { readonly user_id?: string; readonly role_key?: string; readonly include_revoked?: boolean; readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: StaffRoleAssignmentPageResponse;
+  };
   readonly revokeRole: {
     readonly params: { readonly assignmentId: string; };
     readonly query: undefined;
     readonly body: RevokeRoleRequest;
     readonly data: RevokedRoleAssignmentResponse;
+  };
+  readonly listRoleChangeRequests: {
+    readonly params: undefined;
+    readonly query: { readonly status?: "PROPOSED" | "APPROVED" | "DECLINED"; readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: RoleChangeRequestPageResponse;
+  };
+  readonly proposeRoleChange: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: ProposeRoleChangeRequest;
+    readonly data: RoleChangeRequestResponse;
+  };
+  readonly approveRoleChange: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DecideRoleChangeRequest;
+    readonly data: RoleChangeRequestResponse;
+  };
+  readonly declineRoleChange: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: DecideRoleChangeRequest;
+    readonly data: RoleChangeRequestResponse;
   };
   readonly renameServiceRegion: {
     readonly params: { readonly serviceRegionId: string; };
@@ -3660,11 +3792,35 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: UnconfirmedRejectionPathListResponse;
   };
+  readonly findUsersByEmail: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: FindUsersByEmailRequest;
+    readonly data: StaffUserLookupResponse;
+  };
+  readonly listUsers: {
+    readonly params: undefined;
+    readonly query: { readonly status?: "PENDING_VERIFICATION" | "ACTIVE" | "SUSPENDED" | "CLOSED"; readonly role_key?: string; readonly after?: string; readonly limit?: number; };
+    readonly body: undefined;
+    readonly data: StaffUserPageResponse;
+  };
+  readonly getUser: {
+    readonly params: { readonly userId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: StaffUserResponse;
+  };
   readonly closeUserAccount: {
     readonly params: { readonly userId: string; };
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: ClosedAccountResponse;
+  };
+  readonly revealUserContactDetails: {
+    readonly params: { readonly userId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: RevealedContactDetailsResponse;
   };
   readonly reinstateUser: {
     readonly params: { readonly userId: string; };

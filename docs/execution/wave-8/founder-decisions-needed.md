@@ -371,6 +371,22 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### (e) Raised at planning (requirement entries)
+
+### OD-ID-009-01 Whether an operations agent may look a person up (owner; privacy; raised by the FIX-ID-009 plan, 2026-11-28)
+
+- **Question.** FIX-ID-009 seeds `ops_agent` with the dispatch and credential-review keys (OD-W8-03 option B) and adds staff reads of users (`user.read`), an exact email lookup (`user.find-by-email`, OD-W8-06's named permission) and a logged reveal of contact addresses (`user.contact.reveal`). May an operations agent hold any of them while working a case: (A) none, `platform_admin` only; (B) `user.read` only (identifiers, status and assignments), no email lookup and no reveal; (C) `user.read` and the logged reveal, no email lookup; (D) all three?
+- **Why.** OD-W8-03 lists what `ops_agent` holds (cases, queues, dispatch, credential reviews) and does not name user administration; OD-W8-06 lets staff "holding a named permission" search by exact email and reveal contact details on a logged act, without naming who holds it.
+- **Blocks.** FIX-OPSW-003 (search) and FIX-OPSW-004 (timeline) showing person context to an operations agent; nothing in FIX-ID-009.
+- **Options.** A, B, C or D above.
+- **Engineering recommendation.** None on who sees personal data; engineering's view is B or C, with every read audited as built.
+- **Placeholder (fail closed, as built).** A: the three keys are held by `platform_admin` only.
+
+### G-ID-009-1 A staff role change needs two administrators (engineering gap; raised by the FIX-ID-009 plan, 2026-11-28)
+
+- **What.** Under OD-W8-04 option B a staff role change is applied only by a second person, who is neither its proposer nor its subject. An environment with one active `platform_admin` (a fresh Development) can therefore not add a second administrator or an operations agent through the API; Staging has two administrators already.
+- **Placeholder (as built).** The owner-approved bootstrap that creates an environment's first administrator (`docs/runbooks/staff-script.md` step 1) is unchanged and is the owner's; no single-person exception exists in any environment (unlike PE-19's Development exception, OD-0010-1, which the founder did not extend to role changes).
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.
