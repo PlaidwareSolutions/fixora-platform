@@ -32,6 +32,7 @@
     "@fixora/platform-errors": "workspace:*",
     "@fixora/platform-events": "workspace:*",
     "@fixora/platform-idempotency": "workspace:*",
+    "@fixora/platform-integrations": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
     "@fixora/platform-outbox": "workspace:*",
     "@fixora/platform-payments": "workspace:*",

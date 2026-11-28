@@ -374,6 +374,9 @@ importers:
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
+      '@fixora/platform-integrations':
+        specifier: workspace:*
+        version: link:../../platform/integrations
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability

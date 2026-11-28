@@ -24,6 +24,7 @@ import { domainTestingImportRule } from './domain-testing-import.js';
 import { policyBackdoorWriteRule } from './policy-backdoor-write.js';
 import { vendorSdkSingleModuleRule } from './vendor-sdk.js';
 import { paymentsVendorNeutralRule } from './payments-vendor.js';
+import { integrationsVendorNeutralRule, rawNetworkImportRule } from './integrations.js';
 import { policyDefinitionSnapshotRule } from './policy-definition-snapshot.js';
 import { policyPurityRule } from './policy-purity.js';
 import { policyVersionWriteImportRule } from './policy-version-write-import.js';
@@ -170,6 +171,18 @@ export const RULES: readonly ArchitectureRule[] = Object.freeze([
     title:
       'the payments port package imports no third-party module; a payment vendor SDK belongs only in its adapter (FIX-COM-006)',
     run: paymentsVendorNeutralRule,
+  },
+  {
+    code: 'ARCH_INTEGRATIONS_PORT_VENDOR_NEUTRAL',
+    title:
+      'the integrations port package imports no third-party module; a partner SDK belongs only in its adapter (FIX-ECO-006)',
+    run: integrationsVendorNeutralRule,
+  },
+  {
+    code: 'ARCH_RAW_NETWORK_IMPORT',
+    title:
+      'no domain imports a network built-in, and in platform/integrations only the requester and the system resolver do (FIX-ECO-006)',
+    run: rawNetworkImportRule,
   },
   {
     code: 'ARCH_PROJECTION_IMPORT',
