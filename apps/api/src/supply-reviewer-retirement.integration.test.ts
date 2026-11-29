@@ -86,7 +86,7 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
     expect(audits).toEqual([
       {
         actor_id: world.reviewer.userId,
-        after_summary: { status: 'SUBMITTED', evidence_count: 1 },
+        after_summary: { status: 'SUBMITTED', evidence_count: 1, typed_detail_fields: [] },
       },
     ]);
     // the link appears in no log line
@@ -106,6 +106,208 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
         [credential.id],
       ),
     ).toHaveLength(1);
+  });
+
+  test('OD-SUP-007-01: a reviewer reads the typed licence and policy detail beside the documents; no other read, audit row or log line carries it, and a contractor administrator is still refused', async () => {
+    const technician = await world.technicianAt(company, 'IDENTITY_PENDING');
+    const person = technician.person;
+    if (person === undefined) throw new Error('no technician person');
+    const licence = await world.post(
+      company.admin,
+      'submitTechnicianCredential',
+      `/technicians/${technician.id}/credentials`,
+      {
+        credential_code: 'FIXTURE_LICENSE',
+        kind: 'LICENSE',
+        expires_at: '2035-01-01T00:00:00Z',
+        license: {
+          license_number: 'needle-http-number-51',
+          issuing_authority: 'needle-http-authority-51',
+          jurisdiction: 'US-HTQ',
+        },
+      },
+    );
+    expect(licence.status).toBe(201);
+    const insurance = await world.post(
+      company.admin,
+      'recordInsurance',
+      `/contractors/${company.id}/insurance`,
+      {
+        credential_code: 'FIXTURE_INSURANCE',
+        carrier_name: 'needle-http-carrier-52',
+        policy_number: 'needle-http-policy-52',
+        effective_at: '2026-01-01T00:00:00Z',
+        expires_at: '2035-01-01T00:00:00Z',
+      },
+    );
+    expect(insurance.status).toBe(201);
+    const licenceId = licence.data.id as string;
+    const insuranceId = insurance.data.id as string;
+    await world.evidence(company, licenceId);
+    await world.evidence(company, insuranceId);
+    const needles =
+      /needle-http-number-51|needle-http-authority-51|US-HTQ|needle-http-carrier-52|needle-http-policy-52/;
+    const fieldNames =
+      /license_number|issuing_authority|jurisdiction|carrier_name|policy_number|typed_detail/;
+
+    // the reviewer's read (each answer is checked against the published schema by the harness)
+    const readLicence = await world.get(
+      world.reviewer,
+      'getCredentialEvidence',
+      `/manage/credentials/${licenceId}/evidence`,
+    );
+    expect(readLicence.status).toBe(200);
+    expect(readLicence.data.typed_detail).toEqual({
+      license_number: 'needle-http-number-51',
+      issuing_authority: 'needle-http-authority-51',
+      jurisdiction: 'US-HTQ',
+      carrier_name: null,
+      policy_number: null,
+    });
+    expect(JSON.stringify(readLicence.data.credential)).not.toMatch(needles);
+    const readInsurance = await world.get(
+      world.reviewer,
+      'getCredentialEvidence',
+      `/manage/credentials/${insuranceId}/evidence`,
+    );
+    expect(readInsurance.status).toBe(200);
+    expect(readInsurance.data.typed_detail).toEqual({
+      license_number: null,
+      issuing_authority: null,
+      jurisdiction: null,
+      carrier_name: 'needle-http-carrier-52',
+      policy_number: 'needle-http-policy-52',
+    });
+    expect(JSON.stringify(readInsurance.data.credential)).not.toMatch(needles);
+    expect(JSON.stringify(readInsurance.data.credential)).not.toMatch(fieldNames);
+    expect(JSON.stringify(readLicence.data.credential)).not.toMatch(fieldNames);
+
+    // the audit rows name the fields shown, never a value
+    const audits = await world.sql<{ resource_id: string; after_summary: unknown }>(
+      `SELECT resource_id, after_summary FROM platform.audit_events
+        WHERE action = 'credential-evidence.read' AND resource_id IN ($1, $2)
+        ORDER BY occurred_at, audit_id`,
+      [licenceId, insuranceId],
+    );
+    expect(audits).toEqual([
+      {
+        resource_id: licenceId,
+        after_summary: {
+          status: 'SUBMITTED',
+          evidence_count: 1,
+          typed_detail_fields: ['issuing_authority', 'jurisdiction', 'license_number'],
+        },
+      },
+      {
+        resource_id: insuranceId,
+        after_summary: {
+          status: 'SUBMITTED',
+          evidence_count: 1,
+          typed_detail_fields: ['carrier_name', 'policy_number'],
+        },
+      },
+    ]);
+    const everyAuditRow = await world.sql(
+      'SELECT * FROM platform.audit_events WHERE resource_id IN ($1, $2)',
+      [licenceId, insuranceId],
+    );
+    expect(everyAuditRow.length).toBeGreaterThanOrEqual(4);
+    expect(JSON.stringify(everyAuditRow)).not.toMatch(needles);
+    expect(JSON.stringify(a().sink.records)).not.toMatch(needles);
+
+    // every other read of these credentials withholds each field, value and name
+    const others = [
+      await world.get(company.admin, 'getCredential', `/credentials/${licenceId}`),
+      await world.get(company.admin, 'getCredential', `/credentials/${insuranceId}`),
+      await world.get(
+        company.admin,
+        'listTechnicianCredentials',
+        `/technicians/${technician.id}/credentials`,
+      ),
+      await world.get(
+        company.admin,
+        'listContractorCredentials',
+        `/contractors/${company.id}/credentials`,
+      ),
+      await world.get(
+        person,
+        'getMyCredentialStatus',
+        `/technicians/${technician.id}/my-credential-status`,
+      ),
+    ];
+    expect(others.map((answer) => answer.status)).toEqual([200, 200, 200, 200, 200]);
+    // the review queue, paged until the page that holds this technician
+    let queued: unknown;
+    let after = '';
+    for (let guard = 0; guard < 100 && queued === undefined; guard += 1) {
+      const page = await world.get(
+        world.reviewer,
+        'listTechnicianActivationReview',
+        `/manage/technician-activation-reviews?status=IDENTITY_PENDING${after}`,
+      );
+      expect(page.status).toBe(200);
+      const items = page.data.items as { technician_id: string }[];
+      queued = items.find((item) => item.technician_id === technician.id);
+      const next = page.data.next_after as string | null;
+      if (next === null) break;
+      after = `&after=${next}`;
+    }
+    expect(JSON.stringify(queued)).toContain(licenceId);
+    const otherText = JSON.stringify([
+      licence.body,
+      insurance.body,
+      ...others.map((o) => o.body),
+      queued,
+    ]);
+    expect(otherText).toContain(licenceId);
+    expect(otherText).toContain(insuranceId);
+    expect(otherText).not.toMatch(needles);
+    expect(otherText).not.toMatch(fieldNames);
+
+    // a caller without the reviewer key is refused, with no typed value and no audit row
+    const before = await world.sql(
+      "SELECT 1 FROM platform.audit_events WHERE action = 'credential-evidence.read' AND resource_id = $1",
+      [licenceId],
+    );
+    for (const who of [company.admin, person]) {
+      const refused = await world.get(
+        who,
+        'getCredentialEvidence',
+        `/manage/credentials/${licenceId}/evidence`,
+      );
+      expect([refused.status, refused.code]).toEqual([403, 'AUTH_FORBIDDEN']);
+      expect(JSON.stringify(refused.body)).not.toMatch(needles);
+    }
+    expect(
+      await world.sql(
+        "SELECT 1 FROM platform.audit_events WHERE action = 'credential-evidence.read' AND resource_id = $1",
+        [licenceId],
+      ),
+    ).toHaveLength(before.length);
+
+    // once the licence is decided, the read is refused (409) and the refusal carries no typed value
+    const started = await world.post(
+      world.reviewer,
+      'startCredentialVerification',
+      `/manage/credentials/${licenceId}/start-verification`,
+      { expected_version: licence.data.version },
+    );
+    expect(started.status).toBe(200);
+    const rejected = await world.post(
+      world.reviewer,
+      'rejectCredential',
+      `/manage/credentials/${licenceId}/reject`,
+      { expected_version: started.data.version, reason_code: 'FIXTURE_UNREADABLE' },
+    );
+    expect(rejected.status).toBe(200);
+    const decided = await world.get(
+      world.reviewer,
+      'getCredentialEvidence',
+      `/manage/credentials/${licenceId}/evidence`,
+    );
+    expect([decided.status, decided.code]).toEqual([409, 'SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW']);
+    expect(JSON.stringify(decided.body)).not.toMatch(needles);
+    expect(JSON.stringify(decided.body)).not.toMatch(fieldNames);
   });
 
   test('the queue refuses a malformed limit, cursor or status with 400', async () => {
