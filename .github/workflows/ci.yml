@@ -121,17 +121,20 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
       - run: pnpm db:validate
         if: steps.scope.outputs.docs_only != 'true'
-      # One task at a time: the database, audit, outbox and idempotency integration suites share the
-      # one test database and drop the schemas they own (FIX-SEC-003 finding S-11, decision D-11); in
-      # parallel they break each other's statements. The Redis suite (FIX-DATA-005) uses the redis
-      # service through REDIS_URL and touches only its own run-specific keys. Then, in the same step
-      # and after them, the restore drill rehearsal (FIX-DATA-006 D5): it creates, restores and drops
-      # its own databases on the same server and touches no schema of the shared test database.
-      - run: pnpm test:integration --concurrency=1 && pnpm test:integration:recovery
+      # Four packages at a time (CI run time, 2026-11; docs/implementation/ci-run-time-2026-11.md).
+      # Each package's suites run in their own database on the one server, `fixora_test__<package>`,
+      # created empty before its files and dropped after them by the Vitest global setup of
+      # @fixora/platform-database, so the suites that drop the schemas they own (FIX-SEC-003 S-11,
+      # D-11) never see another package's schemas; files still run one at a time within a package.
+      # FIXORA_INTEGRATION_REDIS_ISOLATION gives each Redis-using package its own logical database of
+      # the redis service. Then, in the same step and after them, the restore drill rehearsal
+      # (FIX-DATA-006 D5): it creates, restores and drops its own databases on the same server.
+      - run: pnpm test:integration --concurrency=4 && pnpm test:integration:recovery
         if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
           REDIS_URL: redis://localhost:6379/0
+          FIXORA_INTEGRATION_REDIS_ISOLATION: '1'
       # FIX-HO-001 D14: the browser end-to-end suites, in this job after the integration suites (they
       # share the one test database and run alone). The Chromium build of the pinned Playwright is
       # cached by version; the install step adds the system libraries it needs.

@@ -222,7 +222,8 @@ is not routed and authorises nobody (specification amendment of 2026-11-25).
 ## Tests
 
 `pnpm test` (unit and contract), `pnpm test:integration` (needs `DATABASE_URL` naming the dedicated
-test database; run with `--concurrency=1` in CI), `pnpm test:contract`.
+test database; each package runs in its own `<base>__<package>` database, four packages at a time
+in CI), `pnpm test:contract`.
 
 ## Boundary
 
