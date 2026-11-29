@@ -13,8 +13,8 @@ import {
 import type { RetentionRegistry, RetentionWindow } from '@fixora/platform-retention';
 import { isRecord } from '@fixora/shared-types';
 
-import { CONSUMED_EVENT_TYPES } from '../contracts/events.js';
-import { isUuid, isVersionNumber } from '../domain/value-objects/checks.js';
+import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 
 /**
  * The Operations held report in the ADR-0017 account-deletion run (G-OPS-001-1, reporting half;

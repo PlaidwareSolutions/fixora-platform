@@ -8,10 +8,10 @@ import { runWithContext } from '@fixora/platform-observability';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { createOperationsWorker } from '../contracts/application.js';
-import { opsCaseRepository } from '../infrastructure/repositories/ops-case-repository.js';
-import { opsQueueRepository } from '../infrastructure/repositories/queue-repository.js';
-import { runbookReferenceRepository } from '../infrastructure/repositories/runbook-reference-repository.js';
+import { createOperationsWorker } from '../../contracts/application.js';
+import { opsCaseRepository } from '../../infrastructure/repositories/ops-case-repository.js';
+import { opsQueueRepository } from '../../infrastructure/repositories/queue-repository.js';
+import { runbookReferenceRepository } from '../../infrastructure/repositories/runbook-reference-repository.js';
 import {
   createCase,
   freshKey,
@@ -20,7 +20,7 @@ import {
   proposeAction,
   refusal,
   useTestDatabase,
-} from '../infrastructure/repositories/operations.test-support.js';
+} from '../../infrastructure/repositories/operations.test-support.js';
 import { createOperationsConsumers, operationsHeldReport } from './erasure-held-report.js';
 
 /**

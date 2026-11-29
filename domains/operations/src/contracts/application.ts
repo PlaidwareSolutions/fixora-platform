@@ -13,15 +13,15 @@ import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events
 import type { EventConsumer } from '@fixora/platform-idempotency';
 import { RETENTION_CLASSES, type RetentionRegistry } from '@fixora/platform-retention';
 
-import { createOperationsConsumers } from '../application/erasure-held-report.js';
+import { createOperationsConsumers } from '../application/commands/erasure-held-report.js';
 
 export {
   ACCOUNT_ERASURE_HELD_ACTION,
   ACCOUNT_ERASURE_HELD_REPORT,
   OPERATIONS_HELD_REPORT_CONSUMER,
   OPERATIONS_HELD_REPORT_INTENT_CLAIM,
-} from '../application/erasure-held-report.js';
-export type { HeldReport, HeldTable } from '../application/erasure-held-report.js';
+} from '../application/commands/erasure-held-report.js';
+export type { HeldReport, HeldTable } from '../application/commands/erasure-held-report.js';
 
 export interface OperationsWorkerDeps {
   /** A test registry; it also reaches the audit writer, so the actor is a registered one. */
