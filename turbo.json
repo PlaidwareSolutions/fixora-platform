@@ -64,6 +64,7 @@
         "$TURBO_ROOT$/docs/05-platform/data-architecture.md",
         "$TURBO_ROOT$/docs/implementation/FIX-SVC-003-plan.md",
         "$TURBO_ROOT$/docs/implementation/FIX-SVC-002-plan.md",
+        "$TURBO_ROOT$/docs/implementation/OD-SVC-003-02-staff-close-plan.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },
@@ -108,7 +109,7 @@
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
     },
     "test:contract": {
       "dependsOn": ["^build"]
@@ -124,7 +125,8 @@
         "@fixora/homeowner-web#build",
         "@fixora/technician-web#build",
         "@fixora/contractor-web#build",
-        "@fixora/operations-web#build"
+        "@fixora/operations-web#build",
+        "@fixora/management-web#build"
       ],
       "cache": false,
       "passThroughEnv": [

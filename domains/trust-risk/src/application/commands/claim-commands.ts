@@ -1,4 +1,5 @@
 import type { PermissionDefinition } from '@fixora/platform-auth';
+import type { AppEnvironment } from '@fixora/platform-config';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -36,6 +37,7 @@ import {
   RISK_ACTOR_NOT_PERMITTED,
   RISK_INPUT_SOURCE_UNAVAILABLE,
 } from '../../domain/errors/risk-errors.js';
+import { relaxesProductionRules } from '../../domain/value-objects/deployment-environment.js';
 import { isUuid } from '../../domain/value-objects/identifiers.js';
 import {
   CLAIM_EVIDENCE_OPERATION_ID_CONSTRAINT,
@@ -70,8 +72,8 @@ import { CLAIM_DECIDE, CLAIM_OPEN, CLAIM_PROGRESS } from './permissions.js';
  * - `OpenClaim` (-> `OPEN`, `CLAIM_OPENED`),
  * - `RecordClaimEvidence` (one evidence reference; the first one moves `OPEN -> EVIDENCE_GATHERING`),
  * - `SubmitClaimForReview` (`EVIDENCE_GATHERING -> REVIEW`),
- * - `DecideClaim` (`REVIEW -> DECISION`, `CLAIM_DECIDED`; an outcome from the approved list, by a
- *   person other than the opener),
+ * - `DecideClaim` (`REVIEW -> DECISION`, `CLAIM_DECIDED`; an outcome from the approved list, in
+ *   Production by a person other than the opener),
  * - `StartClaimRemediation` (`DECISION -> REMEDIATION`),
  * - `CloseClaim` (`REMEDIATION -> CLOSED`, `CLAIM_CLOSED`).
  *
@@ -496,6 +498,12 @@ export interface ClaimStepInput {
 
 export interface DecideClaimInput extends ClaimStepInput {
   readonly outcomeCode: string;
+  /**
+   * The deployment environment from configuration (`APP_ENV`), passed by the route, never by a
+   * client (founder round 25, OD-RISK-009-03; `relaxesProductionRules`). At run time anything but
+   * `development` or `staging`, an absent value included, keeps the Production rule.
+   */
+  readonly environment: AppEnvironment;
 }
 
 interface StepSpec {
@@ -634,8 +642,10 @@ export function createSubmitClaimForReview(
 }
 
 /**
- * `DecideClaim` (D-3, D-5): `REVIEW -> DECISION`. After the version and state checks, in order: the
- * person who opened the claim may not decide it (`CLAIM_DECISION_SEPARATION_REQUIRED`); the approved
+ * `DecideClaim` (D-3, D-5; founder round 25, OD-RISK-009-03): `REVIEW -> DECISION`. After the
+ * version and state checks, in order: in Production the person who opened the claim may not decide
+ * it (`CLAIM_DECISION_SEPARATION_REQUIRED`); in Development and Staging one person may do both, and
+ * an unset or unknown environment is Production (`relaxesProductionRules`, fail closed); the approved
  * outcome list in force at the command instant (`readOutcomeList`, fail closed); the code must be on
  * it (`CLAIM_OUTCOME_NOT_LISTED`). The outcome and the list version are fixed on the claim; audit
  * `risk.claim.decide`; `CLAIM_DECIDED`.
@@ -656,7 +666,7 @@ export function createDecideClaim(
     },
     deps,
     async (tx, claim, actor, fields, now) => {
-      if (claim.openedBy.id === actor.id) {
+      if (claim.openedBy.id === actor.id && !relaxesProductionRules(fields.environment)) {
         throw new AppError(CLAIM_DECISION_SEPARATION_REQUIRED);
       }
       const list = await readOutcomeList(reads(tx), now);

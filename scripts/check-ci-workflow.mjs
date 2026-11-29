@@ -25,9 +25,48 @@ import { fileURLToPath } from 'node:url';
 
 export const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
-/** The integration step: the serialised turbo suites, then the restore drill rehearsal. */
-export const INTEGRATION_COMMAND =
-  'pnpm test:integration --concurrency=1 && pnpm test:integration:recovery';
+/**
+ * The integration step: the turbo suites, several packages at a time, then the restore drill
+ * rehearsal. Since 2026-11 (CI run time) each package's suites run in their own database and, with
+ * `FIXORA_INTEGRATION_REDIS_ISOLATION=1`, their own logical Redis database
+ * (`@fixora/test-utils/integration`), so packages no longer share the schemas they drop; files still
+ * run one at a time within a package.
+ */
+export const INTEGRATION_CONCURRENCY = 4;
+export const INTEGRATION_COMMAND = `pnpm test:integration --concurrency=${String(INTEGRATION_CONCURRENCY)} && pnpm test:integration:recovery`;
+
+/** The variable that gives each Redis-using package its own logical database; required by the step. */
+export const REDIS_ISOLATION_LINE = /^\s*FIXORA_INTEGRATION_REDIS_ISOLATION:\s*'1'\s*$/;
+
+/**
+ * The `env:` entries of the step whose `run:` is `command`, or `undefined` when no such step or no
+ * `env:` block exists. A step runs from its `- ` line to the next line at that indent or less; its
+ * `env:` block is the lines indented deeper than `env:` itself.
+ */
+export function stepEnvLines(text, command) {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line) => {
+    const run = /^\s*-\s*run:\s*(.+?)\s*$/.exec(line);
+    return run !== null && run[1] === command;
+  });
+  if (at === -1) return undefined;
+  const stepIndent = /^(\s*)-/.exec(lines[at])?.[1].length ?? 0;
+  let envIndent;
+  const found = [];
+  for (let i = at + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === '') continue;
+    const indent = /^(\s*)/.exec(line)[1].length;
+    if (indent <= stepIndent) break;
+    if (envIndent === undefined) {
+      if (/^\s*env:\s*$/.test(line)) envIndent = indent;
+      continue;
+    }
+    if (indent <= envIndent) break;
+    found.push(line);
+  }
+  return envIndent === undefined ? undefined : found;
+}
 
 /**
  * The root commands every pull request runs, in order (Repository & Workspace Specification
@@ -47,9 +86,9 @@ export const REQUIRED_COMMANDS = Object.freeze([
   'pnpm bundles:check',
   'pnpm contracts:validate',
   'pnpm db:validate',
-  // Serialised: the integration suites share one test database (FIX-SEC-003 S-11 / D-11); then,
-  // in the same step, the restore drill rehearsal (FIX-DATA-006 D5). One step, so no job and no
-  // Actions minutes are added, and turbo keeps --concurrency=1 (a chained root script would not).
+  // The integration suites, one database per package (CI run time, 2026-11; before it they shared
+  // one test database and ran one at a time, FIX-SEC-003 S-11 / D-11); then, in the same step, the
+  // restore drill rehearsal (FIX-DATA-006 D5). One step, so no job and no Actions minutes are added.
   INTEGRATION_COMMAND,
   // FIX-HO-001 D14: the pinned Playwright browser, then the browser suites (same job, after the
   // integration suites, which share the test database)
@@ -208,6 +247,13 @@ export function checkWorkflow(text) {
     fail(
       'CI_DATABASE_URL_MISSING_OR_CREDENTIALED',
       'the integration step must receive DATABASE_URL without a password (trust authentication on the throwaway service)',
+    );
+  }
+  const integrationEnv = stepEnvLines(text, INTEGRATION_COMMAND) ?? [];
+  if (!integrationEnv.some((line) => REDIS_ISOLATION_LINE.test(line))) {
+    fail(
+      'CI_REDIS_ISOLATION_MISSING',
+      `the integration step runs ${String(INTEGRATION_CONCURRENCY)} packages at a time and must set FIXORA_INTEGRATION_REDIS_ISOLATION: '1' in its own env block so each Redis-using package has its own logical database`,
     );
   }
   if (!/^\s*REDIS_URL:\s*redis:\/\/[^\s@]+$/m.test(text)) {

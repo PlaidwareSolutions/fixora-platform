@@ -58,6 +58,12 @@ export interface World {
   outcomeCodes: ServiceOutcomeCodes | null;
   /** OD-SVC-003-02: the close reasons the world's governed configuration answers (`null`: none). */
   closeReasons: ServiceCloseReasons | null;
+  /**
+   * OD-SVC-003-04 option D: the property ids each user may access in this stand-in for Customer &
+   * Identity (a household's owners and members); `seedAssignment` gives the creator the property.
+   */
+  readonly propertyAccess: Map<string, string[]>;
+  failPropertyAccess: boolean;
   failFulfillment: boolean;
   failTechnicians: boolean;
   /** FIX-SVC-005 review M1: technician rows Supply knows that no user has claimed. */
@@ -151,7 +157,7 @@ export const UNCLAIMED_CONTRACTOR = '00000000-0000-4000-8000-00000000c0de';
 /** OD-SVC-003-02: a test list of close reasons (opaque codes; no founder value, OD-SVC-003-03). */
 export const CLOSE_REASONS: ServiceCloseReasons = Object.freeze({
   listName: 'service.ended-assignment-close-reasons',
-  listVersion: 1,
+  listVersion: 'test-1',
   codes: Object.freeze(['TEST_REASON_A', 'TEST_REASON_B']),
 });
 
@@ -172,6 +178,8 @@ export function newWorld(store: TestStore): World {
     previews: 0,
     outcomeCodes: null,
     closeReasons: null,
+    propertyAccess: new Map(),
+    failPropertyAccess: false,
     failFulfillment: false,
     failTechnicians: false,
     unclaimedTechnicians: new Set(),
@@ -310,6 +318,12 @@ export function composeFor(
     },
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
     closeReasons: { current: () => Promise.resolve(world.closeReasons) },
+    propertyAccess: {
+      propertyIdsOfUser: (userId: string) =>
+        world.failPropertyAccess
+          ? Promise.reject(new Error('Customer & Identity unreachable'))
+          : Promise.resolve([...(world.propertyAccess.get(userId) ?? [])]),
+    },
     ...(options.store === false ? {} : { objectStore: world.store }),
     evidenceLimits: options.limits === false ? null : LIMITS,
     ...(options.outbox === undefined ? { transitions: sink } : { outbox: options.outbox }),
@@ -356,6 +370,8 @@ export function seedAssignment(
     propertyId: party.propertyId,
     requesterUserId: party.homeownerUserId,
   });
+  const access = world.propertyAccess.get(party.homeownerUserId) ?? [];
+  world.propertyAccess.set(party.homeownerUserId, [...access, party.propertyId]);
   const rows = world.technicians.get(party.technicianUserId) ?? [];
   rows.push({
     technicianId: party.technicianId,

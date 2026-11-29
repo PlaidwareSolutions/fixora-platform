@@ -734,6 +734,7 @@ describe('fixora-worker bootstrap against real services', () => {
       );
       await inTx((tx) =>
         risk.activatePolicyVersion(tx, {
+          environment: 'development' as const,
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
           reason: 'fixture for the FIX-FUL-009 pool test',

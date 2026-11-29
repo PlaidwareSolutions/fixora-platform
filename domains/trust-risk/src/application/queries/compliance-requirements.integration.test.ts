@@ -185,6 +185,7 @@ describe('FIX-RISK-013 the requirement-set read against a real PostgreSQL', () =
     if (until === 'APPROVED') return;
     await inRequest(db(), (tx) =>
       ops().activate.handle(tx, {
+        environment: 'development' as const,
         versionId: version.id,
         expectedVersion: version.version,
         reason: REASON,

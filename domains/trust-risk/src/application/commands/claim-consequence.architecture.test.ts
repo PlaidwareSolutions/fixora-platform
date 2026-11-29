@@ -53,6 +53,8 @@ function specifiersOf(source: string): string[] {
  */
 const PACKAGES = new Set([
   '@fixora/platform-auth',
+  // founder round 25: the AppEnvironment type of DecideClaim's input (a type, no behaviour)
+  '@fixora/platform-config',
   '@fixora/platform-database',
   '@fixora/platform-errors',
   '@fixora/platform-observability',
@@ -67,6 +69,8 @@ const LOCAL = new Set([
   'domain/aggregates/claim-repository.js',
   'domain/aggregates/incident-repository.js',
   'domain/errors/risk-errors.js',
+  // founder round 25 (OD-RISK-009-03): a pure function of the configured environment
+  'domain/value-objects/deployment-environment.js',
   'domain/value-objects/identifiers.js',
   'infrastructure/repositories/claim-repository.js',
   'infrastructure/repositories/incident-repository.js',

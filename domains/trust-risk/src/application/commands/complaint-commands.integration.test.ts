@@ -216,6 +216,7 @@ describe('FIX-RISK-008 the complaint commands against a real PostgreSQL', () => 
     );
     const active = await inTx((tx) =>
       application.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,
@@ -307,6 +308,7 @@ describe('FIX-RISK-008 the complaint commands against a real PostgreSQL', () => 
       );
       const active = await inTx((tx) =>
         application.commands.activatePolicyVersion(tx, {
+          environment: 'development' as const,
           versionId: created.policy_version_id,
           expectedVersion: approved.version,
           reason: REASON,

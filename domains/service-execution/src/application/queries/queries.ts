@@ -50,6 +50,7 @@ import {
   scopeCommandOptions,
   scopeDecisionOptions,
 } from '../../domain/state-machines/child-writes.js';
+import { WORK_ORDER_MACHINE } from '../../domain/state-machines/transitions.js';
 import { mayAcceptWorkOrder } from '../../domain/state-machines/work-order-operations.js';
 import {
   type ScopeHistory,
@@ -612,7 +613,13 @@ export async function listPendingScopeChanges(
   after?: string,
 ): Promise<{ readonly rows: readonly PendingScopeChange[]; readonly nextAfter: string | null }> {
   if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
-  const rows = await runtime.scopeChanges.listPendingScopeChanges(tx, LIST_LIMIT + 1, after);
+  // OD-SVC-003-05 option A (plan D-R6): a change of a closed or cancelled work order awaits nobody
+  const rows = await runtime.scopeChanges.listPendingScopeChanges(
+    tx,
+    LIST_LIMIT + 1,
+    WORK_ORDER_MACHINE.terminal,
+    after,
+  );
   const page = rows.slice(0, LIST_LIMIT);
   return Object.freeze({
     rows: page,
