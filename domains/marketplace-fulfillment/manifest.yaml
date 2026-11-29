@@ -90,7 +90,7 @@ consumes:
   - ELIGIBILITY_BLOCK_CREATED
   # Amendment 2026-11-24 (FIX-SVC-004 D-10; OD-W5-11 option A): the completion ends the assignment
   - WORK_COMPLETED
-  # Amendment 2026-11-29 (G-FUL-DEL-1 reporting half; lead ruling on the founder round 31 pattern):
+  # Amendment 2026-11-29 (G-FUL-DEL-1 reporting half; session A's ruling on the round 31 pattern):
   # the held report in the ADR-0017 account-deletion run; erases nothing
   - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency

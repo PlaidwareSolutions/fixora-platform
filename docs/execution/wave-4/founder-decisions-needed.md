@@ -230,9 +230,9 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
 - **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
 
-### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules): how long each is kept and what an account deletion does to them
+### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules, ETA records and technician operational positions): how long each is kept and what an account deletion does to them
 
-**Open (fails closed). Registered 2026-11-29 by the lead's ruling with session A, raised by G-FUL-DEL-1:** eleven Fulfillment tables shipped since Wave 4 with no retention class (migrations 0041, 0042 and 0047); only the idempotency keys had one (`fulfillment-aggregate-operation`, FD-14 statement 8).
+**Open (fails closed). Registered 2026-11-29 by session A's ruling, raised by G-FUL-DEL-1:** eleven Fulfillment tables shipped since Wave 4 with no retention class (migrations 0041, 0042 and 0047); only the idempotency keys had one (`fulfillment-aggregate-operation`, FD-14 statement 8).
 
 - **Question.** How long is each Fulfillment record kept (the service request, the homeowner's availability windows, match candidates, job offers, fulfillment decisions, assignments, dispatch attempts, appointments and their reschedules, and the ETA records and technician positions once anything writes them), and what does an account deletion (ADR-0017) do to each?
 - **Why it is open.** FD-14 names no period for these records. OD-W5-11 (founder round 17) keeps the Service Execution work-order records, which follow an assignment, under a deferred class until counsel names a period; the Fulfillment records they come from had no class at all.
