@@ -128,6 +128,42 @@ function dispatch(path: string, refused: boolean): { status: number; body: unkno
     });
   }
   if (path === `/contractors/${ORG}/insurance`) return ok({ contractor_id: ORG, insurance: [] });
+  if (path === `/contractors/${ORG}/job-report`) {
+    const counts = (keys: readonly string[]) =>
+      Object.fromEntries(keys.map((key, i) => [key, i % 3]));
+    return ok({
+      contractor_id: ORG,
+      as_of: '2026-11-27T14:05:00.000Z',
+      assignments: {
+        live: 4,
+        ended_by_reason: counts([
+          'REQUEST_CANCELLED',
+          'STAFF_TAKEOVER',
+          'WORK_COMPLETED',
+          'UNRECORDED',
+        ]),
+      },
+      work_orders: {
+        by_state: counts([
+          'CREATED',
+          'ACCEPTED',
+          'TECH_REVIEW',
+          'SCOPE_CONFIRMED',
+          'SCHEDULED',
+          'EN_ROUTE',
+          'ARRIVED',
+          'IN_PROGRESS',
+          'COMPLETED',
+          'CUSTOMER_REVIEW',
+          'CLOSED',
+          'SCOPE_CHANGE_PENDING',
+          'CUSTOMER_APPROVED',
+          'CUSTOMER_REJECTED',
+          'CANCELLED',
+        ]),
+      },
+    });
+  }
   if (path === `/contractors/${ORG}/service-zone-options`) {
     return ok({
       regions: [
@@ -356,6 +392,13 @@ const SCREENS: readonly Screen[] = [
     marker: { selector: 'ul[aria-label="Credentials"] > li', min: 2 },
   },
   { name: 'insurance', path: '/insurance', signedIn: true, ready: heading(/./) },
+  {
+    name: 'job report',
+    path: '/jobs',
+    signedIn: true,
+    ready: heading('Jobs'),
+    marker: { selector: 'table.counts tbody tr', min: 20 },
+  },
 ];
 
 /** The route table must name every page the app serves (a new screen cannot skip the baseline). */
@@ -409,7 +452,7 @@ test('baseline at 320px: a refused company screen (error state)', async ({ page 
   await page.setViewportSize(PHONE);
   await mockApi(page, true);
   await signIn(page);
-  for (const path of ['/technicians', '/credentials', '/availability']) {
+  for (const path of ['/technicians', '/credentials', '/availability', '/jobs']) {
     await page.goto(path);
     await expect(page.getByRole('alert').or(page.getByRole('status')).first()).toBeVisible();
     await axe(page, `refused ${path}`);

@@ -205,6 +205,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 **Lead-adopted 2026-11-23 (lead-adopted under the founder's standing delegation of 2026-11-03, recorded in round 19; not a founder decision): the criteria above are adopted; engineering prepares the evidence table and the owner picks. No provider is chosen.**
 
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-29.md`; ADR-0020 proposed):** Resend; ceiling $20 a month; a separate Fixora domain on the Cloudflare account. The domain name is not chosen yet (an owner action). The placeholder below stands until ADR-0020 is accepted and the adapter is built.
+
 - **Question.** If OD-W7-03 includes email, which criteria must a provider meet before the owner picks one?
 - **Why.** Vendor SDKs sit behind adapters (Constitution section 14); provider choices are explicitly unresolved (section 33); the AI choice went through an evidence table, a founder pick and ADR-0016.
 - **Blocks.** Proposed FIX-ENG-006 (email adapter).

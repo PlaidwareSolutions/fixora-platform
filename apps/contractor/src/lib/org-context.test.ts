@@ -153,6 +153,7 @@ describe('navigation (D-8)', () => {
       '/credentials',
       '/insurance',
       '/team',
+      '/jobs',
     ]);
     expect(navFor('technician').map((e) => e.href)).toEqual(['/dashboard']);
     for (const entry of NAV) expect(entry.roles.length).toBeGreaterThan(0);
@@ -176,6 +177,12 @@ describe('navigation (D-8)', () => {
   it('offers availability to the administrator only, from the same table as the menu (FIX-CON-008)', () => {
     expect(offersSection('contractor_admin', '/availability')).toBe(true);
     expect(offersSection('technician', '/availability')).toBe(false);
+  });
+
+  it('offers the job report to the administrator only, from the same table as the menu (FIX-CON-009)', () => {
+    expect(offersSection('contractor_admin', '/jobs')).toBe(true);
+    expect(offersSection('technician', '/jobs')).toBe(false);
+    expect(navFor('technician').some((entry) => entry.href === '/jobs')).toBe(false);
   });
 
   it('offers the roster to the administrator only, from the same table as the menu (FIX-CON-003)', () => {
