@@ -1431,6 +1431,25 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
     }
   });
 
+  it('second review MINOR-3: a record read applies only as the newest for its answer; a return re-reads once', () => {
+    const effect =
+      /\/\/ S-7: Fixora's record of each job under review[\s\S]*?\n {2}\}, \[/.exec(
+        readFileSync(join(SRC, 'components/sync-center.tsx'), 'utf8'),
+      )?.[0] ?? '';
+    const token = effect.indexOf('const token = reads.current.begin(answer.operationId)');
+    const gate = effect.indexOf('!reads.current.isLatest(answer.operationId, token)');
+    expect(token).toBeGreaterThan(-1);
+    expect(gate).toBeGreaterThan(token);
+    expect(gate).toBeLessThan(effect.indexOf('setCurrent('));
+    const reread = /const reread = \(\): void => \{[\s\S]*?\n {4}\};/.exec(screen)?.[0] ?? '';
+    expect(reread.indexOf('if (!returned.current.back()) return;')).toBeGreaterThan(-1);
+    expect(reread.indexOf('if (!returned.current.back()) return;')).toBeLessThan(
+      reread.indexOf('setReadTick('),
+    );
+    // Check again resets the tokens, so a read started before it is never applied after it
+    expect(screen).toMatch(/checkAgain: \(\) => \{\s*reads\.current\.reset\(\);/);
+  });
+
   it('S-7: the reapply is decided by reviewOf from the server statement only, and puts words back without sending', () => {
     const body = /export function reviewOf[\s\S]*?\n}\n/.exec(lib)?.[0] ?? '';
     expect(body).toMatch(/Object\.is\(current\.answer\.view\.canRecord, true\)/);
