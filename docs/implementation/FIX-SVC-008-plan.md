@@ -171,3 +171,48 @@ Built on `req/FIX-SVC-008-equipment-facts` from `8350113b`, not pushed. **Split:
 | 9 | `PROPERTY_FACT_CONFIRMED` not appended | Home: AC-4 (both), OD-W7-22 A, AC-6 and one more (5 failed) |
 
 9 of 9 caught. DONE only by the reconciliation after merge to `main`.
+
+## 9. Review fix round (2026-11-28, draft PR #495, head `8d6a45b0`)
+
+The independent review (tier HIGH) requested changes. These are the lead's rulings, applied on `req/FIX-SVC-008-equipment-facts` after `8d6a45b0`. `main` was not merged again.
+
+| Item | Ruling | Change |
+| --- | --- | --- |
+| MAJOR-1 (ADR-0011 P1) | The part's equipment reads ran on the request pool, inside the request transaction | `recordInstalledPart` now calls a single composed closure, `workOrderEquipmentIds(workOrderId)` (`apps/api/src/composition/work-order-equipment.ts`). Every read in it runs on the **decision pool**: the work order's request comes from a Service Execution instance on the decision pool, its property from `fulfillmentForService.lookups.requestFacts`, its equipment from `equipmentIdsOf(homeOnDecisionPool)`. Mirrored in `test-support/e2e-server.ts` and `identity-api.ts`. The harness gains `serviceExecution.portsOnDecisionPool`, which puts the commands' own Fulfillment and Supply ports on the decision pool as the bootstrap does, so a suite can saturate the request pool. Test: `svc-008-equipment.integration.test.ts` "review MAJOR-1" uses a request pool of 2 with one connection held, and the record must answer 200 well before the 4 s deadline |
+| MAJOR-2 (G-SVC-008-1 fails closed) | OD-W4-16 is a founder privacy decision | `ListEquipmentForTechnician(propertyId, caseEquipmentId)` returns every equipment id, a category key only for the case's own equipment (`null` for every other item) and the systems' categories. The route reads the case's equipment as the brief names it (none for an unknown or stopped case) and declares the brief's Diagnosis errors. The contract response is `category_key` nullable plus `systems`. The register entry now has the placeholder closed (C) with option A awaiting the owner. Spec amendment, README and D-11 updated |
+| D-6 / MINOR-3 | Record the reading | D-6 wording corrected: the link's `property_id` decides which aggregate is loaded, and the equipment check makes that equivalent to loading by the equipment's own property. Dated note in ADR-0011 ("R2 reading", 2026-11-28) |
+| MINOR-1 | A correction that clears an identifier left the old fact current | `CORRECTION_IDENTIFIER_CLEARED` (needs a person) covers a correction that leaves out a value its predecessor's chain holds, or states none at all. The 0089 reason CHECKs are widened (expand only) |
+| MINOR-2 | The correction exception did not carry down a chain | The ledger's fact ids are now the facts that hold the part's values: the ones it wrote and the current ones it found unchanged. A third correction (P1 -> P2 -> P3) is therefore accepted |
+| NIT-1 | Comment | `technician-commands.ts`: the check runs after the actor checks, with the other input checks, before the state rule |
+| NIT-2 | Defence in depth | The correction exception applies only when `predecessor.workOrderId === delivered.workOrderId` |
+| NIT-3 | Covered by MAJOR-1 | none |
+
+**Lead rulings, FIX-SVC-008 review, 2026-11-28:**
+- (a) D-8's reading that "never another technician-confirmed fact without a person" allows the same technician's own correction of their own part on the same work order (OD-W7-22 is lead-adopted).
+- (b) The D-6 reading: a consumer under `src/infrastructure/projections/` may read a projection as a data-integrity gate and change an aggregate only through its owner's operations (FIX-HOME-003's), publishing that operation's event. It holds no S6 decision and no command invariant.
+
+### Break-by-hand (this round; each committed first, broken, run in an integration slot or as a unit test, restored with `git checkout`)
+
+| # | Rule broken | Suite and test that failed |
+| ---: | --- | --- |
+| 10 | The work order read composed on the request pool (`identity-api.ts`) | api `svc-008-equipment`: "review MAJOR-1 (ADR-0011 P1)" (timed out at the 4 s deadline) |
+| 11 | Every equipment category revealed (`ListEquipmentForTechnician`) | api: "D-11, review MAJOR-2 (OD-W4-16 placeholder)". The MAJOR-1 test also failed in that run, before the harness ports moved to the decision pool |
+| 12 | A cleared identifier not flagged | unit `technician-confirmation.test.ts` (1 failed); Home `equipment-facts`: "review MINOR-1" |
+| 13 | Unchanged facts not kept on the ledger | Home: "review MINOR-2: the correction exception carries down a chain" and "review MINOR-1" |
+| 14 | No work-order check on the predecessor | Home: "review NIT-2" |
+
+5 of 5 caught; 14 of 14 over both rounds.
+
+### Validation (this round; integration through `with-int-slot.sh`, migrations renamed locally to 0082 and 0083 and restored)
+
+| Check | Result |
+| --- | --- |
+| typecheck, lint, unit `test` (turbo, filtered to Service Execution, Home Intelligence, api, worker, api-client; `--concurrency=2`) | 40, 40, 40 tasks successful |
+| `pnpm format:check`, planning docs | pass; OK (181 files) |
+| `pnpm events:validate` | OK (183 catalogued, 121 registered) |
+| `node --test scripts/validate-workspace.domains.test.mjs` | 28 pass, 0 fail |
+| `pnpm contracts:validate` | four `OAS_BREAKING` findings on `/api/v1/manage/ended-assignment-work-orders` against `origin/main`. `main` moved past this branch (#496, staff close); this branch does not touch that path. They clear when the lead next merges `main` |
+| Integration: Home Intelligence (16 files) | 269 passed |
+| Integration: Service Execution (`installed-part-equipment`, `service-events`, `schema`) | 19 passed |
+| Integration: worker (`home-equipment-facts`, `home-service-history`, `bootstrap`) | 9 passed |
+| Integration: api (`svc-008-equipment`, `service-routes`, `tech-006-brief`) | 25 passed |
