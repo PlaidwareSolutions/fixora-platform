@@ -1,29 +1,26 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 /**
  * Source scans of the shared staff shell (FIX-SEC-005 Part 2b): the rules the two apps' own scans
  * held over this code before it moved here, plus the package's boundary (browser-safe, no vendor, no
- * server package, no configuration read). Lexical and deliberately blunt, as the apps' scans.
+ * server package, no configuration read). Lexical and deliberately blunt, as the apps' scans. The
+ * sources are read by the test runner's own glob (the package has no Node types: it is browser-safe).
  */
-const SRC = import.meta.dirname;
-
-function files(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return files(path);
-    return /\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name) && name !== 'test-support.tsx'
-      ? [path]
-      : [];
-  });
+declare global {
+  interface ImportMeta {
+    glob(
+      patterns: string[],
+      options: { query: '?raw'; import: 'default'; eager: true },
+    ): Record<string, string>;
+  }
 }
 
-const SOURCES = files(SRC).map((path) => ({
-  path: path.slice(SRC.length + 1),
-  text: readFileSync(path, 'utf8'),
-}));
+const RAW = import.meta.glob(
+  ['./*.ts', './*.tsx', '!./*.test.ts', '!./*.test.tsx', '!./test-support.tsx'],
+  { query: '?raw', import: 'default', eager: true },
+);
+
+const SOURCES = Object.entries(RAW).map(([path, text]) => ({ path: path.slice(2), text }));
 
 function hits(pattern: RegExp): string[] {
   return SOURCES.filter(({ text }) =>
