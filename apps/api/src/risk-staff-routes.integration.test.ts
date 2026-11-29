@@ -153,7 +153,9 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
     );
     // the fixture policy walked to ACTIVE at the US-TX scope, limit 3 (two different staff members)
     await walk(a(), staff.principal, approver, policy.name);
-  });
+    // the set-up registers four users and walks a version through four routes: longer than the
+    // default hook bound on a loaded machine
+  }, 120_000);
 
   afterAll(async () => {
     await api?.close();
