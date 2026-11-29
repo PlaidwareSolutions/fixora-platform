@@ -1,8 +1,15 @@
+import { readFileSync } from 'node:fs';
+
 import type { EventEnvelope } from '@fixora/event-types';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
-import { SYSTEM_ACTORS } from '@fixora/platform-events';
+import {
+  SYSTEM_ACTORS,
+  findRepositoryRoot,
+  loadEventContracts,
+  validateEvent,
+} from '@fixora/platform-events';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import { runWithContext } from '@fixora/platform-observability';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
@@ -43,25 +50,35 @@ const OPERATIONS_TABLES = [
   'runbook_references',
 ] as const;
 
+/** The registered contracts and example, as the worker's router validates every delivery (ADR-0011 E1). */
+const ROOT = findRepositoryRoot(process.cwd()) ?? '';
+const contracts = loadEventContracts({ repositoryRoot: ROOT });
+const [example] = JSON.parse(
+  readFileSync(
+    `${ROOT}/contracts/events/customer-identity/account_erasure_requested.v1.examples.json`,
+    'utf8',
+  ),
+) as EventEnvelope[];
+if (example === undefined) throw new Error('the registered example is missing');
+const EXAMPLE: EventEnvelope = example;
+
+/** A fresh envelope with the registered example's fixed values (aggregate, producer, actor). */
 function envelope(payload: Record<string, unknown>): EventEnvelope {
   return {
     event_id: newId(),
     event_type: 'fixora.customer_identity.account_erasure_requested',
     event_version: 1,
-    aggregate_type: 'DeletionIntent',
-    aggregate_id: newId(),
+    aggregate_type: EXAMPLE.aggregate_type,
+    aggregate_id: String(payload.intent_id),
     occurred_at: '2026-11-29T12:00:00.000Z',
     recorded_at: '2026-11-29T12:00:00.100Z',
     actor_type: 'system',
-    actor_id: newId(),
+    actor_id: EXAMPLE.actor_id,
     market_id: null,
     correlation_id: newId(),
-    causation_id: null,
+    causation_id: newId(),
     payload,
-    metadata: {
-      producer: 'fixture',
-      schema: 'fixora.customer_identity.account_erasure_requested.v1',
-    },
+    metadata: { ...EXAMPLE.metadata },
   };
 }
 
@@ -81,6 +98,11 @@ describe('G-OPS-001-1: the Operations held report against PostgreSQL', () => {
   /** One delivery as the router runs it: the event's correlation, one transaction, the marker. */
   const deliver = (event: EventEnvelope, target: EventConsumer | undefined = consumer) => {
     if (target === undefined) throw new Error('no consumer');
+    const checked = validateEvent(contracts, event);
+    if (!checked.ok)
+      throw new Error(
+        `the fixture breaks the registered contract: ${JSON.stringify(checked.issues)}`,
+      );
     return runWithContext(
       { correlation_id: event.correlation_id, request_id: `job-${newId()}` },
       () =>
