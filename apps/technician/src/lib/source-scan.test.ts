@@ -1427,7 +1427,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     for (const [name, send] of Object.entries(sends)) {
       const text = code(join(SRC, name));
       const check = text.search(/ownerAllows\(\s*api,\s*session,\s*intent\.ownerId/);
-      const same = text.indexOf('if (!allowed) return;');
+      const same = text.indexOf('if (gate === undefined) return;');
       const first = text.search(send);
       expect(check, name).toBeGreaterThan(-1);
       expect(same, name).toBeGreaterThan(check);

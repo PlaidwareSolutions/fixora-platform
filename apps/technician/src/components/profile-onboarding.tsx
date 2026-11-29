@@ -321,17 +321,19 @@ export function ProfileOnboarding({
       sendingRef.current = true;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
-        const allowed = await ownerAllows(
+        const gate = await ownerAllows(
           api,
           session,
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
         );
-        if (!allowed) return;
+        if (gate === undefined) return;
         onSend?.();
         show({ base, sending: true });
-        const settled = settleStep(await sendStep(api, session, id, intent));
+        const settled = settleStep(await sendStep(api, gate.session, id, intent));
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
         const route = '/home';
         switch (settled.kind) {

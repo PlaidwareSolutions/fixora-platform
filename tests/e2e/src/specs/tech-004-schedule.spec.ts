@@ -133,6 +133,8 @@ interface Mocks {
   readonly cancel?: Handler;
   readonly availabilityGet?: Handler;
   readonly availabilitySet?: Handler;
+  /** G-OWNER-BIND-1: the self read naming another person later. */
+  readonly memberships?: Handler;
 }
 
 interface Posted {
@@ -170,6 +172,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     seen.push(`${method} ${path}`);
     if (path === '/me/organization-memberships') {
+      if (mocks.memberships !== undefined) return mocks.memberships(route);
       return answer(route, 200, {
         data: {
           user_id: '44444444-4444-4444-8444-444444444444',
@@ -868,6 +871,47 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save-notice')).toContainText('changed somewhere else');
     await expect(page.getByTestId('held-window')).toHaveCount(1);
     await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('G-OWNER-BIND-1: the save answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person = '44444444-4444-4444-8444-444444444444';
+    await mock(page, {
+      memberships: (route) =>
+        answer(route, 200, {
+          data: {
+            user_id: person,
+            memberships: [
+              {
+                organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                organization_id: CONTRACTOR,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              },
+            ],
+          },
+        }),
+      availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
+      availabilitySet: (route) => {
+        person = '45555555-4444-4444-8444-444444444444';
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.getByTestId('save-notice')).toHaveCount(0);
     expect(await storedIntents(page)).toEqual([]);
   });
 

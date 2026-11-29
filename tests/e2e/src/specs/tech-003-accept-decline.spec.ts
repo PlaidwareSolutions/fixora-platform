@@ -369,6 +369,30 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  test('G-OWNER-BIND-1: the accept answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person = USER;
+    await mockDetail(page, {
+      memberships: (route) => answer(route, 200, { data: { user_id: person, memberships: [] } }),
+      accept: (route) => {
+        person = '55555555-5555-4555-8555-555555555555';
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
   test('FIX-TECH-OWNER-BIND review MINOR-2: the self read fails (500): the ordinary error state, and no stored response is shown or sent', async ({
     page,
     signInAs,
