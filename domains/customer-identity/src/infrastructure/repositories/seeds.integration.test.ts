@@ -20,7 +20,7 @@ import { roleCatalogRepository } from './role-catalog-repository.js';
  * It starts from freshly applied migrations like every suite of the package.
  */
 
-const pin = (name: string) => new URL(`../../pins/${name}.txt`, import.meta.url);
+const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
 
 describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
   let database: Database | undefined;

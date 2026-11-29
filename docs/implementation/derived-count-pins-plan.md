@@ -16,7 +16,7 @@ Several tests pin a total as one hand-written literal on one line, with a commen
 - **P1. API routes** (`apps/api/src/pins/routes.txt`, every `operationId` of `ROUTES`): pinned in the unit test `api.contract.test.ts`; `bootstrap.integration.test.ts` asserts the started line's `routes` equals the length of the same file, so the integration suite needs no literal of its own.
 - **P2. Published operations:** the literal 267 is replaced by "every route but the pinned unpublished ones" (`apps/api/src/pins/unpublished-operations.txt`, the routes without an authorisation declaration and without a catalog, today the probes and the root), so both the published count and which routes are unpublished stay pinned.
 - **P3. Staff routes** (`apps/api/src/pins/staff-routes.txt`): the 98 routes under `/manage`.
-- **P4. Permission keys** (`domains/customer-identity/src/pins/permission-keys.txt`) and **P5. role links** (`.../role-permission-links.txt`, one `role permission` pair per line) replace `toHaveLength(162)` and the per-role link counts; counts per role are derived from the file.
+- **P4. Permission keys** (`domains/customer-identity/src/infrastructure/repositories/pins/permission-keys.txt`) and **P5. role links** (`.../role-permission-links.txt`, one `role permission` pair per line) replace `toHaveLength(162)` and the per-role link counts; counts per role are derived from the file.
 - **P6. Bundled migration tables and functions** (`platform/database/src/testing.ts`): the lists become sorted by name, one per line, and `tearDown` derives the drop order from the foreign keys among the declared tables (a table is dropped only after every declared table that references it; ties keep the declared order; no `CASCADE`, as before). The migration gate already holds the lists equal to the catalogue after the bundled set is applied; its check that the list is in foreign-key order is replaced by a check that the list is sorted and unique, and the teardown it runs proves the derived order works on the full set.
 - **Not changed:** `scripts/validate-workspace.packages.test.mjs` already compares a sorted one-per-line `CANONICAL_PACKAGES` list with the live set (no total literal). The authorization matrix (`apps/api/src/authorization-matrix.integration.test.ts`) already lists keys per role, one per line.
 - The long per-requirement comments on the hot lines are dropped: the pin files say what exists and git history says who added it.
@@ -30,7 +30,7 @@ Add a fake route, key or table: the test fails naming it; add it to the pin file
 Built on `chore/derived-count-pins` (2026-11-29) from `origin/main` at `681d1505`.
 
 - `@fixora/test-utils/pins` (`packages/test-utils/src/pins.ts`, with its own tests): `readPins`, `sortedNames`, `pinnedNames`. A pin file must be sorted by code point, unique and padded with nothing.
-- Pin files: `apps/api/src/pins/routes.txt` (270), `unpublished-operations.txt` (3: `getApiRoot`, `getHealthLive`, `getHealthReady`; published 267 = 270 - 3, as the literal said), `staff-routes.txt` (98); `domains/customer-identity/src/pins/permission-keys.txt` (162) and `role-permission-links.txt` (163 pairs: contractor_admin 19, homeowner 25, platform_admin 99, technician 20, as the literals said). Each was generated with `FIXORA_UPDATE_PINS=1` and then checked in compare mode.
+- Pin files: `apps/api/src/pins/routes.txt` (270), `unpublished-operations.txt` (3: `getApiRoot`, `getHealthLive`, `getHealthReady`; published 267 = 270 - 3, as the literal said), `staff-routes.txt` (98); `domains/customer-identity/src/infrastructure/repositories/pins/permission-keys.txt` (162) and `role-permission-links.txt` (163 pairs: contractor_admin 19, homeowner 25, platform_admin 99, technician 20, as the literals said). Each was generated with `FIXORA_UPDATE_PINS=1` and then checked in compare mode.
 - `platform/database/src/testing.ts`: both bundled lists sorted (164 tables, 94 functions; the same names as before), `dropOrder` exported and used by `tearDown`; the migration gate checks the derived order against the real foreign keys and the full teardown of the bundled set passes.
 - The hot-line comments are dropped (the api contract's 30-line history, the staff count's, the seeds' paragraph and per-role notes, the bootstrap line's); git history keeps them.
 - A merge of two branches that each add one route name to `routes.txt` at different sorted positions merges cleanly (checked with git in a scratch repository).
@@ -53,8 +53,8 @@ The bundled table and function lists are edited by hand (insert the name at its 
 | routes: bootstrap start line vs the list (fake line) | `apps/api/src/pins/routes.txt` | FAIL | pass |
 | unpublished operations (fake line) | `apps/api/src/pins/unpublished-operations.txt` | FAIL | pass |
 | staff routes (line removed) | `apps/api/src/pins/staff-routes.txt` | FAIL | pass |
-| permission keys (fake key) | `domains/customer-identity/src/pins/permission-keys.txt` | FAIL | pass |
-| role links (line removed) | `domains/customer-identity/src/pins/role-permission-links.txt` | FAIL | pass |
+| permission keys (fake key) | `domains/customer-identity/src/infrastructure/repositories/pins/permission-keys.txt` | FAIL | pass |
+| role links (line removed) | `domains/customer-identity/src/infrastructure/repositories/pins/role-permission-links.txt` | FAIL | pass |
 | pin file unsorted (two lines swapped) | `apps/api/src/pins/staff-routes.txt` | FAIL | pass |
 | bundled tables: a table the list does not name (entry removed) | `platform/database/src/testing.ts` | FAIL | pass |
 | bundled tables: a listed table no migration creates (fake entry) | `platform/database/src/testing.ts` | FAIL | pass |
