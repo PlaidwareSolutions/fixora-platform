@@ -13,7 +13,11 @@ import {
   workOrder,
 } from '../../domain/state-machines/fixtures.test-support.js';
 import type { AssignmentContext } from '../ports/fulfillment.js';
-import type { ServiceCloseReasons } from '../ports/governed-configuration.js';
+import {
+  PROVISIONAL_CLOSE_REASONS,
+  SERVICE_CLOSE_REASONS_PROVISIONAL,
+  type ServiceCloseReasons,
+} from '../ports/governed-configuration.js';
 import {
   CLOSE_AFTER_ASSIGNMENT_ENDED,
   closeWorkOrderAfterAssignmentEndedCommand,
@@ -30,7 +34,13 @@ const TECH_USER = '00000000-0000-4000-8000-00000000a002';
 const CREATOR = '00000000-0000-4000-8000-00000000a003';
 const CONTRACTOR = '00000000-0000-4000-8000-00000000a004';
 const OP = '00000000-0000-4000-8000-00000000a006';
-const REASONS: ServiceCloseReasons = { listName: 'test', listVersion: 3, codes: ['TEST_REASON_A'] };
+const PROPERTY = '00000000-0000-4000-8000-00000000a007';
+const OTHER_PROPERTY = '00000000-0000-4000-8000-00000000a008';
+const REASONS: ServiceCloseReasons = {
+  listName: 'test',
+  listVersion: 'test-3',
+  codes: ['TEST_REASON_A'],
+};
 
 const rejected: ScopeChange = Object.freeze({
   id: CHANGE_ID,
@@ -71,6 +81,8 @@ interface Stage {
   /** What Supply's `isTechnicianOfContractor` answers for (owner's contractor, actor). */
   colleague: boolean | 'fail';
   reasons: ServiceCloseReasons | null | 'fail';
+  /** OD-SVC-003-04 option D: the properties the actor may access (Customer & Identity). */
+  access: readonly string[] | 'fail' | 'absent' | 'not-a-list';
 }
 
 function stage(overrides: Partial<Stage> = {}): Stage {
@@ -93,6 +105,7 @@ function stage(overrides: Partial<Stage> = {}): Stage {
     requestFails: false,
     colleague: false,
     reasons: REASONS,
+    access: [OTHER_PROPERTY],
     ...overrides,
   };
 }
@@ -138,7 +151,7 @@ function runtimeOf(s: Stage) {
               ? null
               : {
                   serviceRequestId: REQUEST_ID,
-                  propertyId: REQUEST_ID,
+                  propertyId: PROPERTY,
                   requesterUserId: s.creator,
                 },
         ),
@@ -156,6 +169,18 @@ function runtimeOf(s: Stage) {
       },
     },
     closeReasons: { current: () => answer('reasons', s.reasons) },
+    propertyAccess:
+      s.access === 'absent'
+        ? undefined
+        : {
+            propertyIdsOfUser: (userId: string) => {
+              log.push(`access ${userId}`);
+              return answer(
+                'access',
+                s.access === 'not-a-list' ? ({ propertyIds: [] } as never) : s.access,
+              );
+            },
+          },
     transitions: {
       record: () => {
         log.push('WRITE transition');
@@ -220,7 +245,7 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       after: {
         state: 'CANCELLED',
         reason_list_name: 'test',
-        reason_list_version: 3,
+        reason_list_version: 'test-3',
         assignment_end_reason: 'REQUEST_CANCELLED',
         assignment_ended_at: T1.toISOString(),
         rejection_path_choice_id: choiceOf('RESUME').id,
@@ -231,7 +256,9 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     // the affiliation is asked for the technician row's OWN contractor and the person closing
     expect(log).toContain(`colleague ${CONTRACTOR} ${STAFF}`);
     expect(log).not.toContain('WRONG techniciansOfUser');
-    for (const read of ['owner', 'request', 'colleague', 'assignment', 'reasons']) {
+    // OD-SVC-003-04 option D: the household test reads the ACTOR's property access
+    expect(log).toContain(`access ${STAFF}`);
+    for (const read of ['owner', 'request', 'access', 'colleague', 'assignment', 'reasons']) {
       expect(log.indexOf(read), read).toBeGreaterThanOrEqual(0);
       expect(log.indexOf(read), read).toBeLessThan(firstWrite);
     }
@@ -301,6 +328,30 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
       'SERVICE_ACTOR_NOT_PERMITTED',
     ],
     [
+      "OD-SVC-003-04 option D: an owner or member of the request's household (may access its property)",
+      stage({ access: [OTHER_PROPERTY, PROPERTY] }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
+      'Customer & Identity unreachable (property access)',
+      stage({ access: 'fail' }),
+      {},
+      'SERVICE_PORT_UNAVAILABLE',
+    ],
+    [
+      'no property-access port composed',
+      stage({ access: 'absent' }),
+      {},
+      'SERVICE_PORT_UNAVAILABLE',
+    ],
+    [
+      'a property-access answer that is not a list',
+      stage({ access: 'not-a-list' }),
+      {},
+      'SERVICE_ACTOR_NOT_PERMITTED',
+    ],
+    [
       "a holder of a technician row at the technician's contractor (Supply's affiliation test)",
       stage({ colleague: true }),
       {},
@@ -327,8 +378,14 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     ],
     ['a stale version', stage(), { expectedVersion: 3 }, 'VERSION_CONFLICT'],
     [
-      'another state',
-      stage({ workOrder: workOrder('IN_PROGRESS', { version: 4 }) }),
+      'a completed work order (no close from COMPLETED on)',
+      stage({ workOrder: workOrder('COMPLETED', { version: 4 }) }),
+      {},
+      'SERVICE_INVALID_STATE_TRANSITION',
+    ],
+    [
+      'a work order already cancelled',
+      stage({ workOrder: workOrder('CANCELLED', { version: 4 }) }),
       {},
       'SERVICE_INVALID_STATE_TRANSITION',
     ],
@@ -386,22 +443,77 @@ describe('CloseWorkOrderAfterAssignmentEnded over stubs', () => {
     const first = await run(
       stage({
         owner: { userId: STAFF, contractorId: CONTRACTOR },
-        workOrder: workOrder('IN_PROGRESS', { version: 4 }),
+        workOrder: workOrder('COMPLETED', { version: 4 }),
         reasons: null,
       }),
       { expectedVersion: 3 },
     );
     expect(first.code).toBe('SERVICE_ACTOR_NOT_PERMITTED');
     const second = await run(
-      stage({ workOrder: workOrder('IN_PROGRESS', { version: 4 }), reasons: null }),
+      stage({ workOrder: workOrder('COMPLETED', { version: 4 }), reasons: null }),
       { expectedVersion: 3 },
     );
     expect(second.code).toBe('VERSION_CONFLICT');
     const third = await run(
-      stage({ workOrder: workOrder('IN_PROGRESS', { version: 4 }), reasons: null }),
+      stage({ workOrder: workOrder('COMPLETED', { version: 4 }), reasons: null }),
     );
     expect(third.code).toBe('SERVICE_INVALID_STATE_TRANSITION');
     expect(third.log).not.toContain('reasons');
+  });
+
+  test('OD-SVC-003-05 option A: a work order in progress, with a change pending or approved, or before the visit closes once the assignment ended', async () => {
+    for (const state of [
+      'IN_PROGRESS',
+      'SCOPE_CHANGE_PENDING',
+      'CUSTOMER_APPROVED',
+      'SCHEDULED',
+      'CREATED',
+    ] as const) {
+      const { code, result, log } = await run(
+        stage({ workOrder: workOrder(state, { version: 4 }) }),
+      );
+      expect(code, state).toBe('OK');
+      expect((result?.data.work_order as { state: string }).state, state).toBe('CANCELLED');
+      const audit = JSON.parse(writes(log)[3]?.slice('WRITE audit '.length) ?? '{}') as {
+        before: { state: string };
+        after: { rejection_path_choice_id: unknown };
+      };
+      expect(audit.before.state, state).toBe(state);
+      expect(audit.after.rejection_path_choice_id, state).toBeNull();
+    }
+  });
+
+  test('OD-SVC-003-03 option D: the provisional list is exactly the five accepted reasons, labelled provisional', async () => {
+    expect([...SERVICE_CLOSE_REASONS_PROVISIONAL]).toEqual([
+      'HOMEOWNER_CANCELLED_MID_VISIT',
+      'TECHNICIAN_COULD_NOT_CONTINUE',
+      'DUPLICATE_WORK_ORDER',
+      'OPENED_IN_ERROR',
+      'OTHER',
+    ]);
+    const list = await PROVISIONAL_CLOSE_REASONS.current();
+    expect(list?.listName).toBe('service.work-order-close-reasons');
+    expect(list?.listVersion).toMatch(/^provisional-/);
+    for (const code of SERVICE_CLOSE_REASONS_PROVISIONAL) {
+      const { code: answer, log } = await run(stage({ reasons: list }), { reasonCode: code });
+      expect(answer, code).toBe('OK');
+      const audit = JSON.parse(writes(log)[3]?.slice('WRITE audit '.length) ?? '{}') as {
+        reason: string;
+        after: Record<string, unknown>;
+      };
+      expect(audit.reason).toBe(code);
+      expect(audit.after.reason_list_version).toBe('provisional-2026-11-28');
+    }
+    // a code not on it, the old example codes included, is refused and nothing is written
+    for (const code of [
+      'TEST_REASON_A',
+      'ASSIGNMENT_TAKEN_OVER',
+      'HOMEOWNER_CANCELLED_DURING_VISIT',
+    ]) {
+      const refused = await run(stage({ reasons: list }), { reasonCode: code });
+      expect(refused.code, code).toBe('SERVICE_CLOSE_REASONS_UNCONFIGURED');
+      expect(writes(refused.log)).toEqual([]);
+    }
   });
 
   test('the details name the precondition that refused', async () => {

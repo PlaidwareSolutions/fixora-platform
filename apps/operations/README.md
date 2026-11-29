@@ -14,12 +14,14 @@ every later Operations screen sits inside. Record: `docs/implementation/FIX-OPSW
 **FIX-OPSW-005** adds the AI review queue and workbench (`/ops/ai-review`, `/ops/ai-review/{reviewId}`).
 Record: `docs/implementation/FIX-OPSW-005-plan.md`.
 
-> **Rule R-1: this application must not go live, no staff member may use real data in it, and the
-> provider configuration of hand-off H-3 must not be applied, until all four parts of FIX-SEC-004 are
-> merged, the TOTP setting (its Part 2, an owner action) is on in the environment, and the live proof
-> (its AC-14) is recorded.** FIX-SEC-004 Parts 1 (server enforcement) and 3 (the screens below) are
-> built; Part 2 is not done in any environment, Part 4 (backend-for-frontend) is not built, and live
-> was not verified. Record: `docs/implementation/FIX-SEC-004-plan.md`; runbook:
+> **Rule R-1: this application must not go live and no staff member may use real data in it until
+> FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
+> and the host is behind Cloudflare Access with origin lock (ADR-0015).** FIX-SEC-004 Parts 1 (server
+> enforcement) and 3 (the screens below) are built; its Part 2, the authenticator setting in the identity
+> provider, was applied by the owner in both of the provider's test environments on 2026-11-08 (progress
+> report, FIX-SEC-004 row). FIX-SEC-005 Part 1, the backend-for-frontend below, is built on its branch;
+> its Part 3 (the edge binding and the live proof) is not done, and live was not verified. Records:
+> `docs/implementation/FIX-SEC-004-plan.md`, `docs/implementation/FIX-SEC-005-plan.md`; runbook:
 > `docs/runbooks/staff-second-factor.md`.
 
 ## The access gate (FIX-OPSW-001)
@@ -103,22 +105,58 @@ a single-review read, reassignment. A review whose named reviewer is gone cannot
 
 ## Configuration
 
-Runtime keys as for every web client (`.env.example`). Three public keys are optional because no
-Railway service carries them yet (hand-off H-3): `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER` (`none`,
-`fixture` in development only, or the identity provider) and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`. A fourth,
-`PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11), is the origin of the signed evidence links; without it
-the review screens show counts and types, not media. They are documented in comments of `.env.example` until
-the owner sets them and the manifest carries them.
-Without them the app shows `not_available` and calls nothing; `/health` still answers.
+Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
+service carries them yet (hand-off H-3; FIX-SEC-005 plan section 7, owner actions). Public:
+`PUBLIC_API_BASE_URL` (the API origin; with the identity provider only this application's server
+calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider) and
+`PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
+it the review screens show counts and types, not media). Server only, required together with the
+identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact public origin),
+`STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
+and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
+refused unless `APP_ENV=development` and no `RAILWAY_*` variable is set, so never on a deployed service,
+Development included). They are documented in comments of `.env.example` until the owner sets
+them and the manifest carries them. Without them the app shows `not_available` and calls nothing;
+`/health` still answers, and answers 503 when the provider is selected without its server keys.
+
+## The backend-for-frontend (FIX-SEC-005 Part 1; ADR-0013 option C)
+
+With the identity provider the browser never holds a provider session. This application's Next.js
+server does:
+
+- `src/app/session/[[...action]]/route.ts` serves the sign-in routes (`GET /session`,
+  `POST /session/email-code`, `POST /session/email-code/confirm`, `GET /session/second-factor`,
+  `POST /session/second-factor/enrolment`, `.../enrolment/confirm`, `.../challenge`,
+  `POST /session/sign-out`), and `src/app/api/v1/[...path]/route.ts` forwards the nine operations of
+  `src/lib/server/forwarded-operations.ts` (the ones this app calls; a scan keeps the two equal) to
+  `fixora-api` server to server with `Authorization: Bearer <session JWT>`. Anything else is 404 and
+  reaches nothing. Both hand the request to `@fixora/platform-auth/staff-session`; the vendor calls are
+  `@fixora/platform-auth-stytch`'s server adapter, composed in `src/lib/server/staff-session.ts`.
+- The browser holds one cookie, `__Host-fixora-ops`: `Secure`, `HttpOnly`, `SameSite=Strict`, host-only,
+  its lifetime the time left of the 8-hour staff session. Its value is a random key of the server's
+  in-memory session store, renewed at sign-in, and removed at sign-out, when the provider ends the
+  session and when the API answers `AUTH_SESSION_TOO_OLD`. A restart of the process signs every staff
+  member out (G-SEC-005-2).
+- Every state-changing request (`POST` and the other non-`GET` methods) must carry `Origin` equal to
+  `STAFF_APP_ORIGIN` and, when the browser sends it, `Sec-Fetch-Site: same-origin`; otherwise 403 and
+  nothing is called. Every answer is `Cache-Control: no-store`. Nothing logs a token, code, secret or
+  address.
+- In the browser, `@fixora/auth-client/server-session` talks only to `/session`, and the API client
+  calls this origin with `credentials: 'same-origin'`. No vendor SDK is loaded, and the CSP's
+  `connect-src` is `'self'`. Signed evidence links are still fetched by the browser from the storage
+  origin; nothing streams or uploads through the layer.
+- The API, its CORS policy and its lack of CSRF controls do not change; the API still decides every
+  factor, age and recency rule. The layer grants nothing.
 
 ## Not working live yet, and why
 
-The shell is proven in the repository, not on a deployed environment. Missing, by owner or lead hand-off
-(FIX-OPSW-001 plan section 2): a public origin for `operations-web`, that origin in `API_CORS_ALLOWED_ORIGINS`,
-the three public variables on the service, the staff origin in the identity provider project; and, from
-FIX-SEC-004: the TOTP setting in the provider project (Part 2) and the backend-for-frontend (Part 4). The server
-enforces staff multi-factor and the 8-hour staff session on every `/manage` route (FIX-SEC-004 Part 1). The edge
-access mechanism for `operations-web` is unresolved (OD-SEC-002-06, OD-SEC-002-07). Rule R-1 above applies.
+The shell is proven in the repository, not on a deployed environment. Missing (FIX-SEC-005 Part 3 and
+the owner actions of OD-W8-13): a hostname for `operations-web` behind Cloudflare Access with origin
+lock (ADR-0015), the variables of "Configuration" on the service, and the AC-14 live proof. With the
+backend-for-frontend the staff origin needs no entry in `API_CORS_ALLOWED_ORIGINS` and none in the
+identity provider's authorised domains, because the browser calls neither (FIX-SEC-005 plan section 7,
+to be confirmed with the owner before the cue). The server enforces staff multi-factor and the 8-hour
+staff session on every `/manage` route (FIX-SEC-004 Part 1). Rule R-1 above applies.
 
 ## Pages hold no data
 
@@ -129,13 +167,14 @@ no data and no text about a person; protected data is read through the API, whic
 
 ## Session and tokens
 
-The provider keeps the session (ADR-0013 option A); Fixora code writes nothing to `localStorage`,
-`sessionStorage` (the development fixture keeps its test token there), a cookie, a URL, a log or a
-report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`; the provider's own cookies and its SDK's `stytch_sdk_state_<token>` entry in `localStorage` are the
-provider's, not Fixora code's). Staff sessions are requested at 8 hours (OD-HO-001-04 item 7) and the server refuses an older one
-(FIX-SEC-004 Part 1, OD-OPSW-001-04 option (a)). The session transport is still the provider's script-readable
-cookies (ADR-0013 option A) until FIX-SEC-004 Part 4. Only the email-code method is offered, with the
-authenticator app as the second factor. The test provider is refused outside `PUBLIC_APP_ENV=development`.
+The application's server keeps the provider session (ADR-0013 option C, FIX-SEC-005; see "The
+backend-for-frontend" above); the browser holds only the HttpOnly cookie. Fixora code writes nothing to
+`localStorage`, `sessionStorage` (the development fixture keeps its test token there), a script-readable
+cookie, a URL, a log or a report (`src/lib/source-scan.test.ts`, `src/lib/reporting.ts`). Staff sessions
+are started at 8 hours (OD-HO-001-04 item 7) and the server refuses an older one (FIX-SEC-004 Part 1,
+OD-OPSW-001-04 option (a)). Only the email-code method is offered, with the authenticator app as the
+second factor, and the email send is login-only. The test provider is refused outside
+`PUBLIC_APP_ENV=development`.
 
 ## What is deliberately not here
 
@@ -173,8 +212,11 @@ Everything below is owned by later requirements and must not be added ahead of t
 ## Tests
 
 `pnpm --filter @fixora/operations-web test` runs the unit, component, integration and contract tests.
-`pnpm --filter @fixora/operations-web test:e2e` runs `e2e/` (Playwright over `next start` of the built app,
-provider and API stubbed with `route()`; build first with `pnpm --filter @fixora/operations-web build`).
+`pnpm --filter @fixora/operations-web test:e2e` runs `e2e/` (Playwright over `next start` of the built app;
+build first with `pnpm --filter @fixora/operations-web build`). The provider's backend API and the API are
+real-shaped stubs served by HTTP servers inside the Playwright worker, which the app's server calls
+(FIX-SEC-005); four consecutive loopback ports from `OPERATIONS_E2E_PORT_BASE` (3121 by default).
+`e2e/specs/session-transport.spec.ts` proves the transport (AC-11, AC-12).
 Root `pnpm test:e2e` builds and runs it with the shared harness's suites. The review journeys use a stateful,
 real-shaped stub of the Diagnosis routes (`e2e/review-stub.ts`) that checks the bearer, the `Idempotency-Key`
 and the closed set of body fields, run with axe (WCAG 2.2 AA rules) on every data screen. The stubs prove this

@@ -1,0 +1,204 @@
+import { randomUUID } from 'node:crypto';
+
+import { SecretValue } from '@fixora/platform-config';
+import { type Database, createDatabase } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import {
+  NOOP_TELEMETRY,
+  createLogger,
+  createMemorySink,
+  runWithContext,
+} from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
+import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { createCommerceWorker } from './commerce-worker.js';
+import { createConsumerRouter } from './consumers.js';
+
+/**
+ * FIX-COM-004 Part 1 through the worker's consumer router (the FIX-ID-004 runner) on a real
+ * PostgreSQL, with no queue (the FIX-RISK-006 pattern): `CLAIM_OPENED` and `CLAIM_CLOSED`, appended to
+ * the real outbox as Trust & Risk appends them, are applied by the Commerce consumers exactly as the
+ * runner applies them (the envelope validated against the registered contract, one transaction under
+ * `consumeOnce`). A duplicate delivery changes nothing; an open claim holds its work order and its
+ * close lifts only that hold. The record-only sweep runs as a scheduled job and, with nothing
+ * stranded, examines nothing.
+ */
+const IDENTITY = {
+  service_name: 'fixora-worker',
+  service_version: 'test',
+  environment: 'development' as const,
+};
+
+function databaseUrl(): string {
+  const value = process.env.DATABASE_URL;
+  if (value === undefined || value === '') throw new Error('DATABASE_URL must be set');
+  return value;
+}
+
+describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-worker', () => {
+  const sink = createMemorySink();
+  const logger = createLogger({ identity: IDENTITY, sink, level: 'debug' });
+  const contracts = loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' });
+  const outbox = createOutbox({ contracts });
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  const db = (): Database => {
+    if (database === undefined) throw new Error('not initialised');
+    return database;
+  };
+  const ta = (): DatabaseTestAdmin => {
+    if (admin === undefined) throw new Error('not initialised');
+    return admin;
+  };
+  const worker = () =>
+    createCommerceWorker({ database: db(), logger, telemetry: NOOP_TELEMETRY, outbox });
+  const router = () =>
+    createConsumerRouter({
+      database: db(),
+      contracts,
+      consumers: worker().consumers,
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      statementTimeoutMs: 5_000,
+    });
+
+  /** A claim event as Trust & Risk appends it; returns it as a dispatched job. */
+  async function claimEvent(
+    which: 'claim_opened' | 'claim_closed',
+    claim: { claimId: string; workOrderId: string; serviceRequestId: string },
+  ) {
+    const payload =
+      which === 'claim_opened'
+        ? {
+            claim_id: claim.claimId,
+            work_order_id: claim.workOrderId,
+            service_request_id: claim.serviceRequestId,
+            incident_id: null,
+            status: 'OPEN',
+          }
+        : {
+            claim_id: claim.claimId,
+            work_order_id: claim.workOrderId,
+            service_request_id: claim.serviceRequestId,
+            outcome_code: 'TEST_OUTCOME_A',
+            policy_version_id: randomUUID(),
+            status: 'CLOSED',
+          };
+    const envelope = await runWithContext({ correlation_id: randomUUID() }, () =>
+      db().transaction((tx) =>
+        outbox.append(tx, {
+          event_type: `fixora.trust_risk.${which}`,
+          event_version: 1,
+          producer: 'trust-risk',
+          aggregate_type: 'Claim',
+          aggregate_id: claim.claimId,
+          occurred_at: new Date(),
+          actor_type: 'user',
+          actor_id: randomUUID(),
+          market_id: null,
+          causation_id: null,
+          payload,
+        }),
+      ),
+    );
+    return (attempt = 1): EventJob => ({
+      id: envelope.event_id,
+      name: EVENT_DISPATCH_JOB,
+      data: envelope,
+      attempt,
+      final: false,
+    });
+  }
+
+  const holds = (workOrderId: string) =>
+    ta().rows<{ claim_id: string; released_at: Date | null }>(
+      'SELECT claim_id, released_at FROM commerce.payout_claim_holds WHERE work_order_id = $1 ORDER BY claim_id',
+      [workOrderId],
+    );
+
+  beforeAll(async () => {
+    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+  });
+
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  test('the router routes each section 10 event to its Commerce consumer', () => {
+    expect(router().routes).toEqual({
+      'fixora.service_execution.scope_confirmed': ['commerce.scope-confirmed'],
+      'fixora.service_execution.scope_change_approved': ['commerce.scope-change-approved'],
+      'fixora.service_execution.work_completed': ['commerce.work-completed'],
+      'fixora.service_execution.customer_signed_off': ['commerce.customer-signed-off'],
+      'fixora.trust_risk.claim_opened': ['commerce.claim-opened'],
+      'fixora.trust_risk.claim_closed': ['commerce.claim-closed'],
+      'fixora.trust_risk.eligibility_block_created': ['commerce.eligibility-block-created'],
+    });
+  });
+
+  test('a claim holds its work order once however often it is delivered; its close lifts only that hold', async () => {
+    const workOrderId = randomUUID();
+    const serviceRequestId = randomUUID();
+    const first = { claimId: randomUUID(), workOrderId, serviceRequestId };
+    const second = { claimId: randomUUID(), workOrderId, serviceRequestId };
+    const openFirst = await claimEvent('claim_opened', first);
+    const openSecond = await claimEvent('claim_opened', second);
+    const r = router();
+    await r.process(openFirst());
+    await r.process(openFirst(2));
+    await r.process(openSecond());
+    expect((await holds(workOrderId)).map((h) => [h.claim_id, h.released_at])).toEqual(
+      [
+        [first.claimId, null],
+        [second.claimId, null],
+      ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    );
+    const closeFirst = await claimEvent('claim_closed', first);
+    await r.process(closeFirst());
+    await r.process(closeFirst(2));
+    const after = await holds(workOrderId);
+    expect(after.find((h) => h.claim_id === first.claimId)?.released_at).toEqual(expect.any(Date));
+    expect(after.find((h) => h.claim_id === second.claimId)?.released_at).toBeNull();
+    // one placement and one release audited per claim, never one per delivery
+    const audits = await ta().rows<{ action: string }>(
+      "SELECT action FROM platform.audit_events WHERE resource_type = 'claim' AND resource_id = $1 ORDER BY occurred_at",
+      [first.claimId],
+    );
+    expect(audits.map((a) => a.action)).toEqual([
+      'payout.claim-hold.place',
+      'payout.claim-hold.release',
+    ]);
+  });
+
+  test('the sweep job runs record-only: with nothing stranded it examines nothing', async () => {
+    const job = worker().reconcilePaymentsJob;
+    expect(job.name).toBe('commerce-reconcile-payments');
+    const ran = await job.run({
+      signal: new AbortController().signal,
+      correlationId: randomUUID(),
+      runBoundMs: job.runBoundMs,
+      boundReached: () => false,
+    });
+    expect(ran).toEqual({ outcome: 'succeeded', summary: { examined: 0 } });
+  });
+});

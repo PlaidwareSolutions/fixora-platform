@@ -2527,18 +2527,20 @@ export type RefusedCompletionListResponse = {
   readonly next_after: string | null;
 };
 
-/** The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet). */
+/** The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the close-reason list (OD-SVC-003-03 option D: the provisional list). */
 export type EndedAssignmentCloseRequest = {
   readonly expected_version: number;
   readonly reason_code: string;
 };
 
-/** The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price. */
+/** The work orders in a state before completion whose assignment ended, which the staff close accepts, oldest entry into the current state first (OD-SVC-003-02, OD-SVC-003-05 option A); start each poll from the first page. Ids, the state, closed codes, instants and a version per row; no personal data, work text or price. */
 export type EndedAssignmentWorkOrderListResponse = {
   readonly work_orders: ReadonlyArray<{
     readonly work_order_id: string;
     readonly service_request_id: string;
     readonly work_order_version: number;
+    readonly state: string;
+    readonly state_changed_at: string;
     readonly rejected_at: string;
     readonly recorded_path: "RESUME" | null;
     readonly assignment_ended_at: string | null;

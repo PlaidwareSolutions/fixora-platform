@@ -1,4 +1,5 @@
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
+import { STORAGE_ORIGIN } from './playwright.config';
 
 /**
  * A real-shaped stand-in for the Diagnosis review routes (FIX-OPSW-005 D17). It keeps state, answers
@@ -248,7 +249,7 @@ export class ReviewStub {
       diagnostic_case_id: id,
       assets: items.map((a) => ({
         ...a,
-        read_url: `http://127.0.0.1:3923/signed/${a.asset_id}?signature=secret-signature`,
+        read_url: `${STORAGE_ORIGIN}/signed/${a.asset_id}?signature=secret-signature`,
         expires_at: new Date(Date.now() + 120_000).toISOString(),
       })),
     });

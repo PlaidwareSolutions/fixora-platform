@@ -36,6 +36,8 @@ export function createApprovedScopeAdapter(
       return Object.freeze({
         workOrderId: view.workOrderId,
         serviceRequestId: view.serviceRequestId,
+        // FIX-COM-004 review MAJOR-1: carried as returned, so Commerce refuses a cancelled work order
+        workOrderState: view.workOrderState,
         current:
           view.current === null
             ? null
