@@ -38,7 +38,7 @@ The block becomes a pure function of the commit being checked (its tree and its 
 - **`last_completed`** is the DONE requirement whose status most recently became DONE on the first-parent history (ties within one commit: the newest implementation commit), computed as if the branch were merged: the branch's own completions first, then `main`'s first-parent history from the merge base. The old definition (newest implementation commit) changed whenever any later commit carried a DONE requirement's ID.
 - **`main_sha` changes meaning:** the `main` commit the block was last synchronised from (the merge base of the branch and `main` when `--sync` ran). It is no longer compared with the tip of `main`. `--check` requires it to be a real commit that is an ancestor of both `HEAD` and `main` (`PROGRESS_BASE_INVALID`), and the "As of `main` commit" identity row to cite the same SHA (`PROGRESS_AS_OF_MISMATCH`). `--sync` changes it only when it changes some computed value, so a pull request that changes no status does not touch the line.
 - **Two completing pull requests in a row.** A and B both start from `main` M0; both change `done:` and `total_done:`. When A merges, B conflicts on those lines (git refuses), so B cannot merge with a stale block; `node scripts/reconcile.mjs --sync` after `git merge origin/main` resolves conflicts that lie only in computed lines and recomputes (D4). If B's merge happens to be textually clean but the combination is wrong (B changed a sequence that moves `next` only together with A's completion), B's CI on its merge ref fails, so B resyncs; nothing else fails.
-- **Main drift never fails other pull requests.** If `main` itself ever carries a block that disagrees with its own tree (a clean but wrong merge, a hand edit), the push run on `main` fails, and on every pull request a finding that `main`'s own state also produces, with the same code and message, is reported as `inherited from main` and does not fail the run. A pull request that changes any computed value has fresh findings and fails until it syncs. This replaces the old protection (every pull request failed) with: `main` fails, the next `--sync` repairs it, nobody else is blocked. It is not a weakening: the same findings are enforced on `main`, where they belong.
+- **Main drift never fails other pull requests.** (Also: a finding the merge base's own state has is inherited, and a merge in progress is checked with `MERGE_HEAD`; see section 6.) If `main` itself ever carries a block that disagrees with its own tree (a clean but wrong merge, a hand edit), the push run on `main` fails, and on every pull request a finding that `main`'s own state also produces, with the same code and message, is reported as `inherited from main` and does not fail the run. A pull request that changes any computed value has fresh findings and fails until it syncs. This replaces the old protection (every pull request failed) with: `main` fails, the next `--sync` repairs it, nobody else is blocked. It is not a weakening: the same findings are enforced on `main`, where they belong.
 
 **Finding codes.**
 
@@ -123,4 +123,37 @@ Changed: `scripts/progress-metrics.mjs`, `scripts/progress-metrics.test.mjs`, `s
 
 ## 6. Implementation record
 
-(Filled in after the build.)
+Built on `governance/done-in-completing-pr` (2026-11-29), with `origin/main` merged in at `144e5f17` (the FIX-ECO-006 reconciliation, #514) so the branch checks against current `main`.
+
+**Additions found while building.**
+
+- A merge in progress (`git merge origin/main` with the report in conflict) is checked as the merge it will commit: reachability and the merge base include `MERGE_HEAD`. Without it, `--sync` during a conflicted merge saw the other side's DONE without its implementation commit.
+- `--sync` also resolves a conflict between wave-ledger rows when exactly one side made each row DONE (the common case of two completing pull requests on adjacent sequence rows); two different edits of one row are refused.
+- Inherited findings: a finding also produced by the merge base's own state is inherited too (a branch based on a drifted `main` that has since been repaired passes locally as it does on its CI merge ref).
+- Performance: one `git log` for implementation commits and one `git cat-file --batch` per tree instead of one process per requirement; `node scripts/progress-metrics.mjs` went from 26 s to under 1 s, `--check` (two computations) about 2 s.
+- The real report needs no change of values: at `144e5f17` it already agrees with the new check (161 DONE of 255). Appendix G gained the dated amendment only.
+
+**Break by hand.** Each rule broken in the code (or, for the last row, in the data), the named test run, the file restored with `git checkout`, the test run again.
+
+| Break | File | Test | Broken | Restored |
+| --- | --- | --- | --- | --- |
+| B1 evidence read from main instead of the checked commit | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B2 MERGED_COMMIT_WITHOUT_DONE_STATUS dropped on the branch | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B3 DONE_WITHOUT_REACHABLE_COMMIT judged on main status only | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B4 DONE_WITHOUT_CODE_COMMIT accepts a documents-only commit | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B5 DONE_STATUS_QUALIFIED off | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B6 DONE_WITHOUT_PLAN_RECORD off | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B7 PROGRESS_BASE_INVALID off | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B8 PROGRESS_AS_OF_MISMATCH off | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B9 section 3/5 wave counts unchecked | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B10 PROGRESS_COMPLETION_PR_MISMATCH off | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B11 inherited findings fail the branch | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B12 completion order ignores the branch (as-if-merged dropped) | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B13 merge in progress ignores MERGE_HEAD | `scripts/progress-metrics.mjs` | `scripts/progress-metrics.test.mjs` "completes its own" | FAIL | pass |
+| B14 sync moves main_sha on every run | `scripts/reconcile.mjs` | `scripts/reconcile.test.mjs` "leaves main_sha" | FAIL (rerun with the corrected break: the sync-point condition and its choice together) | pass |
+| B15 conflict resolution ignores wave-row narrative | `scripts/reconcile.mjs` | `scripts/reconcile.test.mjs` "computed-only conflict" | FAIL | pass |
+| B16 ledger conflict keeps this side blindly | `scripts/reconcile.mjs` | `scripts/reconcile.test.mjs` "DONE side of each ledger row" | FAIL | pass |
+| B17 site refuses completed-by evidence | `scripts/progress-site/derive.mjs` | `scripts/progress-site/report-model.test.mjs` "completed by pull request" | FAIL | pass |
+| B18 committed report drifts (data, not code) | `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` | `scripts/progress-metrics.test.mjs` "committed report agrees" | FAIL | pass |
+
+**Checks at the final commit.** `node --test scripts/*.test.mjs scripts/progress-site/*.test.mjs` (620 tests: 619 pass, 1 skipped, 0 fail); `node scripts/progress-metrics.mjs --check` (OK, 161 DONE of 255); `node scripts/progress-site/build.mjs` (OK); `prettier --check .` (the `pnpm format:check` command; pnpm itself refuses this machine's Node 26 under the repository's `devEngines`, so the binaries were run directly); `node scripts/engineering-control/check-planning-docs.mjs` (OK); `eslint scripts` (clean); `node scripts/validate-workspace.mjs`, `node scripts/scan-secrets.mjs` (with the new files staged), `node scripts/check-ci-workflow.mjs` (OK). Not run: the whole-repository build, test and integration suites (no package code changed).

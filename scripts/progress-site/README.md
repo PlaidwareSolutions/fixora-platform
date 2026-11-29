@@ -23,7 +23,8 @@ Cloudflare Access  ──  approved co-founder browser
 (Operating Manual section 24). The website is derived presentation: every substantive sentence,
 table, status and figure on the page comes from the report at build time, and the "at a glance"
 figures are read from the report's own `<!-- progress-metrics -->` evidence block, the block that
-`node scripts/progress-metrics.mjs --check` verifies against `main` at every reconciliation. The
+`node scripts/progress-metrics.mjs --check` verifies against the checked tree (since 2026-11-29 in
+every completing pull request and on `main`). The
 only site-authored text is chrome (labels, the derived-view notice, the footer, the not-found page).
 
 Consequences:
@@ -152,7 +153,8 @@ row, labelled "Delivery timeline" and two cells wide from tablet width, owner re
 the first and last dates. The merges come from every wave ledger in the report: the current wave's
 in Current Wave Detail and each completed wave's, kept with its evidence in the completed-work
 appendix. For every DONE row, the date in `merged via pull request #N on YYYY-MM-DD` is the merge
-date; same-day merges form one step; the DONE rows across all ledgers must be exactly the claims
+date (since 2026-11-29 a requirement completed in its own pull request carries
+`completed by pull request #N on YYYY-MM-DD` instead, the date it set DONE; exactly one of the two); same-day merges form one step; the DONE rows across all ledgers must be exactly the claims
 block's `done` list; the sparkline runs from the first merge to the "Last updated" date and from 0
 to the merged count, so the line always ends at the top of the chart (owner request of 2026-11-02);
 the tile value states that count against the catalog total. A completed wave's ledger must therefore keep its dated evidence when it
@@ -337,7 +339,7 @@ The build writes nothing unless every check passes. Findings print as
 | `SITE_BOARD_SEQUENCE_INVALID`  | sequence numbers are not 1..N in order, or a requirement ID repeats                                              | renumber or deduplicate the rows                                                    |
 | `SITE_BOARD_CLAIMS_MISMATCH`   | the sequence table disagrees with the claims block (count, DONE, IN PROGRESS, BLOCKED)                           | reconcile the table and the claims block with `node scripts/progress-metrics.mjs`   |
 | `SITE_TIMELINE_TABLE_MISSING`  | the Current Wave Detail ledger has no Evidence column beside Seq, Requirement and Status                         | restore the Evidence column                                                         |
-| `SITE_EVIDENCE_DATE_MISSING`   | a DONE row of the current wave has no `merged via pull request #N on YYYY-MM-DD`                                 | add the merge date to the Evidence cell                                             |
+| `SITE_EVIDENCE_DATE_MISSING`   | a DONE row has no `merged via` or `completed by pull request #N on YYYY-MM-DD`                                   | add the merge date to the Evidence cell                                             |
 | `SITE_EVIDENCE_DATE_INVALID`   | a merge date is not a calendar date or is after "Last updated", a row names two, or "Last updated" is not a date | fix the date at the reported line                                                   |
 | `SITE_TIMELINE_INCOMPLETE`     | the DONE rows of the wave ledgers do not match the claims block                                                  | list every DONE requirement exactly once, in its wave's ledger                      |
 | `SITE_ROADMAP_TABLE_MISSING`   | the roadmap section has no Wave/Requirements/Status table                                                        | restore the table                                                                   |
