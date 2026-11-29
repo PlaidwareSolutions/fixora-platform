@@ -90,4 +90,45 @@ The screens (FIX-OPSW-012, FIX-MGMT-013). A retention period for audit rows (FD-
 
 ## 6. Implementation record
 
-(Written after the build.)
+Built on `req/FIX-PLAT-009-staff-platform-reads` from `597191de`, not pushed. Every decision of section 2 was built as written, with one correction recorded below.
+
+### What changed
+
+- **`platform/audit`**: `read.ts` (new): `listAuditEventPage`, `AUDIT_READ_COLUMNS`, `PLATFORM_READ_PAGE_LIMIT`; root exports, README and package description (append-only, one staff read).
+- **`platform/outbox`**: `failures-read.ts` (new): `listJobFailurePage`, `JOB_FAILURE_PAGE_LIMIT`; root exports and README.
+- **`apps/api`**: `composition/platform-records.ts` (new: read plus the read's audit row in one transaction); `routes/platform-records.ts` (new: the two routes, the two permissions, `PLATFORM_RECORD_QUERY_INVALID`); `ApiDomains.platformRecords` composed in `bootstrap.ts`, `test-support/domains.ts`, `identity-api.ts` and `e2e-server.ts`; `@fixora/platform-audit` moved from dev to runtime dependencies (lockfile updated offline).
+- **Migrations**: `0102_platform-record-read-indexes.sql` (owner `platform`), `0103_identity-platform-record-read-permissions.sql` (owner `customer-identity`).
+- **Contract**: two operations and two schemas in `contracts/api/openapi.yaml`; generated artefacts and `@fixora/api-client` types regenerated.
+- **Docs**: register entries OD-PLAT-009-01 and G-PLAT-009-1 (`docs/execution/wave-8/founder-decisions-needed.md`, section 5); dated amendments of the Data Architecture Specification (section 14) and the API & Contract Specification (section 18); the requirement's status IN PROGRESS.
+- No event, consumer, job, table or client change.
+
+### Correction against D-8
+
+A wrong method on either path answers 400 `API_METHOD_NOT_ALLOWED` with `details.allowed` `["GET"]`, as the API defines that code (`apps/api/src/http/errors.ts`), not 405; the test asserts the code.
+
+### Pinned inventories moved
+
+| Pin | Where | Old | New |
+| --- | --- | ---: | ---: |
+| API routes | `apps/api/src/bootstrap.integration.test.ts` | 266 | 268 |
+| Published operations | `apps/api/src/api.contract.test.ts` | 263 | 265 |
+| Staff routes under `/manage` | `apps/api/src/staff-routes.test.ts` | 96 | 98 |
+| Permission keys | `domains/customer-identity/.../seeds.integration.test.ts` | 160 | 162 |
+| `platform_admin` links | same | 97 | 99 |
+| Platform-role matrix | `apps/api/src/authorization-matrix.integration.test.ts` | + `audit-event.read`, `job-failure.read` for `platform_admin` | |
+
+The founder power-action list (`POWER_ACTIONS`) is unchanged: neither route is a power action.
+
+### Break-by-hand (each committed first, restored after)
+
+| # | Mutation | Failed as expected |
+| --- | --- | --- |
+| B1 | `reason` added to `AUDIT_READ_COLUMNS` | `read.test.ts` "never selects reason or a summary as a value" |
+| B2 | the audit read's `recordAuditEvent` removed | `platform-records.integration.test.ts`: both AC-1 audit tests and D-6 |
+| B3 | `0103` also links both keys to `homeowner` | `authorization-matrix.integration.test.ts` AC-12 and `platform-records.integration.test.ts` AC-2 |
+| B4 | a non-uuid `resource_id` returned unchanged | `read.test.ts` "an identifier that is not a uuid is withheld and named" |
+| B5 | `staffAccess` removed from `listAuditEvents` | `staff-routes.test.ts`: the staff-rule declaration and the `listAuditEvents` session refusals |
+
+### Migration numbering
+
+`0102` and `0103` are the lane's reserved numbers; `main` ends at `0081`, so `db:validate` and four `platform-database` unit tests report `MIGRATION_VERSION_GAP` on the committed branch. Local runs renamed the two files to `0082`/`0083` (never committed); with that rename `db:validate` and every touched suite pass. The lead resolves the numbering at merge.
