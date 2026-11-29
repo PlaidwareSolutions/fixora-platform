@@ -123,4 +123,93 @@ describe('ARCH_RAW_NETWORK_IMPORT (FIX-ECO-006 plan D-14)', () => {
     });
     expect(rawNetworkImportRule(scan)).toEqual([]);
   });
+
+  const EVASIONS: readonly (readonly [string, string])[] = [
+    ['comma operator', "export const a = () => (0, globalThis).fetch('https://x.co');\n"],
+    [
+      'as cast',
+      "type X = { fetch(u: string): unknown };\nexport const a = () => (globalThis as unknown as X).fetch('https://x.co');\n",
+    ],
+    ['alias variable', "const g = globalThis;\nexport const a = () => g.fetch('https://x.co');\n"],
+    [
+      'Reflect.get',
+      "export const a = () => (Reflect.get(globalThis, 'fe' + 'tch') as (u: string) => unknown)('https://x.co');\n",
+    ],
+    [
+      'property descriptor',
+      "export const a = Object.getOwnPropertyDescriptor(globalThis, 'fetch');\n",
+    ],
+    ['eval', "export const a = () => eval('fetch');\n"],
+    [
+      'Function constructor',
+      "export const a = () => (Function('return fetch') as () => unknown)();\n",
+    ],
+    ['new Function', "export const a = () => new Function('return fetch');\n"],
+    [
+      'globalThis.process loader',
+      "export const a = () => globalThis.process.getBuiltinModule('node:https');\n",
+    ],
+    [
+      'process loader through a cast',
+      "export const a = () => (process as unknown as { getBuiltinModule(n: string): unknown }).getBuiltinModule('node:https');\n",
+    ],
+    [
+      'process loader, non-null',
+      "export const a = () => process!.getBuiltinModule('node:https');\n",
+    ],
+    [
+      'process loader, element access',
+      "export const a = () => process['getBuiltinModule']('node:https');\n",
+    ],
+    [
+      'destructuring with rename',
+      "const { fetch: f } = globalThis;\nexport const a = () => f('https://x.co');\n",
+    ],
+    [
+      'N10 computed global access',
+      "const k = 'fe' + 'tch';\nexport const a = () => (globalThis[k as never] as (u: string) => unknown)('https://x.co');\n",
+    ],
+    [
+      'N11 namespace import of node:module',
+      "import * as m from 'node:module';\nexport const a = m.createRequire;\n",
+    ],
+    [
+      'N12 shorthand destructuring',
+      "const { fetch } = globalThis;\nexport const a = () => fetch('https://x.co');\n",
+    ],
+    ['window without a local binding', "export const a = () => window.fetch('https://x.co');\n"],
+    ['self', "export const a = () => self.fetch('https://x.co');\n"],
+  ];
+
+  test.each(EVASIONS)('refuses an evasion: %s (second review)', (_name, text) => {
+    const scan = scanOf({ 'domains/ecosystem/src/a.ts': text });
+    expect(scan.failures).toEqual([]);
+    const found = rawNetworkImportRule(scan);
+    expect(found.length, text).toBeGreaterThan(0);
+    expect(found.every((v) => v.code === 'ARCH_RAW_NETWORK_IMPORT')).toBe(true);
+  });
+
+  test('members, a local window, type positions and ordinary process reads stay allowed', () => {
+    const scan = scanOf({
+      'domains/ecosystem/src/a.ts': [
+        'export interface Repo { fetch(id: string): Promise<string> }',
+        'export class Store { fetch(id: string): string { return id; } }',
+        "export const read = (repo: Repo) => repo.fetch('1');",
+        'export const o = { fetch: 1, window: 2 };',
+        'export type G = typeof globalThis;',
+        'export const span = (window: { start: number }) => window.start;',
+        'export const env = () => process.env.NODE_ENV;',
+        '',
+      ].join('\n'),
+    });
+    expect(scan.failures).toEqual([]);
+    expect(rawNetworkImportRule(scan)).toEqual([]);
+  });
+
+  test('a parameter named fetch is refused: an accepted false positive (README)', () => {
+    const scan = scanOf({
+      'domains/ecosystem/src/a.ts': 'export const a = (fetch: () => void) => fetch();\n',
+    });
+    expect(rawNetworkImportRule(scan).length).toBeGreaterThan(0);
+  });
 });
