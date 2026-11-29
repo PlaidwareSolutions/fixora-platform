@@ -1,6 +1,6 @@
 # G-SVC-DEL-1 plan: the Service Execution held report in the ADR-0017 account-deletion run
 
-Status: Phase 1 plan. **The report shape (section 2) is a proposal to be agreed with the Operations participant of G-OPS-001-1 (session C, branch `req/FIX-OPS-001-erasure-report`) before either side builds.** No code is written until the lead confirms the shape.
+Status: Phase 1 plan, shape agreed 2026-11-29. **The report shape (section 2) is agreed with the Operations participant of G-OPS-001-1 (session C, branch `req/FIX-OPS-001-erasure-report`), which adopts it unchanged; section 2 is kept identical on both branches.** The lead's rulings on the open questions are in section 7.
 
 Decision: founder round 31 (`docs/01-business/founder-decisions/founder-round-31.md`), G-SVC-DEL-1: build the reporting half now. The deletion run reports each Service Execution table as held and under which retention class. Nothing is erased, no retention period is named, no Service Execution table is written. The gap stays registered as blocking real customers for the erasure half (counsel on FD-14 and OD-W5-11).
 
@@ -11,7 +11,7 @@ Sources read: ADR-0017; ADR-0011 (T3, E1, S6); `docs/04-domains/06-service-execu
 1. **How the run learns of the participant.** It does not have to. ADR-0017 participants are event consumers, not callbacks: Customer & Identity publishes `ACCOUNT_ERASURE_REQUESTED` (v1: `intent_id`, `generation`, `user_id`, `trigger`, `requested_at`) through the outbox when it records the account's erasure intent, and every participant consumes it (ADR-0011 T3). Service Execution adds one consumer, `service-execution.erasure-held-report`, on that event, composed in `fixora-worker` with the existing event route. Identity is unchanged and imports nothing (no new port, no new event).
 2. **What it does.** In its own `consumeOnce` transaction it writes exactly one audit row (section 2) naming every Service Execution table and its class, and nothing else: no `service` table, no outbox event, no deletion. It never reads a `service` row (the report is per table, not per row: it states what is kept for any account, without disclosing or counting this person's records).
 3. **How the list stays complete automatically.** The table list is computed at run time from `RETENTION_CLASSES` of `@fixora/platform-retention`, filtered to `owner === '@fixora/domain-service-execution'`; it is never a literal in the domain. A new `service` table already cannot ship without a registry class (the registry validation and the schema test); this change adds an integration test that the set of tables in the report equals `information_schema.tables WHERE table_schema = 'service'`, so a table without a class, or a class without a table, fails the build.
-4. **Idempotency.** `consumeOnce` dedupes per event id (the consumer marker). A re-opened intent (a released hold) is a new `ACCOUNT_ERASURE_REQUESTED` with a higher `generation`, so it produces a new report; a redelivery of the same event produces none.
+4. **Idempotency: one row per `intent_id`, `generation` and domain.** `consumeOnce` dedupes per event id (the consumer marker, `consumer-dedupe-marker`, 30 days). Customer & Identity appends exactly one `ACCOUNT_ERASURE_REQUESTED` per intent and generation (`recordErasureIntent` at generation 1, `reopenErasureIntent` at each later generation, `erasure-operations.ts`), so one event id stands for one (`intent_id`, `generation`) pair, and the domain is fixed by the consumer. A duplicate delivery of that event writes nothing; a delivered outbox row expires (30 days after delivery) before any marker written at or after it, so the event cannot be redelivered once its marker is gone. A re-opened intent (a released hold) is a new event with a higher `generation` and writes a new report. A second guard keyed in a `service` table (`service.aggregate_operations`) is deliberately not used: the decision is that no Service Execution table is written.
 5. **Failure.** A malformed payload is a `TypeError` (the delivery retries and parks, as Engagement's). The audit write failing rolls back the marker, so the delivery retries. The report never blocks or delays Identity's erasure: it is informational, and erasure stays switched off for real people while the gap is open.
 
 ## 2. Report shape (to agree with the Operations participant before building)
@@ -82,6 +82,15 @@ Sources read: ADR-0017; ADR-0011 (T3, E1, S6); `docs/04-domains/06-service-execu
 - `docs/execution/wave-5/founder-decisions-needed.md` G-SVC-DEL-1: a "Built" line (reporting half only; gap still open for erasure).
 - No migration. No new event type. No `service` table written.
 
+### As built (2026-11-29)
+
+- The second claim (lead, agreed with session C): inside the handler, a `consumeOnce` under the namespace `service-execution.erasure-held-report.intent`, keyed by a name-based id of `intent_id` and `generation` (the domain's `derivedOperationId`, a SHA-256 cut to the UUID shape; session C uses a v5 UUID: the same property, a stable key per pair). A fresh event id for the same pair writes nothing. Limit: both markers expire with `consumer-dedupe-marker` (30 days); after that, a hand republish of the same generation would write a second, identical report (runbook step 6).
+- An empty Service Execution class list throws (a report never says nothing is held), as session C's R-6.
+- The system actor's `owner` is `service-execution`: the registry schema admits only a `FIX-XXX-nnn` id or a kebab-case name, so `G-SVC-DEL-1` cannot be the owner (session C's plan names `G-OPS-001-1`, which the schema refuses too).
+- `correlation_id` is the delivery's unit-of-work correlation, which the router sets to the event's (`platform/outbox/src/dispatcher.ts`); the consumer passes nothing.
+- G-SVC-DEL-2 is built as `platform/retention/src/erasure-coverage.contract.test.ts` (section 7).
+- The end-to-end suite `apps/worker/src/identity-deletion.integration.test.ts` composes the consumer beside Identity's and Trust & Risk's: a vetoed then re-opened intent is reported once per generation, also when the generation-2 event is processed twice.
+
 ## 4. Pins to change
 
 - The worker composition and consumer-route tests (`apps/worker/src/consumers.integration.test.ts` and the bootstrap suite): one more consumer on `ACCOUNT_ERASURE_REQUESTED`.
@@ -102,12 +111,18 @@ Sources read: ADR-0017; ADR-0011 (T3, E1, S6); `docs/04-domains/06-service-execu
 - A report says what is kept, not whether this person has rows in each table. A per-person count would need user-id columns per table and reads of personal records; not built (Q4).
 - A second consumer on `ACCOUNT_ERASURE_REQUESTED` in the worker is a new delivery that can park; watched as `event-consumer:service-execution.erasure-held-report` in `platform.job_failures`.
 
-## 7. Open questions for the lead
+## 7. Rulings (lead, 2026-11-29, with session A) and the remaining gap
 
-- **Q1.** A new consumer needs its own registered system actor (`service-execution.erasure-held-report`), as every consumer has. That follows the existing per-consumer rule rather than inventing a new kind of actor; confirm, or name an existing actor to reuse.
-- **Q2.** Should Identity's intent record which participants reported held? That needs a new event back to Identity; not proposed.
-- **Q3.** Should the staff audit read show `after_summary` for `account-erasure.held` (it holds no personal data or free text)? Out of scope here.
-- **Q4.** Is a per-table "has rows for this person" flag wanted? Not built; it reads personal records.
-- **Q5.** Agree the shared shape with Operations: action `account-erasure.held`, resource `user`, `after_summary` `account-erasure-held.v1` as above.
+- **Q1, yes.** The consumer's own system actor `service-execution.erasure-held-report` is registered at registry version 28 (final; Operations takes 29).
+- **Q2, no.** No Identity-side record of the reports.
+- **Q3, no change.** The staff audit read (FIX-PLAT-009) keeps `after_summary` withheld, with no special case; the report is read by SQL through the runbook, and the per-row reveal of OD-PLAT-009-01 makes it readable to a `platform_admin` later.
+- **Q4, no.** No per-table flag of whether the person has rows.
+- **Q5, agreed.** Section 2 is the shared shape.
+- **Condition.** The row carries no personal data beyond the user id as its resource: table names, class ids, the registry's `blocked_by` text and window, the intent id and the generation.
+- **Runbook.** `docs/runbooks/account-erasure.md` gains a step "confirm every participant domain reported": the read by `intent_id` and action `account-erasure.held`, listing the domains expected today (`service-execution`; `operations` once G-OPS-001-1 lands).
+
+### G-SVC-DEL-2 (new gap): nothing central knows which domains should report
+
+A domain with no participant consumer stays silent in the deletion run: no component lists the domains that hold a person's data and expects an answer from each. Interim checks: the runbook's list of expected reporting domains, and FIX-PROD-005's erasure test must assert completeness (every domain that holds data either erased it or reported it held). Built here because it fits the existing contract tests without new machinery: `platform/retention/src/erasure-coverage.contract.test.ts` requires every domain that owns a retention class to be named in one explicit table as an ADR-0017 participant (its manifest consumes `USER_DELETION_DUE` or `ACCOUNT_ERASURE_REQUESTED`), a held reporter (its manifest consumes `ACCOUNT_ERASURE_REQUESTED` for the report), the arbiter (Trust & Risk), or an exemption with its reason; an exempt domain whose manifest starts consuming either event fails until it is moved out of the exemption list. The exemptions today (each "no participant yet, registered under G-SVC-DEL-2"): Commerce, Ecosystem, Marketplace Fulfillment, Marketplace Supply and Operations (Operations until G-OPS-001-1 lands). The gap stays open: the test proves each domain is accounted for, not that an exempt domain's data is handled.
 
 Proposed review tier: HIGH (ADR-0017 participant, a new consumer of a deletion event, the shared report shape).

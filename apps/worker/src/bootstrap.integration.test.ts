@@ -291,6 +291,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
         'service-execution.technician-assigned',
         'service-execution.technician-arrived',
+        // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
+        'service-execution.erasure-held-report',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
