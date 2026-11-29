@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
-import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
@@ -82,6 +82,9 @@ class ShapedPolicy implements ServicePolicyPort {
 }
 
 const UNCONFIGURED = 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED';
+/** A list read as a route makes it: inside a request's unit-of-work context (its audit row). */
+const asRequest = <T>(work: () => Promise<T>): Promise<T> =>
+  runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
 
 describe('FIX-SVC-007: refused completions are recorded once and change nothing else', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
@@ -301,7 +304,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     let after: string | undefined;
     let pages = 0;
     for (;;) {
-      const page = await app.queries.listRefusedCompletions(viewer, after);
+      const page = await asRequest(() => app.queries.listRefusedCompletions(viewer, after));
       pages += 1;
       expect(page.refused_completions.length).toBeLessThanOrEqual(LIST_LIMIT);
       seen.push(...page.refused_completions.map((r) => r.record_id));
@@ -320,7 +323,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     );
     expect(audits).toHaveLength(pages);
     // a malformed cursor is refused before the read, and audits nothing
-    expect(await codeOf(app.queries.listRefusedCompletions(viewer, 'nope'))).toBe(
+    expect(await codeOf(asRequest(() => app.queries.listRefusedCompletions(viewer, 'nope')))).toBe(
       'SERVICE_REQUEST_INVALID',
     );
     expect(
@@ -355,7 +358,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     let after: string | undefined;
     let pages = 0;
     for (;;) {
-      const page = await app.queries.listNeedsPersonRecords(viewer, after);
+      const page = await asRequest(() => app.queries.listNeedsPersonRecords(viewer, after));
       pages += 1;
       expect(page.records.length).toBeLessThanOrEqual(LIST_LIMIT);
       rows.push(...page.records);
@@ -379,7 +382,9 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
       ),
     ).toHaveLength(pages);
     // a cursor that names no record yields an empty page
-    expect((await app.queries.listNeedsPersonRecords(viewer, randomUUID())).records).toEqual([]);
+    expect(
+      (await asRequest(() => app.queries.listNeedsPersonRecords(viewer, randomUUID()))).records,
+    ).toEqual([]);
   });
 
   test('the needs-person record is append only, and a visit record must name a work order that exists', async () => {
