@@ -602,3 +602,64 @@ dismissal). The source scans that covered the moved code are applied to the pack
 - The package, lockfile importer entry and the apps' dependencies are added; with `pnpm install` not
   allowed in this round, the workspace links are made by hand as in 2a and the lead's frozen install
   confirms them.
+
+### 13.5 Implementation record (2b)
+
+**Built.** `packages/staff-shell` (`@fixora/staff-shell`): `access.ts` (the access rules, taking the
+entry permission and the navigation list as arguments), `gate.ts`, `drafts.ts`, `notices.ts` (the union
+of both apps' notice names), `reporting.ts`, `person-guard.ts`, `session-limit.ts`,
+`security-headers.ts` (the evidence origin optional), `profile.ts` (`StaffShellProfile`),
+`services.tsx` (`buildStaffServices`, `StaffServicesProvider`, `useServices`, `useSessionState`,
+`useNotice`, `AppContext`), `use-access.ts`, `access-gate.tsx`, `state-view.tsx` (the profile's
+sentences over the shared copy), `sign-in-form.tsx` (the profile's id prefix), `second-factor.tsx`
+(the profile's home path), `sign-out-button.tsx`; `test-support.tsx` (tests only, not built or
+exported); a README. In each app: `lib/app-context.tsx` is the profile and the app's `build` and
+`AppProviders` over the shared services (management keeps its recent sign-in notice dismissal);
+`lib/access.ts` binds the shared rules to the app's entry permission and keeps its navigation; every
+other moved module is imported from the package. Stays in each app: settings, public and server
+configuration, the sign-in provider composition, `load-access.ts`, `shell-context.tsx`,
+`shell-frame.tsx`, `session-notice.tsx`, management's `recent-sign-in.ts`, operations' review screens,
+pages and route handlers. The lockfile has the package's importer entry and the apps' links to it,
+written by hand; the package's and the apps' `node_modules` links were made by hand (no install).
+
+**Moved tests** (with the code; one copy where both apps held one): `gate`, `drafts`, `person-guard`,
+`reporting`, `session-limit`, `security-headers`, `state-view` (the operations copies; the management
+copies were the same assertions over other sample data and are removed) and `use-access` (management's;
+operations had none). New package tests: `shell.test.tsx` (the entry permission argument, the brand
+and shell of the profile, the profile copy over the shared copy, the cookie mode and the sign-out
+cleanup of the shared services) and `source-scan.test.ts` (the apps' scan rules over the package, and
+its boundary: no vendor, no server package, no `process.env`, no Node import).
+
+**App tests changed, other than import paths:**
+
+| Test | Change | Why |
+| --- | --- | --- |
+| `apps/{operations,management}/src/lib/test-services.tsx` (test support) | adds `profile: PROFILE` to the services it builds | the shared services carry the app's profile |
+| both apps' `source-scan.test.ts`, "names every operation it calls as a single-quoted literal" | expected `[]` instead of the session-limit wrapper | the wrapper moved to the package, whose scan holds it |
+| `apps/management/src/lib/source-scan.test.ts`, "reports no id, code or typed text" | no longer requires at least one report in the app | the shell's reports moved to the package, whose scan requires them |
+
+Every other test of both apps passes with import-path changes only; both browser suites pass with no
+change at all (operations 60/60, management 28/28).
+
+### 13.6 Break by hand (2b; after `099fd04a`, each restored with `git checkout`, the package rebuilt)
+
+| Break (in the shared shell) | Package | Operations | Management |
+| --- | --- | --- | --- |
+| X1 the entry permission ignored | 1 failed | 3 failed | 3 failed |
+| X2 the brand fixed instead of the profile's | 1 failed | passed | passed |
+| X3 the app's copy not applied | 1 failed | 1 failed | 1 failed |
+| X4 the admission reads not the app's (inside the hook's effect) | passed | passed | passed (unit); management browser suite 13 of 20 shell and second-factor tests failed |
+| X5 drafts kept at sign-out | 1 failed | 1 failed | 1 failed |
+| X6 the cookie mode of the API client dropped | 1 failed | passed | passed |
+| X7 browser storage used | 1 failed (scan) | passed | passed |
+
+X4 sits in a React effect, which the static-render unit tests do not run; the browser suites are its
+test, as before the move.
+
+### 13.7 Checks (2b)
+
+Filtered to `@fixora/staff-shell`, `@fixora/operations-web`, `@fixora/management-web` and their
+dependencies (`--concurrency=2`): `typecheck` 13/13, `lint` 13/13, `test` 13/13 (staff-shell 74,
+operations 266, management 191 unit tests); `test:architecture` 260 passed; workspace validation
+(58 packages) and the secret scan passed; `prettier --check` passed on every changed file. Browser:
+operations 60/60 (ports 5600 to 5603) and management 28/28 (ports 5604 to 5606), both unchanged.
