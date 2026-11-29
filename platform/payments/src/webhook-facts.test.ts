@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 
 import { isPaymentProviderFact } from './facts.js';
 import { paymentWebhookData, verifiedPaymentWebhook } from './testing.js';
-import { readPaymentWebhook } from './webhook-facts.js';
+import { heldOperationIdOf, readPaymentWebhook } from './webhook-facts.js';
 
 /**
  * FIX-COM-006 plan D-6 and D-9 without a database: a verified payment webhook becomes a minted fact,
@@ -125,5 +125,55 @@ describe('readPaymentWebhook', () => {
         'WEBHOOK_PAYLOAD_INVALID',
       );
     }
+  });
+});
+
+describe('heldOperationIdOf (FIX-COM-004 Part 2, plan P2-D3)', () => {
+  const capture = (operationId: string | null) =>
+    paymentWebhookData({
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_held',
+      amount: money(1n, 'USD'),
+      occurredAt: AT,
+      operationId,
+    });
+
+  test('a held fact answers the operation id the provider echoed', async () => {
+    const echoed = '00000000-0000-4000-8000-00000000a1b2';
+    const { fact } = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook('evt_h1', capture(echoed)),
+      'acme',
+    );
+    expect(fact.ask).toEqual({ kind: 'HELD' });
+    expect(heldOperationIdOf(fact)).toBe(echoed);
+  });
+
+  test('a held fact without an echoed id, and a dispute, answer null', async () => {
+    const { fact } = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook('evt_h2', capture(null)),
+      'acme',
+    );
+    expect(heldOperationIdOf(fact)).toBeNull();
+    const dispute = await readPaymentWebhook(
+      empty,
+      await verifiedPaymentWebhook(
+        'evt_h3',
+        paymentWebhookData({
+          subject: 'DISPUTE',
+          outcome: 'CONFIRMED',
+          amount: money(1n, 'USD'),
+          occurredAt: AT,
+        }),
+      ),
+      'acme',
+    );
+    expect(heldOperationIdOf(dispute.fact)).toBeNull();
+  });
+
+  test('an object that is not a minted fact is refused', () => {
+    expect(() => heldOperationIdOf({ ask: { kind: 'HELD' } } as never)).toThrow(TypeError);
   });
 });

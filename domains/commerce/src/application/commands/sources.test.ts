@@ -152,4 +152,18 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(check).toMatch(/approvedScopeOf\(runtime, workOrderId\)/);
     expect(check).toMatch(/WORK_ORDER_STATES_REFUSING_CHARGE\.has/);
   });
+  // FIX-COM-004 Part 2 (P2-D4; FIX-COM-006 second review B1): the recorder runs in the receipt's
+  // transaction only: it opens none, calls no provider and reads no port of another domain
+  test('the webhook recorder opens no transaction, calls no provider and reaches no other domain', () => {
+    const recorder = sources.find((s) => s.name === 'commands/provider-webhook.ts');
+    if (recorder === undefined) throw new Error('scan missed provider-webhook.ts');
+    expect(recorder.text).not.toMatch(/\.transaction\s*\(/);
+    expect(recorder.text).not.toMatch(/requireDatabase|runtime\.database/);
+    expect(recorder.text).not.toMatch(
+      /callPaymentProvider|resolvePaymentCall|observeProviderFact|requireProviders|\.gateway\.|\.payouts\./,
+    );
+    expect(recorder.text).not.toMatch(
+      /approvedScopeOf|runtime\.(approvedScope|parties|memberships|policy)/,
+    );
+  });
 });

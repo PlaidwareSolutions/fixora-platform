@@ -1,0 +1,264 @@
+import type { Transaction } from '@fixora/platform-database';
+import { getContext, runWithContext } from '@fixora/platform-observability';
+import {
+  type PaymentProviderFact,
+  type PaymentWebhookFact,
+  heldOperationIdOf,
+  isPaymentProviderFact,
+} from '@fixora/platform-payments';
+import { isRecord } from '@fixora/shared-types';
+
+import type {
+  ProviderCallIntent,
+  ProviderEventDisposition,
+  ProviderEventRepository,
+} from '../../domain/aggregates/model.js';
+import type { FactSource } from '../../domain/state-machines/common.js';
+import {
+  type AdvanceRun,
+  applyEstablished,
+  applyFact,
+  asksReconciliation,
+  auditAppliedAnswer,
+  openReconciliation,
+  openUnlinkedItem,
+} from './advance.js';
+import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
+import { type CommerceRuntime, handOver } from './runtime.js';
+
+/**
+ * `ProcessProviderWebhook` (FIX-COM-004 Part 2, plan P2-D2 to P2-D9; ADR-0019 PC-5a, PC-7, PC-9):
+ * Commerce's record of a verified payment webhook, run by the API's payments webhook route in the
+ * webhook receipt's own transaction, after `readPaymentWebhook` turned the event into a provider fact
+ * (FIX-COM-006 Part 1). It never opens a transaction and never calls a provider.
+ *
+ * In this order: the delivery is checked; an event already recorded changes nothing; the intent a
+ * joined fact names is locked; the `provider_events` row is written (the fact's `occurredAt` as
+ * `occurred_at`, the ordering field, P2-D9); then the fact is applied, held, kept or handed to a
+ * person (the disposition); last, the fact Commerce keeps with the event is written once.
+ *
+ * - `HELD`: a fact joined to no call yet (PC-7: the common case of a webhook ahead of its call's
+ *   completion, and a refund made on the provider's dashboard, which joins no Fixora ask); kept with
+ *   the operation id the provider echoed; the sweep re-joins it (Part 3). No item now.
+ * - `KEPT`: a dispute (FIX-COM-002 Part 2's `OpenDispute`; G-COM-004-7), a call with no Commerce
+ *   intent, and an intent already handed to a person (its item holds).
+ * - on an OPEN intent: an unknown fact or one that settles a lost answer opens the intent's item
+ *   (the intent stays open; PC-5a B: a person confirms through `ReconcilePayment`); every other fact
+ *   is applied as the advance applies a call's answer (`applyEstablished`), source `PROVIDER_EVENT`.
+ * - on an APPLIED intent: a confirmation the rules answer as already applied changes nothing;
+ *   anything else is a new item naming the event (PC-9: nothing picks one of the two).
+ *
+ * A rule refusal becomes an item; a write conflict or a defect throws, so the receipt rolls back and
+ * the provider delivers again (FIX-API-005 D7).
+ */
+export type ProviderWebhookOutcome =
+  | { readonly kind: 'DUPLICATE' }
+  | {
+      readonly kind: 'RECORDED';
+      readonly providerEventId: string;
+      readonly disposition: ProviderEventDisposition;
+      readonly reconciliationItemId: string | null;
+    };
+
+const RUN: AdvanceRun = Object.freeze({ actor: PROVIDER_WEBHOOK_ACTOR });
+
+function checked(delivery: unknown): {
+  readonly eventId: string;
+  readonly provider: string;
+  readonly fact: PaymentProviderFact;
+  readonly occurredAt: Date;
+} {
+  if (!isRecord(delivery) || !isPaymentProviderFact(delivery.fact)) {
+    throw new TypeError(
+      'recordProviderWebhook: delivery must be { eventId, fact } with a fact the payments package minted from the verified event',
+    );
+  }
+  const fact = delivery.fact;
+  const origin = fact.origin;
+  const occurredAt = fact.occurredAt;
+  if (
+    origin.kind !== 'PROVIDER_EVENT' ||
+    origin.eventId !== delivery.eventId ||
+    !origin.source.startsWith('payments.') ||
+    occurredAt === null
+  ) {
+    throw new TypeError(
+      "recordProviderWebhook: the fact must come from this delivery's verified event, with the provider's time",
+    );
+  }
+  return {
+    eventId: origin.eventId,
+    provider: origin.source.slice('payments.'.length),
+    fact,
+    occurredAt,
+  };
+}
+
+interface Settled {
+  readonly disposition: ProviderEventDisposition;
+  readonly itemId: string | null;
+}
+
+const settled = (disposition: ProviderEventDisposition, itemId: string | null = null): Settled =>
+  Object.freeze({ disposition, itemId });
+
+/** The open intent: an item for a person, or the advance's application of the fact. */
+async function onOpenIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  source: FactSource,
+  providerEventId: string,
+): Promise<Settled> {
+  const about = { fact, actor: RUN.actor, providerEventId };
+  if (fact.outcome === 'UNKNOWN' || fact.needsConfirmation) {
+    const opened = await openReconciliation(
+      runtime,
+      tx,
+      intent,
+      fact.outcome === 'UNKNOWN' ? 'PROVIDER_OUTCOME_UNKNOWN' : 'CONFIRMATION_REQUIRED',
+      { resolve: false, ...about },
+    );
+    return settled(
+      'RECONCILIATION',
+      opened.kind === 'RECONCILIATION' ? opened.reconciliationItemId : null,
+    );
+  }
+  const outcome = await applyEstablished(
+    runtime,
+    tx,
+    intent,
+    fact,
+    { source },
+    RUN,
+    providerEventId,
+  );
+  switch (outcome.kind) {
+    case 'APPLIED':
+      return settled('APPLIED');
+    case 'ALREADY_APPLIED':
+      return settled('ALREADY_APPLIED');
+    case 'RECONCILIATION':
+      return settled('RECONCILIATION', outcome.reconciliationItemId);
+    default:
+      throw new Error('recordProviderWebhook: an application answered neither applied nor an item');
+  }
+}
+
+/** The intent already applied: the same fact again changes nothing; anything else goes to a person. */
+async function onAppliedIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  source: FactSource,
+  providerEventId: string,
+): Promise<Settled> {
+  const item = async (kind: 'PROVIDER_ANSWER_CONFLICT' | 'PROVIDER_OUTCOME_UNKNOWN') =>
+    settled(
+      'RECONCILIATION',
+      await openUnlinkedItem(runtime, tx, intent, kind, {
+        actor: RUN.actor,
+        fact,
+        providerEventId,
+      }),
+    );
+  if (fact.outcome === 'UNKNOWN') return item('PROVIDER_OUTCOME_UNKNOWN');
+  if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) {
+    return item('PROVIDER_ANSWER_CONFLICT');
+  }
+  const before = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (before === undefined) throw new Error('recordProviderWebhook: the intent names no payment');
+  let applied;
+  try {
+    applied = await applyFact(runtime, tx, intent, fact, { source });
+  } catch (error) {
+    if (asksReconciliation(error)) return item('PROVIDER_ANSWER_CONFLICT');
+    throw error;
+  }
+  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
+  // the rules accepted it as a new step of the same ask: published and audited as any application
+  await handOver(runtime, tx, intent.command, applied.transitions, RUN.actor, applied.facts);
+  await auditAppliedAnswer(runtime, tx, intent, before, RUN.actor);
+  return settled('APPLIED');
+}
+
+export async function recordProviderWebhook(
+  runtime: CommerceRuntime,
+  events: ProviderEventRepository,
+  tx: Transaction,
+  delivery: PaymentWebhookFact,
+): Promise<ProviderWebhookOutcome> {
+  const { eventId, provider, fact, occurredAt } = checked(delivery);
+  // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
+  const run = () => record(runtime, events, tx, { eventId, provider, fact, occurredAt });
+  if (getContext() !== undefined) return run();
+  return runWithContext({ correlation_id: runtime.newId() }, run);
+}
+
+async function record(
+  runtime: CommerceRuntime,
+  events: ProviderEventRepository,
+  tx: Transaction,
+  input: {
+    readonly eventId: string;
+    readonly provider: string;
+    readonly fact: PaymentProviderFact;
+    readonly occurredAt: Date;
+  },
+): Promise<ProviderWebhookOutcome> {
+  const { eventId, provider, fact, occurredAt } = input;
+  // the receipt deduplicates by the provider's event id first; this is the domain's own guard
+  if ((await events.loadProviderEvent(tx, provider, eventId)) !== undefined) {
+    return Object.freeze({ kind: 'DUPLICATE' });
+  }
+  const ask = fact.ask;
+  const intent =
+    ask.kind === 'RECORDED' ? await runtime.intents.lockIntent(tx, ask.operationId) : undefined;
+  const event = await events.recordProviderEvent(tx, {
+    id: runtime.newId(),
+    provider,
+    providerEventId: eventId,
+    eventKind: `${fact.subject}_${fact.outcome}`,
+    providerObjectReference: fact.providerReference,
+    paymentId: intent?.paymentId ?? null,
+    occurredAt,
+    receivedAt: runtime.clock(),
+  });
+  const source: FactSource = { kind: 'PROVIDER_EVENT', providerEventId: event.id, eventId };
+  let outcome: Settled;
+  if (ask.kind === 'HELD') {
+    outcome = settled('HELD');
+  } else if (intent === undefined) {
+    // a dispute (no ask), or a call Commerce never asked for (no intent under its operation id)
+    outcome = settled('KEPT');
+  } else if (intent.resolution === 'RECONCILIATION') {
+    outcome = settled('KEPT', intent.reconciliationItemId);
+  } else if (intent.resolution === 'APPLIED') {
+    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
+  } else {
+    outcome = await onOpenIntent(runtime, tx, intent, fact, source, event.id);
+  }
+  await events.recordProviderEventFact(tx, {
+    providerEventId: event.id,
+    subject: fact.subject,
+    outcome: fact.outcome,
+    amount: fact.amount,
+    echoedOperationId: ask.kind === 'HELD' ? heldOperationIdOf(fact) : null,
+    ask:
+      ask.kind === 'RECORDED'
+        ? { kind: 'RECORDED', operationId: ask.operationId }
+        : { kind: ask.kind },
+    needsConfirmation: fact.needsConfirmation,
+    disposition: outcome.disposition,
+    reconciliationItemId: outcome.itemId,
+    recordedAt: runtime.clock(),
+  });
+  return Object.freeze({
+    kind: 'RECORDED',
+    providerEventId: event.id,
+    disposition: outcome.disposition,
+    reconciliationItemId: outcome.itemId,
+  });
+}

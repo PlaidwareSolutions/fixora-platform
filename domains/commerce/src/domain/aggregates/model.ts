@@ -481,6 +481,40 @@ export interface NewProviderEvent {
   readonly receivedAt: Date;
 }
 
+/**
+ * FIX-COM-004 Part 2 (plan P2-D2, P2-D4; migration 0111): what the recorder did with a webhook fact.
+ * `HELD`: joined to no call yet (re-joined later); `KEPT`: recorded for a person or a later step
+ * (a dispute, a call Commerce never asked, an intent already with a person).
+ */
+export const PROVIDER_EVENT_DISPOSITIONS = Object.freeze([
+  'APPLIED',
+  'ALREADY_APPLIED',
+  'RECONCILIATION',
+  'HELD',
+  'KEPT',
+] as const);
+export type ProviderEventDisposition = (typeof PROVIDER_EVENT_DISPOSITIONS)[number];
+
+/**
+ * The fact a verified payment webhook carried, kept with its provider event (ADR-0019 PC-7). The
+ * asked amount is not copied: a re-join reads it again from the provider-call record.
+ */
+export interface ProviderEventFact {
+  readonly providerEventId: string;
+  readonly subject: string;
+  readonly outcome: 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
+  readonly amount: Money | null;
+  readonly echoedOperationId: string | null;
+  readonly ask:
+    | { readonly kind: 'RECORDED'; readonly operationId: string }
+    | { readonly kind: 'HELD' }
+    | { readonly kind: 'NONE' };
+  readonly needsConfirmation: boolean;
+  readonly disposition: ProviderEventDisposition;
+  readonly reconciliationItemId: string | null;
+  readonly recordedAt: Date;
+}
+
 export interface ProviderEventRepository {
   /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
   recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
@@ -489,6 +523,13 @@ export interface ProviderEventRepository {
     provider: string,
     providerEventId: string,
   ): Promise<ProviderEvent | undefined>;
+  /** FIX-COM-004 Part 2: written once per event, never changed (`COMMERCE_WRITE_CONFLICT` twice). */
+  recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
+  /** By the `commerce.provider_events` row id. */
+  loadProviderEventFact(
+    tx: Transaction,
+    providerEventId: string,
+  ): Promise<ProviderEventFact | undefined>;
 }
 
 // customer payment profile reference ------------------------------------------------------------

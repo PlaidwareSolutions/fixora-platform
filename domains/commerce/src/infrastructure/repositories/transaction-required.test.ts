@@ -16,6 +16,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
 
   // FIX-COM-002: the intent repository (six methods, the lock since review M2) and the items of a payment (one)
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
+  // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two)
   test('the walk covers the eight repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
       'consumedFactRepository',
@@ -27,7 +28,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
       'providerEventRepository',
       'reconciliationRepository',
     ]);
-    expect(entries).toHaveLength(47);
+    expect(entries).toHaveLength(49);
   });
 
   test.each(entries)('$name', async ({ call }) => {

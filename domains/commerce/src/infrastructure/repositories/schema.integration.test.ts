@@ -55,6 +55,8 @@ const AMOUNT_COLUMNS: Readonly<Record<string, 'positive' | 'non-negative' | 'sig
   'reconciliation_items.difference_minor': 'signed',
   // FIX-COM-002 (migration 0071): the amount a command asked the provider for
   'provider_call_intents.amount_minor': 'positive',
+  // FIX-COM-004 Part 2 (migration 0111): the amount a provider reported in a webhook fact
+  'provider_event_fact_amounts.amount_minor': 'positive',
 };
 
 describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
@@ -98,6 +100,9 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-004 Part 1 (migration 0082): the records of consumed facts
         'payout_claim_holds',
         'work_order_service_facts',
+        // FIX-COM-004 Part 2 (migration 0111): the fact a webhook carried and its amount
+        'provider_event_facts',
+        'provider_event_fact_amounts',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -336,8 +341,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
-    // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082)
-    expect(comments).toHaveLength(17);
+    // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0111)
+    expect(comments).toHaveLength(19);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' || row.name === 'work_order_service_facts'
@@ -592,6 +597,20 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'occurred_at',
         'created_at',
       ],
+      provider_event_facts: [
+        'provider_event_id',
+        'subject',
+        'outcome',
+        'echoed_operation_id',
+        'ask_kind',
+        'ask_operation_id',
+        'needs_confirmation',
+        'disposition',
+        'reconciliation_item_id',
+        'recorded_at',
+        'created_at',
+      ],
+      provider_event_fact_amounts: ['provider_event_id', 'currency', 'amount_minor', 'created_at'],
     };
     const byTable = new Map<string, string[]>();
     for (const { table_name, column_name } of await columns()) {

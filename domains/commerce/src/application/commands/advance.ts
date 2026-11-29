@@ -160,9 +160,9 @@ const CONFLICT_CODES: ReadonlySet<string> = new Set([
   VERSION_CONFLICT.code,
   COMMERCE_WRITE_CONFLICT.code,
 ]);
-const isWriteConflict = (error: unknown): error is AppError =>
+export const isWriteConflict = (error: unknown): error is AppError =>
   isAppError(error) && CONFLICT_CODES.has(error.code);
-const asksReconciliation = (error: unknown): error is AppError =>
+export const asksReconciliation = (error: unknown): error is AppError =>
   isAppError(error) && error.details?.reconciliation_required === true;
 
 /** The provider's amount minus the asked amount, when the provider reported one; zero otherwise. */
@@ -187,6 +187,8 @@ export async function openReconciliation(
     readonly fact?: PaymentProviderFact | null;
     /** Who opened it (FIX-COM-004 D-5): the advance's system actor, or the confirming person. */
     readonly actor: CommerceEventActor;
+    /** FIX-COM-004 Part 2 (P2-D5): the recorded provider event the new item is about. */
+    readonly providerEventId?: string;
   },
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
@@ -196,6 +198,9 @@ export async function openReconciliation(
       id: runtime.newId(),
       kind,
       paymentId: intent.paymentId,
+      ...(options.providerEventId === undefined
+        ? {}
+        : { providerEventId: options.providerEventId }),
       difference: differenceOf(intent, options.fact ?? null),
       detectedAt: runtime.clock(),
     });
@@ -233,6 +238,36 @@ export async function openReconciliation(
     reconciliationItemId: itemId,
     resolved: options.resolve,
   });
+}
+
+/**
+ * FIX-COM-004 Part 2 (P2-D4, P2-D6): an item for an intent that is resolved already, so it cannot take
+ * the intent's one link: about the intent's payment, naming the provider event when there is one,
+ * with `RECONCILIATION_EXCEPTION_CREATED` in the same transaction. Nothing else changes.
+ */
+export async function openUnlinkedItem(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  kind: ReconciliationKind,
+  options: {
+    readonly actor: CommerceEventActor;
+    readonly fact?: PaymentProviderFact | null;
+    readonly providerEventId?: string;
+  },
+): Promise<string> {
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    paymentId: intent.paymentId,
+    ...(options.providerEventId === undefined ? {} : { providerEventId: options.providerEventId }),
+    difference: differenceOf(intent, options.fact ?? null),
+    detectedAt: runtime.clock(),
+  });
+  await handOver(runtime, tx, intent.command, [], options.actor, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return item.id;
 }
 
 /** Resolves an open reconciliation item by the person whose action settled it (OD-W6-25 A). */
@@ -446,6 +481,14 @@ async function applyOutcome(
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
   if (intent.resolution !== null) {
+    if (outcome.kind === 'RESULT' && outcome.conflict) {
+      // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with an early webhook
+      // already applied to this intent; nothing picks one of the two, a person reconciles them
+      await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+        actor: run.actor,
+        fact: 'fact' in outcome.result ? outcome.result.fact : null,
+      });
+    }
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
   const actor = run.actor;
@@ -520,12 +563,33 @@ export async function applyResult(
   }
   const fact = result.fact;
   if (fact === null) throw new Error('advance: a money call answered without a fact');
+  return applyEstablished(runtime, tx, intent, fact, how, run);
+}
+
+/**
+ * A confirmed or declined fact about the intent's open call, applied (plan D-4, D-6; FIX-COM-004
+ * Part 2, P2-D5: the advance and the webhook recorder share it). `how` is absent for a call's own
+ * answer; the recorder passes the `PROVIDER_EVENT` source after it has handed a fact that needs a
+ * person to one itself; a confirmation passes the reconciliation source and the staff confirmer.
+ */
+export async function applyEstablished(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  how: Application | undefined,
+  run: AdvanceRun,
+  providerEventId?: string,
+): Promise<AdvanceOutcome> {
+  const actor = run.actor;
+  const about = providerEventId === undefined ? {} : { providerEventId };
   if (how === undefined && fact.needsConfirmation) {
     // ADR-0019 PC-5a option B: a fact that settles a lost answer waits for a named staff member
     return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
       resolve: false,
       fact,
       actor,
+      ...about,
     });
   }
   if (
@@ -537,6 +601,7 @@ export async function applyResult(
       resolve: true,
       fact,
       actor,
+      ...about,
     });
   }
   const origin = fact.origin;
@@ -569,6 +634,7 @@ export async function applyResult(
         resolve: true,
         fact,
         actor,
+        ...about,
       });
     }
     throw error;
@@ -593,7 +659,7 @@ export async function applyResult(
 }
 
 /** One audit row per applied answer (D-6): ids, states and versions only. */
-async function auditAppliedAnswer(
+export async function auditAppliedAnswer(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,

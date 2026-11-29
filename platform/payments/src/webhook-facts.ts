@@ -193,6 +193,18 @@ export async function readPaymentWebhook(
   return delivery;
 }
 
+/**
+ * The operation id a `HELD` webhook fact carried, when the provider echoed Fixora's key; `null`
+ * otherwise (FIX-COM-004 Part 2, plan P2-D3). Commerce keeps it with its record of the webhook
+ * (ADR-0019 PC-7), because a held capture or raise can re-join by it only. A read; it mints nothing.
+ */
+export function heldOperationIdOf(fact: PaymentProviderFact): string | null {
+  if (!isPaymentProviderFact(fact)) {
+    throw new TypeError('heldOperationIdOf: fact must be one this package minted');
+  }
+  return fact.ask.kind === 'HELD' ? (HELD_OPERATION.get(fact) ?? null) : null;
+}
+
 export type WebhookSettlementOutcome = 'NONE' | 'SETTLED' | 'NOT_OPEN';
 
 /**

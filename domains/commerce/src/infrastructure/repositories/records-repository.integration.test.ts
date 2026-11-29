@@ -31,6 +31,108 @@ describe('FIX-COM-001: the record repositories', () => {
   const raw = (sql: string, params: unknown[] = []) =>
     inTx((tx) => tx.query(sql, params as never[]));
 
+  describe('provider event facts (FIX-COM-004 Part 2, P2-D2; migration 0111)', () => {
+    const eventOf = (providerEventId: string) =>
+      inTx((tx) =>
+        events.recordProviderEvent(tx, {
+          provider: PROVIDER,
+          providerEventId,
+          eventKind: 'CAPTURE_CONFIRMED',
+          occurredAt: at,
+          receivedAt: later(1),
+        }),
+      );
+    const held = (providerEventId: string) => ({
+      providerEventId,
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED' as const,
+      amount: usd(12_550n),
+      echoedOperationId: newId(),
+      ask: { kind: 'HELD' as const },
+      needsConfirmation: false,
+      disposition: 'HELD' as const,
+      reconciliationItemId: null,
+      recordedAt: later(2),
+    });
+
+    test('written once with its event, read back unchanged, append only', async () => {
+      const event = await eventOf(`evt_${newId()}`);
+      const fact = await inTx((tx) => events.recordProviderEventFact(tx, held(event.id)));
+      expect(fact).toEqual({ ...held(event.id), echoedOperationId: fact.echoedOperationId });
+      expect(await inTx((tx) => events.loadProviderEventFact(tx, event.id))).toEqual(fact);
+      expect(
+        await refusal(inTx((tx) => events.recordProviderEventFact(tx, held(event.id)))),
+      ).toEqual({ code: 'COMMERCE_WRITE_CONFLICT', constraint: 'provider_event_facts_pkey' });
+      for (const sql of [
+        "UPDATE commerce.provider_event_facts SET disposition = 'KEPT' WHERE provider_event_id = $1",
+        'DELETE FROM commerce.provider_event_facts WHERE provider_event_id = $1',
+      ]) {
+        expect(constraintOf(await rejection(raw(sql, [event.id]))), sql).toBe(
+          'provider_event_facts_append_only',
+        );
+      }
+      // the amounts row is refused by its trigger; the fact table also by the amounts' foreign key
+      expect(
+        constraintOf(
+          await rejection(
+            raw('TRUNCATE commerce.provider_event_fact_amounts, commerce.provider_event_facts'),
+          ),
+        ),
+      ).toMatch(/^provider_event_fact(s|_amounts)_append_only$/);
+    });
+
+    test("a joined ask keeps its operation id and amount; the shape rules are the schema's", async () => {
+      const event = await eventOf(`evt_${newId()}`);
+      const operationId = newId();
+      const joined = {
+        ...held(event.id),
+        echoedOperationId: null,
+        ask: { kind: 'RECORDED' as const, operationId },
+        disposition: 'KEPT' as const,
+      };
+      expect(await inTx((tx) => events.recordProviderEventFact(tx, joined))).toMatchObject({
+        ask: { kind: 'RECORDED', operationId },
+        amount: usd(12_550n),
+      });
+      // a held disposition with a joined ask, and a confirmation with no amount, are refused
+      for (const bad of [
+        { ...held(''), disposition: 'KEPT' as const },
+        { ...held(''), subject: 'DISPUTE' },
+      ]) {
+        const other = await eventOf(`evt_${newId()}`);
+        expect(
+          (
+            await refusal(
+              inTx((tx) =>
+                events.recordProviderEventFact(tx, { ...bad, providerEventId: other.id }),
+              ),
+            )
+          ).code,
+        ).toBe('COMMERCE_WRITE_REJECTED');
+      }
+      await expect(
+        inTx((tx) =>
+          events.recordProviderEventFact(tx, { ...held(event.id), disposition: 'LOST' as never }),
+        ),
+      ).rejects.toThrow(TypeError);
+      // ADR-0019 PC-7: a confirmation without the provider's amount is refused before any write
+      await expect(
+        inTx((tx) => events.recordProviderEventFact(tx, { ...held(event.id), amount: null })),
+      ).rejects.toThrow(TypeError);
+      // the amount is its own append-only row
+      expect(
+        constraintOf(
+          await rejection(
+            raw(
+              'UPDATE commerce.provider_event_fact_amounts SET amount_minor = 1 WHERE provider_event_id = $1',
+              [event.id],
+            ),
+          ),
+        ),
+      ).toBe('provider_event_fact_amounts_append_only');
+    });
+  });
+
   describe('provider events (D-13)', () => {
     test('recorded once per (provider, provider event id), normalised fields only, append only', async () => {
       const payment = await inTx((tx) => createPayment(tx));
