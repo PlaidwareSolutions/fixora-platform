@@ -98,38 +98,6 @@ SMS and push (OD-W7-03); marketing email (Wave 9); any catalogue entry on `EMAIL
 3. At the lead's cue, seal `EMAIL_PROVIDER_SECRET` on `fixora-worker` and `EMAIL_PROVIDER_WEBHOOK_SECRET` on `fixora-api` (Development and Staging), and name the values of `EMAIL_PROVIDER_FROM_ADDRESS`, `EMAIL_PROVIDER_WEBHOOK_TOLERANCE_SECONDS`, `EMAIL_PROVIDER_DAILY_SEND_LIMIT` and `EMAIL_PROVIDER_MONTHLY_SEND_LIMIT`.
 4. Decide whether to move from the free tier to a paid plan (inside the $20 ceiling). Until then the code caps every environment's limits, summed, at the free tier's 100 a day and 3,000 a month; raising the caps is a code change made after that decision (review M-2).
 
-## 9. Vendor facts to confirm (review m-3)
-
-Each mapping below rests on the vendor's documentation as engineering read it, not on a capture; the evidence table quotes only some of them. Each is confirmed from the vendor's pages before the switch-on (G-ENG-006-3 and ADR-0020's vendor questions).
-
-| # | Assumption the code makes | Where |
-| ---: | --- | --- |
-| 1 | A successful send answers `200` with a JSON body `{ id }`, the message id | `resend/provider.ts` |
-| 2 | `429` is a refusal before acting (rate limit); every other `4xx` but `409` is a definite refusal that sent nothing; `5xx` may have sent | `resend/provider.ts` |
-| 3 | `409` means the key was used with another payload or a request under it is still in progress: the first request may still deliver, so it is unknown | `resend/provider.ts` |
-| 4 | The same key with the same payload inside 24 hours returns the original response (the original id) and sends nothing (evidence table criterion 5) | the basis of G-ENG-006-3 option A |
-| 5 | Event names `email.delivered`, `email.bounced`, `email.complained`, `email.failed`; every other `email.*` type (`sent`, `scheduled`, `delivery_delayed`, `opened`, `clicked`, `received`, `suppressed`) changes nothing; the payload is `{ type, created_at, data: { email_id, ... } }` | `resend/verifier.ts`, `verifier.test.ts` |
-| 6 | `email.bounced` is a permanent bounce only (a transient bounce would be another type or `delivery_delayed`) | `resend/verifier.ts` |
-| 7 | `svix-id` is stable across retries of the same email event (stated for inbox events only) | dedupe; the record is also idempotent on the attempt |
-| 8 | The Svix retry schedule, and when an endpoint that keeps failing is disabled | the retryable 409 of an unmatched fact (G-ENG-006-3 option C) |
-| 9 | Simulator sends count against the quota (stated) and when the daily and monthly counts reset (not stated) | the spend guard (G-ENG-006-2) |
-| 10 | Whether a send's tags are echoed in the webhook payload | G-ENG-006-3 option B |
-
-## 10. Review round (2026-11-28, HIGH review on PR #503, head `37196d65`)
-
-The independent review approved with changes, no blocker. The lead's rulings and what was done:
-
-| Finding | Ruling | Done |
-| --- | --- | --- |
-| M-1 an unknown-outcome send is never settled; its bounces and complaints are lost | Not a blocker while email is off | D-6, section 3 and the specification amendment corrected; G-ENG-006-3 registered; option C not built (it needs an unnamed age) |
-| M-2 the $20 ceiling can be exceeded (one account, per-environment claims, simulator sends count) | Caps are the free-tier limits; a cross-manifest sum rule; limits are per-environment shares | `MAX_DAILY_SEND_LIMIT = 100`, `MAX_MONTHLY_SEND_LIMIT = 3,000` and the section's `max`; `RAILWAY_EMAIL_BUDGET` in `scripts/railway/rules.mjs` (caps read from the section source); docs and `.env.example`; owner action 4 |
-| m-1 a malformed message leaves an open attempt and burns a claim | Refuse before the claim; a `TypeError` is permanent | `MESSAGE_MALFORMED` before the claim; an adapter `TypeError` is `FAILED_PERMANENT` |
-| m-2 a `409` recorded as a definite refusal | Unknown, as a timeout | `resend/provider.ts` |
-| m-3 vendor mapping assumptions | Tests and a list | section 9; `OTHER` cases in `verifier.test.ts` |
-| m-4 ADR-0020 still Proposed on main | Accepted (the owner's merge of #488) | ADR status line and the index row |
-| NITs | `whsec_` required; the survivor signature listed last; first only | `resend/verifier.ts` and its tests; cancellation and the event id echo unchanged |
-| G-ENG-006-1 | B stays recommended, in the switch-on change | the register |
-
 ## 8. Implementation record
 
 Built on `req/FIX-ENG-006-delivery-channels` from `origin/main` at `597191de`, not pushed. Not split (D-1). Review tier HIGH (header).
@@ -195,3 +163,35 @@ Integration runs under `with-int-slot.sh`, `DATABASE_URL=postgres://nawaz@localh
 | Integration: `apps/worker` `engagement-delivery`, `bootstrap` | 9 of 9 |
 | Integration: `platform/database` (6 files) | 56 of 57 on the run before the gate pin fix; `migrations-gate` alone after it 10 of 10 |
 | Integration: `platform/retention` | 11 of 11 |
+
+## 9. Vendor facts to confirm (review m-3)
+
+Each mapping below rests on the vendor's documentation as engineering read it, not on a capture; the evidence table quotes only some of them. Each is confirmed from the vendor's pages before the switch-on (G-ENG-006-3 and ADR-0020's vendor questions).
+
+| # | Assumption the code makes | Where |
+| ---: | --- | --- |
+| 1 | A successful send answers `200` with a JSON body `{ id }`, the message id | `resend/provider.ts` |
+| 2 | `429` is a refusal before acting (rate limit); every other `4xx` but `409` is a definite refusal that sent nothing; `5xx` may have sent | `resend/provider.ts` |
+| 3 | `409` means the key was used with another payload or a request under it is still in progress: the first request may still deliver, so it is unknown | `resend/provider.ts` |
+| 4 | The same key with the same payload inside 24 hours returns the original response (the original id) and sends nothing (evidence table criterion 5) | the basis of G-ENG-006-3 option A |
+| 5 | Event names `email.delivered`, `email.bounced`, `email.complained`, `email.failed`; every other `email.*` type (`sent`, `scheduled`, `delivery_delayed`, `opened`, `clicked`, `received`, `suppressed`) changes nothing; the payload is `{ type, created_at, data: { email_id, ... } }` | `resend/verifier.ts`, `verifier.test.ts` |
+| 6 | `email.bounced` is a permanent bounce only (a transient bounce would be another type or `delivery_delayed`) | `resend/verifier.ts` |
+| 7 | `svix-id` is stable across retries of the same email event (stated for inbox events only) | dedupe; the record is also idempotent on the attempt |
+| 8 | The Svix retry schedule, and when an endpoint that keeps failing is disabled | the retryable 409 of an unmatched fact (G-ENG-006-3 option C) |
+| 9 | Simulator sends count against the quota (stated) and when the daily and monthly counts reset (not stated) | the spend guard (G-ENG-006-2) |
+| 10 | Whether a send's tags are echoed in the webhook payload | G-ENG-006-3 option B |
+
+## 10. Review round (2026-11-28, HIGH review on PR #503, head `37196d65`)
+
+The independent review approved with changes, no blocker. The lead's rulings and what was done:
+
+| Finding | Ruling | Done |
+| --- | --- | --- |
+| M-1 an unknown-outcome send is never settled; its bounces and complaints are lost | Not a blocker while email is off | D-6, section 3 and the specification amendment corrected; G-ENG-006-3 registered; option C not built (it needs an unnamed age) |
+| M-2 the $20 ceiling can be exceeded (one account, per-environment claims, simulator sends count) | Caps are the free-tier limits; a cross-manifest sum rule; limits are per-environment shares | `MAX_DAILY_SEND_LIMIT = 100`, `MAX_MONTHLY_SEND_LIMIT = 3,000` and the section's `max`; `RAILWAY_EMAIL_BUDGET` in `scripts/railway/rules.mjs` (caps read from the section source); docs and `.env.example`; owner action 4 |
+| m-1 a malformed message leaves an open attempt and burns a claim | Refuse before the claim; a `TypeError` is permanent | `MESSAGE_MALFORMED` before the claim; an adapter `TypeError` is `FAILED_PERMANENT` |
+| m-2 a `409` recorded as a definite refusal | Unknown, as a timeout | `resend/provider.ts` |
+| m-3 vendor mapping assumptions | Tests and a list | section 9; `OTHER` cases in `verifier.test.ts` |
+| m-4 ADR-0020 still Proposed on main | Accepted (the owner's merge of #488) | ADR status line and the index row |
+| NITs | `whsec_` required; the survivor signature listed last; first only | `resend/verifier.ts` and its tests; cancellation and the event id echo unchanged |
+| G-ENG-006-1 | B stays recommended, in the switch-on change | the register |
