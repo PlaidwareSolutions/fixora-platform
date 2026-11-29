@@ -535,3 +535,70 @@ Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/au
 unit tests among them); `test:architecture` passed; workspace validation passed; the Railway manifest
 tests 286 passed, 0 failed; the secret scan passed; `prettier --check` passed on every changed file.
 Browser: operations 60/60, management 28/28 (21 FIX-MGMT-001 tests kept, 7 new), each on its own ports.
+
+## 13. Part 2b plan: the shared staff shell (OD-W8-28 A), 2026-11-29
+
+**Branch:** `req/FIX-SEC-005-part-2b`, stacked on `req/FIX-SEC-005-part-2` at `391a3f50` (2a merges
+first). A refactor: no behaviour change in either app. Rule R-1 stands.
+
+### 13.1 Facts verified in code
+
+Comparing `apps/operations/src` with `apps/management/src` module by module:
+
+- **Identical:** `lib/gate.ts`, `lib/person-guard.ts`, `lib/session-limit.ts`,
+  `components/sign-out-button.tsx`.
+- **Comments only:** `lib/drafts.ts`, `lib/reporting.ts`.
+- **One app's value:** `lib/notices.ts` (management adds `recent_sign_in_required`),
+  `lib/security-headers.ts` (operations adds the evidence origin to `img-src` and `media-src`),
+  `lib/load-access.ts` (the second admission read: `listHumanReviewQueue` or `listPolicies`),
+  `components/second-factor.tsx` (the route reported: `/ops` or `/manage`),
+  `components/sign-in-form.tsx` (the element id prefix: `ops` or `mgmt`),
+  `components/state-view.tsx` (four sentences of copy), `components/access-gate.tsx` (the brand).
+- **Mostly shared, with an app part:** `lib/access.ts` (the entry permission and the navigation
+  list; management adds `RECENT_SIGN_IN_CODE`), `lib/app-context.tsx` (management dismisses the recent
+  sign-in notice on a sign-in or sign-out), `lib/use-access.ts` (management factors the after-answer
+  step into `afterAccessAnswer`; the same behaviour).
+- **App-specific, staying in each app:** `lib/settings.ts`, `lib/public-config.ts`,
+  `lib/server-settings.ts`, `lib/sign-in-provider.ts` (they name the identity provider and are the
+  modules `ARCH_VENDOR_SDK_SINGLE_MODULE` allows), `lib/shell-context.tsx`,
+  `components/shell-frame.tsx`, `components/session-notice.tsx` (management's online-only and
+  recent-sign-in behaviour differ in substance), `lib/recent-sign-in.ts` (management only), the review
+  screens (operations only) and all pages and route handlers.
+
+### 13.2 Where the shared code lives, and why that satisfies the architecture rules
+
+A new workspace package **`packages/staff-shell` (`@fixora/staff-shell`)**, a browser library:
+
+- It extends `@fixora/tsconfig/library.json` (not the Node preset), with the DOM library and the React
+  JSX runtime, so the architecture suite treats it as browser-safe; it imports no server package
+  (`@fixora/platform-*`, `@fixora/platform-config` server entry, Node built-ins) and no Node global,
+  so `ARCH_BROWSER_SERVER_IMPORT` and `ARCH_BROWSER_ENV_READ` hold when the apps' browser graphs walk
+  into it.
+- It names no vendor and imports no vendor SDK: it depends on `@fixora/auth-client` (the port and the
+  session controller only) and `@fixora/api-client`. Each app injects its sign-in provider from its
+  own `lib/sign-in-provider.ts`, which stays the one composition module that names the vendor, so
+  `ARCH_VENDOR_SDK_SINGLE_MODULE` is unchanged.
+- It is a client library, not a deployable, and holds no configuration: each app passes a profile
+  (its name, brand, home path, element id prefix, entry permission, navigation, second admission
+  read, the four sentences of its access copy) and its own settings.
+- Rejected: `@fixora/ui` (design components owned by the client requirements, not session logic);
+  keeping the copies (OD-W8-28 A).
+
+### 13.3 What moves, and how
+
+The modules of the first two groups of 13.1 and the shared parts of the third move into
+`@fixora/staff-shell` with their tests. Where both apps held a test of the same module, the package
+keeps one, run for both profiles (`describe.each` over the operations and management profiles), so
+nothing is copied and both apps' behaviour is still asserted. App-specific values come from the
+profile. The apps import the shared modules and keep thin modules where they hold an app part (the
+navigation list, the entry permission constant the seed contract test reads, the management notice
+dismissal). The source scans that covered the moved code are applied to the package's source as well.
+
+### 13.4 Proof of no behaviour change
+
+- Both apps' remaining unit tests and both browser suites pass with changes to import paths only; any
+  other test change is listed in the record with its reason.
+- The moved tests pass in the package for both profiles.
+- The package, lockfile importer entry and the apps' dependencies are added; with `pnpm install` not
+  allowed in this round, the workspace links are made by hand as in 2a and the lead's frozen install
+  confirms them.
