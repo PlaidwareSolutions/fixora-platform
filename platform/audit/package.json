@@ -2,7 +2,7 @@
   "name": "@fixora/platform-audit",
   "version": "0.0.0",
   "private": true,
-  "description": "Append-oriented audit records of privileged and material changes for the Fixora backend deployables (FIX-SEC-003). Server-only and write-only: recordAuditEvent writes one row to platform.audit_events inside the caller's transaction, with the correlation of the current unit of work and an ADR-0012 actor; it never opens a transaction, reads, updates, deletes, expires or publishes audit records, and wires nothing. The ./testing entry holds a test-only reader for integration suites.",
+  "description": "Append-oriented audit records of privileged and material changes for the Fixora backend deployables (FIX-SEC-003). Server-only and append-only: recordAuditEvent writes one row to platform.audit_events inside the caller's transaction, with the correlation of the current unit of work and an ADR-0012 actor; listAuditEventPage (FIX-PLAT-009) is the one read, a keyset page of identifiers, actions and times that never selects a reason or a summary; nothing here opens a transaction, authorises, updates, deletes, expires or publishes audit records, or wires anything. The ./testing entry holds a test-only reader for integration suites.",
   "type": "module",
   "exports": {
     ".": {

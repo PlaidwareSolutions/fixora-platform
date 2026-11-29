@@ -1530,6 +1530,35 @@
       ]
     },
     {
+      "operationId": "listAuditEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/audit",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "PLATFORM_RECORD_QUERY_INVALID"
+      ]
+    },
+    {
       "operationId": "listClaims",
       "method": "GET",
       "path": "/api/v1/manage/claims",
@@ -2800,6 +2829,78 @@
       ]
     },
     {
+      "operationId": "getEligibilityBlocks",
+      "method": "GET",
+      "path": "/api/v1/manage/eligibility-blocks",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "RISK_REQUEST_INVALID"
+      ]
+    },
+    {
+      "operationId": "createEligibilityBlock",
+      "method": "POST",
+      "path": "/api/v1/manage/eligibility-blocks",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "ELIGIBILITY_BLOCK_ALREADY_ACTIVE",
+        "ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "RISK_ACTOR_NOT_PERMITTED",
+        "RISK_INPUT_SOURCE_UNAVAILABLE",
+        "RISK_REQUEST_INVALID",
+        "RISK_TRANSITION_REASON_REQUIRED",
+        "RISK_WRITE_REJECTED"
+      ]
+    },
+    {
       "operationId": "overrideEligibilityBlock",
       "method": "POST",
       "path": "/api/v1/manage/eligibility-blocks/{blockId}/override",
@@ -2972,6 +3073,64 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INCIDENT_NOT_FOUND",
+        "INTERNAL_UNEXPECTED",
+        "RISK_REQUEST_INVALID"
+      ]
+    },
+    {
+      "operationId": "listJobFailures",
+      "method": "GET",
+      "path": "/api/v1/manage/job-failures",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "PLATFORM_RECORD_QUERY_INVALID"
+      ]
+    },
+    {
+      "operationId": "getOverrideHistory",
+      "method": "GET",
+      "path": "/api/v1/manage/manual-overrides",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED",
         "RISK_REQUEST_INVALID"
       ]
@@ -3390,6 +3549,72 @@
         "DATABASE_STATEMENT_FAILED",
         "DATABASE_UNAVAILABLE",
         "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "previewPolicy",
+      "method": "POST",
+      "path": "/api/v1/manage/policies/{policyName}/preview",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "POLICY_CONTEXT_INVALID",
+        "POLICY_NOT_DECLARED",
+        "POLICY_SOURCE_UNAVAILABLE",
+        "POLICY_UNRESOLVED",
+        "RISK_REQUEST_INVALID"
+      ]
+    },
+    {
+      "operationId": "listPolicyVersions",
+      "method": "GET",
+      "path": "/api/v1/manage/policies/{policyName}/versions",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "POLICY_NOT_DECLARED",
+        "RISK_REQUEST_INVALID"
       ]
     },
     {

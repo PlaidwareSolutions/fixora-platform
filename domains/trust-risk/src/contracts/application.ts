@@ -24,6 +24,7 @@ import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
 import type { PermissionDefinition } from '@fixora/platform-auth';
 import type { AppEnvironment } from '@fixora/platform-config';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { EventConsumer } from '@fixora/platform-idempotency';
 import type { Outbox } from '@fixora/platform-outbox';
@@ -94,6 +95,7 @@ import {
   MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
+  POLICY_PREVIEW,
   POLICY_VERSION_ACTIVATE,
   POLICY_VERSION_APPROVE,
   POLICY_VERSION_CREATE,
@@ -115,6 +117,11 @@ import {
 } from '../application/commands/record-risk-finding.js';
 import { createReleaseRetentionHold } from '../application/commands/release-retention-hold.js';
 import {
+  type PreviewPolicyRequest,
+  readBlockSubjectQuery,
+  readCreateBlock,
+  readPolicyVersionsPath,
+  readPreviewPolicy,
   readComplaintQuery,
   readComplaintStep,
   readClaimEvidence,
@@ -150,6 +157,8 @@ import { createGetPolicyVersion } from '../application/queries/get-policy-versio
 import { createGetRetentionHolds } from '../application/queries/get-retention-holds.js';
 import { createListPolicies } from '../application/queries/list-policies.js';
 import { createListRiskQueue } from '../application/queries/list-risk-queue.js';
+import { createListPolicyVersions } from '../application/queries/list-policy-versions.js';
+import { createPreviewPolicy } from '../application/queries/preview-policy.js';
 import {
   type ComplaintListResponse,
   type ComplaintResponse,
@@ -162,6 +171,11 @@ import {
   claimListResponse,
   recordedClaimEvidenceResponse,
   type EligibilityBlocksResponse,
+  type PolicyPreviewResponse,
+  type PolicyVersionListResponse,
+  eligibilityBlockCreatedResponse,
+  policyPreviewResponse,
+  policyVersionListResponse,
   type IncidentListResponse,
   type IncidentResponse,
   type OverrideHistoryResponse,
@@ -193,6 +207,7 @@ import {
 } from '../application/queries/responses.js';
 import type { ClaimQuery } from '../application/commands/request-bodies.js';
 import type { DeclaredPolicies } from '../domain/value-objects/declared-policies.js';
+import { POLICY_NOT_DECLARED } from '../domain/errors/risk-errors.js';
 
 export {
   COMPLAINT_CATEGORIES_NOT_APPROVED,
@@ -210,8 +225,10 @@ export {
   CLAIM_OUTCOME_NOT_LISTED,
   CLAIM_TRANSITION_INVALID,
   CLAIM_WORK_ORDER_UNKNOWN,
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
+  ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   INCIDENT_NOT_FOUND,
   INCIDENT_OCCURRED_AT_INVALID,
@@ -224,6 +241,7 @@ export {
   OVERRIDE_REINSTATEMENT_STATE_INVALID,
   OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_CONTEXT_INVALID,
   POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_EFFECTIVE_WINDOW_INVALID,
@@ -260,6 +278,7 @@ export {
   MANUAL_OVERRIDE_READ,
   PERMISSION_TABLE,
   POLICY_DECISION_READ,
+  POLICY_PREVIEW,
   POLICY_VERSION_ACTIVATE,
   POLICY_VERSION_APPROVE,
   POLICY_VERSION_CREATE,
@@ -285,6 +304,9 @@ export type {
   OpenClaimRequest,
   OpenIncidentRequest,
   OverrideBlockRequest,
+  BlockSubjectRequest,
+  CreateBlockRequest,
+  PreviewPolicyRequest,
   PlaceHoldRequest,
   ScopeNode,
   SubjectRequest,
@@ -294,6 +316,10 @@ export type {
 export type * from '../application/queries/responses.js';
 /** The answer of the override route (FIX-RISK-012 D-10): ids, closed codes and instants, never the reason. */
 export { overrideEligibilityBlockResponse };
+/** The platform policy refusals the preview route answers (FIX-RISK-014 D-8). */
+export { POLICY_SOURCE_UNAVAILABLE, POLICY_UNRESOLVED } from '@fixora/platform-policy';
+/** The answer of the block create route (FIX-RISK-014 D-2): the block, never the reason. */
+export { eligibilityBlockCreatedResponse };
 export { POLICY_VERSION_RETIRED_COUNT } from '../domain/state-machines/lifecycle-metrics.js';
 
 /** The internal `user` actor of an authoring request; a route never takes it from a body. */
@@ -373,9 +399,10 @@ export interface TrustRiskCommands {
    */
   readonly recordRiskFinding: Command<RecordRiskFindingInput, RecordRiskFindingResult>;
   /**
-   * `CreateEligibilityBlock` and `ClearEligibilityBlock` (FIX-RISK-010 D-3, D-10): route-less. The
-   * `CREDENTIAL_EXPIRED` consumer of `createTrustRiskWorker` creates blocks in production; the staff
-   * routes and the governed override are FIX-RISK-012 and the Operations surface.
+   * `CreateEligibilityBlock` and `ClearEligibilityBlock` (FIX-RISK-010 D-3, D-10). The
+   * `CREDENTIAL_EXPIRED` consumer of `createTrustRiskWorker` creates credential blocks; the staff
+   * route `createEligibilityBlock` (FIX-RISK-014 D-2, a power action) creates a manual block with a
+   * person's reason. The bare clear has no route: the governed override (FIX-RISK-012) is its caller.
    */
   readonly createEligibilityBlock: Command<
     CreateEligibilityBlockInput,
@@ -518,6 +545,16 @@ export interface TrustRiskQueries {
   readonly getClaim: (query: ClaimQueryInput) => Promise<ClaimDetailResponse>;
   /** `ListClaims` (FIX-RISK-009 D-9); the read is audited in its own transaction, with a count. */
   readonly listClaims: (query: ClaimListQuery) => Promise<ClaimListResponse>;
+  /**
+   * `ListPolicyVersions` (FIX-RISK-014 D-7): a catalogue read in its own transaction, unaudited; a
+   * name neither declared nor registered is `POLICY_NOT_DECLARED`.
+   */
+  readonly listPolicyVersions: (policyName: string) => Promise<PolicyVersionListResponse>;
+  /**
+   * `PreviewPolicy` (FIX-RISK-014 D-8; ADR-0010 PE-22): the evaluation in a read transaction of its
+   * own, with no decision, audit or idempotency row; not audited, and nothing of its input logged.
+   */
+  readonly previewPolicy: (request: PreviewPolicyRequest) => Promise<PolicyPreviewResponse>;
 }
 
 export interface EligibilityBlocksQuery {
@@ -537,6 +574,11 @@ export const TRUST_RISK_REQUESTS = Object.freeze({
   transition: readTransition,
   placeHold: readPlaceHold,
   overrideBlock: readOverrideBlock,
+  // FIX-RISK-014 D-2, D-6, D-7, D-8
+  createBlock: readCreateBlock,
+  blockSubjectQuery: readBlockSubjectQuery,
+  policyVersionsPath: readPolicyVersionsPath,
+  previewPolicy: readPreviewPolicy,
   openIncident: readOpenIncident,
   incidentQuery: readIncidentQuery,
   openComplaint: readOpenComplaint,
@@ -653,6 +695,8 @@ export function createTrustRiskApplication(
   const getPolicyVersion = createGetPolicyVersion(shared);
   const getPolicyDecision = createGetPolicyDecision(shared);
   const getRetentionHolds = createGetRetentionHolds(shared);
+  const listPolicyVersions = createListPolicyVersions(shared);
+  const preview = createPreviewPolicy(policy);
 
   const commands: TrustRiskCommands = {
     createPolicyVersion: async (tx, input) => policyVersionResponse(await create.handle(tx, input)),
@@ -838,6 +882,29 @@ export function createTrustRiskApplication(
         });
         return claimListResponse(result);
       }),
+    // FIX-RISK-014 D-7: a catalogue read, unaudited like listPolicies and getPolicyVersion; a name
+    // neither declared in code nor registered is POLICY_NOT_DECLARED (a declared policy with no
+    // version yet has no definition row, so it answers an empty list)
+    listPolicyVersions: (policyName) =>
+      database.transaction(async (tx) => {
+        const result = await listPolicyVersions.handle(tx, { policyName });
+        if (result.versions.length === 0 && !options.declared.has(policyName)) {
+          throw new AppError(POLICY_NOT_DECLARED);
+        }
+        return policyVersionListResponse(result);
+      }),
+    // D-8 (PE-22): the evaluation without persistence; no audit row, the transaction only reads
+    previewPolicy: (request) =>
+      database.transaction(async (tx) =>
+        policyPreviewResponse(
+          await preview.handle(tx, {
+            policyName: request.policyName,
+            subject: request.subject,
+            scope: request.scope,
+            context: request.context,
+          }),
+        ),
+      ),
   };
   const observations: TrustRiskObservations = {
     retiredByCommand: () => {
@@ -892,6 +959,9 @@ export const TRUST_RISK_OPERATION_PERMISSIONS = Object.freeze({
   closeClaim: CLAIM_PROGRESS,
   getClaim: CLAIM_READ,
   listClaims: CLAIM_READ,
+  // FIX-RISK-014 D-7, D-9
+  listPolicyVersions: POLICY_VERSION_READ,
+  previewPolicy: POLICY_PREVIEW,
 } as const);
 
 export interface TrustRiskWorkerOptions {

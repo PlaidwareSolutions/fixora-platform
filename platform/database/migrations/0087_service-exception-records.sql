@@ -1,4 +1,4 @@
--- 0096_service-exception-records.sql (FIX-SVC-007)
+-- 0087_service-exception-records.sql (FIX-SVC-007)
 -- owner: service-execution
 --
 -- Expand only, in the service schema; nothing is dropped or rewritten. Only SQL valid on

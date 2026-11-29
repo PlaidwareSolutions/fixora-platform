@@ -44,6 +44,7 @@ import {
   createErrorCatalog,
 } from '@fixora/platform-errors';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
+import { POLICY_ERRORS } from '@fixora/platform-policy';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
 import { describe, expect, test } from 'vitest';
@@ -53,6 +54,7 @@ import { routeErrorCodes } from './http/route-errors.js';
 import { API_PREFIX, ROUTE_GRAMMAR, UNVERSIONED_PREFIXES } from './http/router.js';
 import { homeRoutes } from './routes/home.js';
 import { apiRoutes } from './routes/index.js';
+import { PLATFORM_RECORD_ERRORS } from './routes/platform-records.js';
 import { stubApiDomains } from './test-support/domains.js';
 
 /**
@@ -110,6 +112,10 @@ const CATALOG = createErrorCatalog([
   ...COMMERCE_ERRORS,
   ...COMMERCE_RULE_ERRORS,
   ...COMMERCE_APPLICATION_ERRORS,
+  // FIX-RISK-014 D-8: the preview route answers the platform policy engine's refusals
+  ...POLICY_ERRORS,
+  // FIX-PLAT-009: the staff reads of platform records
+  ...PLATFORM_RECORD_ERRORS,
 ]);
 
 /** The statuses an operation declares, `$ref` responses included. */
@@ -210,8 +216,11 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-TECH-014: +1 (getMyCredentialStatus)
     // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
     // recordMaintenanceCompletion, correctMaintenanceRecord)
+    // FIX-PLAT-009: +2 (listAuditEvents, listJobFailures)
+    // FIX-RISK-014: +5 (createEligibilityBlock, getEligibilityBlocks, getOverrideHistory,
+    // listPolicyVersions, previewPolicy)
     // FIX-SVC-007: +2 (listNeedsPersonRecords, listRefusedCompletions)
-    expect(published).toBe(265);
+    expect(published).toBe(272);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -220,7 +229,8 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-RISK-007: +3 (openIncident, getIncident, listIncidents)
     // FIX-RISK-008: +8 (openComplaint, five steps, getComplaint, listComplaints)
     // FIX-RISK-009: +8 (the claim routes)
-    expect(risk).toHaveLength(32);
+    // FIX-RISK-014: +5 (the block create and read, the override history, the version list, the preview)
+    expect(risk).toHaveLength(37);
     for (const route of risk) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       const statuses = declaredStatuses(contract.document, route.method, path);
