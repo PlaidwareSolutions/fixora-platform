@@ -340,6 +340,7 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     );
     const active = await inTx((tx) =>
       app.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: 'Reviewed at the policy board',
