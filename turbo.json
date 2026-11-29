@@ -102,6 +102,16 @@
       "cache": false,
       "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
     },
+    "@fixora/api#test:integration": {
+      "dependsOn": ["^build", "@fixora/worker#build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
+    },
+    "@fixora/platform-database#test:integration": {
+      "dependsOn": ["^build", "build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
+    },
     "test:contract": {
       "dependsOn": ["^build"]
     },

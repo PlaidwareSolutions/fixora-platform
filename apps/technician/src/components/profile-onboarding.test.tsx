@@ -41,6 +41,14 @@ const offline = {
     take: () => undefined,
     clear: () => undefined,
     holdsWords: () => false,
+    // FIX-TECH-017: the Sync Center's log, inert
+    answers: () => [],
+    lastTry: () => undefined,
+    dismiss: () => undefined,
+    restore: () => false,
+    knownOwner: () => undefined,
+    rememberOwner: () => undefined,
+    onChange: () => () => undefined,
   },
 } satisfies AppServices['offline'];
 /** The services the flow reads; the static render never calls them. */

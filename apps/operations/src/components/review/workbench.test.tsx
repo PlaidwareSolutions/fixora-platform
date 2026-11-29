@@ -1,7 +1,7 @@
 import type { DiagnosticEvidenceResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { createDraftStore } from '../../lib/drafts';
+import { createDraftStore } from '@fixora/staff-shell';
 import { CASE_ID, ME, OTHER, REVIEW_ID, entry } from '../../lib/review/fixtures';
 import type { ReviewDeps } from '../../lib/review/review-api';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';

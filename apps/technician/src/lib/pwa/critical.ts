@@ -44,6 +44,7 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [ROUTES.home]: 'profile onboarding form',
   // FIX-TECH-004: typed availability
   [ROUTES.availability]: 'availability being entered',
+  [ROUTES.sync]: 'Sync Center: words Fixora did not save, in memory, and in-place confirmations',
   // FIX-TECH-005: arrival, reschedule and cancel ("arrival where policy requires current assignment")
   [`${ROUTES.schedule}/${SEGMENT}`]: 'arrival, reschedule or cancel in progress',
   // FIX-TECH-003: accept or decline with an in-place confirmation ("job acceptance if offer may change")

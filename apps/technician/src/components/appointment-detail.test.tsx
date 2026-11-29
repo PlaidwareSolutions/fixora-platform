@@ -350,14 +350,17 @@ const wave4 = (subjectId: string, extra: readonly Record<string, unknown>[] = []
     ],
   });
 
+const A = 'user-a';
+const B = 'user-b';
+
 describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pure decisions)', () => {
   it('on opening, a Wave 4 queued tap of this appointment is deleted and named on the ready state', () => {
     const storage = memoryStorage(wave4('a1'));
     const store = createActionIntentStore(storage, { now: () => 2 });
-    const detail = loadedDetail(appt(), store);
+    const detail = loadedDetail(appt(), store, A);
     expect(detail).toMatchObject({ phase: 'ready', dropped: { action: 'arrived', removed: true } });
     expect(storage.raw()).not.toContain('11111111-1111-4111-8111-111111111111');
-    expect(loadedDetail(appt(), store)).toEqual(ready());
+    expect(loadedDetail(appt(), store, A)).toEqual(ready());
   });
   it('a refused delete is named as not removed, and the tap is still never returned', () => {
     const value = wave4('a1');
@@ -370,15 +373,16 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
       },
       { now: () => 2 },
     );
-    expect(loadedDetail(appt(), store)).toMatchObject({
+    expect(loadedDetail(appt(), store, A)).toMatchObject({
       phase: 'ready',
       dropped: { action: 'arrived', removed: false },
     });
-    expect(store.get('a1')).toBeUndefined();
+    expect(store.get('a1', A)).toBeUndefined();
   });
   it('a stored unresolved send shows "not confirmed" (never sent on opening) and keeps the notice', () => {
     const cancel = {
       subjectId: 'a2',
+      ownerId: A,
       action: 'cancel',
       idempotencyKey: '33333333-3333-4333-8333-333333333333',
       correlationId: '44444444-4444-4444-8444-444444444444',
@@ -386,7 +390,7 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
       createdAt: 1,
     };
     const store = createActionIntentStore(memoryStorage(wave4('a2', [cancel])), { now: () => 2 });
-    expect(loadedDetail(appt({ id: 'a2' }), store)).toEqual({
+    expect(loadedDetail(appt({ id: 'a2' }), store, A)).toEqual({
       phase: 'unconfirmed',
       appointment: appt({ id: 'a2' }),
       action: 'cancel',
@@ -396,22 +400,77 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
   });
   it('another appointment is not named; nothing stored is a plain ready state', () => {
     const store = createActionIntentStore(memoryStorage(wave4('other')), { now: () => 2 });
-    expect(loadedDetail(appt(), store)).toEqual(ready());
+    expect(loadedDetail(appt(), store, A)).toEqual(ready());
   });
   it('a progress tap offline is refused BEFORE anything is stored; online it is stored and sent', () => {
     for (const action of ['en_route', 'arrived'] as const) {
       const storage = memoryStorage();
       const store = createActionIntentStore(storage, { now: () => 1 });
-      expect(startTap(store, 'a1', action, {}, false)).toBe('refused_offline');
+      expect(startTap(store, 'a1', A, action, {}, false)).toBe('refused_offline');
       expect(storage.raw()).toBeNull();
-      expect(store.get('a1')).toBeUndefined();
-      expect(startTap(store, 'a1', action, {}, true)).toBe('send');
-      expect(store.get('a1')).toMatchObject({ action });
+      expect(store.get('a1', A)).toBeUndefined();
+      expect(startTap(store, 'a1', A, action, {}, true)).toBe('send');
+      expect(store.get('a1', A)).toMatchObject({ action });
     }
   });
   it('reschedule and cancel are unchanged offline (G-TECH-016-4); a different unresolved response blocks', () => {
     const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
-    expect(startTap(store, 'a1', 'cancel', { reason_code: 'X' }, false)).toBe('send');
-    expect(startTap(store, 'a1', 'reschedule', {}, true)).toBe('blocked');
+    expect(startTap(store, 'a1', A, 'cancel', { reason_code: 'X' }, false)).toBe('send');
+    expect(startTap(store, 'a1', A, 'reschedule', {}, true)).toBe('blocked');
+  });
+});
+
+describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows and sends nothing of the first', () => {
+  const KEY = '33333333-3333-4333-8333-333333333333';
+  const stored = (ownerId?: string) =>
+    memoryStorage(
+      JSON.stringify({
+        version: 1,
+        intents: [
+          {
+            subjectId: 'a1',
+            ...(ownerId === undefined ? {} : { ownerId }),
+            action: 'en_route',
+            idempotencyKey: KEY,
+            correlationId: '44444444-4444-4444-8444-444444444444',
+            payload: {},
+            createdAt: 1,
+          },
+        ],
+      }),
+    );
+
+  it('person A sees their own unresolved en-route tap as "not confirmed" with the check', () => {
+    const store = createActionIntentStore(stored(A), { now: () => 2 });
+    const detail = loadedDetail(appt(), store, A);
+    expect(detail).toEqual({
+      phase: 'unconfirmed',
+      appointment: appt(),
+      action: 'en_route',
+      initial: true,
+    });
+    expect(html(detail)).toContain('Check with Fixora');
+  });
+
+  it("person B sees the ready appointment; A's key is gone from the device and B's tap is a NEW key", () => {
+    const storage = stored(A);
+    const store = createActionIntentStore(storage, { now: () => 2 });
+    const detail = loadedDetail(appt(), store, B);
+    expect(detail).toEqual(ready());
+    expect(html(detail)).not.toContain('Check with Fixora');
+    expect(storage.raw()).not.toContain(KEY);
+    expect(startTap(store, 'a1', B, 'en_route', {}, true)).toBe('send');
+    expect(store.get('a1', B)?.idempotencyKey).not.toBe(KEY);
+  });
+
+  it('no owner known, or an entry stored without an owner: nothing is shown and no tap is started', () => {
+    const store = createActionIntentStore(stored(A), { now: () => 2 });
+    expect(loadedDetail(appt(), store, undefined)).toEqual(ready());
+    expect(startTap(store, 'a1', undefined, 'en_route', {}, true)).toBe('blocked');
+    const legacy = stored();
+    expect(loadedDetail(appt(), createActionIntentStore(legacy, { now: () => 2 }), A)).toEqual(
+      ready(),
+    );
+    expect(legacy.raw()).not.toContain(KEY);
   });
 });

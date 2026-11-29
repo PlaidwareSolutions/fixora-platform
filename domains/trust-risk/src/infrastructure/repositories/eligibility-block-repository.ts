@@ -6,6 +6,7 @@ import {
   type EligibilityBlockAggregate,
   type EligibilityBlockClearInput,
   type EligibilityBlockSubject,
+  MANUAL_BLOCK_REASON_CODE,
   type NewEligibilityBlock,
   eligibilityBlockClear,
   eligibilityBlockSubject,
@@ -21,6 +22,7 @@ import type {
   StoredEligibilityBlock,
 } from '../../domain/aggregates/eligibility-block-repository.js';
 import {
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
@@ -72,6 +74,8 @@ export const INSERT_BLOCK_SQL = `INSERT INTO risk.eligibility_blocks (subject_ty
 export const SELECT_BLOCK_SQL = `SELECT ${BLOCK_COLUMNS} FROM risk.eligibility_blocks WHERE id = $1`;
 export const SELECT_BLOCK_FOR_UPDATE_SQL = `${SELECT_BLOCK_SQL} FOR UPDATE`;
 export const SELECT_BLOCK_BY_OPERATION_SQL = `SELECT ${BLOCK_COLUMNS} FROM risk.eligibility_blocks WHERE operation_id = $1`;
+/** FIX-RISK-014 review item 2: the ACTIVE manual staff block of one subject, if any. */
+export const SELECT_ACTIVE_MANUAL_SQL = `SELECT ${BLOCK_COLUMNS} FROM risk.eligibility_blocks WHERE status = 'ACTIVE' AND subject_type = $1 AND subject_id = $2 AND reason_code = 'MANUAL_STAFF_BLOCK'`;
 export const SELECT_ACTIVE_BY_CAUSE_SQL = `SELECT ${BLOCK_COLUMNS} FROM risk.eligibility_blocks WHERE status = 'ACTIVE' AND subject_type = $1 AND subject_id = $2 AND reason_code = $3 AND cause_id = $4`;
 export const CLEAR_BLOCK_SQL = `UPDATE risk.eligibility_blocks SET status = 'CLEARED', clear_reason_code = $2, clear_operation_id = $3, cleared_by_actor_type = $4, cleared_by_actor_id = $5, cleared_at = $6, version = version + 1, updated_at = now() WHERE id = $1 AND status = 'ACTIVE' RETURNING ${BLOCK_COLUMNS}`;
 export const SELECT_SUBJECT_BLOCKS_SQL = `SELECT ${BLOCK_COLUMNS} FROM risk.eligibility_blocks WHERE subject_type = $1 AND subject_id = $2 ORDER BY created_at DESC, id LIMIT $3`;
@@ -135,7 +139,10 @@ function sameBlock(stored: EligibilityBlockAggregate, input: NewEligibilityBlock
     stored.reasonCode === input.reasonCode &&
     stored.sourceEvent?.id === input.sourceEvent?.id &&
     stored.sourceEvent?.type === input.sourceEvent?.type &&
-    stored.causeId === input.causeId
+    stored.causeId === input.causeId &&
+    // FIX-RISK-014 D-5: an operation id stored by another actor is not a replay
+    stored.createdBy.type === input.createdBy.type &&
+    stored.createdBy.id === input.createdBy.id
   );
 }
 
@@ -189,6 +196,18 @@ export function createEligibilityBlockRepository(
         if (byCause !== undefined) {
           return Object.freeze({ block: toBlock(byCause), replayed: true });
         }
+      }
+      // FIX-RISK-014 review item 2: the partial unique index `eligibility_blocks_active_manual_key`
+      // (migration 0086) held: the subject already has an ACTIVE manual staff block. The insert is
+      // the check; this read only names the refusal
+      if (checked.reasonCode === MANUAL_BLOCK_REASON_CODE) {
+        const active = (
+          await tx.query<BlockRow>(SELECT_ACTIVE_MANUAL_SQL, [
+            checked.subject.type,
+            checked.subject.id,
+          ])
+        ).rows[0];
+        if (active !== undefined) throw new AppError(ELIGIBILITY_BLOCK_ALREADY_ACTIVE);
       }
       throw new Error(`${operation}: the block conflicted with a key that no read finds`);
     },

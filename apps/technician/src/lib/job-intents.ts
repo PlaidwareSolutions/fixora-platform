@@ -74,6 +74,13 @@ export interface JobIntentStore<Action extends string, Body> {
   ): JobBegun<Action, Body>;
   /** Removes the job's intent only if its key is `idempotencyKey` (the one answered or forgotten). */
   resolve(subjectId: string, idempotencyKey: string): void;
+  /**
+   * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first, read exactly as `get`
+   * reads one (the same owner rule: anything else of the storage is deleted, never returned).
+   */
+  list(ownerId: string): readonly JobIntent<Action, Body>[];
+  /** FIX-TECH-017 S-5: whether the storage holds any well-formed entry, whoever's (nothing returned). */
+  hasAny(): boolean;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -225,6 +232,12 @@ export function createJobIntentStore<Action extends string, Body>(
           all.filter((i) => !(i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)),
         );
       }
+    },
+    list(ownerId: string) {
+      return Object.freeze([...ownEntries(ownerId)].sort((a, b) => a.createdAt - b.createdAt));
+    },
+    hasAny() {
+      return readAll<Action, Body>(kind, storage, now()).length > 0;
     },
   });
 }

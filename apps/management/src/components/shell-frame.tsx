@@ -5,7 +5,7 @@ import { type ReactNode, useSyncExternalStore } from 'react';
 
 import { type KeptDenial, navigationFor } from '../lib/access';
 import { ShellContext, actionsAllowed } from '../lib/shell-context';
-import { SignOutButton } from './sign-out-button';
+import { SignOutButton } from '@fixora/staff-shell';
 
 /**
  * The shell for a granted person (FIX-OPSW-001 D13; FIX-MGMT-001 D7, D9): skip link, header with the

@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
 import { AppInfo, PwaNotices } from './pwa/pwa-notices';
+import { SyncNavLink } from './sync-center';
 
 /**
  * The app frame (FIX-TECH-001 D7; Client Standard section 8): a skip link, the header with the
@@ -57,6 +58,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             {signedIn ? (
               <li>
                 <Link href={ROUTES.credentials}>Credentials</Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li>
+                <SyncNavLink />
               </li>
             ) : null}
             {signedIn ? (

@@ -7,6 +7,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
 import { loadAppointments } from '../lib/appointments';
+import { checkOwner, loadOwner } from '../lib/owner';
 import { type JobView, findMyJob } from '../lib/jobs';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -854,6 +855,8 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   const live = useRef(true);
   const sendingRef = useRef(false);
   const jobRef = useRef<JobView | undefined>(undefined);
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored send. */
+  const ownerRef = useRef<string | undefined>(undefined);
   const zoneRef = useRef<Zone>(UTC_ZONE);
   const formRef = useRef<Extract<Visit, { phase: 'form' }> | undefined>(undefined);
   /** A refusal that returns the person to the choice: shown as the form's notice on the next load. */
@@ -867,15 +870,32 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(async () => {
-    const intent = store.get(requestId);
+    const intent = store.get(requestId, ownerRef.current);
     if (intent?.action !== 'schedule' || sendingRef.current) return;
     sendingRef.current = true;
     const zone = zoneRef.current;
     const sent = sentOf(intent.payload);
-    show({ phase: 'sending', zone, sent });
     try {
+      // review MINOR-1: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const who = await checkOwner(api, session, intent.ownerId, createCorrelation().correlationId);
+      if (who.kind === 'failed') {
+        show({
+          phase: 'error',
+          state: classifyFailure(who.failure),
+          reference: who.failure.correlationId,
+        });
+        return;
+      }
+      if (who.kind === 'other') {
+        ownerRef.current = who.ownerId;
+        show({ phase: 'loading' });
+        setAttempt((n) => n + 1);
+        return;
+      }
+      show({ phase: 'sending', zone, sent });
       const settled = settleSchedule(await sendSchedule(api, session, requestId, intent));
-      if (resolvesSchedule(settled)) store.resolve(requestId);
+      if (resolvesSchedule(settled)) store.resolve(requestId, ownerRef.current);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         show({
           phase: 'unconfirmed',
@@ -939,12 +959,23 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         show({ phase: 'error', state, reference: found.failure.correlationId });
         return;
       }
+      // FIX-TECH-OWNER-BIND: only the signed-in person's stored send is shown or sent; without the
+      // server's word on who that is, the screen shows the error and nothing stored
+      const owner = await session.withRenewal(() => loadOwner(api, correlationId), isExpiredAnswer);
+      if (!isLive()) return;
+      if (!owner.ok) {
+        const state = classifyFailure(owner.failure);
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show({ phase: 'error', state, reference: owner.failure.correlationId });
+        return;
+      }
+      ownerRef.current = owner.data;
       const job = found.data.kind === 'found' ? found.data.job : undefined;
       jobRef.current = job;
       const zone = zoneOf(job?.timeZone);
       zoneRef.current = zone;
       // a stored send is shown first, even when the job is no longer listed (review 5b)
-      const stored = store.get(requestId);
+      const stored = store.get(requestId, owner.data);
       if (stored?.action === 'schedule') {
         show({ phase: 'unconfirmed', job, zone, sent: sentOf(stored.payload), initial: true });
         return;
@@ -1023,7 +1054,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   const handlers: VisitHandlers = {
     submit: (payload) => {
       if (jobRef.current === undefined || sendingRef.current) return;
-      const begun = store.begin(requestId, 'schedule', payload);
+      const begun = store.begin(requestId, ownerRef.current, 'schedule', payload);
       if (begun.kind === 'blocked') {
         const form = formRef.current;
         if (form !== undefined) show({ ...form, blocked: true });
@@ -1033,12 +1064,12 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(requestId)?.action === 'schedule') void run();
+      if (store.get(requestId, ownerRef.current)?.action === 'schedule') void run();
       else setAttempt((n) => n + 1);
     },
     // review 5b: the person may drop a send whose job is gone; it undoes nothing on the server
     forget: () => {
-      store.resolve(requestId);
+      store.resolve(requestId, ownerRef.current);
       show({ phase: 'loading' });
       setAttempt((n) => n + 1);
     },

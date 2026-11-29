@@ -91,6 +91,7 @@ import {
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
@@ -455,6 +456,14 @@ export interface IdentityApi {
     fail(error: Error | undefined): void;
   };
   /**
+   * FIX-RISK-014 D-4: the block create route's subject read, the real composition over Supply's
+   * facade on the decision pool; it counts reads and can be made to fail.
+   */
+  readonly blockSubject: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+  };
+  /**
    * FIX-ID-007: the organization confirmation the organization routes call; the real Supply facade
    * on the decision pool unless a test makes it fail. It counts reads.
    */
@@ -793,6 +802,25 @@ export async function startIdentityApi(
     },
     fail(error: Error | undefined) {
       incidentWorkOrderFailure = error;
+    },
+  };
+  // FIX-RISK-014 D-4: the real subject read on the decision pool, counted; it can be made to fail
+  const realBlockSubject = createBlockSubjectReader(
+    createMarketplaceSupplyFacade({ database: decision }),
+  );
+  let blockSubjectFailure: Error | undefined;
+  let blockSubjectReads = 0;
+  const blockSubjectReader = (subject: Parameters<typeof realBlockSubject>[0]) => {
+    blockSubjectReads += 1;
+    if (blockSubjectFailure !== undefined) return Promise.reject(blockSubjectFailure);
+    return realBlockSubject(subject);
+  };
+  const blockSubject = {
+    get reads() {
+      return blockSubjectReads;
+    },
+    fail(error: Error | undefined) {
+      blockSubjectFailure = error;
     },
   };
   // D3: the real geography query on the decision pool, counted and replaceable
@@ -1150,6 +1178,7 @@ export async function startIdentityApi(
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,
+          blockSubject: blockSubjectReader,
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -1236,6 +1265,7 @@ export async function startIdentityApi(
     soleHolder,
     overrideScope,
     incidentWorkOrder,
+    blockSubject,
     organizations,
     authorizer,
     provider,

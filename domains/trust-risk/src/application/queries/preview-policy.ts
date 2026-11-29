@@ -5,9 +5,11 @@ import type { DeclaredPolicies } from '../../domain/value-objects/declared-polic
 import {
   type CommandDeps,
   type CommandLogContext,
+  type TrustRiskOperation,
   commandRuntime,
   declaredOf,
 } from '../commands/command-support.js';
+import { POLICY_PREVIEW } from '../commands/permissions.js';
 import { type EvaluationRequest, checkEvaluationRequest } from './evaluation-request.js';
 import { type PolicySourceReads, createTrustRiskPolicySource } from './policy-source.js';
 
@@ -17,9 +19,11 @@ import { type PolicySourceReads, createTrustRiskPolicySource } from './policy-so
  * nothing. The same refusals, path check and resolution apply (`checkEvaluationRequest`, the
  * transaction-bound `PolicySource` adapter, the clock read once), and the outcome is returned with
  * no decision row, audit row or operation id. Any later mutation evaluates again through
- * `EvaluatePolicy`. It has no caller in Wave 1, so it is neither on the facade nor behind a route
- * and declares no permission; the requirement that first exposes it adds its specification row
- * and, for a route, its permission (hand-off H-12).
+ * `EvaluatePolicy`. FIX-FUL-007 put it on the facade (its callers are domains whose own routes
+ * authorised their action); FIX-RISK-014 (D-8, D-9) puts it behind the staff route
+ * `previewPolicy`, which authorises `policy.preview` before it runs (hand-off H-12). The descriptor
+ * names that permission and no resource (R17). It logs the policy name and outcome only, never the
+ * subject, scope or context.
  */
 
 export interface PreviewPolicyDeps extends CommandDeps {
@@ -35,9 +39,8 @@ export interface PolicyPreview {
   readonly reasonCodes: readonly string[];
 }
 
-export interface PreviewPolicy {
+export interface PreviewPolicy extends TrustRiskOperation<EvaluationRequest, PolicyPreview> {
   readonly name: 'PreviewPolicy';
-  handle(tx: Transaction, input: EvaluationRequest): Promise<PolicyPreview>;
 }
 
 const NAME = 'PreviewPolicy';
@@ -54,6 +57,8 @@ export function createPreviewPolicy(deps: PreviewPolicyDeps): PreviewPolicy {
 
   return Object.freeze({
     name: NAME,
+    permission: POLICY_PREVIEW,
+    resource: () => undefined,
     handle(tx: Transaction, input: EvaluationRequest): Promise<PolicyPreview> {
       const context: CommandLogContext = {};
       return runtime.observe(NAME, context, async () => {

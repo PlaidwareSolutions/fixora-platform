@@ -395,6 +395,13 @@ describe('the triggers (D-7)', () => {
       onResult: () => () => undefined,
       take: () => undefined,
       clear: () => undefined,
+      answers: () => [],
+      lastTry: () => undefined,
+      dismiss: () => undefined,
+      restore: () => false,
+      knownOwner: () => undefined,
+      rememberOwner: () => undefined,
+      onChange: () => () => undefined,
     };
     let status = 'signed_out';
     let listener: ((s: { status: string }) => void) | undefined;
@@ -428,5 +435,106 @@ describe('the triggers (D-7)', () => {
     stop();
     expect(handlers.size).toBe(0);
     expect(listener).toBeUndefined();
+  });
+});
+
+describe('FIX-TECH-017 S-6: the log of answers the Sync Center lists (memory only)', () => {
+  it('records every definite answer, newest first; a commit keeps no words, a conflict keeps them', async () => {
+    const { queue, replayer } = setup([
+      ok({ work_order: { id: WORK_ORDER } }),
+      failure(409, 'VERSION_CONFLICT', { current_version: 6 }),
+    ]);
+    const first = enqueue(queue);
+    const second = enqueue(queue, OTHER_REQUEST);
+    let heard = 0;
+    replayer.onChange(() => {
+      heard += 1;
+    });
+    await replayer.replay();
+    const answers = replayer.answers();
+    expect(answers.map((a) => [a.operationId, a.replay])).toEqual([
+      [second.operation_id, 'CONFLICT'],
+      [first.operation_id, 'COMMITTED'],
+    ]);
+    expect(answers[1]?.words).toBeNull();
+    expect(answers[0]?.words).toEqual({ text: PAYLOAD.description, correcting: null });
+    expect(answers[0]).toMatchObject({
+      subjectId: OTHER_REQUEST,
+      ownerId: A,
+      entityId: WORK_ORDER,
+      correlationId: second.correlation_id,
+      queuedAt: second.created_at,
+      settled: { kind: 'changed' },
+    });
+    expect(heard).toBeGreaterThanOrEqual(2);
+    // the device keeps nothing of either
+    expect(queue.hasAny()).toBe(false);
+  });
+
+  it('a retry without a definite answer is a last try, not a log entry; the answer then replaces it', async () => {
+    const { queue, replayer } = setup([offline, ok({ work_order: { id: WORK_ORDER } })]);
+    const op = enqueue(queue);
+    await replayer.replay();
+    expect(replayer.answers()).toEqual([]);
+    expect(replayer.lastTry(op.operation_id)?.kind).toBe('unconfirmed');
+    await replayer.replay();
+    expect(replayer.lastTry(op.operation_id)).toBeUndefined();
+    expect(replayer.answers().map((a) => a.replay)).toEqual(['COMMITTED']);
+  });
+
+  it('restore hands a conflict back to the job screen once more, never a commit; dismiss removes it', async () => {
+    const { queue, replayer, finds } = setup([
+      failure(409, 'VERSION_CONFLICT', { current_version: 6 }),
+    ]);
+    const op = enqueue(queue);
+    await replayer.replay();
+    expect(replayer.take(REQUEST, A)?.operationId).toBe(op.operation_id);
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+    expect(replayer.restore(op.operation_id)).toBe(true);
+    expect(replayer.take(REQUEST, A)?.operation.payload).toEqual(PAYLOAD);
+    // nothing was sent by the restore, and nothing was put back on the device
+    expect(finds()).toHaveLength(1);
+    expect(queue.hasAny()).toBe(false);
+    replayer.dismiss(op.operation_id);
+    expect(replayer.answers()).toEqual([]);
+    expect(replayer.restore(op.operation_id)).toBe(false);
+  });
+
+  it('a commit is never restored', async () => {
+    const { queue, replayer } = setup([ok({ work_order: { id: WORK_ORDER } })]);
+    const op = enqueue(queue);
+    await replayer.replay();
+    replayer.take(REQUEST, A);
+    expect(replayer.restore(op.operation_id)).toBe(false);
+    expect(replayer.take(REQUEST, A)).toBeUndefined();
+  });
+
+  it('clear (every sign-out) drops the log, the last tries and the known owner', async () => {
+    const { queue, replayer } = setup([failure(403, 'FORBIDDEN')]);
+    enqueue(queue);
+    await replayer.replay();
+    expect(replayer.answers()).toHaveLength(1);
+    expect(replayer.knownOwner()).toBe(A);
+    replayer.clear();
+    expect(replayer.answers()).toEqual([]);
+    expect(replayer.knownOwner()).toBeUndefined();
+  });
+
+  it('S-5: the known owner is the one the server named in this session, and only while signed in with the same epoch', async () => {
+    const { queue, replayer, state } = setup([ok({ work_order: { id: WORK_ORDER } })]);
+    expect(replayer.knownOwner()).toBeUndefined();
+    enqueue(queue);
+    await replayer.replay();
+    expect(replayer.knownOwner()).toBe(A);
+    state.epoch = 1;
+    expect(replayer.knownOwner()).toBeUndefined();
+    replayer.rememberOwner(B);
+    expect(replayer.knownOwner()).toBe(B);
+    state.status = 'signed_out';
+    expect(replayer.knownOwner()).toBeUndefined();
+    replayer.rememberOwner(A);
+    state.status = 'signed_in';
+    // nothing is remembered while signed out
+    expect(replayer.knownOwner()).toBe(B);
   });
 });

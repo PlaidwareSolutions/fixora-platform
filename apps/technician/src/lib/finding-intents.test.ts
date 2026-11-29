@@ -260,3 +260,22 @@ describe('the finding intent store (FIX-TECH-007 D-6)', () => {
     expect(storage.raw()).toBeNull();
   });
 });
+
+describe('FIX-TECH-017 S-4: list and hasAny read as get does', () => {
+  it('list returns the owner’s sends oldest first and, as get, never another person’s; hasAny sees anyone’s', () => {
+    const storage = memoryStorage();
+    let t = 1000;
+    const store = createFindingIntentStore(storage, { now: () => (t += 1), generateId: ids() });
+    expect(store.hasAny()).toBe(false);
+    store.begin(OTHER_REQUEST, A, WORK_ORDER, 'record', BODY);
+    store.begin(REQUEST, A, WORK_ORDER, 'accept', { expected_version: 4 });
+    expect(store.list(A).map((i) => [i.subjectId, i.action])).toEqual([
+      [OTHER_REQUEST, 'record'],
+      [REQUEST, 'accept'],
+    ]);
+    expect(store.hasAny()).toBe(true);
+    expect(store.list(B)).toEqual([]);
+    // the existing owner rule of get: reading as B deleted A's entries from the storage
+    expect(store.hasAny()).toBe(false);
+  });
+});

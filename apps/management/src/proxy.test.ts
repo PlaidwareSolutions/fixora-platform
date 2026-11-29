@@ -70,6 +70,12 @@ describe('proxy headers with the backend-for-frontend (FIX-SEC-005 D12, review M
     expect(/script-src ([^;]*)/.exec(csp)?.[1]).not.toMatch(/https?:/);
   });
 
+  it('names no evidence origin: images and media come from the app only (FIX-MGMT-001 D11)', () => {
+    const csp = run().headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("img-src 'self' data:;");
+    expect(csp).toContain("media-src 'self';");
+  });
+
   it('passes the request on with its Origin and Sec-Fetch-Site untouched for the session routes to check', () => {
     const response = run({ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' });
     expect(response.headers.get('x-middleware-request-origin')).toBe('http://evil.example');

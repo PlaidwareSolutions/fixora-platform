@@ -142,9 +142,11 @@ describe('the pending hold', () => {
     // the findings screen takes the words back into its form (a critical page from then on)
     const taken = w.gate.replayer.take(REQUEST, A);
     expect(taken?.replay).toBe('CONFLICT');
-    // with FIX-TECH-017 the Sync Center's log keeps them too, until the person removes them there
-    const log = w.gate.replayer as unknown as { dismiss?: (operationId: string) => void };
-    if (w.replayer.holdsWords()) log.dismiss?.(taken?.operationId ?? '');
+    // FIX-TECH-017 (merge line 1): the Sync Center's log still keeps the words, so the hold stays
+    expect(w.replayer.holdsWords()).toBe(true);
+    expect(w.updates.getSnapshot().pending).toBe(true);
+    // removed there, nothing of them is left in memory
+    w.gate.replayer.dismiss(taken?.operationId ?? '');
     expect(w.replayer.holdsWords()).toBe(false);
     expect(w.updates.getSnapshot().pending).toBe(false);
   });
@@ -158,8 +160,8 @@ describe('the pending hold', () => {
     expect(w.updates.getSnapshot()).toMatchObject({ pending: true, wordsHeld: true });
     const taken = w.gate.replayer.take(REQUEST, A);
     expect(taken?.replay).toBe('REJECTED');
-    const log = w.gate.replayer as unknown as { dismiss?: (operationId: string) => void };
-    if (w.replayer.holdsWords()) log.dismiss?.(taken?.operationId ?? '');
+    expect(w.updates.getSnapshot()).toMatchObject({ pending: true, wordsHeld: true });
+    w.gate.replayer.dismiss(taken?.operationId ?? '');
     expect(w.updates.getSnapshot()).toMatchObject({ pending: false, wordsHeld: false });
   });
 

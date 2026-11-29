@@ -68,13 +68,14 @@ describe('source scans', () => {
   });
 
   it('names every operation it calls as a single-quoted literal, so the scans above see them all (2a review)', () => {
-    // the one exception is the session-limit wrapper, which passes its caller's arguments through
+    // the session-limit wrapper, which passes its caller's arguments through, is in the shared
+    // shell since FIX-SEC-005 Part 2b and scanned there (packages/staff-shell/src/source-scan.test.ts)
     const loose = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
         .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
         .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
     );
-    expect(loose).toEqual(['lib/session-limit.ts:...args);']);
+    expect(loose).toEqual([]);
   });
 
   it('calls exactly the three operations of the shell, only from lib/ (FIX-MGMT-001 section 3.3)', () => {
@@ -91,8 +92,9 @@ describe('source scans', () => {
   });
 
   it('reports no id, code or typed text', () => {
+    // the shell's own reports moved to the shared shell (FIX-SEC-005 Part 2b) and are scanned there;
+    // any report this app makes itself is held to the same rule
     const reporting = SOURCES.filter(({ text }) => text.includes('reporter.report('));
-    expect(reporting.length).toBeGreaterThan(0);
     for (const { path, text } of reporting) {
       for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
         expect(call[0], path).not.toMatch(/user_?[iI]d|email|code[^r]|draft|permissions/);

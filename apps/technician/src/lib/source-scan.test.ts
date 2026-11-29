@@ -18,6 +18,7 @@ import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
 import { SCOPE_OPERATIONS } from './scope';
 import { SCOPE_CHANGE_OPERATIONS } from './scope-change';
+import { SYNC_OPERATIONS } from './sync-center';
 import { VISIT_TIME_OPERATIONS } from './visit-time';
 
 /**
@@ -111,6 +112,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...COMPLETION_OPERATIONS,
           // FIX-TECH-014: the technician's own credential status (one self read)
           ...CREDENTIAL_OPERATIONS,
+          // FIX-TECH-017: the Sync Center reads the owner and the job's findings (both already read)
+          ...SYNC_OPERATIONS,
           'acceptOrganizationInvitation',
           'registerUser',
         ]),
@@ -1318,7 +1321,7 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
   it('a progress tap is refused on the device offline word BEFORE anything is stored or sent', () => {
     const begin = /const begin = useCallback\([\s\S]*?\n {2}\);/.exec(detail)?.[0] ?? '';
     // the decision is startTap (behaviour-tested in appointment-detail.test.tsx); begin stores nothing itself
-    const step = 'startTap(store, appointment.id, action, payload, isOnline())';
+    const step = 'startTap(store, appointment.id, ownerRef.current, action, payload, isOnline())';
     expect(begin.indexOf(step)).toBeGreaterThan(-1);
     expect(begin.indexOf(step)).toBeLessThan(begin.indexOf('run('));
     expect(begin).not.toMatch(/store\.begin\(/);
@@ -1327,15 +1330,15 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
       start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'"),
     ).toBeGreaterThan(-1);
     expect(start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'")).toBeLessThan(
-      start.indexOf('store.begin(subjectId, action, payload)'),
+      start.indexOf('store.begin(subjectId, ownerId, action, payload)'),
     );
   });
 
   it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
-    expect(detail).toMatch(/show\(loadedDetail\(appointment, store\)\);/);
+    expect(detail).toMatch(/show\(loadedDetail\(appointment, store, owner\.data\)\);/);
     const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
     expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
-      loader.indexOf('store.get(appointment.id)'),
+      loader.indexOf('store.get(appointment.id, ownerId)'),
     );
     const load =
       /loadAppointment\(api, appointmentId[\s\S]*?\}, \[api, session, reporter, appointmentId/.exec(
@@ -1351,7 +1354,9 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
         offerDetail,
       )?.[0] ?? '';
     expect(load.length).toBeGreaterThan(0);
-    expect(load).toMatch(/onLoadStep\(stored, offer\.state\)/);
+    // FIX-TECH-OWNER-BIND: the step is read through loadedStep, which reads only the owner's response
+    expect(load).toMatch(/loadedStep\(store, offer, owner\.data\)/);
+    expect(offerDetail).toMatch(/return \{ stored, step: onLoadStep\(stored, offer\.state\) \};/);
     expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
     const check = /check: \(\) => \{[\s\S]*?\n {4}\},/.exec(offerDetail)?.[0] ?? '';
     expect(check.indexOf('loadOffer(')).toBeGreaterThan(-1);
@@ -1370,5 +1375,135 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
     expect(start.indexOf(refusal)).toBeGreaterThan(-1);
     expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('store.begin('));
     expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('run('));
+  });
+});
+
+describe('FIX-TECH-017 Sync Center source scans', () => {
+  const syncFiles = ['lib/sync-center.ts', 'components/sync-center.tsx', 'app/sync/page.tsx'];
+  const screen = code(join(SRC, 'components/sync-center.tsx'));
+  const lib = code(join(SRC, 'lib/sync-center.ts'));
+
+  it('the Sync Center files exist and are scanned', () => {
+    for (const name of syncFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('nothing new on the device: no storage API, cache, worker, timer, console or reconnect listener', () => {
+    for (const name of syncFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(|addEventListener\(\s*'online'/,
+      );
+    }
+  });
+
+  it('reads only the owner and the findings; sends only the Part 1 replay, and only from Send now after the offline check', () => {
+    expect([...screen.matchAll(/\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+      'getOrganizationMemberships',
+    ]);
+    expect(screen.match(/loadFindings\(/g)).toHaveLength(1);
+    for (const text of [screen, lib]) {
+      expect(text).not.toMatch(/runCommand|\.enqueue\(|\bsend[A-Z][A-Za-z]*\(|method:\s*'POST'/);
+    }
+    expect(lib).not.toMatch(/\.call\(|\.replay\(/);
+    // the one send: replay(), inside sendNow, after the device's offline word is read at the tap
+    expect(screen.match(/\.replay\(\)/g)).toHaveLength(1);
+    // review MINOR-6 (mutation M6): the word itself appears once, so no other path (an indexed
+    // `['replay']()`, a destructured name) can replay; opening the page runs openSync alone
+    expect(screen.match(/(?<!-)\breplay\b(?!\s*[!=]==)/g)).toHaveLength(1);
+    const open =
+      /\/\/ S-5: opening the page[\s\S]*?\n {2}\}, \[/.exec(
+        readFileSync(join(SRC, 'components/sync-center.tsx'), 'utf8'),
+      )?.[0] ?? '';
+    expect(open).toMatch(/openSync\(\{ api, session, reporter, replayer, correlationId \}\)/);
+    const send = /sendNow: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(send.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
+    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay()'));
+  });
+
+  it('section 0: no row, count or placeholder for photos, notes or checklist progress (FIX-TECH-016 Parts 3 and 4)', () => {
+    for (const name of syncFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /photo|upload|evidence|checklist|\bnotes?\b/i,
+      );
+    }
+  });
+
+  it('S-7: the reapply is decided by reviewOf from the server statement only, and puts words back without sending', () => {
+    const body = /export function reviewOf[\s\S]*?\n}\n/.exec(lib)?.[0] ?? '';
+    expect(body).toMatch(/Object\.is\(current\.answer\.view\.canRecord, true\)/);
+    const reapply = /reapply: \(answer\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(reapply).toMatch(/offline\.replayer\.restore\(answer\.operationId\)/);
+    expect(reapply).not.toMatch(/\.replay\(|\.call\(/);
+  });
+});
+
+describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to the signed-in person', () => {
+  const screens = [
+    'components/appointment-detail.tsx',
+    'components/availability.tsx',
+    'components/profile-onboarding.tsx',
+    'components/visit-time.tsx',
+    'components/job-offer-detail.tsx',
+    'lib/profile-onboarding.ts',
+  ];
+
+  it('every read, reuse and removal names the owner (no one-argument get or resolve is left)', () => {
+    let seen = 0;
+    for (const name of screens) {
+      const text = code(join(SRC, name));
+      for (const span of [...callSpans(text, 'store.get'), ...callSpans(text, 'store.resolve')]) {
+        seen += 1;
+        expect(span, name).toMatch(/,/);
+      }
+      for (const span of callSpans(text, 'store.begin')) {
+        // the subject, the owner and the action at least
+        expect(span.split(',').length, `${name}: ${span}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(20);
+  });
+
+  it('the screens that read no context take the owner from the self read before anything stored is shown', () => {
+    for (const name of [
+      'components/appointment-detail.tsx',
+      'components/visit-time.tsx',
+      'components/job-offer-detail.tsx',
+    ]) {
+      const text = code(join(SRC, name));
+      expect(text, name).toMatch(/loadOwner\(api, correlationId\)/);
+      expect(text.indexOf('loadOwner('), name).toBeLessThan(text.indexOf('owner.data'));
+    }
+    const owner = code(join(SRC, 'lib/owner.ts'));
+    expect(owner).toMatch(/api\.call\('getOrganizationMemberships'/);
+    expect(owner).toMatch(/user_id/);
+  });
+
+  it('review MINOR-1: every send of a stored key re-reads the owner first and goes out only for the same person', () => {
+    const sends: Record<string, RegExp> = {
+      'components/appointment-detail.tsx': /sendReschedule\(|sendCancel\(|sendProgress\(/,
+      'components/job-offer-detail.tsx': /sendAccept\(|sendDecline\(/,
+      'components/visit-time.tsx': /sendSchedule\(/,
+      'components/availability.tsx': /sendAvailability\(/,
+      'components/profile-onboarding.tsx': /sendStep\(/,
+    };
+    for (const [name, send] of Object.entries(sends)) {
+      const text = code(join(SRC, name));
+      const check = text.search(/checkOwner\(\s*api,\s*session,\s*intent\.ownerId/);
+      const same = text.indexOf("if (who.kind === 'other')");
+      const first = text.search(send);
+      expect(check, name).toBeGreaterThan(-1);
+      expect(same, name).toBeGreaterThan(check);
+      expect(first, name).toBeGreaterThan(same);
+      expect(text.match(/checkOwner\(/g), name).toHaveLength(1);
+    }
+  });
+
+  it('both stores clear at every sign-out through the session cleanups', () => {
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(/clearActionIntentsOnSignOut\(session\);/);
+    expect(context).toMatch(/clearOfferIntentsOnSignOut\(session\);/);
   });
 });
