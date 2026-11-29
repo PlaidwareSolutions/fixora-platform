@@ -1,0 +1,76 @@
+# FIX-TECH-018 - Phase 1 Plan and Implementation Record (technician: location and ETA permission behaviour)
+
+**Requirement:** `docs/requirements/wave-5/FIX-TECH-018.md` (Wave 5, sequence 20 of 23, P1; owner platform (client); app `apps/technician`). Review tier: **STANDARD** (presentation and test pins only; no server, contract, authorization, storage or privacy rule changes; the app's existing no-location behaviour is pinned, not changed).
+**Branch / worktree:** `req/FIX-TECH-018-location-eta-permissions`, `/Users/nawaz/projects/fixora-wt-tech018`, from `origin/main` at `1664d133`.
+**Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. OD-W4-05 (location) and OD-W4-06 (ETA) are **open** (`docs/execution/wave-4/founder-decisions-needed.md`), so per the requirement's precondition ("or the no-location, no-ETA behaviour is built") and `docs/execution/wave-5/execution-sequence.md` ("with them unanswered it ships the no-location behaviour") this row builds option A of each. No founder, legal or commercial value is set.
+**Server, contract, migration, permission, route, event:** none.
+**Split:** none. The option B and C behaviour of either decision is not a later part of this row: it waits on the founder (section 6).
+
+## 0. What this row leaves for FIX-TECH-016 Parts 3 and 4 (not built, by lead ruling)
+
+FIX-TECH-016 Parts 1 and 2 are merged. Parts 3 and 4 are **not built** by the lead's ruling, and this row builds nothing of theirs:
+
+- **Part 3 (OD-TECH-016-01):** nothing about photos on the device. No photo, evidence metadata or upload link is held, queued or replayed here.
+- **Part 4 (G-TECH-016-1, G-TECH-016-2):** no notes queue and no completion checklist queue.
+
+The offline queue (`lib/offline-queue.ts`, `lib/offline-replay.ts`) is untouched. The en-route and arrival taps keep the Part 2 behaviour: refused offline, nothing sent or kept.
+
+## 1. Understanding
+
+A technician on the appointment detail taps "I'm on my way" and later "I've arrived". With location disallowed (OD-W4-05 open, fail-closed option A) the app must request no location permission, read no position, send no coordinates and promise no location in its words; with no ETA source decided (OD-W4-06 open, option A) it offers no arrival estimate. The explicit taps are the state transitions (Technician App Specification section 7, journey 2: "Location supports operations but does not replace explicit state transitions") and keep working whatever the browser's geolocation permission is (requirement AC 2). Section 17 ("No background location promise until supported and approved") and Client Experience Standard section 18 ("Location access must be purpose-specific") are met by asking for nothing.
+
+### 1.1 Facts from the code (base `1664d133`)
+
+| # | Fact | Where | Consequence |
+| --- | --- | --- | --- |
+| F1 | No technician source names `navigator.geolocation`, `getCurrentPosition`, `watchPosition`, `permissions.query` or `UpdateOperationalLocation`; the bare word `geolocation` appears only in the security header | `apps/technician/src/lib/source-scan.test.ts` (FIX-TECH-004/005 block, "location is never read or requested") | The requirement's main rule is already met; this row adds wider pins |
+| F2 | Every technician response carries `Permissions-Policy: camera=(), microphone=(), geolocation=()` | `lib/security-headers.ts`, `proxy.ts` | The browser cannot prompt for location on this origin even if code asked (defence in depth) |
+| F3 | The en-route and arrival requests are `markTechnicianEnRoute` / `markTechnicianArrived` with body `{}`; the contract's `DispatchCommandRequest` is `additionalProperties: false, properties: {}` | `lib/appointment-actions.ts` `sendProgress`; `contracts/api/openapi.yaml` | No field can carry a position or an estimate; the server refuses one |
+| F4 | `updateOperationalLocation` (`POST /technician/location`) exists in the contract and always refuses `FULFILLMENT_LOCATION_CAPTURE_NOT_DECIDED`; the app never calls it (the operation pin lists the app's calls) | `contracts/api/openapi.yaml`; `source-scan.test.ts` "calls no operation outside ..." | Unchanged; the new pin names it and `recalculateEta`-like names explicitly |
+| F5 | No ETA field, input or copy exists. "Arrival window" in `components/visit-time.tsx` is the appointment window the technician books (FIX-TECH-020), whose length the server states: it is not an estimate of arrival | `components/visit-time.tsx` | The ETA scan bans estimate words, not "arrival window" |
+| F6 | The only words about location say it is NOT used: "Fixora does not read or send your location." (under the maps link, FIX-TECH-005 D4) | `components/appointment-detail.tsx` | The copy pin allows a sentence naming "your location" only when it denies use |
+| F7 | `<track kind="captions" />` (a media caption element) is the only use of the word "track" | `components/brief.tsx` | The tracking-copy scan bans `tracking`, `tracked`, `tracks`, "live location" and similar, not the element |
+| F8 | The appointment taps' unmocked journey (`tech-016-appointment-taps.spec.ts`) seeds a real visit with `seedVisit` and taps through the real E2E composition | `tests/e2e/src/specs/tech-016-appointment-taps.spec.ts` | The new unmocked spec uses the same seeding, no `page.route` |
+
+## 2. Decisions
+
+| ID | Topic | Adopted option | Rejected alternatives |
+| --- | --- | --- | --- |
+| D-1 | **No location (OD-W4-05 option A, fail closed)** | Keep the existing behaviour: no permission request, no position read, no coordinates sent, no call of `updateOperationalLocation`. A pure module `lib/location-eta.ts` states it once (`LOCATION_ETA`: `requestsLocationPermission`, `sendsCoordinates`, `offersArrivalEstimate`, all `false`, frozen) and owns the progress body (`PROGRESS_BODY`, a frozen `{}`) that `sendProgress` sends | Building option B behind a flag (a consent step, a retention class and counsel are the founder's; inventing them is forbidden); a runtime feature flag (the Wave 1 decision: no flag store) |
+| D-2 | **No ETA (OD-W4-06 option A)** | No arrival estimate is offered, asked for or shown; no input exists for it | A technician-entered estimate (option B: the founder's decision) |
+| D-3 | **The guard** | `carriesLocation(value)`: a pure predicate that is true when any key, at any depth of a plain object or array, names a position or an estimate (`lat`, `lng`, `lon`, `latitude`, `longitude`, `coords`, `coordinates`, `position`, `location`, `geolocation`, `accuracy`, `altitude`, `heading`, `speed`, `eta`, `eta_*`, `*_eta`, `estimated_arrival*`, `arrival_estimate*`); values are not read. Used by the unit tests on every progress body and mirrored in the browser spec on every request body | A runtime strip of such keys before sending (would hide a bug instead of failing a test); reading values (an address string is not a coordinate) |
+| D-4 | **Copy** | Unchanged. The app says nothing that promises location; the one sentence about location denies it. No new explanation is added near the taps: nothing is asked, so there is nothing to explain (CES section 17 applies when a permission is requested) | A new "Fixora does not use your location" notice on every appointment (new copy without a need; the maps note already says it where an address is shown) |
+| D-5 | **Denied and granted permission** | Browser specs run the real journey in a context with geolocation **granted** (and a position set) and in one with it **not granted** (denied by the headless browser); in both the taps work, no geolocation or Permissions API call is made, and no request body carries a location key | Revocation as a third case (with no use of the API, revocation is the not-granted case; the spec states so) |
+
+## 3. Acceptance criteria to tests
+
+| Criterion | Test |
+| --- | --- |
+| With location disallowed, no permission request and no coordinates are sent | unit `lib/location-eta.test.ts` "the progress taps send exactly the frozen empty body" and "carriesLocation"; scans "no geolocation or Permissions API", "no coordinate or estimate field in any source", "no operation that carries a location or an estimate"; browser `tech-018-location-eta.spec.ts` both cases (API call counters at 0; every request body checked) |
+| Denial and revocation leave the en-route and arrival taps working | browser `tech-018-location-eta.spec.ts` "not granted": both taps confirmed by the real server; "granted": the same |
+| Where allowed, location stops on arrival | not applicable while OD-W4-05 is open: nothing is ever sent, so nothing has to stop. Pinned by the same scans; the "when decided" hand-off (section 6) carries it |
+| No ETA offered (OD-W4-06) | scans "no arrival estimate input or word" |
+| No words promising location | scan "no copy that promises location or tracking" |
+
+## 4. Tests and break-by-hand
+
+Unit and scan: `apps/technician/src/lib/location-eta.test.ts` (own file, so the shared `source-scan.test.ts` is not edited). Browser: `tests/e2e/src/specs/tech-018-location-eta.spec.ts` (unmocked: no `page.route`). Regression: `tech-005-enroute.spec.ts`, the technician unit suite.
+
+Break-by-hand (commit first, restore after): (B1) `sendProgress` sends `{ latitude: 1 }`; (B2) a `navigator.geolocation.getCurrentPosition` call added to the detail's en-route handler; (B3) a `navigator.permissions.query({ name: 'geolocation' })` call added; (B4) an ETA input added to the detail; (B5) the words "Fixora shares your location while you are on your way" added.
+
+## 5. Open decisions and gaps
+
+- **OD-W4-05** (location) and **OD-W4-06** (ETA) stay open and fail closed exactly as registered: `UpdateOperationalLocation` refuses; no ETA is shown. No new register entry.
+
+## 6. When OD-W4-05 or OD-W4-06 is decided (hand-off)
+
+- **OD-W4-05 option B** needs, before any client work: counsel's consent wording, a founder-set retention (FD-14 does not name location), the retention class on `fulfillment.technician_operational_locations`, a server `UpdateOperationalLocation` that accepts, and a change to `Permissions-Policy` (`geolocation=(self)`). The client then asks for permission at the en-route tap only, with the purpose stated, sends only while `EN_ROUTE`, stops on the arrival answer and on leaving the screen, and shows a clear state on denial or revocation while the taps keep working. `LOCATION_ETA.requestsLocationPermission` and `sendsCoordinates` change with it, and the scans in `location-eta.test.ts` are amended deliberately (the allowed file named), as FIX-TECH-005 D4 did for the maps link. Option C is a native-client question (requirement, out of scope).
+- **OD-W4-06 option B** needs a contract field for the estimate and its server bounds; the en-route tap then offers it, validated locally against the server-stated limits. Option C (a routing provider) is a vendor and spend decision with an adapter on the server; the client shows only what the server returns.
+
+## 7. Out of scope
+
+Background location, a routing provider, any server, contract or header change, the offline queue (FIX-TECH-016 Parts 3 and 4, section 0), the service worker and shell (FIX-TECH-015, FIX-TECH-017).
+
+## 8. Implementation record
+
+Filled in after the build.
