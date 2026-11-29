@@ -489,6 +489,8 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 
 ### G-SVC-008-1 What the technician's equipment list shows of the other equipment items (founder (privacy), OD-W4-16; raised by the FIX-SVC-008 plan, D-11, 2026-11-28; placeholder made fail-closed by the FIX-SVC-008 review, MAJOR-2)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** To name the home equipment an installed part was fitted to (G-HOME-008-1 remedy (a): "the technician screen picks the equipment"), the assigned technician reads the property's equipment list (`listTechnicianPropertyEquipment`, under the diagnostic brief's access rule). Every item carries its id (the record check needs it). OD-W4-16's placeholder names what the brief shows: the case's equipment (category, model, serial) and the categories of the property's systems. May the list also show the category key (for example `furnace`) of the property's other equipment items, or does the founder name it as an added attribute?
 - **Why.** Without a category the technician cannot tell the other items apart, so a pick among them is blind. The categories are of the same kind as the system categories the brief already shows, but OD-W4-16 is a founder privacy decision and names each added attribute.
 - **Blocks.** FIX-SVC-008 Part B's usefulness for equipment other than the case's (the screen can still offer the case's equipment, named, and the others by position only). Nothing of Part A.

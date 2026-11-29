@@ -396,6 +396,8 @@ Not a founder decision today. OD-W5-08 option B decided one governed list; FIX-S
 
 ### OD-TECH-016-01 May a photo taken while offline be kept on the device until it can be uploaded, and for how long (founder, privacy; raised by the FIX-TECH-016 plan, D-2)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** OD-W5-12 option A lets "evidence metadata" queue offline, but evidence metadata alone does nothing: an upload request (`requestEvidenceUpload`) returns a signed link that must be used at once and is never kept on the device (G-TECH-010-2), and the photo itself is needed to upload. Queuing evidence therefore means keeping the photo (and its kind, type and size) in the device's storage until the connection is back. A work-order photo can show the inside of a customer's home. May the technician app keep such a photo on the device while it waits, and if so for how long after it was taken or after the job (FD-14 F-4, the device retention window, is undecided)?
 - **Why.** No register allows customer-home media at rest on a technician's device; the app keeps none today (FIX-TECH-010).
 - **Blocks.** Queuing evidence offline (FIX-TECH-016 Part 3). Nothing else: the evidence screen works online.
