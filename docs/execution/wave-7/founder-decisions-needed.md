@@ -585,6 +585,7 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Blocks.** Erasure being switched on for real people (FIX-PROD-005); not the build. Added to the counsel "before real customers" tracker as a dated note (`docs/execution/wave-11/counsel-cpa-broker-tracker-draft.md`).
 - **Options.** (A) Keep as part of the work record for the OD-W5-11 period, then delete. (B) Redact the text (keep the row, ids and instants) on erasure through an ADR-0017 participant. (C) Delete the rows on erasure.
 - **Engineering recommendation.** None: it turns on counsel's FD-14 F-1 and F-4 answers.
+- **Domain-wide gap.** Service Execution as a whole has no ADR-0017 deletion participant and the deletion run does not report its tables as held: registered once as G-SVC-DEL-1 in `docs/execution/wave-5/founder-decisions-needed.md`, next to OD-W5-11.
 - **Placeholder until decided (fails closed).** Rows kept; nothing erased or rewritten; account erasure stays switched off for real people.
 
 ### OD-HO-014-03 A statement does not block the close or the sign-off (owner; raised by the FIX-HO-014 Part 3 review, 2026-11-29)
