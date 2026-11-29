@@ -253,7 +253,15 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
     if (covered.status !== 200) throw new Error(`coverage answered ${String(covered.status)}`);
   }
 
-  /** FIX-FUL-006: a block the server offers, the first starting at least `days - 1` days ahead. */
+  /** The starts of every block a request of this file was booked on (one request per block). */
+  const bookedBlocks = new Set<string>();
+
+  /**
+   * FIX-FUL-006: a block the server offers, the first starting at least `days - 1` days ahead that no
+   * earlier request of this file took. Blocks are Monday to Saturday only (OD-W4-17), so two
+   * different `days` can land on the same block across a Sunday; each request gets its own block so
+   * the requests stay distinct at every instant the suite runs.
+   */
   async function offeredBlock(
     forProperty: string,
     forCase: string,
@@ -272,8 +280,10 @@ describe('FIX-FUL-009: automatic matching in the real worker', () => {
         } | null
       )?.allowed_windows ?? [];
     const from = now().getTime() + (days - 1) * DAY;
-    const found = blocks.find((b) => Date.parse(b.starts_at) >= from) ?? blocks.at(-1);
-    if (found === undefined) throw new Error('no booking offer for the case');
+    const free = blocks.filter((b) => !bookedBlocks.has(b.starts_at));
+    const found = free.find((b) => Date.parse(b.starts_at) >= from) ?? free.at(-1);
+    if (found === undefined) throw new Error('no free offered block for the case');
+    bookedBlocks.add(found.starts_at);
     return { starts_at: found.starts_at, ends_at: found.ends_at };
   }
 

@@ -330,9 +330,17 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     if (covered.status !== 200) throw new Error(`coverage answered ${String(covered.status)}`);
   }
 
+  /** The starts of every block a request of this file was booked on (one request per block). */
+  const bookedBlocks = new Set<string>();
+
   /**
    * FIX-FUL-006: a block the server offers for this case, the first starting at least `days - 1`
-   * days from the server's clock (the offer is the only source of bookable windows).
+   * days from the server's clock that no earlier request of this file took (the offer is the only
+   * source of bookable windows). Blocks are Monday to Saturday only (OD-W4-17), so two different
+   * `days` can land on the same block across a Sunday (for example 8 and 9 from Saturday afternoon
+   * Central both give Monday morning); a technician who is assigned both requests then holds two
+   * appointments at one time and is rightly refused FULFILLMENT_APPOINTMENT_OVERLAP. Each request
+   * therefore gets a block of its own, at every instant the suite runs.
    */
   async function offeredBlock(
     forProperty: string,
@@ -352,8 +360,10 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
         } | null
       )?.allowed_windows ?? [];
     const from = now().getTime() + (days - 1) * DAY;
-    const found = blocks.find((b) => Date.parse(b.starts_at) >= from) ?? blocks.at(-1);
-    if (found === undefined) throw new Error('no booking offer for the case');
+    const free = blocks.filter((b) => !bookedBlocks.has(b.starts_at));
+    const found = free.find((b) => Date.parse(b.starts_at) >= from) ?? free.at(-1);
+    if (found === undefined) throw new Error('no free offered block for the case');
+    bookedBlocks.add(found.starts_at);
     return { starts_at: found.starts_at, ends_at: found.ends_at };
   }
 
