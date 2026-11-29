@@ -80,84 +80,6 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'fulfillment.aggregate_operations',
         'INTERNAL',
       ],
-      // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
-      [
-        'fulfillment-service-request',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.service_requests',
-        'CONFIDENTIAL',
-      ],
-      [
-        'fulfillment-request-availability-window',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.request_availability_windows',
-        'CONFIDENTIAL',
-      ],
-      [
-        'fulfillment-match-candidate',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.match_candidates',
-        'INTERNAL',
-      ],
-      [
-        'fulfillment-job-offer',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.job_offers',
-        'INTERNAL',
-      ],
-      [
-        'fulfillment-decision',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.fulfillment_decisions',
-        'INTERNAL',
-      ],
-      [
-        'fulfillment-assignment',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.assignments',
-        'INTERNAL',
-      ],
-      [
-        'fulfillment-dispatch-attempt',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.dispatch_attempts',
-        'INTERNAL',
-      ],
-      [
-        'fulfillment-appointment',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.appointments',
-        'CONFIDENTIAL',
-      ],
-      [
-        'fulfillment-appointment-reschedule',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.appointment_reschedules',
-        'CONFIDENTIAL',
-      ],
-      [
-        'fulfillment-eta-record',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.eta_records',
-        'CONFIDENTIAL',
-      ],
-      [
-        'fulfillment-technician-operational-location',
-        'deferred',
-        '@fixora/domain-marketplace-fulfillment',
-        'fulfillment.technician_operational_locations',
-        'RESTRICTED',
-      ],
       [
         'webhook-receipt-marker',
         'deferred',
@@ -770,6 +692,84 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations.runbook_references',
         'INTERNAL',
       ],
+      // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+      [
+        'fulfillment-service-request',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.service_requests',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-request-availability-window',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.request_availability_windows',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-match-candidate',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.match_candidates',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-job-offer',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.job_offers',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-decision',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.fulfillment_decisions',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-assignment',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.assignments',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-dispatch-attempt',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.dispatch_attempts',
+        'INTERNAL',
+      ],
+      [
+        'fulfillment-appointment',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.appointments',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-appointment-reschedule',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.appointment_reschedules',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-eta-record',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.eta_records',
+        'CONFIDENTIAL',
+      ],
+      [
+        'fulfillment-technician-operational-location',
+        'deferred',
+        '@fixora/domain-marketplace-fulfillment',
+        'fulfillment.technician_operational_locations',
+        'RESTRICTED',
+      ],
     ]);
   });
 
@@ -828,23 +828,6 @@ describe('the real retention registry (FD-14 statement 8)', () => {
   test('the webhook markers stay deferred with a reason and the decision that blocks them (consumer markers active since FIX-ID-004)', () => {
     const deferred = RETENTION_CLASSES.filter((entry) => entry.status === 'deferred');
     expect(deferred.map((entry) => [entry.id, entry.blockedBy])).toEqual([
-      // G-FUL-DEL-1: the fulfillment records wait for OD-FUL-RET-01; location and ETA also for OD-W4-05 and OD-W4-06
-      ...[
-        'fulfillment-service-request',
-        'fulfillment-request-availability-window',
-        'fulfillment-match-candidate',
-        'fulfillment-job-offer',
-        'fulfillment-decision',
-        'fulfillment-assignment',
-        'fulfillment-dispatch-attempt',
-        'fulfillment-appointment',
-        'fulfillment-appointment-reschedule',
-      ].map((id): [string, unknown] => [id, expect.stringMatching(/^OD-FUL-RET-01 /) as unknown]),
-      ['fulfillment-eta-record', expect.stringMatching(/^OD-W4-06 [\s\S]* and OD-FUL-RET-01 /)],
-      [
-        'fulfillment-technician-operational-location',
-        expect.stringMatching(/^OD-W4-05 [\s\S]* and OD-FUL-RET-01 /),
-      ],
       ['webhook-receipt-marker', expect.stringContaining('first webhook provider')],
       // FIX-DIAG-008 Q-8: decided (FD-14 statement 5) but dark until OD-0011-2 is answered
       ['diagnosis-raw-media', expect.stringContaining('OD-0011-2')],
@@ -961,6 +944,23 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-sla',
         'operations-runbook-reference',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]),
+      // G-FUL-DEL-1: the fulfillment records wait for OD-FUL-RET-01; location and ETA also for OD-W4-05 and OD-W4-06
+      ...[
+        'fulfillment-service-request',
+        'fulfillment-request-availability-window',
+        'fulfillment-match-candidate',
+        'fulfillment-job-offer',
+        'fulfillment-decision',
+        'fulfillment-assignment',
+        'fulfillment-dispatch-attempt',
+        'fulfillment-appointment',
+        'fulfillment-appointment-reschedule',
+      ].map((id): [string, unknown] => [id, expect.stringMatching(/^OD-FUL-RET-01 /) as unknown]),
+      ['fulfillment-eta-record', expect.stringMatching(/^OD-W4-06 [\s\S]* and OD-FUL-RET-01 /)],
+      [
+        'fulfillment-technician-operational-location',
+        expect.stringMatching(/^OD-W4-05 [\s\S]* and OD-FUL-RET-01 /),
+      ],
     ]);
     for (const entry of deferred) {
       expect(entry.reason, entry.id).toMatch(
