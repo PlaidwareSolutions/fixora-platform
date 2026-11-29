@@ -71,6 +71,8 @@ export function build(settings: ClientSettings): AppServices {
             baseUrl: settings.apiBaseUrl,
             client: settings.client,
             credential: () => session.credential(),
+            // FIX-SEC-005: the cookie goes to this application's own origin only, never to the API
+            ...(settings.sameOriginApi ? { credentials: 'same-origin' as const } : {}),
           }),
           session,
           notices,
