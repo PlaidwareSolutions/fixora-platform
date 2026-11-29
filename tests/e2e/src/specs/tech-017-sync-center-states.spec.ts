@@ -309,8 +309,18 @@ test('kept sends of every store are listed with their screens; another person’
       intents: [
         {
           offerId: OFFER,
+          ownerId: OWNER,
           action: 'decline',
           idempotencyKey: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000003',
+          correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          createdAt: Date.now(),
+        },
+        {
+          // FIX-TECH-OWNER-BIND: another person's offer response is never listed
+          offerId: '13131313-1313-4313-8313-131313131313',
+          ownerId: OTHER,
+          action: 'accept',
+          idempotencyKey: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000004',
           correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
           createdAt: Date.now(),
         },
@@ -331,6 +341,7 @@ test('kept sends of every store are listed with their screens; another person’
     `/offers/${OFFER}`,
   );
   await expect(page.locator('main')).not.toContainText('Someone else');
+  await expect(page.locator('main')).not.toContainText('Accepting a job offer');
   await page.waitForTimeout(500);
   expect(sent).toEqual([]);
 });
@@ -365,4 +376,100 @@ test('360 px: the review and waiting states fit without a horizontal scroll', as
   await expect(page.getByTestId('sync-waiting-item')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await checkAccessibility();
+});
+
+test('MINOR-6: in-app navigation to /sync with a queued entry sends no request other than reads', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mock(page, { record: (route) => answer(route, 503, error('SERVICE_UNAVAILABLE')) });
+  await seed(page, { 'fixora.technician.offline-queue.v1': envelope() });
+  const sent = writes(page);
+  // a full load: the Part 1 sign-in trigger replays the entry (no definite answer: it stays queued)
+  await page.goto('/credentials');
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  // the round (the command runner's own retries included) is over once nothing more is sent for 2.5 s
+  for (let quiet = -1; quiet !== sent.length; ) {
+    quiet = sent.length;
+    await page.waitForTimeout(2500);
+  }
+  const before = sent.length;
+  // opening the Sync Center in the same document starts no trigger and sends nothing
+  await page.getByTestId('nav-sync').click();
+  await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
+  await page.getByTestId('sync-check-again').click();
+  await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
+  await page.waitForTimeout(1000);
+  expect(sent).toHaveLength(before);
+});
+
+test('MINOR-2, MINOR-6: another sign-in’s queued finding: a neutral line, not "Nothing is waiting"; opening and reloading send nothing', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  await seed(page, { 'fixora.technician.offline-queue.v1': envelope(OTHER) });
+  await page.goto('/sync');
+  await expect(page.getByTestId('sync-others')).toContainText('another sign-in');
+  await expect(page.getByTestId('sync-empty')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(WORDS);
+  await page.reload();
+  await expect(page.getByTestId('sync-others')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(sent).toEqual([]);
+});
+
+test('MINOR-3, MINOR-5: Send now that sends nothing says so and takes focus; a removal moves focus to its result', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let membershipsFail = false;
+  await mock(page, {
+    record: (route) => answer(route, 403, error('FORBIDDEN')),
+    memberships: (route) =>
+      membershipsFail
+        ? answer(route, 503, error('SERVICE_UNAVAILABLE'))
+        : answer(route, 200, {
+            data: {
+              user_id: OWNER,
+              memberships: [
+                {
+                  organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                  organization_id: CONTRACTOR,
+                  started_at: '2026-11-01T00:00:00Z',
+                  role_keys: ['opaque'],
+                },
+              ],
+            },
+          }),
+  });
+  await seed(page, { 'fixora.technician.offline-queue.v1': envelope() });
+  await page.goto('/sync');
+  const review = page.getByTestId('sync-review-item');
+  await expect(review).toHaveAttribute('data-answer', 'forbidden');
+  // removal: the confirmation takes focus, then the result does
+  await review.getByTestId('sync-remove').click();
+  await expect(page.getByTestId('sync-remove-confirm')).toBeFocused();
+  await page.getByTestId('sync-remove-yes').click();
+  await expect(page.getByTestId('sync-result')).toHaveText('Removed from this list.');
+  await expect(page.getByTestId('sync-result')).toBeFocused();
+
+  // a second queued entry; the owner read now fails, so Send now can send nothing
+  await page.evaluate((value) => {
+    localStorage.setItem('fixora.technician.offline-queue.v1', JSON.stringify(value));
+  }, envelope());
+  await page.getByTestId('sync-check-again').click();
+  await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
+  membershipsFail = true;
+  const sent = writes(page);
+  await page.getByTestId('sync-send-now').click();
+  await expect(page.getByTestId('sync-result')).toHaveAttribute('data-result', 'not_sent');
+  await expect(page.getByTestId('sync-result')).toContainText('Nothing was sent.');
+  await expect(page.getByTestId('sync-result')).toBeFocused();
+  await expect(page.getByTestId('sync-live')).not.toContainText('Sending finished');
+  expect(sent).toEqual([]);
 });

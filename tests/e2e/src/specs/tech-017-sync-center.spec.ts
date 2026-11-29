@@ -178,8 +178,14 @@ test.describe.serial('FIX-TECH-017 Sync Center on the real server', () => {
     // an unresolved send another screen keeps (a reschedule whose answer was lost) is listed, and
     // opening the page sends nothing for it
     const appointment = '77777777-7777-4777-8777-777777777777';
+    // the store is bound to the signed-in person (FIX-TECH-OWNER-BIND): the real user id
+    const { user_id: me } = data<{ user_id: string }>(
+      await api(j.technician, 'GET', '/me/organization-memberships'),
+      200,
+      'getOrganizationMemberships',
+    );
     await next.evaluate(
-      ([k, id]) => {
+      ([k, id, owner]) => {
         localStorage.setItem(
           k,
           JSON.stringify({
@@ -187,6 +193,7 @@ test.describe.serial('FIX-TECH-017 Sync Center on the real server', () => {
             intents: [
               {
                 subjectId: id,
+                ownerId: owner,
                 action: 'reschedule',
                 idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-000000000001',
                 correlationId: 'dddddddd-dddd-4ddd-8ddd-000000000002',
@@ -197,7 +204,7 @@ test.describe.serial('FIX-TECH-017 Sync Center on the real server', () => {
           }),
         );
       },
-      [ACTION_KEY, appointment] as const,
+      [ACTION_KEY, appointment, me] as const,
     );
     await next.getByTestId('sync-check-again').click();
     const item = next.getByTestId('sync-unconfirmed-item');
