@@ -48,12 +48,40 @@ The offline queue replayer (already reads the owner first and sends only the own
 
 ## 6. Implementation record
 
-(Filled in after the build.)
+**Built as planned**, with one correction found by the unmocked journeys: the "sending" announcement stays before the owner read (D-1), because announcing it only after the gate left the earlier answer ("Finding saved.") on the page during the read, and `tech-007-findings` and `tech-011-parts` (correction step) read that stale answer as the new one.
+
+**Changed:** `apps/technician/src/lib/owner.ts` (`JobSendScreen`, `jobSendRefusal`), `components/findings.tsx`, `scope.tsx`, `scope-change.tsx`, `parts.tsx` (the refusal, the gate, `gate.session`, the stop checks), `lib/source-scan.test.ts` (the G-OWNER-BIND-2 pin; the read-gate count pins of the four screens now take out the one refusal block first, `withoutRefusal`). **New:** `lib/owner-job-intents.test.ts`. **Browser:** the four `*-states` specs (section 3). **Docs:** this plan; the G-OWNER-BIND-2 register entry's built line. The technician specification is not amended: the earlier change (FIX-TECH-OWNER-BIND section 10) did not amend it for the renewal rule, and no screen wording changes. No server, contract, migration, permission, event, telemetry or manifest change.
+
+### 6.1 Evidence (local, scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`apps/technician`, `vitest run`) | 87 files, 1491 passed, 1 todo |
+| `pnpm --filter @fixora/technician-web --filter @fixora/e2e-tests run typecheck` and `lint` | pass |
+| `pnpm format:check` | pass |
+| `pnpm --filter @fixora/architecture-tests run test` (whole suite); `pnpm test:architecture` | 38 files, 251 passed; 41 tasks successful |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (209 files) |
+| Browser, the four job-intent states specs, `tech-007-findings`, `tech-008-scope`, `tech-009-scope-change`, `tech-011-parts` and `svc-008` (both files), after the correction | 100 passed |
+| Browser, whole `technician` and `technician-pwa` projects, `--no-deps`, ports 5970 to 5976, `fixora_test_ownerbind2_e2e` | 438 passed (12.7 min) |
+
+### 6.2 Break-by-hand (committed tree first; each restored with `git checkout`, the app rebuilt after)
+
+| Break | Failed |
+| --- | --- |
+| Findings: the gate removed (no owner read, raw session) | the scan pin; 5 findings browser states |
+| Scope: the gate removed | the scan pin; 3 scope browser states |
+| Scope change: the gate removed | the scan pin; 3 scope-change browser states |
+| Parts: the gate removed | the scan pin; 3 parts browser states |
+| Parts: `if (gate.stopped()) return;` removed | the scan pin; the parts renewal-race state |
+| The wrapper retries after a renewal without the owner re-check | 15 unit tests (12 in `owner-job-intents.test.ts`, 3 in `owner-renewal.test.ts`); 5 browser states (each screen's renewal-race state and the findings accept state) |
 
 ## 7. Parts wording (FIX-SVC-008 Part B review m1, m2)
 
 The single gone notice becomes one of three, by why the choice was cleared: the list was read and no longer offers the item (unchanged words); the list could not be read just now (m1, new words that claim only that); "Correct this part" when the earlier part's item is not offered (m2, new words). Tests C-6, the `correctionOf` unit and mocked T-M-5 pin each; break-by-hand per wording.
 
+Break-by-hand: the m1 reason folded into "not offered" fails C-5, C-6d and T-M-5b; the m2 correction given the plain reason fails C-5 and T-M-5c.
+
 ## 8. T-TF-5 under load
 
-Recorded in section 6 once measured.
+Measured: alone the test took about 2.6 to 3.6 s; beside a whole technician unit run it failed with `Error: Test timed out in 5000ms.` (9144 ms). The cost was the per-sample `expect` calls (about 30 per delivered report). Now one fixed-seed stream (seed 19, the same 5000 reports, generated once) is checked in five tests of 1000 reports each, plus one test that the stream is 5000 long and more than 100 reports are delivered; the checks are collected and asserted once per slice, each test with a 30 s timeout. The reporter is stateless, so each slice delivers what the single run did. Total time now about 0.2 s. Break-by-hand: the reporter accepting fields outside the list fails all five slices and T-TF-4.
