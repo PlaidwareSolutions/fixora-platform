@@ -121,8 +121,7 @@ export async function handOffEmail(
   });
   // only the open, latest, not yet handed-off attempt of a SENT email notice: a replay sends nothing
   if (
-    loaded === undefined ||
-    loaded.notification.channel !== 'EMAIL' ||
+    loaded?.notification.channel !== 'EMAIL' ||
     loaded.notification.state !== 'SENT' ||
     loaded.attempt?.id !== input.deliveryAttemptId ||
     loaded.attempt.outcomeCode !== null ||
