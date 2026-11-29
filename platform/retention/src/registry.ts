@@ -390,6 +390,9 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   ),
   // FIX-HO-014 Part 3 (migration `_service-customer-concerns.sql`): the homeowner's statement of a
   // problem with completed work (OD-W7-07 option A), a work-order record under the OD-W5-11 deferral
+  // (review m3: the command's 200 answer carries the statement, so the HTTP idempotency record keeps
+  // a copy for 30 days under the active `http-idempotency-key` class, FD-14 statement 8, as the
+  // technician's finding answer does; a counsel follow-up under G-HO-014-1)
   serviceRecord(
     'service-customer-concern',
     'service.customer_concerns',

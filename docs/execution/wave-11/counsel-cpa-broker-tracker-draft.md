@@ -46,6 +46,8 @@
 
 **Sent separately.** The Wave 9 marketing-and-analytics annex (drafted on pull request #482, founder round 27) goes with the messaging annex; marketing stays off for real people until it is answered, and no Wave 11 requirement waits for it.
 
+**Note 2026-11-29 (added after the draft; not in the counts above).** The homeowner's "report a problem" statements (FIX-HO-014 Part 3, `service.customer_concerns`) are the person's own free text kept under the OD-W5-11 deferral: never deleted, so an account-deletion request cannot remove them today (OD-HO-014-02, `docs/execution/wave-7/founder-decisions-needed.md`). Counsel is asked, with item 20's sibling question for service records (FD-14 F-4), what erasure must do to them, and whether the 30-day copy of the statement in the HTTP idempotency record (FD-14 statement 8) is acceptable. Waits for it: FIX-PROD-005. Fixora today: rows kept, erasure off for real people.
+
 ## What Fixora asks each adviser to return
 
 1. **Counsel**: items 1 to 20 as each source document's "What Fixora asks counsel to return" section states it; items 1 and 2 first, because the invited beta waits for them.

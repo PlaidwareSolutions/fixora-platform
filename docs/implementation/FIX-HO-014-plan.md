@@ -252,3 +252,12 @@ Service Execution routes 43 -> 45; routes under `/manage` 12 -> 13; `apps/api/sr
 | --- | --- | --- |
 | H-8 | The completion page's "report a problem" control (a read stating whether the creator may report now, `expected_version`, one idempotency key, recent sign-in step-up, bounded text, the server's answer only, offline never commits) | this lane, a later client part |
 | H-9 | Open points under G-HO-014-1 (register note 2026-11-29): a handled mark other than the close; whether a statement holds the sign-off or a payout; the OD-W8-06 A reading of the staff list; the client wording | lead / owner |
+
+### 10.6 Review fix round (2026-11-29; independent HIGH review: no blocker or major)
+
+| Finding | Change |
+| --- | --- |
+| m1 | Each staff page's audit row (`work-order.customer-concern.list`) now names the page's `concern_ids` (identifiers only, never the text) beside `rows` and `after`; the list test checks that the audit rows together name exactly the concerns listed. Break-by-hand B13: the audit row without `concern_ids` fails "ListOpenCustomerConcerns: ..." |
+| m2 | Registered, not built: no cap on statements per work order or per user; an owner threshold with no number proposed (register note under G-HO-014-1, point 5) |
+| m3 | Documented, response unchanged: the `200` answer of `recordCustomerConcern` carries the statement, so the HTTP idempotency record keeps a copy for 30 days (FD-14 statement 8), the precedent of the technician's finding answer. Retention record: the table's class `service-customer-concern` (OD-W5-11) covers the table only; the key-store copy follows the active `http-idempotency-key` class. Registered under G-HO-014-1 (point 6) as a counsel and retention follow-up |
+| Owner questions | OD-HO-014-01 (full text by default or a logged reveal; recommendation: full text with per-concern audit), OD-HO-014-02 (the never-deleted table and account deletion; added to the counsel tracker as a dated note), OD-HO-014-03 (a statement blocks neither the close nor the sign-off; owner to confirm for the pilot) |

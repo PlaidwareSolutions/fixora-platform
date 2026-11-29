@@ -12,7 +12,8 @@ import { LIST_LIMIT } from './queries.js';
  * (the route's `work-order.staff-read` under the staff session rules); each page is one read of
  * `LIST_LIMIT + 1` rows, oldest first, keyset on `(reported_at, id)` (the
  * `listUnconfirmedRejectionPaths` precedent, G-TECH-009-1), and one audit row in the same
- * transaction (the FIX-SVC-007 D-8 precedent) that names the page size, never the text. The
+ * transaction (the FIX-SVC-007 D-8 precedent) that names the page size and the page's concern ids,
+ * never the text. The
  * statement is the case fact the person acts on (OD-W8-06 A); the homeowner's user id is not
  * returned. Service Execution's own facts only: no other domain is read.
  */
@@ -32,7 +33,12 @@ export async function listOpenCustomerConcerns(
   await runtime.audit(tx, {
     actor: { type: 'user', id: viewerUserId },
     action: CUSTOMER_CONCERN_LIST_ACTION,
-    after: { rows: page.length, after: after ?? null },
+    // review m1: the page's concern ids (identifiers only, never the text), so who saw which statement is traceable
+    after: {
+      rows: page.length,
+      after: after ?? null,
+      concern_ids: page.map(({ concern }) => concern.id),
+    },
   });
   return Object.freeze({
     concerns: Object.freeze(

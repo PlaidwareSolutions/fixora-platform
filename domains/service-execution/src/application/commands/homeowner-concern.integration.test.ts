@@ -315,6 +315,17 @@ describe('FIX-HO-014 Part 3: the homeowner reports a problem with completed work
     );
     expect(audits).toHaveLength(pages);
     expect(JSON.stringify(audits)).not.toContain('Statement');
+    // review m1: each page's audit row names exactly the concern ids it answered (ids only), so the
+    // rows together name every concern listed, once
+    const audited = audits.flatMap(
+      (r) => (r.after_summary as { concern_ids?: unknown }).concern_ids as string[],
+    );
+    expect([...audited].sort()).toEqual(rows.map((r) => r.concern_id).sort());
+    for (const row of audits) {
+      expect(row.after_summary).toMatchObject({
+        rows: ((row.after_summary as { concern_ids: string[] }).concern_ids ?? []).length,
+      });
+    }
     // the homeowner's user id is never answered
     expect(JSON.stringify(rows)).not.toContain(p.homeownerUserId);
     // a malformed cursor is refused before the read, and audits nothing more
