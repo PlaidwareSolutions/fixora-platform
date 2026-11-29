@@ -24,7 +24,7 @@ import {
 } from '../lib/offer-actions';
 import { closedCopy, phaseOf } from '../lib/offers';
 import { routeOfferResponse } from '../lib/offline-taps';
-import { checkOwner, loadOwner } from '../lib/owner';
+import { loadOwner, ownerAllows } from '../lib/owner';
 import {
   type IntentStore,
   type OfferAction,
@@ -563,26 +563,27 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
-        const who = await checkOwner(
+        const allowed = await ownerAllows(
           api,
           session,
           intent.ownerId,
           createCorrelation().correlationId,
+          {
+            failed: (failure) => {
+              show({
+                phase: 'error',
+                state: classifyFailure(failure),
+                reference: failure.correlationId,
+              });
+            },
+            other: (ownerId) => {
+              ownerRef.current = ownerId;
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          },
         );
-        if (who.kind === 'failed') {
-          show({
-            phase: 'error',
-            state: classifyFailure(who.failure),
-            reference: who.failure.correlationId,
-          });
-          return;
-        }
-        if (who.kind === 'other') {
-          ownerRef.current = who.ownerId;
-          show({ phase: 'loading' });
-          setAttempt((n) => n + 1);
-          return;
-        }
+        if (!allowed) return;
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'

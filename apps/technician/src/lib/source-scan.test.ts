@@ -1426,13 +1426,13 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     };
     for (const [name, send] of Object.entries(sends)) {
       const text = code(join(SRC, name));
-      const check = text.search(/checkOwner\(\s*api,\s*session,\s*intent\.ownerId/);
-      const same = text.indexOf("if (who.kind === 'other')");
+      const check = text.search(/ownerAllows\(\s*api,\s*session,\s*intent\.ownerId/);
+      const same = text.indexOf('if (!allowed) return;');
       const first = text.search(send);
       expect(check, name).toBeGreaterThan(-1);
       expect(same, name).toBeGreaterThan(check);
       expect(first, name).toBeGreaterThan(same);
-      expect(text.match(/checkOwner\(/g), name).toHaveLength(1);
+      expect(text.match(/ownerAllows\(/g), name).toHaveLength(1);
     }
   });
 
