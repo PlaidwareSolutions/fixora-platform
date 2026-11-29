@@ -13,12 +13,11 @@ an access gate that admits only a signed-in staff account the server approves, w
 the 8-hour staff session, and the shell every later Management screen sits inside. Record:
 `docs/implementation/FIX-MGMT-001-plan.md`.
 
-> **Rule R-1: no administrator may use real data in this application, and its public sign-in
-> variables must not be set on any deployed service, until FIX-SEC-005 (the staff-session
-> backend-for-frontend and edge access) is merged and its live proof (AC-14) is recorded, and the
-> owner actions of OD-W8-13 (hostname, Cloudflare Access, allow-lists) are done.** The shell is built
-> and proven on stubs only. Until then the session transport is the provider's script-readable
-> cookies (ADR-0013 option A).
+> **Rule R-1: no administrator may use real data in this application, and its sign-in variables must
+> not be set on any deployed service, until FIX-SEC-005 is complete (its Part 3: the edge binding and
+> the live proof, AC-14) and the owner actions of OD-W8-13 (hostname, Cloudflare Access) are done.**
+> The shell is built and proven on stubs only. Since FIX-SEC-005 Part 2 the session transport is the
+> staff backend-for-frontend (ADR-0013 option C): see "The backend-for-frontend" below.
 
 ## The shell is a copy of the Operations shell (OD-W8-28)
 
@@ -70,23 +69,38 @@ the navigation follows the server's permission list (ADR-0012 R19).
 
 ## Configuration
 
-Runtime keys as for every web client (`.env.example`). Three public keys are optional because no
-Railway service carries them yet (OD-W8-13): `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER` (`none`,
-`fixture` in development only, or the identity provider) and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`. They
-are documented in comments of `.env.example` until the owner sets them and the manifest carries them.
-Without them the app shows `not_available` and calls nothing; `/health` still answers (503
-`misconfigured` only when the configuration does not load, as in Operations).
+Runtime keys as for every web client (`.env.example`); the keys below are optional because no Railway
+service carries them yet (OD-W8-13; FIX-SEC-005 plan section 12.5). Public: `PUBLIC_API_BASE_URL`
+(the API origin; with the identity provider only this application's server calls it) and
+`PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider). Server only,
+required together with the identity provider: `STAFF_APP_ORIGIN` (this application's exact public
+origin), `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local
+machine and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN`, refused unless `APP_ENV=development`
+and no `RAILWAY_*` variable is set (never on a deployed service, Development included). Without them
+the app shows `not_available` and calls nothing; `/health` answers 503 `misconfigured` when the
+configuration does not load, including the provider selected without its server keys.
+
+## The backend-for-frontend (FIX-SEC-005 Part 2)
+
+The same layer as Operations, one implementation: `@fixora/platform-auth/staff-session` (the cookie,
+the origin check, the store, the `/session` routes, the forwarder) composed by
+`@fixora/platform-auth-stytch/staff-app` (the configuration section, the deployed-service rule, the
+provider adapter, the process-wide holder). This app adds only `src/app/session/[[...action]]/route.ts`,
+`src/app/api/v1/[...path]/route.ts`, its cookie `__Host-fixora-mgmt` and its forwarded operations
+(`src/lib/server/forwarded-operations.ts`: `getCurrentUserContext`, `listPolicies`,
+`confirmRecentSignIn`, held equal to the calls by the source scan). The browser holds only the HttpOnly
+cookie, talks only to its own origin (`connect-src 'self'`) and loads no vendor SDK.
 
 ## Pages hold no data
 
 Every component file under `src/app/` except the root layout is a client component, not async, with
 no data import (`src/lib/source-scan.test.ts`). Fixora code writes nothing to browser storage, a
-cookie, a URL, a log or a report; the provider's own SDK entries are the provider's until FIX-SEC-005.
+script-readable cookie, a URL, a log or a report, and no vendor SDK is loaded (FIX-SEC-005 Part 2).
 
 ## What is deliberately not here
 
 - Every Management screen (FIX-MGMT-002 onward), each with its own navigation entry and permission.
-- The backend-for-frontend and edge access (FIX-SEC-005); hostnames (OD-W8-13).
+- Edge access and the live proof (FIX-SEC-005 Part 3); hostnames (OD-W8-13).
 - Analytics beyond the redacting reporter (specification section 15 names no event for the shell).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
 
@@ -102,6 +116,9 @@ cookie, a URL, a log or a report; the provider's own SDK entries are the provide
 
 `pnpm --filter @fixora/management-web test` runs the unit, component and contract tests.
 `pnpm --filter @fixora/management-web test:e2e` runs `e2e/` (Playwright over `next start` of the built
-app on port 5850, provider and API stubbed with `route()`, axe on the screens; build first). The stubs
+app; three ports from `MANAGEMENT_E2E_PORT_BASE`, 5850 by default; the provider's backend API and the
+API are the shared HTTP stubs of `@fixora/test-utils/staff-session-stubs`, which the app's server
+calls; axe on the screens; build first). `e2e/specs/session-transport.spec.ts` proves AC-11 and AC-12
+for this app. The stubs
 prove this app, not the provider or the API; `apps/api/src/mgmt-admission.integration.test.ts` sends
 the same reads to the real pipeline and the real `Authorizer`.
