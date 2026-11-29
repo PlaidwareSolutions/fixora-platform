@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./staff-app": {
+      "types": "./dist/staff-app.d.ts",
+      "default": "./dist/staff-app.js"
     }
   },
   "files": [

@@ -52,6 +52,9 @@ export const GOVERNED_VENDOR_SDKS: readonly GovernedVendorSdk[] = Object.freeze(
       // adapter (no browser module imports either: ARCH_BROWSER_SERVER_IMPORT)
       'apps/operations/src/lib/server-settings.ts',
       'apps/operations/src/lib/server/staff-session.ts',
+      // FIX-SEC-005 Part 2: the same two server modules of the management backend-for-frontend
+      'apps/management/src/lib/server-settings.ts',
+      'apps/management/src/lib/server/staff-session.ts',
       'apps/management/src/lib/sign-in-provider.ts',
       'apps/management/src/lib/public-config.ts',
       'apps/management/src/lib/settings.ts',
