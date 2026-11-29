@@ -61,6 +61,7 @@ export function ShellView({
   readonly onRetry?: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
+  const allowed = actionsAllowed({ offline, degraded });
   return (
     <>
       <a className="skip" href="#main">
@@ -100,17 +101,14 @@ export function ShellView({
             )}
           </p>
         )}
-        <ShellContext.Provider
-          value={{
-            userId,
-            degraded,
-            offline,
-            actionsAllowed: actionsAllowed({ offline, degraded }),
-            retryAccess: onRetry,
-          }}
-        >
-          {children}
-        </ShellContext.Provider>
+        {/* data-actions states what every screen is told (D9), so a browser test can read it */}
+        <div data-actions={allowed ? 'on' : 'off'}>
+          <ShellContext.Provider
+            value={{ userId, degraded, offline, actionsAllowed: allowed, retryAccess: onRetry }}
+          >
+            {children}
+          </ShellContext.Provider>
+        </div>
       </main>
     </>
   );

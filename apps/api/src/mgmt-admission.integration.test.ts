@@ -103,6 +103,26 @@ describe('FIX-MGMT-001: the Management gate reads against the real authoriser', 
   const permissionsOf = (body: Record<string, unknown>): string[] =>
     (body as { data: { permissions: string[] } }).data.permissions;
 
+  test('D2: in the migrated seed, exactly platform_admin holds the entry key, and no household role does', async () => {
+    // read from the database, not the migration text, so a grant written any way (a LIKE pattern,
+    // a join, a later migration) is counted
+    const roles = await a().admin.rows<{ key: string }>(
+      `SELECT DISTINCT r.key FROM identity.role_permissions rp
+         JOIN identity.roles r ON r.id = rp.role_id
+         JOIN identity.permissions p ON p.id = rp.permission_id
+        WHERE p.key = $1 ORDER BY r.key`,
+      [ENTRY],
+    );
+    expect(roles.map((row) => row.key)).toEqual(['platform_admin']);
+    const households = await a().admin.rows<{ household_role: string }>(
+      `SELECT h.household_role FROM identity.household_role_permissions h
+         JOIN identity.permissions p ON p.id = h.permission_id
+        WHERE p.key = $1`,
+      [ENTRY],
+    );
+    expect(households).toEqual([]);
+  });
+
   test('read 1: /me lists the entry permission for a platform_admin, even on one factor or an old session', async () => {
     for (const principal of [admin, sessionAs(admin, 'one-factor'), sessionAs(admin, 'too-old')]) {
       const answer = await me(principal);

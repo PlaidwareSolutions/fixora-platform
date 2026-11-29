@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { type AccessState, nextAccess } from './access';
 import { useServices, useSessionState } from './app-context';
+import type { DraftStore } from './drafts';
 import { loadAccess } from './load-access';
+import type { ClientReporter } from './reporting';
 
 /** The refusals that end a person's use of the application: what they typed is dropped with them. */
 const PERSON_REFUSALS: ReadonlySet<string> = new Set([
@@ -20,6 +22,27 @@ const REFUSALS: ReadonlySet<string> = new Set([
   'second_factor_required',
   'session_expired',
 ]);
+
+/**
+ * What one access answer does besides replacing the stored state (FIX-MGMT-001 D8, A-43): a refusal
+ * of the person drops what was typed; every denial is reported by name and state only (a refusal and
+ * a failure of the server or network are different events). Pure of React, so it is unit tested.
+ */
+export function afterAccessAnswer(
+  access: AccessState,
+  deps: { readonly drafts: Pick<DraftStore, 'clear'>; readonly reporter: ClientReporter },
+  pathname: string,
+): void {
+  if (access.phase !== 'denied') return;
+  if (PERSON_REFUSALS.has(access.state)) deps.drafts.clear();
+  deps.reporter.report({
+    kind: 'error',
+    name: REFUSALS.has(access.state) ? 'access_denied' : 'access_check_failed',
+    route: `/${pathname.split('/')[1] ?? ''}`,
+    state: access.state,
+    ...(access.reference === undefined ? {} : { correlationId: access.reference }),
+  });
+}
 
 /**
  * The server's access answer for the signed-in person (FIX-OPSW-001 D7). Asked when the session
@@ -61,18 +84,7 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
         epoch,
         access: nextAccess(previous?.epoch === epoch ? previous.access : undefined, access),
       }));
-      if (access.phase === 'denied' && PERSON_REFUSALS.has(access.state)) drafts.clear();
-      if (access.phase === 'denied') {
-        // a refusal of the person and a failure of the server or network are different events
-        const refused = REFUSALS.has(access.state);
-        reporter.report({
-          kind: 'error',
-          name: refused ? 'access_denied' : 'access_check_failed',
-          route: `/${window.location.pathname.split('/')[1] ?? ''}`,
-          state: access.state,
-          ...(access.reference === undefined ? {} : { correlationId: access.reference }),
-        });
-      }
+      afterAccessAnswer(access, { drafts, reporter }, window.location.pathname);
     });
     return () => {
       live = false;

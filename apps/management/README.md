@@ -23,8 +23,8 @@ the 8-hour staff session, and the shell every later Management screen sits insid
 ## The shell is a copy of the Operations shell (OD-W8-28)
 
 The gate, the second-factor screens, the settings, the draft store and the headers are copied from
-`apps/operations` (FIX-OPSW-001, FIX-SEC-004 Part 3) under the placeholder of OD-W8-28 ("B for
-FIX-MGMT-001's build"). FIX-SEC-005 extracts them into one shared staff-shell package for both
+`apps/operations` (FIX-OPSW-001, FIX-SEC-004 Part 3). OD-W8-28 A (adopted) puts them in one shared
+staff-shell package; this copy is the interim state under A until FIX-SEC-005 does the extraction for both
 applications (its primary flow step 2). The copy differs only where the plan's section 3.2 says: the
 entry permission, the second admission read, the one navigation entry, the online-only notice and
 `actionsAllowed`, the recent sign-in helper, and no evidence origin.

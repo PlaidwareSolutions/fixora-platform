@@ -193,13 +193,18 @@ test('D9: offline switches actions off with a notice and sends nothing; online a
   await signInWithEmailCode(page);
   await expect(page.getByRole('heading', HOME)).toBeVisible();
   const sent = stubs.apiRequests.length;
+  await expect(page.locator('[data-actions="on"]')).toHaveCount(1);
   await context.setOffline(true);
   await expect(page.getByTestId('offline')).toContainText('Changes are switched off');
+  // what every screen is told: actions are off (actionsAllowed false)
+  await expect(page.locator('[data-actions="off"]')).toHaveCount(1);
+  await expect(page.locator('[data-actions="on"]')).toHaveCount(0);
   await expect(page.getByRole('heading', HOME)).toBeVisible();
   expect(stubs.apiRequests.length).toBe(sent);
   await axe(page);
   await context.setOffline(false);
   await expect(page.getByTestId('offline')).toHaveCount(0);
+  await expect(page.locator('[data-actions="on"]')).toHaveCount(1);
   await expect.poll(() => stubs.apiRequests.length).toBeGreaterThan(sent);
 });
 

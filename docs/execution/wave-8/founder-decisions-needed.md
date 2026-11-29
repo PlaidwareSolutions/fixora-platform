@@ -382,7 +382,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### G-MGMT-001-2 The Management shell is a copy of the Operations shell (engineering gap; raised by the FIX-MGMT-001 plan, 2026-11-28; OD-W8-28)
 
-- **Question.** OD-W8-28 A extracts the FIX-OPSW-001 gate, settings and draft store into one shared package. FIX-MGMT-001 was built on the placeholder (B, a copy) because the extraction is FIX-SEC-005's primary flow step 2, built in parallel, and rewrites `apps/operations`.
+- **Question.** OD-W8-28 A (adopted) extracts the FIX-OPSW-001 gate, settings and draft store into one shared package. FIX-MGMT-001 carries a copy as the interim state under A, because the extraction is FIX-SEC-005's primary flow step 2, built in parallel, and rewrites `apps/operations`.
 - **Blocks.** Nothing. FIX-SEC-005 folds both copies into the shared package; the differences are listed in `docs/implementation/FIX-MGMT-001-plan.md` section 3.2.
 - **Placeholder until done.** Two copies, each tested.
 
