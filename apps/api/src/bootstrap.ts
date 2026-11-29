@@ -483,12 +483,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // read Service Execution's approved scope, Fulfillment's and Supply's payer and payee, Customer &
     // Identity's memberships and Trust & Risk's policies, all on the decision pool. NO payment
     // provider is composed (OD-W6-17, OD-W6-09): every command that would call one refuses with
-    // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. No event is published (FIX-COM-004).
+    // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. FIX-COM-004 D-13: the bootstrap's one outbox,
+    // so every change's canonical events are written in the transaction of the change
     const serviceExecutionFacade = createServiceExecutionFacade({ database: decisionDatabase });
     const commerce = composeCommerceApplication({
       database,
       logger,
       telemetry,
+      outbox,
       approvedScope: createApprovedScopeAdapter(serviceExecutionFacade),
       parties: createPaymentPartiesAdapter({
         requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),

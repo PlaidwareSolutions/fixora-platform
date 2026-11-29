@@ -43,14 +43,16 @@ describe('stytchSection (FIX-HO-001, decisions D5 and D7)', () => {
     expect(() => load({ [key]: value })).toThrow(ConfigError);
   });
 
-  test('the entry exports the section, the settings reader and the adapter only', () => {
+  test('the entry exports the section, the settings reader and the two adapters only', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'AUTH_PROVIDERS',
+      'STYTCH_API_ORIGINS',
       'STYTCH_DEFAULT_TIMEOUT_MS',
       'STYTCH_ENVIRONMENTS',
       'STYTCH_PROVIDER_NAME',
       'STYTCH_SESSIONS_AUTHENTICATE_URLS',
       'createStytchAuthenticationProvider',
+      'createStytchServerSignInProvider',
       'stytchSection',
       'stytchSettingsFrom',
     ]);

@@ -1,0 +1,551 @@
+import { createHash } from 'node:crypto';
+
+import type { BearerCredential } from '../credential.js';
+import { STAFF_SESSION_MAX_AGE_MS } from '../recent.js';
+import { assertCookieName, clearedCookie, readCookie, sessionCookie } from './cookie.js';
+import { applicationOrigin, sameOriginRequest } from './origin.js';
+import type { ProviderSession, ServerSignInFailureReason, ServerSignInProvider } from './port.js';
+import {
+  type SessionEntry,
+  type SessionStore,
+  type StoreEntry,
+  createSessionStore,
+  storeDigest,
+} from './store.js';
+
+/**
+ * The staff backend-for-frontend (FIX-SEC-005; ADR-0013 option C amendment of 2026-11-07), framework
+ * neutral: Web `Request` in, `Response` out, so a Next.js route handler only hands the request over.
+ *
+ * - `session(request)` serves the application's own sign-in routes under `/session`: the state, the
+ *   email code, the authenticator and sign-out. The provider session stays on the server; the browser
+ *   receives an HttpOnly cookie that names a store entry (D4, D5).
+ * - `forward(request)` serves `/api/v1/*` on the application origin: an operation of the declared
+ *   list goes to `fixora-api` server to server with `Authorization: Bearer <session JWT>` (D3, D8).
+ *   The API, its CORS policy and its lack of CSRF controls do not change.
+ *
+ * The layer grants nothing: the API authenticates the bearer and applies the factor, age and recency
+ * rules (ADR-0014). It refuses only transport faults: a foreign origin (D6), an operation the app does
+ * not call, a malformed or oversized body. It logs nothing, and no token, code, secret, address or
+ * provider answer appears in a response, a header it sets or an error (D13).
+ */
+
+/** One operation the forwarder may carry: the contract's method and path template. */
+export interface ForwardedOperation {
+  readonly method: string;
+  /** The contract path, `/api/v1/...` with `{name}` parameters. */
+  readonly path: string;
+}
+
+export interface StaffSessionLayerOptions {
+  readonly provider: ServerSignInProvider;
+  /** The exact public origin of the application (D7). */
+  readonly origin: string;
+  /** `__Host-` cookie name of this application (D5). */
+  readonly cookieName: string;
+  /** The API origin the server calls. */
+  readonly apiOrigin: string;
+  /** The only operations forwarded (D8). */
+  readonly operations: readonly ForwardedOperation[];
+  readonly store?: SessionStore;
+  readonly fetch?: typeof fetch;
+  readonly now?: () => number;
+}
+
+export interface StaffSessionLayer {
+  session(request: Request): Promise<Response>;
+  forward(request: Request): Promise<Response>;
+}
+
+/** The base path of the sign-in routes. */
+export const SESSION_PATH = '/session';
+/** How long an email code waits (the adapter's existing email-code bound, ten minutes). */
+export const PENDING_SIGN_IN_MS = 10 * 60 * 1000;
+/** Renew the bearer when it is older than this; below the vendor's five-minute JWT (D3). Not a policy. */
+export const BEARER_RENEW_MS = 4 * 60 * 1000;
+/** Implementation bounds; not policy (D8). */
+export const MAX_FORWARDED_BODY_BYTES = 64 * 1024;
+export const MAX_SESSION_BODY_BYTES = 4 * 1024;
+/** The most of an API answer the forwarder reads; larger is refused as unavailable. Not a policy. */
+export const MAX_UPSTREAM_BODY_BYTES = 1024 * 1024;
+export const UPSTREAM_TIMEOUT_MS = 15_000;
+
+const CODE = /^\d{6}$/;
+const MAX_EMAIL_LENGTH = 254;
+const EMAIL = /^[^\s@\p{Cc}]+@[^\s@\p{Cc}]+$/u;
+
+const FORWARDED_REQUEST_HEADERS = Object.freeze([
+  'accept',
+  'content-type',
+  'x-request-id',
+  'x-correlation-id',
+  'x-fixora-client',
+  'x-fixora-client-version',
+  'x-fixora-build-id',
+  'idempotency-key',
+]);
+const RETURNED_RESPONSE_HEADERS = Object.freeze([
+  'content-type',
+  'x-request-id',
+  'x-correlation-id',
+  'idempotency-replayed',
+  'retry-after',
+]);
+const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+interface Failed {
+  readonly outcome: 'failed';
+  readonly reason: ServerSignInFailureReason;
+}
+const failed = (reason: ServerSignInFailureReason): Failed => ({ outcome: 'failed', reason });
+
+function baseHeaders(): Headers {
+  return new Headers({
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+}
+
+function json(status: number, body: unknown, setCookie?: string): Response {
+  const headers = baseHeaders();
+  headers.set('content-type', 'application/json; charset=utf-8');
+  if (setCookie !== undefined) headers.append('set-cookie', setCookie);
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+/** An error in the API's own envelope, with one of the API's own transport codes. */
+function apiError(status: number, code: string, retryable: boolean, setCookie?: string): Response {
+  return json(status, { error: { code, message: 'Refused.', retryable, details: {} } }, setCookie);
+}
+
+/** Reads a body of at most `limit` bytes; `undefined` when it is larger or cannot be read. */
+async function readBody(message: Request | Response, limit: number): Promise<string | undefined> {
+  const declared = message.headers.get('content-length');
+  if (declared !== null && !(Number(declared) <= limit)) return undefined;
+  if (message.body === null) return '';
+  const reader: ReadableStreamDefaultReader<Uint8Array> = message.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return undefined;
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function isJsonContent(request: Request): boolean {
+  const type = request.headers.get('content-type');
+  return type !== null && /^application\/json(\s*;\s*charset=utf-8)?$/i.test(type.trim());
+}
+
+/** A JSON object body with exactly the given string keys, or `undefined`. */
+function closedBody(text: string, keys: readonly string[]): Record<string, string> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = text === '' ? {} : JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  const present = Object.keys(record);
+  if (present.length !== keys.length || !keys.every((key) => present.includes(key))) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value !== 'string') return undefined;
+    out[key] = value;
+  }
+  return out;
+}
+
+function templateMatcher(operation: ForwardedOperation): (method: string, path: string) => boolean {
+  if (!operation.path.startsWith('/api/v1/') || !/^[A-Za-z0-9/{}_.-]+$/.test(operation.path)) {
+    throw new TypeError('staff session: a forwarded operation path must be a contract path');
+  }
+  const pattern = new RegExp(
+    `^${operation.path
+      .split(/(\{[^}]+\})/)
+      .map((part) => (/^\{[^}]+\}$/.test(part) ? '[^/]+' : part.replace(/[.]/g, '\\.')))
+      .join('')}$`,
+  );
+  const method = operation.method.toUpperCase();
+  return (m, p) => m === method && pattern.test(p);
+}
+
+/** An opaque, stable per-person value for the browser (D11): never the provider's id itself. */
+function personOf(subject: string): string {
+  return createHash('sha256').update(`fixora-staff-person:${subject}`).digest('base64url');
+}
+
+export function createStaffSessionLayer(options: StaffSessionLayerOptions): StaffSessionLayer {
+  const origin = applicationOrigin(options.origin);
+  const apiOrigin = applicationOrigin(options.apiOrigin);
+  assertCookieName(options.cookieName);
+  const cookieName = options.cookieName;
+  const provider = options.provider;
+  const store =
+    options.store ?? createSessionStore(options.now === undefined ? {} : { now: options.now });
+  const now = options.now ?? Date.now;
+  const http = options.fetch ?? fetch;
+  const matchers = options.operations.map(templateMatcher);
+  /** One renewal at a time per session, by the store digest of its key (calls share it). */
+  const renewing = new Map<string, Promise<Renewal>>();
+
+  const cleared = (): string => clearedCookie(cookieName);
+  const secondsLeft = (endsAt: number): number => Math.max(1, Math.floor((endsAt - now()) / 1000));
+
+  /** The session's end: its start (never later than now) plus the staff limit. */
+  function endOf(session: ProviderSession): number {
+    return Math.min(session.startedAt, now()) + STAFF_SESSION_MAX_AGE_MS;
+  }
+
+  function entryOf(request: Request): { key: string; entry: StoreEntry | undefined } | undefined {
+    const key = readCookie(request.headers.get('cookie'), cookieName);
+    return key === undefined ? undefined : { key, entry: store.get(key) };
+  }
+
+  type Renewal =
+    | { readonly kind: 'live'; readonly entry: SessionEntry }
+    | { readonly kind: 'ended' }
+    | { readonly kind: 'unavailable'; readonly entry: SessionEntry };
+
+  /**
+   * Renews the bearer through the provider when `force` or when it is older than the bound. `ended`
+   * when the provider says the session ended (the entry is removed); `unavailable`, with the old
+   * entry, when the provider could not answer.
+   */
+  function renew(key: string, entry: SessionEntry, force: boolean): Promise<Renewal> {
+    if (!force && now() - entry.bearerAt < BEARER_RENEW_MS) {
+      return Promise.resolve({ kind: 'live', entry });
+    }
+    // keyed by the store's digest of the cookie value, and registered before the call starts, so a
+    // provider that throws at once can never leave a settled renewal behind (review note)
+    const id = storeDigest(key);
+    const running = renewing.get(id);
+    if (running !== undefined) return running;
+    const task: Promise<Renewal> = Promise.resolve()
+      .then(async (): Promise<Renewal> => {
+        const answer = await provider.refresh(entry.session.sessionToken);
+        if (answer.kind === 'ended') {
+          store.delete(key);
+          return { kind: 'ended' };
+        }
+        if (answer.kind === 'failed') return { kind: 'unavailable', entry };
+        // the entry changed while the provider answered (the authenticator step stored a session
+        // holding the factor): keep it, never overwrite it with the older answer (re-review F3)
+        const current = store.get(key);
+        if (current === undefined) return { kind: 'ended' };
+        if (current !== entry) {
+          return current.kind === 'session' ? { kind: 'live', entry: current } : { kind: 'ended' };
+        }
+        const next: SessionEntry = {
+          kind: 'session',
+          session: answer.session,
+          bearerAt: now(),
+          endsAt: Math.min(entry.endsAt, endOf(answer.session)),
+        };
+        return store.update(key, next) ? { kind: 'live', entry: next } : { kind: 'ended' };
+      })
+      .catch((): Renewal => ({ kind: 'unavailable', entry }))
+      .finally(() => {
+        if (renewing.get(id) === task) renewing.delete(id);
+      });
+    renewing.set(id, task);
+    return task;
+  }
+
+  async function end(key: string, entry: StoreEntry | undefined): Promise<boolean> {
+    store.delete(key);
+    if (entry?.kind !== 'session') return true;
+    try {
+      return await provider.revoke(entry.session.sessionToken);
+    } catch {
+      return false;
+    }
+  }
+
+  async function state(request: Request): Promise<Response> {
+    const found = entryOf(request);
+    if (found === undefined) return json(200, { state: 'signed_out' });
+    if (found.entry?.kind !== 'session') {
+      // a pending sign-in keeps its cookie; a key the store does not hold is removed
+      return json(200, { state: 'signed_out' }, found.entry === undefined ? cleared() : undefined);
+    }
+    const renewal = await renew(found.key, found.entry, true);
+    if (renewal.kind === 'ended') return json(200, { state: 'signed_out' }, cleared());
+    // the provider could not answer: say so and keep the session (the person is not let in)
+    if (renewal.kind === 'unavailable') return json(503, { state: 'unavailable' });
+    return json(
+      200,
+      { state: 'signed_in', person: personOf(renewal.entry.session.subject) },
+      sessionCookie(cookieName, found.key, secondsLeft(renewal.entry.endsAt)),
+    );
+  }
+
+  async function sendCode(request: Request, body: string): Promise<Response> {
+    const input = closedBody(body, ['email']);
+    if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
+    const email = input.email ?? '';
+    const previous = entryOf(request);
+    if (previous !== undefined) await end(previous.key, previous.entry);
+    if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
+      return json(200, failed('invalid'), previous === undefined ? undefined : cleared());
+    }
+    const sent = await provider.sendEmailCode(email);
+    if (sent.kind === 'failed') {
+      return json(200, failed(sent.reason), previous === undefined ? undefined : cleared());
+    }
+    const endsAt = now() + PENDING_SIGN_IN_MS;
+    const key = store.create({
+      kind: 'pending',
+      ...(sent.attempt === undefined ? {} : { attempt: sent.attempt }),
+      endsAt,
+    });
+    if (key === undefined) return json(200, failed('unavailable'), cleared());
+    return json(200, { outcome: 'code_sent' }, sessionCookie(cookieName, key, secondsLeft(endsAt)));
+  }
+
+  async function confirmCode(request: Request, body: string): Promise<Response> {
+    const input = closedBody(body, ['code']);
+    if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
+    const found = entryOf(request);
+    if (found?.entry?.kind !== 'pending') return json(200, failed('expired'), cleared());
+    const code = input.code ?? '';
+    if (!CODE.test(code)) return json(200, failed('invalid'));
+    const attempt: BearerCredential | undefined = found.entry.attempt;
+    // an unknown address: the same answer as a wrong code, and the provider is not asked
+    if (attempt === undefined) return json(200, failed('invalid'));
+    const answer = await provider.confirmEmailCode(attempt, code);
+    if (answer.kind === 'failed') {
+      if (answer.reason === 'expired') {
+        store.delete(found.key);
+        return json(200, failed('expired'), cleared());
+      }
+      return json(200, failed(answer.reason));
+    }
+    store.delete(found.key);
+    const endsAt = endOf(answer.session);
+    if (endsAt <= now()) {
+      await provider.revoke(answer.session.sessionToken).catch(() => false);
+      return json(200, failed('expired'), cleared());
+    }
+    // a new key at sign-in: a value seen before it is worthless after it (D5)
+    const key = store.create({ kind: 'session', session: answer.session, bearerAt: now(), endsAt });
+    if (key === undefined) {
+      await provider.revoke(answer.session.sessionToken).catch(() => false);
+      return json(200, failed('unavailable'), cleared());
+    }
+    return json(200, { outcome: 'signed_in' }, sessionCookie(cookieName, key, secondsLeft(endsAt)));
+  }
+
+  function liveSession(request: Request): { key: string; entry: SessionEntry } | undefined {
+    const found = entryOf(request);
+    return found?.entry?.kind === 'session' ? { key: found.key, entry: found.entry } : undefined;
+  }
+
+  async function secondFactorStatus(request: Request): Promise<Response> {
+    const live = liveSession(request);
+    if (live === undefined) return json(200, { status: 'unknown' });
+    try {
+      return json(200, { status: await provider.secondFactorStatus(live.entry.session.subject) });
+    } catch {
+      return json(200, { status: 'unknown' });
+    }
+  }
+
+  async function startEnrolment(request: Request, body: string): Promise<Response> {
+    if (closedBody(body, []) === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
+    const live = liveSession(request);
+    if (live === undefined) return json(200, failed('expired'));
+    const answer = await provider.startEnrolment(live.entry.session.subject);
+    if (answer.kind === 'failed') return json(200, failed(answer.reason));
+    const { secret, qrImage, recoveryCodes } = answer.enrolment;
+    return json(200, {
+      outcome: 'started',
+      enrolment: {
+        secret,
+        ...(qrImage === undefined ? {} : { qr_image: qrImage }),
+        recovery_codes: recoveryCodes,
+      },
+    });
+  }
+
+  async function totp(request: Request, body: string): Promise<Response> {
+    const input = closedBody(body, ['code']);
+    if (input === undefined) return apiError(400, 'API_BODY_INVALID_JSON', false);
+    const live = liveSession(request);
+    if (live === undefined) return json(200, failed('expired'));
+    const code = input.code ?? '';
+    if (!CODE.test(code)) return json(200, failed('invalid'));
+    const { session } = live.entry;
+    const answer = await provider.authenticateTotp(session.subject, session.sessionToken, code);
+    if (answer.kind === 'failed') return json(200, failed(answer.reason));
+    // the factor joins the same session: its start and so its end do not move
+    const next: SessionEntry = {
+      kind: 'session',
+      session: answer.session,
+      bearerAt: now(),
+      endsAt: Math.min(live.entry.endsAt, endOf(answer.session)),
+    };
+    if (!store.update(live.key, next)) return json(200, failed('expired'), cleared());
+    return json(200, { outcome: 'verified' });
+  }
+
+  async function signOut(request: Request): Promise<Response> {
+    const found = entryOf(request);
+    const revoked = found === undefined ? true : await end(found.key, found.entry);
+    return json(200, { outcome: 'signed_out', revoked }, cleared());
+  }
+
+  interface Route {
+    readonly method: 'GET' | 'POST';
+    readonly run: (request: Request, body: string) => Promise<Response>;
+  }
+  const routes: Readonly<Record<string, Route>> = Object.freeze({
+    '': { method: 'GET', run: state },
+    '/email-code': { method: 'POST', run: sendCode },
+    '/email-code/confirm': { method: 'POST', run: confirmCode },
+    '/second-factor': { method: 'GET', run: secondFactorStatus },
+    '/second-factor/enrolment': { method: 'POST', run: startEnrolment },
+    '/second-factor/enrolment/confirm': { method: 'POST', run: totp },
+    '/second-factor/challenge': { method: 'POST', run: totp },
+    '/sign-out': { method: 'POST', run: signOut },
+  });
+
+  async function session(request: Request): Promise<Response> {
+    try {
+      const path = new URL(request.url).pathname;
+      if (path !== SESSION_PATH && !path.startsWith(`${SESSION_PATH}/`)) {
+        return apiError(404, 'API_ROUTE_NOT_FOUND', false);
+      }
+      const route = Object.hasOwn(routes, path.slice(SESSION_PATH.length))
+        ? routes[path.slice(SESSION_PATH.length)]
+        : undefined;
+      if (route === undefined) return apiError(404, 'API_ROUTE_NOT_FOUND', false);
+      if (request.method.toUpperCase() !== route.method) {
+        return apiError(400, 'API_METHOD_NOT_ALLOWED', false);
+      }
+      if (route.method === 'GET') return await route.run(request, '');
+      if (!sameOriginRequest(request, origin)) {
+        return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+      }
+      if (!isJsonContent(request)) return apiError(400, 'API_UNSUPPORTED_MEDIA_TYPE', false);
+      const body = await readBody(request, MAX_SESSION_BODY_BYTES);
+      if (body === undefined) return apiError(400, 'API_BODY_TOO_LARGE', false);
+      return await route.run(request, body);
+    } catch {
+      return json(503, { outcome: 'failed', reason: 'unavailable' });
+    }
+  }
+
+  async function forward(request: Request): Promise<Response> {
+    try {
+      const url = new URL(request.url);
+      const method = request.method.toUpperCase();
+      if (!matchers.some((matches) => matches(method, url.pathname))) {
+        return apiError(404, 'API_ROUTE_NOT_FOUND', false);
+      }
+      if (!sameOriginRequest(request, origin)) {
+        return apiError(403, 'API_CORS_ORIGIN_NOT_ALLOWED', false);
+      }
+      let body: string | undefined;
+      if (BODY_METHODS.has(method)) {
+        body = await readBody(request, MAX_FORWARDED_BODY_BYTES);
+        if (body === undefined) return apiError(400, 'API_BODY_TOO_LARGE', false);
+      }
+      const headers = new Headers();
+      for (const name of FORWARDED_REQUEST_HEADERS) {
+        const value = request.headers.get(name);
+        if (value !== null) headers.set(name, value);
+      }
+      let setCookie: string | undefined;
+      const found = entryOf(request);
+      let live: { key: string; entry: SessionEntry } | undefined;
+      if (found?.entry?.kind === 'session') {
+        const renewal = await renew(found.key, found.entry, false);
+        // the provider could not renew: the old bearer goes, and the API answers for it
+        if (renewal.kind === 'ended') setCookie = cleared();
+        else live = { key: found.key, entry: renewal.entry };
+      }
+      if (live !== undefined)
+        headers.set('authorization', `Bearer ${live.entry.session.bearer.reveal()}`);
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        controller.abort();
+      }, UPSTREAM_TIMEOUT_MS);
+      let upstream: Response;
+      let text: string;
+      try {
+        upstream = await http(`${apiOrigin}${url.pathname}${url.search}`, {
+          method,
+          headers,
+          ...(body === undefined || body === '' ? {} : { body }),
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+        const read = await readBody(upstream, MAX_UPSTREAM_BODY_BYTES);
+        if (read === undefined) return apiError(503, 'API_NOT_READY', true, setCookie);
+        text = read;
+      } catch {
+        return apiError(
+          503,
+          controller.signal.aborted ? 'API_REQUEST_TIMEOUT' : 'API_NOT_READY',
+          true,
+          setCookie,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+      if (upstream.status >= 300 && upstream.status < 400) {
+        return apiError(503, 'API_NOT_READY', true, setCookie);
+      }
+      // D14: the API's refusal for the staff session's age ends the session here too
+      if (
+        upstream.status === 401 &&
+        live !== undefined &&
+        errorCodeOf(text) === 'AUTH_SESSION_TOO_OLD'
+      ) {
+        await end(live.key, live.entry);
+        setCookie = cleared();
+      }
+      const out = baseHeaders();
+      for (const name of RETURNED_RESPONSE_HEADERS) {
+        const value = upstream.headers.get(name);
+        if (value !== null) out.set(name, value);
+      }
+      if (setCookie !== undefined) out.append('set-cookie', setCookie);
+      const empty = upstream.status === 204 || upstream.status === 304;
+      return new Response(empty ? null : text, { status: upstream.status, headers: out });
+    } catch {
+      return apiError(503, 'API_NOT_READY', true);
+    }
+  }
+
+  return Object.freeze({ session, forward });
+}
+
+function errorCodeOf(text: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null) return undefined;
+    const error = (parsed as { error?: unknown }).error;
+    if (typeof error !== 'object' || error === null) return undefined;
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}

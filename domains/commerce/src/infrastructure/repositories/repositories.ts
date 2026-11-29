@@ -7,3 +7,4 @@ export {
   providerEventRepository,
   reconciliationRepository,
 } from './records-repositories.js';
+export { consumedFactRepository } from './consumed-fact-repository.js';

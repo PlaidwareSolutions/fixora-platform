@@ -92,10 +92,11 @@ describe('the entry points', () => {
 describe('the package contract', () => {
   const manifest = readJson('package.json');
 
-  test('declares exactly the two entry points', () => {
+  test('declares exactly the three entry points (the staff session layer is FIX-SEC-005)', () => {
     expect(isRecord(manifest.exports) ? Object.keys(manifest.exports) : []).toEqual([
       '.',
       './testing',
+      './staff-session',
     ]);
   });
 
