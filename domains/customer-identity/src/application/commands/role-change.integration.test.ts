@@ -161,11 +161,14 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
       (entry) =>
         entry.resource_id === requestId || entry.resource_id === approved.data.role_assignment_id,
     );
-    expect(audits.map((entry) => [entry.action, entry.actor_id, entry.reason])).toEqual([
-      ['identity.role_change.propose', proposer, 'Joins operations'],
-      ['identity.role_assignment.assign', second, 'Confirmed by a second person'],
-      ['identity.role_change.approve', second, 'Confirmed by a second person'],
-    ]);
+    // the approval's two rows share one transaction instant, so their order is not defined
+    expect(audits.map((entry) => [entry.action, entry.actor_id, entry.reason]).sort()).toEqual(
+      [
+        ['identity.role_change.propose', proposer, 'Joins operations'],
+        ['identity.role_assignment.assign', second, 'Confirmed by a second person'],
+        ['identity.role_change.approve', second, 'Confirmed by a second person'],
+      ].sort(),
+    );
     const events = await readOutboxEvents(db(), {
       aggregateId: approved.data.role_assignment_id ?? '',
     });
