@@ -98,7 +98,8 @@ describe('FIX-ENG-006: the Resend sender', () => {
     [429, 'PROVIDER_UNAVAILABLE'],
     [400, 'PROVIDER_REJECTED'],
     [401, 'PROVIDER_REJECTED'],
-    [409, 'PROVIDER_REJECTED'],
+    // review m-2: the first request under the key may still deliver
+    [409, 'PROVIDER_OUTCOME_UNKNOWN'],
     [422, 'PROVIDER_REJECTED'],
     [500, 'PROVIDER_OUTCOME_UNKNOWN'],
     [503, 'PROVIDER_OUTCOME_UNKNOWN'],

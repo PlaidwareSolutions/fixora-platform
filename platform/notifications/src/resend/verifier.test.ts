@@ -77,8 +77,14 @@ describe('FIX-ENG-006: the Resend webhook verifier', () => {
     ['email.bounced', 'BOUNCED'],
     ['email.complained', 'COMPLAINED'],
     ['email.failed', 'FAILED'],
-    ['email.opened', 'OTHER'],
+    // review m-3: every other email event type changes nothing (vendor facts to confirm, plan section 9)
+    ['email.sent', 'OTHER'],
+    ['email.scheduled', 'OTHER'],
     ['email.delivery_delayed', 'OTHER'],
+    ['email.opened', 'OTHER'],
+    ['email.clicked', 'OTHER'],
+    ['email.received', 'OTHER'],
+    ['email.suppressed', 'OTHER'],
   ])('%s is %s', async (type, kind) => {
     const raw = body(type);
     const event = await verifier().verify(
@@ -181,6 +187,31 @@ describe('FIX-ENG-006: the Resend webhook verifier', () => {
       CONTEXT,
     );
     expect(event.payload).toEqual({ provider_message_id: null, kind: 'OTHER', occurred_at: null });
+  });
+
+  test('one good signature among several is accepted wherever it is listed (review NIT)', async () => {
+    const raw = body('email.delivered');
+    const good = sign('msg_1', NOW_S, raw);
+    const bad = sign('msg_1', NOW_S, raw, Buffer.from('other'));
+    for (const list of [`${bad} v1,bm90 ${good}`, `${good} ${bad} v1,bm90`]) {
+      expect(
+        await codeOf(
+          verifier().verify(
+            delivery(raw, { 'svix-id': 'msg_1', 'svix-timestamp': NOW_S, 'svix-signature': list }),
+            CONTEXT,
+          ),
+        ),
+      ).toBe('ACCEPTED');
+    }
+  });
+
+  test('a secret without the whsec_ prefix is refused at creation (review NIT)', () => {
+    expect(() =>
+      createResendWebhookVerifier({
+        secret: new SecretValue(KEY.toString('base64')),
+        toleranceSeconds: 300,
+      }),
+    ).toThrow('must start with whsec_');
   });
 
   test('a secret that decodes to nothing or a missing tolerance is refused at creation', () => {

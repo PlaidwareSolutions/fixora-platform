@@ -28,8 +28,9 @@ import {
  *   four simulator addresses is refused before any call (`PROVIDER_REJECTED`): the vendor has no
  *   test mode that blocks real recipients (criterion 9 PARTIAL), so this guard is Fixora's.
  * - **Answers.** `200` with an id: the receipt. `429`: `PROVIDER_UNAVAILABLE` (refused before
- *   acting). Another `4xx`: `PROVIDER_REJECTED` (a definite refusal; a `409` is the same key with a
- *   different payload, which Fixora never sends). A `5xx`, a timeout, a lost connection and an
+ *   acting). A `409` (the key was used with another payload, or a request with it is still being
+ *   processed: the first request may still deliver; review m-2): `PROVIDER_OUTCOME_UNKNOWN`. Another
+ *   `4xx`: `PROVIDER_REJECTED` (a definite refusal). A `5xx`, a timeout, a lost connection and an
  *   unreadable `200`: `PROVIDER_OUTCOME_UNKNOWN` or `PROVIDER_INVALID_RESPONSE`, because the vendor
  *   may have sent it: never a success, never retried blindly.
  * - **Nothing leaks.** The key is revealed only into the header; no address, subject, body, key or
@@ -147,6 +148,8 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       }
       status = response.status;
       if (status === 429) throw failure(PROVIDER_UNAVAILABLE);
+      // review m-2: a 409 does not prove nothing was sent; the request under that key may deliver
+      if (status === 409) throw failure(PROVIDER_OUTCOME_UNKNOWN);
       if (status >= 400 && status < 500) throw failure(PROVIDER_REJECTED);
       if (status !== 200) throw failure(PROVIDER_OUTCOME_UNKNOWN);
       try {

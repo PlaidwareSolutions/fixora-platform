@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   type EmailProviderConfig,
+  emailProviderSection,
   emailSenderSelectionFrom,
   emailWebhookSelectionFrom,
 } from './config.js';
@@ -107,5 +108,14 @@ describe('FIX-ENG-006: the emailProvider section (plan D-4, D-9, D-14)', () => {
         ),
       ),
     ).toEqual(['CONFIG_INVALID EMAIL_PROVIDER_DAILY_SEND_LIMIT']);
+  });
+
+  test('review M-2: a limit above the free tier is refused when the section is read', () => {
+    const daily = emailProviderSection.fields.EMAIL_PROVIDER_DAILY_SEND_LIMIT.spec;
+    const monthly = emailProviderSection.fields.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT.spec;
+    expect(daily.parse('100').ok).toBe(true);
+    expect(daily.parse('101').ok).toBe(false);
+    expect(monthly.parse('3000').ok).toBe(true);
+    expect(monthly.parse('3001').ok).toBe(false);
   });
 });

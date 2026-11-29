@@ -61,10 +61,11 @@ const invalid = (): AppError => new AppError(WEBHOOK_PAYLOAD_INVALID);
 
 function keyOf(secret: SecretValue): Buffer {
   const revealed = secret.reveal();
-  const encoded = revealed.startsWith(SECRET_PREFIX)
-    ? revealed.slice(SECRET_PREFIX.length)
-    : revealed;
-  const key = Buffer.from(encoded, 'base64');
+  // review NIT: the endpoint secret is always `whsec_<base64>`; anything else is a wrong value
+  if (!revealed.startsWith(SECRET_PREFIX)) {
+    throw new TypeError('createResendWebhookVerifier: the signing secret must start with whsec_');
+  }
+  const key = Buffer.from(revealed.slice(SECRET_PREFIX.length), 'base64');
   if (key.length === 0) {
     throw new TypeError('createResendWebhookVerifier: the signing secret decodes to nothing');
   }

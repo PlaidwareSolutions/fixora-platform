@@ -15,12 +15,19 @@ export const EMAIL_PROVIDERS = Object.freeze(['none', 'resend'] as const);
 export type EmailProviderKey = (typeof EMAIL_PROVIDERS)[number];
 
 /**
- * The largest monthly count a limit may name: the included volume of the vendor's first paid tier,
- * $20 a month for 50,000 emails, as the evidence table quotes it (section 4.5, criterion 8; read
- * 2026-11-28). Under the owner's $20 ceiling an overage would exceed it, so no limit above it is
- * accepted. Not a Fixora business value: the owner's limits are the configured ones, at or below it.
+ * The caps a configured limit may not exceed (FIX-ENG-006 review M-2, lead ruling 2026-11-28): the
+ * vendor's published FREE-tier limits, 100 emails a day and 3,000 a month, as the evidence table
+ * quotes them (section 4.5, criterion 8; read 2026-11-28), which is what ADR-0020's guard names
+ * ("before the ceiling or the free tier's limits would be exceeded"). ADR-0020 has ONE provider
+ * account, so these caps bound the SUM of the limits of every environment (each environment's limits
+ * are its share of the one account budget; `scripts/railway/rules.mjs` holds the sum across the
+ * Railway manifests), and simulator sends count against them. Raising them to the paid tier's figure
+ * is a later code change tied to the owner's paid-plan decision (an owner action), never configuration.
+ * The section repeats both caps as literals because `scripts/railway/rules.mjs` reads them from the
+ * source.
  */
-export const MAX_MONTHLY_SEND_LIMIT = 50_000;
+export const MAX_DAILY_SEND_LIMIT = 100;
+export const MAX_MONTHLY_SEND_LIMIT = 3_000;
 
 /**
  * The widest webhook timestamp tolerance accepted: an engineering bound, not a default. The section
@@ -71,18 +78,20 @@ export const emailProviderSection = defineSection('emailProvider', {
     .optional(),
   EMAIL_PROVIDER_DAILY_SEND_LIMIT: field
     .integer({
-      description: 'The most emails sent in one UTC day; absent: no email is sent',
+      description:
+        "This environment's share of the account's daily email budget (UTC day); absent: no email is sent",
       owner: OWNER,
       min: 1,
-      max: 50_000,
+      max: 100,
     })
     .optional(),
   EMAIL_PROVIDER_MONTHLY_SEND_LIMIT: field
     .integer({
-      description: 'The most emails sent in one UTC month; absent: no email is sent',
+      description:
+        "This environment's share of the account's monthly email budget (UTC month); absent: no email is sent",
       owner: OWNER,
       min: 1,
-      max: 50_000,
+      max: 3_000,
     })
     .optional(),
 });
