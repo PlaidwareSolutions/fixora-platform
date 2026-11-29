@@ -57,4 +57,8 @@ None new. Out of scope: the staff screen that shows the fields (FIX-OPSW-007's),
 
 ## 6. Implementation record
 
-Filled at the end of the build.
+- **Built as planned** (D-1 to D-4). `reviewer-reads.ts` maps the aggregate's `license` and `insurance` to `typed_detail` and records `typed_detail_fields` in the audit row; `dto.ts` gains `CredentialTypedDetail`; `CredentialEvidenceReadResponse` gains `typed_detail` in `contracts/api/openapi.yaml`, regenerated with `turbo run contracts:generate`. The route is unchanged (it returns the domain answer).
+- **Existing assertions changed deliberately:** the evidence read's audit `after_summary` now carries `typed_detail_fields` (`[]` for an `OTHER` credential) in the domain and HTTP reviewer tests; the domain read's text check now applies to `credential` and `evidence` (the field names are expected in `typed_detail`). Fixture values in the licence and insurance withholding tests became distinct needles so a leak of any field is caught.
+- **Pins:** none changed (no route, operation, permission, table, actor or port edge).
+- **Docs:** FIX-SUP-007 plan D-5 and section 4 notes; Marketplace Supply and API & Contract specification amendments of 2026-11-29; Supply README data classification; the register entry's built-on-branch line. The Supply amendment bullet is headed "Section 18" so the manifest transcription test does not read it as a new query.
+- **Break by hand:** writing the typed values into the audit row fails the three reviewer tests; adding a typed field to `getCredentialStatus` fails both extended withholding tests in `application.integration.test.ts`. Both restored.
