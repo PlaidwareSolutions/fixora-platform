@@ -239,3 +239,22 @@ The final review of FIX-TECH-017 (`26994dc0`: no blocker or major) left minors; 
 - **G-TECH-015-5** registered (real-device installs, section 5).
 - **FIX-TECH-017** requirement Status and a Parts section, and its plan's "Status of this row", set as the lead ruled. FIX-TECH-015's Status stays IN PROGRESS.
 
+
+### 9.7 The final technician tip (lead ruling, 2026-11-29)
+
+Two merges on top of `9aad1bf0` (the lead rulings, section 9.7a), then one commit that settles their interactions:
+
+| Merge | Conflicts | How each file was resolved |
+| --- | --- | --- |
+| `aa289ca7`: the owner renewal-race fix `4fe46f3d` (on owner-bind `e3a5a49a`, already contained) | **None textual.** Sixteen files changed; `apps/technician/src/lib/source-scan.test.ts` auto-merged (its renewal-race pins and the FIX-TECH-015 and FIX-TECH-017 scans side by side) | Checked both sides are present after the merge: `gate.session` around every stored-key send and `stopped()` right after it in `appointment-detail`, `job-offer-detail`, `visit-time`, `availability` and `profile-onboarding`; `holdsWords`, the update hold, `roundOfSendNow` and `restartRecords` untouched (the renewal-race branch does not touch them) |
+| `c4036840`: FIX-TECH-018 `fb483def` | **None textual.** Seven files | Two semantic interactions, settled in `f4e1e20f` (below) |
+
+**Interactions settled in `f4e1e20f`:**
+
+1. `lib/location-eta.test.ts` built an `ActionIntent` without `ownerId`, which owner-bind made required (technician typecheck failed): the fixture now names an owner.
+2. FIX-TECH-018's scan "review m1: no identifier ... names a position, an arrival estimate or an ETA" refused `arrivalText` in the Sync Center. That identifier is the navigation's live-region announcement of answers that have arrived, not an arrival estimate, so it is renamed (`announcementText`, `announcementOf`, and the counter `announced`) rather than allow-listed; the scan's pattern is unchanged. Proof that it still bites: an `etaMinutes` identifier put into `components/sync-center.tsx` by hand made the scan fail (restored). FIX-TECH-018's control scan (form controls under `src/components` and `src/app`) passes with the Sync Center and PWA files, with no new allowlist entry.
+3. The served headers are pinned on real responses: `lib/pwa/served-headers.test.ts` T-SH-1 calls the `/sw.js` route handler (the worker CSP exactly, `no-store, max-age=0`, `text/javascript`, `nosniff`, no page nonce) and T-SH-2 calls the proxy for `/`, `/jobs`, `/version` and the manifest (the page CSP with its nonce and `worker-src`/`manifest-src`, `no-store`, `nosniff`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`, FIX-TECH-018's pin). Broken by hand: the worker made cacheable, T-SH-1 failed; `geolocation=()` dropped, T-SH-2 failed.
+
+**The hold by construction:** `pending-hold.test.ts` T-PH-8 (section 9.7a).
+
+**Evidence on the final tip** (rebuilt: 41 of 41 turbo tasks and the API E2E build): technician unit suite 80 files, 1368 passed, 1 todo; `tsc` and `eslint` clean for `technician-web` and `e2e-tests`; `prettier --check` clean on `apps/technician`, `tests/e2e` and the touched docs; `node --test scripts/*.test.mjs` 240 of 240; `check-planning-docs.mjs` OK (193 files); `@fixora/architecture-tests` `test` 38 files, 251 passed, and `turbo run test:architecture` 39 of 39 tasks (36 architecture tests). Browser, the WHOLE `technician` and `technician-pwa` projects (`--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 320 of 320 passed (`technician` 312, tech-018's 3 among them; `technician-pwa` 8), no failure, skip or flake.
