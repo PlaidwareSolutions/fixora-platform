@@ -97,4 +97,66 @@ SMS and push (OD-W7-03); marketing email (Wave 9); any catalogue entry on `EMAIL
 
 ## 8. Implementation record
 
-Filled in at the end of the build.
+Built on `req/FIX-ENG-006-delivery-channels` from `origin/main` at `597191de`, not pushed. Not split (D-1). Review tier HIGH (header).
+
+### What changed
+
+- **New package `platform/notifications`** (`@fixora/platform-notifications`): `src/email.ts` (the `EmailProvider` port, `readEmailSendReceipt`, `readEmailDeliveryFact`), `src/testing.ts` (the test double), `src/resend/` (`provider.ts`, `verifier.ts`, `config.ts`, `index.ts`), README, source scan. Registered in `scripts/validate-workspace.packages.test.mjs`; the lockfile gained its importer and the two app links (workspace links only, no external package).
+- **Engagement:** `application/commands/email-channel.ts` (the hand-off and `ProcessProviderDeliveryWebhook`), `application/commands/switch-on-basis.ts` (G-HO-017-2), `application/ports/email-channel.ts` (the `DeliveryAddress` and sender ports), `domain/value-objects/email-switch.ts` (`EMAIL_SWITCH_ON = null`), `domain/value-objects/email-channel-reasons.ts`, `infrastructure/repositories/email-send-claim-repository.ts`; `notification-repository.ts` (`recordProviderReference`, `findEmailAttemptsByProviderReference`); `RecordDeliveryStatus` carries an optional `channel_reason` into its audit row; `deliveryFactsOf` applies the switch-on basis; the jobs route `EMAIL` notices to `deliverEmail` and pass no retry policy for them (`retryPolicyOf`); the application entry gains `deliverEmail`, `processEmailDeliveryWebhook`, `createDeliveryAddressAdapter`; `ENGAGEMENT_DELIVERY_FACT_UNMATCHED` (409, retryable); `ProcessProviderDeliveryWebhook` moved to the built jobs; manifest port `DeliveryAddress`.
+- **Migration** `platform/database/migrations/0110_engagement-delivery-channels.sql` (provisional number): `engagement.email_send_claims`. `BUNDLED_MIGRATION_TABLES` and the retention registry (`engagement-email-send-claim`, deferred, OD-W7-14) follow it.
+- **System actors:** registry version 24, `engagement.email-delivery-webhook` (kind `webhook`); re-derive the version at merge.
+- **`fixora-worker`:** `src/email-composition.ts` (`composeEmailChannel`), the `emailProvider` section in the bootstrap, the address adapter on the decision pool in `engagement-composition.ts`.
+- **`fixora-api`:** `src/routes/email-webhook.ts` (`emailWebhookRoutes`, no route without a composition), `src/composition/email-webhook.ts` (`composeEmailWebhook`), the `emailProvider` section in the bootstrap, `ApiDomains.emailWebhook` (optional).
+- **Configuration:** both Railway manifests carry `EMAIL_PROVIDER=none` on `fixora-api` and `fixora-worker` in parity; sealed names `EMAIL_PROVIDER_WEBHOOK_SECRET` (API) and `EMAIL_PROVIDER_SECRET` (worker), names only; `scripts/railway/rules.mjs` gains the section source and the `EMAIL_PROVIDER=resend` selector; both `.env.example` files list the section.
+- **Docs:** this record; the specification amendment of 2026-11-28 (`docs/04-domains/09-engagement.md`); G-ENG-006-1 and G-ENG-006-2 in the Wave 7 register; the requirement status IN PROGRESS and the switch-on hand-off note; the package README. `contracts/api/openapi.yaml` unchanged (D-16).
+- **Pinned suites updated:** the application error list, the repository walk (43 to 46 methods), the engagement table, comment and column inventories, the retention lists (Engagement, `platform/retention` contract, the worker bootstrap), the migration gate's engagement table count (9 to 10), the command-level authorization matrix (16 to 18 application keys), the sources scan (one named narrowing read), and two quiet-hours proofs: as merged an `EMAIL` send is now refused `PREFERENCE_NOT_ENABLED` (D-12) before quiet hours; `failures.integration` proves `QUIET_HOURS_UNCONFIGURED` with a test switch-on record.
+
+### Test seam
+
+While OD-W7-10 is open no command can move an `EMAIL` notice into `SENT`, so the hand-off suites seed a `SENT` `EMAIL` notice with one open attempt (the repository and a minted change in the domain suite, SQL in the API suite). Everything after the seed is production code.
+
+### Break by hand
+
+Each rule broken once by a scripted one-edit mutation, the named suite run, the file restored with `git checkout`; the tree was committed before the script and clean after it. 16 of 16 caught.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| B1 | An unverified (null) address is sent to | `email-channel.integration` (no address, empty address) |
+| B3 | Dedupe on the attempt record removed | `email-channel.integration` (delivered once; bounce once) |
+| B4 | A timeout recorded as an outcome | `email-channel.integration` (provider answers) |
+| B5 | The daily limit allows one too many | `email-channel.integration` (spend guard; concurrency) |
+| B6 | No configured limit sends | `email-channel.integration` (spend guard) |
+| B7 | The address reaches a log line | `email-channel.integration` (privacy scan) |
+| B8 | An EMAIL preference from before the switch-on honoured | `email-channel.integration` (G-HO-017-2; as merged) |
+| B9 | A bounce suppresses once per copy | `email-channel.integration` (bounce; complaint) |
+| B10 | An unmatched delivery fact acknowledged | `email-channel.integration` (delivery facts) |
+| B11 | The signature check skipped | `resend/verifier.test` |
+| B12 | The timestamp tolerance skipped | `resend/verifier.test` |
+| B13 | `resend` accepted without the switch-on record | `resend/config.test` |
+| B14 | The worker composition ignores the switch-on record | `apps/worker` `email-composition.test` |
+| B15 | An email failure decided with the in-app retry settings | `jobs.test` |
+| B16 | A real recipient outside production | `resend/provider.test` |
+
+(B2 was folded into B11 and B12.)
+
+### Validation
+
+Integration runs under `with-int-slot.sh`, `DATABASE_URL=postgres://nawaz@localhost:5432/fixora_test_eng006`, Redis database 1, with the provisional migration **temporarily renamed to `0082` in the working tree for the run only, never committed** (on the committed tree `db:validate` reports the expected version gap until the lead renumbers it). Whole-repository runs were not made, per the lead's rule of 2026-11-28; CI is the full gate.
+
+| Command | Result |
+| --- | --- |
+| `pnpm turbo run build --concurrency=2 --filter=@fixora/api... --filter=@fixora/worker...` | successful |
+| `pnpm turbo run lint typecheck` filtered to the seven touched packages | successful (after one lint fix) |
+| `prettier --check` on every changed file | clean |
+| `pnpm test:architecture` | 34 of 34 |
+| `pnpm contracts:validate` | OK, 266 operations, generated artefacts current (none added) |
+| `pnpm events:validate` | OK, 182 types, 119 contracts |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (181 files) |
+| `pnpm db:validate` (renamed) | passed |
+| Unit: `platform/notifications` 33, `domains/engagement` 230, `apps/worker` 98, `apps/api` 1221, `platform/events` 54 (contract 11), `platform/retention` 61, `platform/database` 403 (renamed), `platform/webhooks` 12 | all passed |
+| `node --test scripts/railway/manifest.test.mjs` 286, `scripts/validate-workspace.packages.test.mjs` 15, `scripts/contracts/system-actors-history.test.mjs` 2 | all passed |
+| Integration: `domains/engagement` (14 files) | 211 of 211 |
+| Integration: `apps/api` `email-webhook`, `engagement-routes`, `engagement-matrix`, `bootstrap`, `webhook` | 29 of 29 |
+| Integration: `apps/worker` `engagement-delivery`, `bootstrap` | 9 of 9 |
+| Integration: `platform/database` (6 files) | 56 of 57 on the run before the gate pin fix; `migrations-gate` alone after it 10 of 10 |
+| Integration: `platform/retention` | 11 of 11 |
