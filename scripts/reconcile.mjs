@@ -311,7 +311,11 @@ export function applyPullRequest(text, metrics, pullRequest, today = todayUtc())
           : COMPLETED_BY_ANY.test(row.evidence)
             ? row.evidence.replace(COMPLETED_BY_ANY, phrase)
             : `${phrase}; ${row.evidence}`;
-      lines[row.index] = `| ${row.seq} | ${id} | ${row.title} | DONE | ${evidence} |`;
+      // only the Status and Evidence cells change; every other cell is kept byte for byte
+      const cells = lines[row.index].split('|');
+      cells[4] = ' DONE ';
+      cells[5] = ` ${evidence} `;
+      lines[row.index] = cells.join('|');
     }
   }
   return lines.join('\n');

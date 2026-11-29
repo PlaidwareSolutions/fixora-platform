@@ -493,6 +493,26 @@ function readBatch(root, ref, paths) {
   return out;
 }
 
+/**
+ * Whether this run checks main itself (every finding fails) rather than a change (findings main
+ * also has are inherited). In GitHub Actions the event decides: a push to main is main, anything
+ * else is a change (for the checked-out repository only). Locally: HEAD is main, no merge in progress, and no tracked file changed in the
+ * working tree (untracked files, such as those a test run writes, are ignored).
+ */
+export function isMainRun({ env, headIsMain, workingTree, mergeHead, root }) {
+  // Only for the repository the workflow checked out (GITHUB_WORKSPACE), never for a scratch
+  // repository a test creates.
+  if (
+    env.GITHUB_ACTIONS === 'true' &&
+    env.GITHUB_WORKSPACE &&
+    resolve(env.GITHUB_WORKSPACE) === resolve(root)
+  )
+    return env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+  if (!headIsMain || mergeHead) return false;
+  if (!workingTree) return true;
+  return (tryGit(root, ['status', '--porcelain', '--untracked-files=no']) ?? '') === '';
+}
+
 /** A view of one tree: the working tree (`ref` null) or a commit. */
 function treeView(root, ref) {
   const cache = new Map();
@@ -593,9 +613,13 @@ export function compute(root, options = {}) {
   const heads = [headSha, ...(mergeHead ? [mergeHead] : [])];
   // The checked commit is main itself only with a clean working tree: uncommitted edits on top of
   // main are a change like a branch's (in CI the tree is always clean).
-  const dirty =
-    (options.tree ?? null) === null && (tryGit(root, ['status', '--porcelain']) ?? '') !== '';
-  const onMain = headSha === main.sha && !dirty && !mergeHead;
+  const onMain = isMainRun({
+    env: options.env ?? process.env,
+    headIsMain: headSha === main.sha,
+    workingTree: (options.tree ?? null) === null,
+    mergeHead,
+    root,
+  });
   // The sync point (`main_sha`) and the comparison point for "this change makes it DONE".
   const mergeBase = onMain ? headSha : tryGit(root, ['merge-base', main.sha, ...heads]);
   const compareSha = onMain ? commitOf(root, `${headSha}^1`) : mergeBase;
@@ -674,7 +698,13 @@ export function compute(root, options = {}) {
         tryGit(root, ['show', `${compareSha}:${options.report ?? REPORT_PATH}`]) ?? '',
       )?.main_sha
     : undefined;
-  const floor = compareCited && commitOf(root, compareCited) === compareCited ? compareCited : null;
+  // A cited sync point that is not a real commit cannot be the lower bound; the comparison point
+  // itself is then the oldest allowed, so a repairing sync (which writes the merge base) passes.
+  const floor = compareCited
+    ? commitOf(root, compareCited) === compareCited
+      ? compareCited
+      : compareSha
+    : null;
 
   const seen = new Set();
   for (const { id, path, inTree } of checked) {
@@ -1106,16 +1136,11 @@ export function checkReport(text, metrics) {
     const match = LEDGER_COMPLETION.exec(line);
     if (!match) continue;
     const completion = metrics.completions?.[match[1]];
-    if (
-      completion?.date &&
-      completion.pullRequest !== null &&
-      completion.pullRequest === Number(match[2]) &&
-      Math.abs(Date.parse(`${match[3]}T00:00:00Z`) - Date.parse(`${completion.date}T00:00:00Z`)) >
-        86400000
-    )
+    // The row's date is the day `--sync --pr` wrote it; it can never be after the merge.
+    if (completion?.date && !completion.pending && match[3] > completion.date)
       fail(
         'PROGRESS_LEDGER_DATE_INVALID',
-        `${match[1]} ledger date ${match[3]} is more than one day from the merge that set it DONE on main (${completion.date}, UTC)`,
+        `${match[1]} ledger date ${match[3]} is after the merge that set it DONE on main (${completion.date}, UTC)`,
       );
     if (
       completion &&

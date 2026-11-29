@@ -306,6 +306,12 @@ test('applyPullRequest writes the merging pull request on every row the change m
     ].join('\n'),
   );
   assert.throws(() => applyPullRequest(report, metrics, 'x'), /needs a pull request number/);
+  // only the Status and Evidence cells change: backticks and spacing elsewhere are kept
+  const ticked = '|  01 | `FIX-A-001` | one, with `code` |  NOT STARTED | - |';
+  assert.equal(
+    applyPullRequest(ticked, { requirements: [metrics.requirements[0]] }, 30, '2026-11-29'),
+    '|  01 | `FIX-A-001` | one, with `code` | DONE | completed by pull request #30 on 2026-11-29 |',
+  );
   const missing = { requirements: [{ id: 'FIX-B-009', status: 'DONE', completedHere: true }] };
   assert.throws(() => applyPullRequest(report, missing, 30), /has no wave-ledger row/);
 });

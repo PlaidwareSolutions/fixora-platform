@@ -21,6 +21,7 @@ import {
   evaluate,
   implementationCommits,
   isBareDone,
+  isMainRun,
   mergedWithoutClosure,
   notImplementationCommits,
   parseAdrStatus,
@@ -634,6 +635,8 @@ describe('a pull request that completes its own requirement (owner decision 2026
       'docs/execution/wave-0/execution-sequence.md',
       '| Seq | Requirement | Title | Dependencies |\n|---:|---|---|---|\n| 01 | `FIX-A-001` | one | - |\n| 02 | `FIX-A-002` | two | - |\n',
     );
+    commitAll('init: plan without a report');
+    const first = git('rev-parse', 'HEAD');
     put(
       REPORT,
       [
@@ -642,10 +645,10 @@ describe('a pull request that completes its own requirement (owner decision 2026
         '| Report identity | |',
         '|---|---|',
         '| Last updated | 2026-11-01 |',
-        `| As of \`main\` commit | \`${'0'.repeat(40)}\` |`,
+        `| As of \`main\` commit | \`${first}\` |`,
         '',
         '<!-- progress-metrics',
-        `main_sha: ${'0'.repeat(40)}`,
+        `main_sha: ${first}`,
         ...[
           'catalog_total',
           'wave_totals',
@@ -687,7 +690,11 @@ describe('a pull request that completes its own requirement (owner decision 2026
     );
     commitAll('plan');
     // A placeholder SHA is never a valid base.
-    assert.ok(failing().includes('PROGRESS_BASE_INVALID'));
+    const zeros = '0'.repeat(40);
+    const placeholder = read(REPORT).split(first).join(zeros);
+    assert.ok(
+      checkReport(placeholder, compute(tmp)).some((f) => f.code === 'PROGRESS_BASE_INVALID'),
+    );
     sync(tmp, { today: TODAY });
     assert.match(read(REPORT), /\| Wave 0: Foundation \| IN PROGRESS \| 0 \/ 2 \|/);
     assert.match(read(REPORT), /\| 1 \| Identity \| 1 \| NOT STARTED, 0 \/ 1 \|/);
@@ -981,17 +988,20 @@ describe('a pull request that completes its own requirement (owner decision 2026
     assert.deepEqual(codes(compute(tmp)), []);
   });
 
-  test('the ledger form of a requirement made DONE: present, dated, not in the future, the merge date', () => {
+  test('the ledger form of a requirement made DONE: present, dated, not in the future, not after the merge', () => {
     // still on the branch "flip": FIX-B-003 DONE with code, report not yet synced
     assert.ok(failing().includes('PROGRESS_LEDGER_EVIDENCE_MISSING'), 'no completed-by row yet');
     assert.throws(() => sync(tmp, { today: TODAY }), /PROGRESS_LEDGER_EVIDENCE_MISSING[\s\S]*--pr/);
-    sync(tmp, { today: TODAY, pr: 41 });
+    // The row is written three days before the merge: its date is the pull request's own date.
+    const written = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+    sync(tmp, { today: written, pr: 41 });
     assert.deepEqual(failing(), []);
     const text = read(REPORT);
+    assert.ok(text.includes(`completed by pull request #41 on ${written}`));
     put(
       REPORT,
       text.replace(
-        `completed by pull request #41 on ${TODAY}`,
+        `completed by pull request #41 on ${written}`,
         'completed by pull request #41 on 2999-01-01',
       ),
     );
@@ -999,7 +1009,7 @@ describe('a pull request that completes its own requirement (owner decision 2026
     put(
       REPORT,
       text.replace(
-        `completed by pull request #41 on ${TODAY}`,
+        `completed by pull request #41 on ${written}`,
         'completed by pull request #41 on 2026-02-30',
       ),
     );
@@ -1008,17 +1018,82 @@ describe('a pull request that completes its own requirement (owner decision 2026
     commitAll('FIX-B-003: DONE in the completing pull request');
     git('checkout', '-q', 'main');
     git('merge', '-q', '--no-ff', '-m', 'Merge pull request #41 from org/flip', 'flip');
-    assert.deepEqual(failing(), []);
-    // once merged, the row's date is the merge date within one day
-    put(
-      REPORT,
-      text.replace(
-        `completed by pull request #41 on ${TODAY}`,
-        'completed by pull request #41 on 2026-01-01',
-      ),
+    // merged three days after the row's date: green on main
+    assert.deepEqual(failing(), [], 'a merge days after the row was written is fine');
+    // a row dated after the merge that set DONE is refused
+    const metrics = compute(tmp);
+    const earlier = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+    const backdated = {
+      ...metrics,
+      completions: {
+        ...metrics.completions,
+        'FIX-B-003': { ...metrics.completions['FIX-B-003'], date: earlier },
+      },
+    };
+    assert.deepEqual(
+      checkReport(text, backdated).map((f) => f.code),
+      ['PROGRESS_LEDGER_DATE_INVALID'],
     );
-    assert.ok(failing().includes('PROGRESS_LEDGER_DATE_INVALID'));
+    assert.deepEqual(checkReport(text, metrics), []);
+  });
+
+  test('a cited sync point that is not a commit: the comparison point becomes the lower bound', () => {
+    const clean = git('rev-parse', 'HEAD');
+    const zeros = '0'.repeat(40);
+    const cited = parseReportClaims(read(REPORT)).main_sha;
+    put(REPORT, read(REPORT).split(cited).join(zeros));
+    const broken = commitAll('docs: a placeholder sync point lands on main');
+    assert.ok(failing().includes('PROGRESS_BASE_INVALID'), 'main fails on it');
+    git('checkout', '-q', '-b', 'repair');
+    // an older real commit is no lower bound now: refused
+    put(REPORT, read(REPORT).split(zeros).join(cited));
+    assert.ok(
+      checkReport(read(REPORT), compute(tmp)).some((f) => f.code === 'PROGRESS_BASE_INVALID'),
+    );
+    // the repairing sync writes the comparison point itself, which passes
+    put(REPORT, read(REPORT).split(cited).join(broken));
+    assert.deepEqual(
+      checkReport(read(REPORT), compute(tmp)).map((f) => f.code),
+      [],
+    );
     git('checkout', '-q', '--', '.');
+    git('checkout', '-q', 'main');
+    git('branch', '-q', '-D', 'repair');
+    git('reset', '-q', '--hard', clean);
+  });
+
+  test('which run is main: the CI event for the checked-out repository, else a clean tracked tree', () => {
+    const at = (env, extra = {}) =>
+      isMainRun({ env, headIsMain: true, workingTree: true, mergeHead: null, root: tmp, ...extra });
+    const ci = { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: tmp };
+    assert.equal(at({ ...ci, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' }), true);
+    assert.equal(
+      at({ ...ci, GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/9/merge' }),
+      false,
+    );
+    assert.equal(at({ ...ci, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/other' }), false);
+    // the event decides even when the tree has untracked or changed files
+    put('untracked-by-a-test.log', 'x');
+    assert.equal(at({ ...ci, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main' }), true);
+    // a scratch repository inside a CI job is judged locally, never by the job's event
+    assert.equal(
+      at({
+        GITHUB_ACTIONS: 'true',
+        GITHUB_WORKSPACE: '/elsewhere',
+        GITHUB_EVENT_NAME: 'pull_request',
+      }),
+      true,
+    );
+    // locally: untracked files are ignored, a tracked change or a merge in progress is a change
+    assert.equal(at({}), true);
+    assert.equal(compute(tmp, { env: {} }).onMain, true);
+    put(REPORT, `${read(REPORT)}\n`);
+    assert.equal(at({}), false);
+    assert.equal(compute(tmp, { env: {} }).onMain, false);
+    git('checkout', '-q', '--', '.');
+    assert.equal(at({}, { mergeHead: 'abc' }), false);
+    assert.equal(at({}, { headIsMain: false }), false);
+    rmSync(join(tmp, 'untracked-by-a-test.log'));
   });
 
   test('main_sha never moves back past the sync point of the comparison point', () => {
