@@ -402,6 +402,9 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`)
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): deferred (OD-W8-12)
+        'service-needs-person-record',
+        'service-refused-completion',
         // FIX-COM-001 D-14: every commerce table, deferred (OD-W6-14; the key class until FIX-COM-004)
         'commerce-payment',
         'commerce-payment-authorization',

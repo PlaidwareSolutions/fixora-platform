@@ -7,6 +7,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { SYSTEM_ACTORS, systemActorId } from '@fixora/platform-events';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -46,8 +47,23 @@ describe('FIX-RISK-010 the block state reader against a real PostgreSQL', () => 
       ops().createBlock.handle(tx, {
         subject: { type, id },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: USER,
+      }),
+    );
+  // FIX-RISK-014 review item 2: a second ACTIVE block on one subject is a credential block
+  const credentialBlock = (type: string, id: string) =>
+    inRequest(db(), (tx) =>
+      ops().createBlock.handle(tx, {
+        subject: { type, id },
+        reasonCode: 'CREDENTIAL_EXPIRED',
+        causeId: randomUUID(),
+        operationId: randomUUID(),
+        actor: {
+          type: 'system',
+          id: systemActorId('trust-risk.credential-expired', SYSTEM_ACTORS),
+        },
       }),
     );
   const clear = (blockId: string) =>
@@ -121,7 +137,7 @@ describe('FIX-RISK-010 the block state reader against a real PostgreSQL', () => 
     const technicianId = randomUUID();
     const contractorId = randomUUID();
     const first = await block('technician', technicianId);
-    const second = await block('technician', technicianId);
+    const second = await credentialBlock('technician', technicianId);
     await clear(first.block.id);
     expect((await reader().stateOf({ subjects: subjects(technicianId, contractorId) })).state).toBe(
       'BLOCKED',
@@ -138,6 +154,7 @@ describe('FIX-RISK-010 the block state reader against a real PostgreSQL', () => 
       await ops().createBlock.handle(tx, {
         subject: { type: 'technician', id: technicianId },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: USER,
       });

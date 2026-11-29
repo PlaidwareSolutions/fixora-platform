@@ -183,6 +183,11 @@ correlation.
 Visibility (AC-01): `readDispatchFailures(tx, { limit })` lists unpublished rows that have failed at
 least once with their attempts, code, due time and parked time; `readOpenJobFailures(tx, { limit })`
 lists the open failure records; `readOutboxBacklog(tx)` still answers "is there a backlog?".
+Since FIX-PLAT-009, `listJobFailurePage(tx, query)` is the staff read behind
+`GET /api/v1/manage/job-failures`: one keyset page of 50 (`JOB_FAILURE_PAGE_LIMIT`), newest last
+failure first, narrowed by status, job type, entity and a time window; an identifier is returned only
+when it is a uuid and a code only in the writer's grammar, any other value null and named in
+`withheld`. The route authorises (`job-failure.read`, `platform_admin` only) and audits each read.
 `retryParked(tx, eventId)` makes a parked row due at once with a fresh set of attempts (its
 `attempt_count` and `last_error` reset) and resolves its failure record (setting `resolved_at`), which
 keeps the last cycle until the job fails again or the record expires one year after resolution. `run(signal, intervalMs)` ticks until the signal aborts; a failed tick is logged

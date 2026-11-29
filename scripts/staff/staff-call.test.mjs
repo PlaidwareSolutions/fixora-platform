@@ -120,7 +120,12 @@ describe('what the script may call', () => {
   test('every operation under /api/v1/manage/ is allowed, and the actor read exists', () => {
     const manage = [...operations.values()].filter((o) => o.path.startsWith('/api/v1/manage/'));
     assert.ok(manage.length >= 50);
-    for (const operation of manage) assert.equal(isAllowed(operation), true, operation.operationId);
+    // FIX-RISK-014 D-8: the policy preview is a POST that takes no idempotency key, and the script
+    // sends no mutation without one, so it stays off the script (a Management screen reads it)
+    for (const operation of manage) {
+      const expected = operation.operationId !== 'previewPolicy';
+      assert.equal(isAllowed(operation), expected, operation.operationId);
+    }
     assert.equal(operations.get(ACTOR_OPERATION)?.path, '/api/v1/me');
   });
 

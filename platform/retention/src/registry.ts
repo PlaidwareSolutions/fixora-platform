@@ -359,6 +359,34 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "The lines of a scope version's price, one per kind (labor, materials), each an amount and currency (append only).",
   ),
+  // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): the records a person must look at
+  // (OD-W5-02 option B), deferred until counsel and the owner name a period (OD-W8-12)
+  ...(
+    [
+      [
+        'service-needs-person-record',
+        'service.needs_person_records',
+        'Consumer refusals a person must resolve: a work order that could not be created for an assignment, an arrival the live appointment no longer shows (ids, closed codes and instants; append only).',
+      ],
+      [
+        'service-refused-completion',
+        'service.refused_completions',
+        'Completion attempts refused because the completion conditions are not configured, with the closed basis (ids, closed codes and instants; append only).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: SERVICE_OWNER,
+      table,
+      classification: 'INTERNAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'Founder round 23 (OD-W8-12 option A), with founder round 17 (OD-W5-11 option A) for the work-order records they belong to, keeps these records under a deferred retention class until counsel and the owner name a period; nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+      blockedBy: 'OD-W8-12 period (counsel with the owner)',
+    }),
+  ),
   Object.freeze({
     id: 'service-aggregate-operation',
     owner: SERVICE_OWNER,

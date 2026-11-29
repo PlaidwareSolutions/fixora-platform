@@ -1,4 +1,4 @@
--- 0083_ecosystem-foundation.sql (FIX-ECO-001)
+-- 0088_ecosystem-foundation.sql (FIX-ECO-001)
 -- owner: ecosystem
 --
 -- The ten Ecosystem Platform entities and the idempotency key, in the ecosystem schema (Ecosystem

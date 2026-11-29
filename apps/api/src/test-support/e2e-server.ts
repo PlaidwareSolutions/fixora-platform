@@ -96,7 +96,9 @@ import {
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -812,6 +814,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.createEligibilityBlock(tx, {
           subject: { type: 'technician', id: technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: { type: 'user', id: staffUserId },
         }),
@@ -851,6 +855,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
+          // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
+          platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
@@ -869,6 +875,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           serviceExecution: {
             application: composeServiceApplication({
               database,
+              // FIX-SVC-007 D-5: refused completions recorded on the decision pool, as the bootstrap
+              refusalDatabase: decisionDatabase,
               logger,
               outbox, // FIX-SVC-004 D-4, as the bootstrap
               // as the bootstrap: the lookups of a Fulfillment instance on the decision pool (P1)
@@ -926,6 +934,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             // FIX-RISK-007 D-7: as the bootstrap, Service Execution's facade on the decision pool
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
+            // FIX-RISK-014 D-4: as the bootstrap, Supply's facade on the decision pool
+            blockSubject: createBlockSubjectReader(
+              createMarketplaceSupplyFacade({ database: decisionDatabase }),
             ),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,

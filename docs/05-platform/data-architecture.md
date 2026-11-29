@@ -563,8 +563,18 @@ Recorded as ADR-0018's consequence ("The Data Architecture Specification gains a
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (founder round 24, 2026-11-27); outline G-9 notes that this specification had no Ecosystem section although the Ecosystem specification defers its columns here. The text above is unchanged and reads together with this note.
 
-- **Where the contract is.** The columns, keys, indexes and classifications of the eleven `ecosystem` tables are those of migration `0083_ecosystem-foundation.sql` (number allotted by the lead at merge) and decisions D-4 to D-17 of `docs/implementation/FIX-ECO-001-plan.md`.
+- **Where the contract is.** The columns, keys, indexes and classifications of the eleven `ecosystem` tables are those of migration `0088_ecosystem-foundation.sql` (number allotted by the lead at merge) and decisions D-4 to D-17 of `docs/implementation/FIX-ECO-001-plan.md`.
 - **Secrets (section 9).** No `ecosystem` column holds a credential, key or signing secret, and none is `bytea`, `json` or `jsonb`. A credential reference holds the name of a Railway variable in a fixed `INTEGRATION_SECRET_` format and is classified CONFIDENTIAL; the secret itself stays a runtime variable (OD-W10-06 A).
 - **Provider ids (section 5; Constitution section 14).** Partner-specific ids are metadata columns: an external id is unique only together with its partner and its source, and is never a primary or foreign key of an internal record.
 - **Cross-domain references (section 10).** The only ids of other domains are the granting and revoking staff users on an entitlement and the canonical event a delivery carries, as bare identifiers with no foreign key.
 - **Retention (section 25).** Every `ecosystem` table is a deferred class under OD-W10-07, never purged by a job and deleted only through the ADR-0017 erasure path.
+
+# Amendment 2026-11-28: FIX-PLAT-009 (the staff read of the audit table)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 23 (OD-W8-08 option A: audit history is readable by administrators only and every read is itself logged; OD-W8-06 option A: personal detail only on an explicit logged reveal). The text above is unchanged and reads together with this note (`docs/implementation/FIX-PLAT-009-plan.md`, decisions D-1 to D-11).
+
+- **Section 14, reading the audit table.** `platform.audit_events` has one production read, `listAuditEventPage` of `@fixora/platform-audit`: a keyset page of at most 50 rows, newest first, optionally narrowed by actor, resource, action and a time window. It returns identifiers, the action, the resource type and the time; an identifier only when it is a uuid. `reason`, `before_summary` and `after_summary` are never selected; a row states only whether each was recorded (OD-PLAT-009-01 open). The table stays append-only; the read changes no row.
+- **Indexes.** Migration `0102` adds `(occurred_at, audit_id)`, `(actor_id, occurred_at, audit_id)` and `(resource_type, resource_id, occurred_at, audit_id)` on `platform.audit_events` and `(last_failed_at, id)` on `platform.job_failures`, all descending.
+- **The job-failure table.** `platform.job_failures` gains the matching read, `listJobFailurePage` of `@fixora/platform-outbox`, with the same field rules.
+- **Audit of the reads.** Each read through the API writes one audit row (`audit-event.list`, `job-failure.list`) in its own transaction, naming the reader, the validated filters and the row count.
+

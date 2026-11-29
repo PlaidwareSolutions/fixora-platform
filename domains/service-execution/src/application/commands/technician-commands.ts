@@ -80,6 +80,7 @@ import {
   requestInvalid,
   result,
 } from './runtime.js';
+import { completionUnconfigured, withRefusalAttempt } from './refused-completion.js';
 
 /**
  * The technician's commands of specification section 7 (FIX-SVC-002 plan section 3): each runs as
@@ -528,8 +529,8 @@ const MINIMUM_PARAMETERS: readonly (readonly [EvidenceKind, string])[] = Object.
   ['COMPLETION', 'minimumCompletionCount'],
 ]);
 
-const unconfigured = (): AppError =>
-  new AppError(SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED, { details: { ops_review: true } });
+// FIX-SVC-007 D-4, D-7: each "not configured" refusal of the gate carries its basis (server-side)
+const unconfigured = completionUnconfigured;
 
 /** The verified evidence per kind, as the policy's context and the domain rule count it. */
 function verifiedCounts(evidence: readonly CompletionEvidence[]): Map<EvidenceKind, number> {
@@ -582,7 +583,7 @@ async function completionGate(
   context: { readonly workOrderId: string; readonly actorUserId: string },
   evidence: readonly CompletionEvidence[],
 ): Promise<{ readonly conditions: CompletionConditions; readonly decisionId: string }> {
-  if (runtime.policy === undefined) throw unconfigured();
+  if (runtime.policy === undefined) throw unconfigured('POLICY_NOT_COMPOSED');
   const counts = verifiedCounts(evidence);
   let decision;
   try {
@@ -596,7 +597,7 @@ async function completionGate(
     });
   } catch (error) {
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
-      throw unconfigured();
+      throw unconfigured('NO_ACTIVE_VERSION');
     }
     throw portUnavailable();
   }
@@ -623,9 +624,11 @@ async function completionGate(
         details: { missing_kinds: missing },
       });
     }
-    throw unconfigured();
+    throw unconfigured('DENY_WITHOUT_SHORTFALL', decision.decisionId);
   }
-  if (decision.outcome !== 'allow') throw unconfigured();
+  if (decision.outcome !== 'allow') {
+    throw unconfigured('POLICY_OUTCOME_NOT_DECIDED', decision.decisionId);
+  }
   let values;
   try {
     values = await runtime.policy.valuesOf(decision);
@@ -773,17 +776,30 @@ export const completeWorkCommand = (
     // the state first: no policy decision is recorded for a completion the machine refuses anyway
     moveTarget(WORK_ORDER_MACHINE, c.workOrder.state, 'completeWork');
     const evidence = await runtime.evidence.listEvidence(tx, c.workOrder.id);
-    const gate = await completionGate(
-      runtime,
-      { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
-      evidence,
-    );
-    const complete = completeWork(c.workOrder, {
-      actor: c.technician,
-      conditions: gate.conditions,
-      evidence,
-      completedAt: c.now,
-    });
+    let gate: Awaited<ReturnType<typeof completionGate>> | undefined;
+    let complete: ReturnType<typeof completeWork>;
+    try {
+      gate = await completionGate(
+        runtime,
+        { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
+        evidence,
+      );
+      complete = completeWork(c.workOrder, {
+        actor: c.technician,
+        conditions: gate.conditions,
+        evidence,
+        completedAt: c.now,
+      });
+    } catch (error) {
+      // FIX-SVC-007 D-4: a refusal for unconfigured conditions carries the attempt's facts, so the
+      // application records it after this transaction refused (the refusal itself is unchanged)
+      throw withRefusalAttempt(error, {
+        workOrder: c.workOrder,
+        actorUserId: c.actor.userId,
+        attemptedAt: c.now,
+        allowedDecisionId: gate?.decisionId ?? null,
+      });
+    }
     const completed = await save(runtime, tx, complete.change);
     const { completion } = await runtime.workOrders.recordTechnicianCompletion(
       tx,

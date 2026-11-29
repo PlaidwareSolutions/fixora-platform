@@ -72,6 +72,9 @@ describe('FIX-SVC-002 application entry', () => {
         'listUnconfirmedRejectionPaths',
         // OD-SVC-003-02: the section 8 amendment of 2026-11-27 (ListWorkOrdersWithEndedAssignment)
         'listWorkOrdersWithEndedAssignment',
+        // FIX-SVC-007: the section 8 amendment of 2026-11-28 (the two staff lists)
+        'listNeedsPersonRecords',
+        'listRefusedCompletions',
       ].sort(),
     );
   });
