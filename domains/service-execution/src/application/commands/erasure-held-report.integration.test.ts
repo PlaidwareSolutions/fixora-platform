@@ -83,20 +83,33 @@ describe('G-SVC-DEL-1: the Service Execution held report on ACCOUNT_ERASURE_REQU
     return found;
   };
   const statements: string[] = [];
-  /** A delivery as the router makes it, every statement of the transaction recorded. */
-  const deliver = (event: EventEnvelope) =>
+  /**
+   * A delivery as the router makes it, every statement of the transaction recorded. With
+   * `failAudit`, the audit insert is refused before it reaches the database (the transaction stays
+   * usable) and the error is caught inside the transaction, which then COMMITS: whatever the claims
+   * left behind is kept, so only their own release can make the retry apply.
+   */
+  const deliver = (event: EventEnvelope, options: { readonly failAudit?: boolean } = {}) =>
     runWithContext({ correlation_id: event.correlation_id }, () =>
-      db().transaction((tx) => {
+      db().transaction(async (tx) => {
         const recorded: Transaction = {
           ...tx,
           query: (sql: string, params?: never) => {
             statements.push(sql);
+            if (options.failAudit === true && /INSERT INTO platform\.audit_events/i.test(sql)) {
+              return Promise.reject(new Error('audit write refused (test)'));
+            }
             return tx.query(sql, params);
           },
         };
         const c = consumer();
-        return consumeOnce(recorded, { consumer: c.name, event }, (inner) =>
+        const run = consumeOnce(recorded, { consumer: c.name, event }, (inner) =>
           c.handle(inner, event),
+        );
+        if (options.failAudit !== true) return run;
+        return run.then(
+          () => ({ outcome: 'not-failed' }) as const,
+          (error: unknown) => ({ outcome: 'failed', error }) as const,
         );
       }),
     );
@@ -192,6 +205,16 @@ describe('G-SVC-DEL-1: the Service Execution held report on ACCOUNT_ERASURE_REQU
     expect(rows.map((r) => (r.after_summary as { generation: number }).generation).sort()).toEqual([
       1, 2,
     ]);
+  });
+
+  test('a failing audit write rolls back both claims and the retry writes the row', async () => {
+    const userId = randomUUID();
+    const event = erasureRequested(randomUUID(), userId, 1);
+    // the failure is caught and the transaction commits: both markers must have been released
+    expect(await deliver(event, { failAudit: true })).toMatchObject({ outcome: 'failed' });
+    expect(await reportsOf(userId)).toHaveLength(0);
+    expect(await deliver(event)).toEqual({ outcome: 'applied', result: 'applied' });
+    expect(await reportsOf(userId)).toHaveLength(1);
   });
 
   test('a malformed payload writes nothing and leaves no marker: the delivery retries', async () => {
