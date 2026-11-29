@@ -1,6 +1,6 @@
 'use client';
 
-import { useNotice, useServices } from '../lib/app-context';
+import { useNotice, useServices } from '@fixora/staff-shell';
 
 /**
  * Shown after a sign-out the provider could not confirm (offline, or the provider was down): this

@@ -1,7 +1,7 @@
 import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { createDraftStore } from '../drafts';
+import { createDraftStore } from '@fixora/staff-shell';
 import { scriptedProvider, testServices } from '../test-services';
 import { CASE_ID, REVIEW_ID } from './fixtures';
 import {

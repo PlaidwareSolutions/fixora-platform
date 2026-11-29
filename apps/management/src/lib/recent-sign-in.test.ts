@@ -1,7 +1,7 @@
 import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { createNoticeStore } from './notices';
+import { createNoticeStore } from '@fixora/staff-shell';
 import { confirmRecentSignIn } from './recent-sign-in';
 import { scriptedProvider, testServices } from './test-services';
 

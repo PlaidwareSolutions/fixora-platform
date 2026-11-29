@@ -2,7 +2,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { NO_ORIGINS } from '@fixora/auth-client';
 
-import { securityHeaders } from './lib/security-headers';
+// the headers entry only: the proxy's import graph holds no 'use client' React module
+import { securityHeaders } from '@fixora/staff-shell/security-headers';
 import { loadClientSettings } from './lib/server-settings';
 
 /**
