@@ -44,8 +44,12 @@ Not here yet: commands and queries (FIX-OPS-002), the state machines and invaria
   named.
 - **No seeded queue (OD-W8-15).** FIX-OPS-002 creates the queues.
 - **Nothing is deleted (OD-W8-12 A).** Every table refuses DELETE and TRUNCATE; each has a deferred
-  retention class in `@fixora/platform-retention`. No Operations account-erasure participant exists
-  yet (G-OPS-001-1): account erasure must not be activated for real users before it does
+  retention class in `@fixora/platform-retention`. Since G-OPS-001-1's reporting half (founder
+  round 31) the consumer `operations.erasure-held-report` (`./application`, composed in
+  `fixora-worker`) writes one `account-erasure.held` audit row per account intent and generation,
+  naming every `operations` table and its class, built from the retention registry; it reads and
+  writes no `operations` row and erases nothing. The erasure half of G-OPS-001-1 stays open: account
+  erasure must not be activated for real users before it is built
   (`docs/runbooks/account-erasure.md`).
 
 ## Boundary

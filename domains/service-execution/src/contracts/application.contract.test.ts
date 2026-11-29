@@ -155,7 +155,7 @@ describe('FIX-SVC-002 application entry', () => {
     );
   });
 
-  test('FIX-SVC-004 D-7, D-8: the worker side is exactly the two consumers, under their registry keys', () => {
+  test('FIX-SVC-004 D-7, D-8 and G-SVC-DEL-1: the worker side is exactly the three consumers, under their registry keys', () => {
     const worker = application.createServiceWorker({ logger: LOGGER, outbox: OUTBOX });
     expect(worker.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [
@@ -166,6 +166,11 @@ describe('FIX-SVC-002 application entry', () => {
       [
         'service-execution.technician-arrived',
         'fixora.marketplace_fulfillment.technician_arrived',
+        [1],
+      ],
+      [
+        'service-execution.erasure-held-report',
+        'fixora.customer_identity.account_erasure_requested',
         [1],
       ],
     ]);

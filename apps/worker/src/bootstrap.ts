@@ -25,6 +25,7 @@ import {
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_AGGREGATE_OPERATION_RETENTION } from '@fixora/domain-engagement/application';
+import { createOperationsWorker } from '@fixora/domain-operations/application';
 import {
   SUPPLY_AGGREGATE_OPERATION_RETENTION,
   UNKNOWN_SERVICE_AREA,
@@ -601,6 +602,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...serviceExecution.consumers,
           ...engagement.consumers,
           ...engagement.erasureConsumers,
+          // G-OPS-001-1 (reporting half; founder round 31): the Operations held report of the
+          // ADR-0017 run, one audit row per account intent and generation; it erases nothing
+          ...createOperationsWorker().consumers,
           // FIX-HOME-008 D-15: the completed-work learning projections (home rows only, no port)
           ...createServiceHistoryConsumers(),
           // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10

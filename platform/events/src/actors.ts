@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 27,
+  version: 29,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -696,6 +696,26 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 27,
       description:
         "The Commerce recorder of verified payment webhooks, ProcessProviderWebhook (FIX-COM-004 Part 2, plan P2-D4, P2-D7; ADR-0019 PC-7): records the provider event and the fact Commerce keeps with it in the webhook receipt's transaction and applies a joined fact through the Commerce operations; the actor of the payment.provider-answer.apply audit row, the Commerce events and the reconciliation items that recorder writes.",
+    }),
+    // G-SVC-DEL-1 (founder round 31): version 28 (Operations' held report takes 29)
+    Object.freeze({
+      key: 'service-execution.erasure-held-report',
+      actor_id: 'f08b5e90-3eff-4434-937c-c0fa97293ef4',
+      kind: 'consumer',
+      owner: 'service-execution',
+      since: 28,
+      description:
+        'The Service Execution participant in the account-deletion run (G-SVC-DEL-1, founder round 31; ADR-0017): on ACCOUNT_ERASURE_REQUESTED writes one audit row account-erasure.held that reports every Service Execution table held under its retention class from the registry (or expiring under an active one); erases nothing, writes and reads no service row, publishes no event.',
+    }),
+    // G-OPS-001-1 (reporting half): version 29 (version 28 is G-SVC-DEL-1's, the lead orders them at the train)
+    Object.freeze({
+      key: 'operations.erasure-held-report',
+      actor_id: '83821baa-82e7-45ac-a927-6eed02a7b5c9',
+      kind: 'consumer',
+      owner: 'FIX-OPS-001',
+      since: 29,
+      description:
+        'The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.',
     }),
   ]),
 });

@@ -125,6 +125,7 @@ Nothing is invented.
    - **FIX-OPS-002:** commands and queries over these repositories, each passing the expected root version; the queues (D-10); the closed list of manual-action kinds and reason codes and the "what will change" summary (D-8); `subject_type` and `target_type` held to a catalogue that never names another domain's sensitive fact by its type; note text never in an audit payload; publishing the DTOs; a domain operation key only if needed (D-15).
    - **FIX-OPS-004:** the "one case per subject and kind" unique rule (D-4); events whose payloads never carry note text; `SLAMonitor` computing nothing while `slas` is empty.
    - **The owner of G-OPS-001-1:** the erasure participant, with the expand migration that relaxes exactly the guards it needs under ADR-0017, and the privacy-export section once counsel answers OD-W8-07.
+     *Note 2026-11-29 (founder round 31):* the reporting half is built (`operations.erasure-held-report`; `docs/implementation/FIX-OPS-001-erasure-report-plan.md`): one `account-erasure.held` audit row per account intent and generation, nothing erased. The erasure half and the export section stay with this hand-off.
    - **The requirement that records the FD-15 values:** drops `slas_target_undecided_check` and adds the target shape.
    - **The requirement that records OD-W8-12's period:** activates the eight classes.
 

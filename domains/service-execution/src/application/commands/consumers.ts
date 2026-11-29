@@ -9,6 +9,7 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
   TECHNICIAN_ARRIVED_EVENT_TYPE,
   TECHNICIAN_ASSIGNED_EVENT_TYPE,
 } from '../../contracts/events.js';
@@ -38,11 +39,13 @@ import {
   handOver,
   systemActorOf,
 } from './runtime.js';
+import { ERASURE_HELD_REPORT_CONSUMER, onAccountErasureRequested } from './erasure-held-report.js';
 import { TECHNICIAN_ASSIGNED_CONSUMER, createWorkOrderCommand } from './staff-commands.js';
 import { VISIT_OPERATIONS } from './technician-commands.js';
 
 /**
- * The two Service Execution consumers (FIX-SVC-004 D-7, D-8; specification section 10; ADR-0011 T3,
+ * The Service Execution consumers (FIX-SVC-004 D-7, D-8, and the G-SVC-DEL-1 held report of
+ * `erasure-held-report.ts`, which writes only its audit row; specification section 10; ADR-0011 T3,
  * E1, S4, S6). Each runs inside `consumeOnce` in the runner's transaction, as its OWN registered
  * consumer actor (ADR-0012 R4), and writes only `service` rows through this domain's own commands,
  * operations and repositories (plus the platform audit row and the outbox). It reads Marketplace
@@ -56,13 +59,17 @@ import { VISIT_OPERATIONS } from './technician-commands.js';
  * never dropped silently.
  */
 
-export { TECHNICIAN_ASSIGNED_CONSUMER };
+export { ERASURE_HELD_REPORT_CONSUMER, TECHNICIAN_ASSIGNED_CONSUMER };
 export const TECHNICIAN_ARRIVED_CONSUMER = 'service-execution.technician-arrived';
 
-/** The consumers' registry keys are their names (system-actor registry version 21). */
+/**
+ * The consumers' registry keys are their names (system-actor registry version 21; the held report of
+ * G-SVC-DEL-1, version 28).
+ */
 export const SERVICE_CONSUMER_NAMES = Object.freeze([
   TECHNICIAN_ASSIGNED_CONSUMER,
   TECHNICIAN_ARRIVED_CONSUMER,
+  ERASURE_HELD_REPORT_CONSUMER,
 ] as const);
 
 /** The audit actions of the two "a person must act" records (OD-W5-02; plan section 5). */
@@ -324,6 +331,13 @@ export function createServiceConsumers(runtime: ServiceRuntime): readonly EventC
       TECHNICIAN_ARRIVED_CONSUMER,
       TECHNICIAN_ARRIVED_EVENT_TYPE,
       onTechnicianArrived,
+    ),
+    // G-SVC-DEL-1 (founder round 31): the held report in the ADR-0017 account-deletion run
+    consumer(
+      runtime,
+      ERASURE_HELD_REPORT_CONSUMER,
+      ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
+      onAccountErasureRequested,
     ),
   ]);
 }

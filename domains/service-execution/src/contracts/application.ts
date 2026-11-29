@@ -179,6 +179,15 @@ export {
   TECHNICIAN_ARRIVED_CONSUMER,
   TECHNICIAN_ASSIGNED_CONSUMER,
 } from '../application/commands/consumers.js';
+// G-SVC-DEL-1 (founder round 31): the held report in the ADR-0017 account-deletion run
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  ERASURE_HELD_REPORT_CONSUMER,
+  ERASURE_HELD_REPORT_INTENT_CLAIM,
+  serviceHeldTables,
+} from '../application/commands/erasure-held-report.js';
+export type { HeldReportTable } from '../application/commands/erasure-held-report.js';
 export {
   SERVICE_AGGREGATE_OPERATION_CLASS_ID,
   SERVICE_AGGREGATE_OPERATION_RETENTION,
@@ -670,7 +679,7 @@ export interface ServiceWorkerOptions {
 }
 
 export interface ServiceWorker {
-  /** `service-execution.technician-assigned` and `service-execution.technician-arrived` (D-7, D-8). */
+  /** `service-execution.technician-assigned`, `.technician-arrived` (D-7, D-8) and `.erasure-held-report` (G-SVC-DEL-1). */
   readonly consumers: readonly EventConsumer[];
 }
 

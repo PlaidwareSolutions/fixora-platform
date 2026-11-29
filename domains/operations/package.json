@@ -2,7 +2,7 @@
   "name": "@fixora/domain-operations",
   "version": "0.0.0",
   "private": true,
-  "description": "Operations domain module of the fixora-api modular monolith (owning PostgreSQL schema `operations`). A logical module, never a separate deployable. Since FIX-OPS-001 it holds the schema foundation: the aggregates and domain-private repositories over the operations schema, and the type-only public contract.",
+  "description": "Operations domain module of the fixora-api modular monolith (owning PostgreSQL schema `operations`). A logical module, never a separate deployable. Since FIX-OPS-001 it holds the schema foundation: the aggregates and domain-private repositories over the operations schema, and the type-only public contract. Since G-OPS-001-1 (reporting half) the composition-root entry (`./application`) holds the held report of the ADR-0017 account-deletion run.",
   "type": "module",
   "exports": {
     ".": {
@@ -12,6 +12,10 @@
     "./events": {
       "types": "./dist/contracts/events.d.ts",
       "default": "./dist/contracts/events.js"
+    },
+    "./application": {
+      "types": "./dist/contracts/application.d.ts",
+      "default": "./dist/contracts/application.js"
     }
   },
   "files": [
@@ -29,7 +33,6 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "@fixora/platform-observability": "workspace:*",
-    "@fixora/platform-retention": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -38,8 +41,13 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@fixora/event-types": "workspace:*",
+    "@fixora/platform-audit": "workspace:*",
     "@fixora/platform-database": "workspace:*",
     "@fixora/platform-errors": "workspace:*",
+    "@fixora/platform-events": "workspace:*",
+    "@fixora/platform-idempotency": "workspace:*",
+    "@fixora/platform-retention": "workspace:*",
     "@fixora/shared-types": "workspace:*"
   }
 }

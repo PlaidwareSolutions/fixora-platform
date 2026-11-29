@@ -28,7 +28,7 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
   });
 
   test('the sources import only own modules, the platform and node:crypto', () => {
-    for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
+    for (const { name, text } of sources) expect(importFindings(text, name), name).toEqual([]);
   });
 
   test('the scan sees what it must: probes with a quoted identifier, a search_path change and a plain foreign table', () => {
@@ -54,6 +54,20 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
       boundaryFindings(asSource(stmt('SELECT 1 FROM', 'operations', 'ops_cases', true))),
     ).toEqual([]);
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
+    // G-OPS-001-1: the held report's platform packages are allowed in the application layer and
+    // its composition entry only; the domain model and the repositories stay refused
+    const audit = "import { recordAuditEvent } from '@fixora/platform-audit';";
+    expect(importFindings(audit, 'infrastructure/repositories/ops-case-repository.ts')).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(importFindings(audit, 'domain/aggregates/model.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'contracts/public.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit)).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'application/commands/erasure-held-report.ts')).toEqual([]);
+    expect(importFindings(audit, 'contracts/application.ts')).toEqual([]);
+    expect(
+      importFindings("import x from '@fixora/domain-fulfillment';", 'application/commands/x.ts'),
+    ).toEqual(['@fixora/domain-fulfillment']);
     expect(importFindings("import x from '@fixora/domain-fulfillment';")).not.toEqual([]);
     expect(importFindings("import '@fixora/domain-fulfillment';")).toEqual([
       '@fixora/domain-fulfillment',

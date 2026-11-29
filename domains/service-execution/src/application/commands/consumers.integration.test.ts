@@ -139,12 +139,18 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       )
     ).rows;
 
-  test('the two consumers are declared for version 1, each under a registered consumer actor of the same name; nothing consumes PAYMENT_AUTHORIZED or CLAIM_OPENED (D-9)', () => {
+  test('the consumers are declared for version 1, each under a registered consumer actor of the same name; nothing consumes PAYMENT_AUTHORIZED or CLAIM_OPENED (D-9)', () => {
     fresh();
     const consumers = workerFor(world, outbox).consumers;
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
       [TECHNICIAN_ASSIGNED_CONSUMER, 'fixora.marketplace_fulfillment.technician_assigned', [1]],
       [TECHNICIAN_ARRIVED_CONSUMER, 'fixora.marketplace_fulfillment.technician_arrived', [1]],
+      // G-SVC-DEL-1: the held report (erasure-held-report.integration.test.ts)
+      [
+        'service-execution.erasure-held-report',
+        'fixora.customer_identity.account_erasure_requested',
+        [1],
+      ],
     ]);
     expect(consumers.map((c) => c.name)).toEqual([...SERVICE_CONSUMER_NAMES]);
     for (const name of SERVICE_CONSUMER_NAMES) {

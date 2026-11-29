@@ -49,7 +49,7 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/\bto[A-Z][A-Za-z]*Dto\b/);
   });
 
-  test('FIX-SVC-004: the events entry exports the fifteen identities of section 9, the producer, the aggregates and the two consumed types; constants only', async () => {
+  test('FIX-SVC-004: the events entry exports the fifteen identities of section 9, the producer, the aggregates and the consumed types; constants only', async () => {
     const events = await import('./events.js');
     expect(events.SERVICE_EVENTS.map((e) => e.constant)).toEqual([
       'WORK_ORDER_CREATED',
@@ -89,6 +89,8 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
         'SERVICE_AGGREGATES',
         'TECHNICIAN_ASSIGNED_EVENT_TYPE',
         'TECHNICIAN_ARRIVED_EVENT_TYPE',
+        // G-SVC-DEL-1: the held report's trigger
+        'ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE',
       ].sort(),
     );
     expect(events.SERVICE_PRODUCER).toBe('service-execution');

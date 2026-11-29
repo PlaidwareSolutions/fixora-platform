@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -208,8 +209,8 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
           expires_at: FUTURE,
           license: {
             license_number: 'needle-license-778',
-            issuing_authority: 'Fixture Board',
-            jurisdiction: 'US-TX',
+            issuing_authority: 'needle-authority-778',
+            jurisdiction: 'US-NDL',
           },
         },
       }),
@@ -322,7 +323,32 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       ...auditRows(credentialId),
       r().sink.records,
     ]);
-    expect(everything).not.toContain('needle-license-778');
+    expect(everything).not.toMatch(/needle-license-778|needle-authority-778|US-NDL/);
+    // the typed licence detail is the reviewer's evidence read only (OD-SUP-007-01): every other
+    // Supply read of this credential withholds each field, value and name
+    const otherReads = JSON.stringify([
+      submitted.data,
+      await r().app.queries.getCredentialStatus(credentialId),
+      await r().app.queries.listTechnicianCredentials(technician.id),
+      await r().app.queries.listContractorCredentials(contractorId),
+      await r().app.queries.getMyCredentialStatus(technician.id, userId),
+    ]);
+    expect(otherReads).toContain(credentialId);
+    expect(otherReads).not.toMatch(
+      /needle-license-778|needle-authority-778|US-NDL|license_number|issuing_authority|jurisdiction|typed_detail/,
+    );
+    // no event payload of the credential, the technician or the company carries a value or a name
+    const events = [
+      ...(await readOutboxEvents(db(), { aggregateId: credentialId })),
+      ...(await readOutboxEvents(db(), { aggregateId: technician.id })),
+      ...(await readOutboxEvents(db(), { aggregateId: contractorId })),
+    ];
+    expect(events.map((event) => event.aggregate_id)).toContain(credentialId);
+    expect(
+      JSON.stringify(events.map((event) => [event.payload_json, event.metadata_json])),
+    ).not.toMatch(
+      /needle-license-778|needle-authority-778|US-NDL|license_number|issuing_authority|jurisdiction|typed_detail/,
+    );
     // a person's id is the audit actor, but no log line carries it
     expect(JSON.stringify(r().sink.records)).not.toContain(userId);
     expect(auditRows(credentialId).map((row) => row.action)[0]).toBe('credential.submit');
@@ -750,7 +776,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     const { contractorId, technician } = await walk('invited');
     const insuranceBody = {
       credential_code: 'FIXTURE_INSURANCE',
-      carrier_name: 'Fixture Mutual',
+      carrier_name: 'needle-carrier-1',
       policy_number: 'needle-policy-1',
       effective_at: '2026-01-01T00:00:00Z',
       expires_at: FUTURE,
@@ -787,6 +813,28 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     );
     expect([held.data.kind, held.data.technician_id]).toEqual(['INSURANCE', null]);
     expect(JSON.stringify([held.data, r().sink.records])).not.toContain('needle-policy-1');
+    // the typed policy detail is the reviewer's evidence read only (OD-SUP-007-01): every other
+    // Supply read of this credential withholds each field, value and name
+    const otherReads = JSON.stringify([
+      held.data,
+      await r().app.queries.getCredentialStatus(held.data.id),
+      await r().app.queries.listContractorCredentials(contractorId),
+      auditRows(held.data.id),
+      r().sink.records,
+    ]);
+    expect(otherReads).toContain(held.data.id);
+    expect(otherReads).not.toMatch(
+      /needle-policy-1|needle-carrier-1|carrier_name|policy_number|typed_detail/,
+    );
+    // no event payload of the credential or the company carries a value or a name
+    const events = [
+      ...(await readOutboxEvents(db(), { aggregateId: held.data.id })),
+      ...(await readOutboxEvents(db(), { aggregateId: contractorId })),
+    ];
+    expect(events.map((event) => event.aggregate_id)).toContain(held.data.id);
+    expect(
+      JSON.stringify(events.map((event) => [event.payload_json, event.metadata_json])),
+    ).not.toMatch(/needle-policy-1|needle-carrier-1|carrier_name|policy_number|typed_detail/);
   });
 
   async function withStoreEvidence2(credentialId: string) {
