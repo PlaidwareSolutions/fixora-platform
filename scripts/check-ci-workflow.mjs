@@ -36,7 +36,37 @@ export const INTEGRATION_CONCURRENCY = 4;
 export const INTEGRATION_COMMAND = `pnpm test:integration --concurrency=${String(INTEGRATION_CONCURRENCY)} && pnpm test:integration:recovery`;
 
 /** The variable that gives each Redis-using package its own logical database; required by the step. */
-export const REDIS_ISOLATION_LINE = /^\s*FIXORA_INTEGRATION_REDIS_ISOLATION:\s*'1'\s*$/m;
+export const REDIS_ISOLATION_LINE = /^\s*FIXORA_INTEGRATION_REDIS_ISOLATION:\s*'1'\s*$/;
+
+/**
+ * The `env:` entries of the step whose `run:` is `command`, or `undefined` when no such step or no
+ * `env:` block exists. A step runs from its `- ` line to the next line at that indent or less; its
+ * `env:` block is the lines indented deeper than `env:` itself.
+ */
+export function stepEnvLines(text, command) {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line) => {
+    const run = /^\s*-\s*run:\s*(.+?)\s*$/.exec(line);
+    return run !== null && run[1] === command;
+  });
+  if (at === -1) return undefined;
+  const stepIndent = /^(\s*)-/.exec(lines[at])?.[1].length ?? 0;
+  let envIndent;
+  const found = [];
+  for (let i = at + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() === '') continue;
+    const indent = /^(\s*)/.exec(line)[1].length;
+    if (indent <= stepIndent) break;
+    if (envIndent === undefined) {
+      if (/^\s*env:\s*$/.test(line)) envIndent = indent;
+      continue;
+    }
+    if (indent <= envIndent) break;
+    found.push(line);
+  }
+  return envIndent === undefined ? undefined : found;
+}
 
 /**
  * The root commands every pull request runs, in order (Repository & Workspace Specification
@@ -219,10 +249,11 @@ export function checkWorkflow(text) {
       'the integration step must receive DATABASE_URL without a password (trust authentication on the throwaway service)',
     );
   }
-  if (!REDIS_ISOLATION_LINE.test(text)) {
+  const integrationEnv = stepEnvLines(text, INTEGRATION_COMMAND) ?? [];
+  if (!integrationEnv.some((line) => REDIS_ISOLATION_LINE.test(line))) {
     fail(
       'CI_REDIS_ISOLATION_MISSING',
-      `the integration step runs ${String(INTEGRATION_CONCURRENCY)} packages at a time and must set FIXORA_INTEGRATION_REDIS_ISOLATION: '1' so each Redis-using package has its own logical database`,
+      `the integration step runs ${String(INTEGRATION_CONCURRENCY)} packages at a time and must set FIXORA_INTEGRATION_REDIS_ISOLATION: '1' in its own env block so each Redis-using package has its own logical database`,
     );
   }
   if (!/^\s*REDIS_URL:\s*redis:\/\/[^\s@]+$/m.test(text)) {

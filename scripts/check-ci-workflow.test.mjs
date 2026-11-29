@@ -72,6 +72,20 @@ describe('a weakened workflow is caught (AC-03)', () => {
     const line = "          FIXORA_INTEGRATION_REDIS_ISOLATION: '1'\n";
     assert.ok(workflow.includes(line));
     assert.ok(codes(workflow.replace(line, '')).includes('CI_REDIS_ISOLATION_MISSING'));
+    // present in the file but not in the integration step's env block: still missing
+    const e2eEnv =
+      "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n";
+    assert.ok(workflow.includes(e2eEnv));
+    const onBrowserStep = workflow.replace(line, '').replace(e2eEnv, e2eEnv + line);
+    assert.ok(onBrowserStep.includes(line));
+    assert.ok(codes(onBrowserStep).includes('CI_REDIS_ISOLATION_MISSING'));
+    const onService = workflow
+      .replace(line, '')
+      .replace('          POSTGRES_USER: fixora\n', `          POSTGRES_USER: fixora\n${line}`);
+    assert.ok(onService.includes(line));
+    assert.ok(codes(onService).includes('CI_REDIS_ISOLATION_MISSING'));
+    // the line where it belongs passes
+    assert.equal(codes(workflow).includes('CI_REDIS_ISOLATION_MISSING'), false);
     assert.ok(
       codes(workflow.replace(line, "          FIXORA_INTEGRATION_REDIS_ISOLATION: '0'\n")).includes(
         'CI_REDIS_ISOLATION_MISSING',
