@@ -13,8 +13,6 @@
 --    the request's creator (OD-W5-05), so a member, a co-owner who did not book and a later owner
 --    are refused. No staff, technician, partner or other role link: staff record a sign-off only
 --    through the OD-W5-09 person path (`work-order.homeowner-instruction`, 0056).
--- The lead ruled that G-HO-014-1 (report a problem, FIX-HO-014 Part 3) shares this migration; that
--- key is added here only if Part 3 lands before this migration reaches main, otherwise in its own.
 -- ON CONFLICT DO NOTHING keeps a replay harmless.
 INSERT INTO identity.permissions (key, resource_type, recovery_allowed)
 VALUES

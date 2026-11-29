@@ -1,4 +1,4 @@
-import type { Transaction } from '@fixora/platform-database';
+import { EXPECTED_VERSION_REQUIRED, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
 import { toScopeChangeDto } from '../../domain/aggregates/dto.js';
@@ -162,9 +162,9 @@ export const rejectScopeChangeCommand = (
  * 2. independent of the work order's technician (`requireIndependentOf`, OD-SVC-005-01);
  * 3. the sign-off statement this composition serves (OD-W7-13: interim wording, none in
  *    production): none is `SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`;
- * 4. one operation id per command and the version the homeowner read (the route requires
- *    `expected_version`; a stale one is `VERSION_CONFLICT`); the HTTP idempotency key replays the
- *    answer.
+ * 4. one operation id per command and the version the homeowner read (`expected_version` is
+ *    required by the command itself, `EXPECTED_VERSION_REQUIRED` before any read; a stale one is
+ *    `VERSION_CONFLICT`); the HTTP idempotency key replays the answer.
  *
  * No live-assignment check: Marketplace Fulfillment's `WORK_COMPLETED` consumer ends the assignment
  * when the work is completed (the FIX-SVC-004 amendment, OD-W5-11 option A), so a completed work
@@ -184,6 +184,9 @@ export async function recordCustomerSignoffAsHomeownerCommand(
   const actor = userActor(input.actor, name);
   const workOrderId = readId(input.workOrderId, 'work_order_id');
   return observed(runtime, name, workOrderId, async () => {
+    // fail closed: the version the homeowner read is required by the command itself, not only by
+    // the route (a caller that omits it never signs off unseen work)
+    if (input.expectedVersion === undefined) throw new AppError(EXPECTED_VERSION_REQUIRED);
     const workOrder = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
     if (workOrder === undefined) throw notParticipant();
     await requireRequestCreator(runtime, actor.userId, workOrder);

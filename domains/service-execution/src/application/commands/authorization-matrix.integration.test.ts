@@ -72,7 +72,7 @@ const PEOPLE: readonly Kind[] = ['colleague', 'otherTech', 'otherUser', 'staff']
 interface Row {
   readonly command: keyof ServiceApplication['commands'];
   readonly stage: Stage | 'ASSIGNMENT';
-  readonly input: (s: Staged) => Record<string, unknown>;
+  readonly input: (s: Staged) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /** The kinds the command admits and what each admitted call answers ('OK' or a stable code). */
   readonly allow: Readonly<Partial<Record<Kind, string>>>;
   /** The answer of every other kind; `SERVICE_ACTOR_NOT_PERMITTED` unless named. */
@@ -282,7 +282,12 @@ describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 q
       // FIX-HO-014 Part 2 (OD-W5-05): only the request's creator signs off their own completed work
       command: 'recordCustomerSignoffAsHomeowner',
       stage: 'COMPLETED',
-      input: () => ({}),
+      // the command requires the version the homeowner read (review MINOR 2026-11-29)
+      input: async (s) => ({
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
       allow: { creator: 'OK' },
     },
     {
@@ -373,13 +378,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 q
       );
     }
     try {
+      const extra = await row.input(s);
       return await codeOf(
         inTx((tx) =>
           command(tx as never, {
             actor: actorOf(kind, s.party),
             operationId: op(),
             workOrderId: s.workOrderId,
-            ...row.input(s),
+            ...extra,
           }),
         ),
       );

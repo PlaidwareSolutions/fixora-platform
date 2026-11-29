@@ -130,6 +130,15 @@ describe('FIX-HO-014 Part 2: the homeowner signs off completed work', () => {
     expect(await written(p, id)).toBe(before);
   });
 
+  test('fail closed: the command itself refuses a sign-off with no expected_version, for the creator too, and writes nothing', async () => {
+    fresh();
+    const { p, id } = await completed();
+    const before = await written(p, id);
+    expect(await codeOf(signoff(p.homeownerUserId, id))).toBe('EXPECTED_VERSION_REQUIRED');
+    expect(await written(p, id)).toBe(before);
+    expect(await canSignOff(p.homeownerUserId, id)).toBe(true);
+  });
+
   test('a stale version conflicts and writes nothing', async () => {
     fresh();
     const { p, id, version } = await completed();
