@@ -922,7 +922,56 @@ describe('FIX-TECH-011 parts source scans', () => {
     const send = /api\.call\('recordInstalledPart', \{[\s\S]*?\n {10}\}\)/.exec(lib)?.[0] ?? '';
     expect(send).not.toBe('');
     expect(send).toMatch(
-      /body: \{\s*expected_version: body\.expected_version,\s*description: body\.description,\s*quantity: body\.quantity,\s*installed_at: body\.installed_at,\s*manufacturer: body\.manufacturer,\s*model_number: body\.model_number,\s*serial_number: body\.serial_number,\s*supersedes_installed_part_id: body\.supersedes_installed_part_id,\s*\}/,
+      /body: \{\s*expected_version: body\.expected_version,\s*description: body\.description,\s*quantity: body\.quantity,\s*installed_at: body\.installed_at,\s*manufacturer: body\.manufacturer,\s*model_number: body\.model_number,\s*serial_number: body\.serial_number,\s*supersedes_installed_part_id: body\.supersedes_installed_part_id,\s*\.\.\.\(body\.equipment_id === null \? \{\} : \{ equipment_id: body\.equipment_id \}\),\s*\}/,
+    );
+  });
+
+  it('FIX-SVC-008 Part B S-2: the offered check comes before the store; the list applies only inside the one apply under the read gate', () => {
+    const screen = code(join(SRC, 'components/parts.tsx'));
+    const save = /\n {4}save: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(save).not.toBe('');
+    const check = save.indexOf('offeredItem(equipmentRef.current, draft.equipmentId)');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(save.indexOf('store.begin('));
+    expect(save).toMatch(
+      /if \(fitted === undefined\) \{\s*setDraft\(\{ \.\.\.draft, equipmentId: null \}\);\s*setGone\(true\);\s*return;\s*\}/,
+    );
+    expect(save).toMatch(/equipment_id: fitted === null \? null : fitted\.id,/);
+    // one read: the list is read inside the load effect after the parts, checked against the gate,
+    // and lands in the same single apply (no setScreen of its own)
+    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(screen.match(/loadEquipment\(/g)).toHaveLength(1);
+    expect(screen).toMatch(
+      /\(\) => loadEquipment\(api, requestId, correlationId\),\s*isExpiredAnswer,\s*\);\s*if \(!latest\(\)\) return;/,
+    );
+    expect(screen).toMatch(/apply\(\{ phase: 'ready', view, equipment \}\);/);
+    // a chosen item no longer offered goes back to none, with the notice (never dropped silently)
+    expect(screen).toMatch(
+      /offeredItem\(equipment, chosen\) === undefined\) \{[\s\S]*?equipmentId: null[\s\S]*?setGone\(true\);/,
+    );
+  });
+
+  it('FIX-SVC-008 Part B S-3, S-4: the systems are never read, no category is named, the radios come only from offeredEquipment; no report names equipment', () => {
+    for (const name of partFiles) {
+      const text = code(join(SRC, name));
+      expect(text, name).not.toMatch(/\bsystems\b|'systems'/);
+      // no category of the Home vocabulary is a literal of the screen (the server's text only)
+      expect(text, name).not.toMatch(
+        /'(furnace|air_conditioner|heat_pump|water_heater|tank_water_heater|heating_cooling|water_heating|plumbing|electrical|appliances|other)'/,
+      );
+    }
+    const screen = code(join(SRC, 'components/parts.tsx'));
+    expect(screen.match(/offeredEquipment\(/g)).toHaveLength(1);
+    expect(screen).toMatch(
+      /const offered = equipment\.kind === 'list' \? offeredEquipment\(equipment\.items\) : \[\];/,
+    );
+    expect(screen.match(/type="radio"/g)).toHaveLength(2);
+    for (const span of callSpans(screen, 'reporter.report')) {
+      expect(span).not.toMatch(/equipment|category/i);
+    }
+    const lib = code(join(SRC, 'lib/parts.ts'));
+    expect(lib).toMatch(
+      /export const offeredEquipment = \(items: readonly EquipmentItem\[\]\): readonly EquipmentItem\[\] =>\s*items\.filter\(\(item\) => item\.category !== null\);/,
     );
   });
 
