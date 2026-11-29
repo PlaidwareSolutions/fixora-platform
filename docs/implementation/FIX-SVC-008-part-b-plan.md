@@ -35,6 +35,8 @@ On `/jobs/[requestId]/parts` (FIX-TECH-011), the technician may say which home e
 
 G-SVC-008-1 (founder, privacy, OD-W4-16) is open. Its placeholder is option C: every equipment id, a category key only for the case's own equipment, `null` for every other item. The screen never infers, guesses or carries a category the route withholds, and it holds no rule about which item is "the case's".
 
+**Decision line, 2026-11-29 (founder round 31):** G-SVC-008-1 is DECIDED option A: the server will return every equipment item's id and category key (session B makes that server change). OD-SVC-008-B1 closes with it. The screen rule below stays as planned and will offer every item once that change is in; the pure-narrowing filter and its tests stay, and an item with a null category is still not offered.
+
 **OD-SVC-008-B1 (a fail-closed placeholder, not a decision):** the choice offers only the items whose `category_key` is not null, so no pick is blind. The filter is a **pure narrowing** of the server's list:
 - it never adds an item;
 - it never relabels one: an item's number N is its position in the server's whole list, so the same item has the same label in the picker, the stored reference and the pending and unsaved views;
