@@ -4,7 +4,8 @@ import { isRecord } from '@fixora/shared-types';
  * Input checks shared by the repositories (the FIX-ENG-001 D-21 pattern; FIX-ECO-001 decisions D-7,
  * D-8, D-21). A malformed value is the caller's `TypeError` before any statement; the message names
  * the operation and the field, never the value, so a variable name, a URL or an external id cannot
- * reach an error or a log. The same rules are named CHECKs of migration `0094`.
+ * reach an error or a log. The same rules are named CHECKs of the `_ecosystem-foundation.sql`
+ * migration.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -26,8 +27,13 @@ export const MAX_LABEL_LENGTH = 64;
 export const MAX_NAME_LENGTH = 200;
 /** The longest opaque external token: the bound of `service.completion_evidence.checksum` (0053). */
 export const MAX_TOKEN_LENGTH = 256;
-/** The longest credential variable name. */
-export const MAX_VARIABLE_NAME_LENGTH = 128;
+/**
+ * The longest credential variable name: 64 characters, so after the 19-character prefix a full
+ * 256-bit secret written as hex (64) or base32 (52) cannot fit in the name (FIX-ECO-001 D-7, review
+ * D5). Residual risk: a shorter upper-case secret could still be typed as a name; the name is
+ * CONFIDENTIAL and never logged, and FIX-ECO-002 resolves it only as a variable name.
+ */
+export const MAX_VARIABLE_NAME_LENGTH = 64;
 /** The shortest and longest stored endpoint URL: engineering storage bounds, not product rules. */
 export const MIN_URL_LENGTH = 12;
 export const MAX_URL_LENGTH = 2048;

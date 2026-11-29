@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { BLOB_TYPE, SECRET_NAME } from './secret-scan.test-support.js';
+import {
+  BLOB_TYPE,
+  EXPECTED_COLUMN_LINES,
+  SECRET_NAME,
+  columnLines,
+} from './secret-scan.test-support.js';
 
 /**
  * AC-3 of FIX-ECO-001 (invariant 5; OD-W10-06 A; decision D-16), the static half: the migration
@@ -33,6 +38,12 @@ describe('FIX-ECO-001 AC-3 (static): no column is named or typed to hold a secre
     expect(columns.length).toBeGreaterThanOrEqual(70);
     expect(columns.some((c) => c.name === 'variable_name' && c.type === 'text')).toBe(true);
     expect(columns.some((c) => c.name === 'url' && c.type === 'text')).toBe(true);
+  });
+
+  test('the migration declares exactly the pinned columns and types, and nothing else (review D1)', () => {
+    expect(
+      columnLines(columns.map((c) => [c.table.replace('ecosystem.', ''), c.name, c.type] as const)),
+    ).toEqual(EXPECTED_COLUMN_LINES);
   });
 
   test('no column name says secret, password, token, credential, key material or signature', () => {

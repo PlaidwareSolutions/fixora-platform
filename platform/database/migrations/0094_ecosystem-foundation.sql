@@ -176,7 +176,7 @@ CREATE TABLE ecosystem.integration_credential_refs (
   -- the NAME of the Railway variable that holds the secret, never the secret: a fixed prefix no
   -- platform variable carries, so a reference can never name a platform secret (G-ECO-001-1)
   variable_name text NOT NULL CONSTRAINT integration_credential_refs_variable_name_check
-    CHECK (char_length(variable_name) <= 128
+    CHECK (char_length(variable_name) <= 64
       AND variable_name ~ '^INTEGRATION_SECRET_[A-Z0-9]+(_[A-Z0-9]+)*$'),
   registered_at timestamptz NOT NULL CONSTRAINT integration_credential_refs_registered_at_check
     CHECK (isfinite(registered_at)),

@@ -260,7 +260,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Question.** Under OD-W10-06 A the database holds only the name of the Railway variable that holds an integration secret. FIX-ECO-006 needs separate secrets each way and two valid secrets during a rotation, so one integration can need several variables. Which names may a reference hold, and how does the runtime read the variable it names?
 - **Reading recorded.** "One Railway variable per integration" is read as "no variable shared between integrations or directions": every reference names its own variable.
 - **Blocks.** Nothing in FIX-ECO-001. FIX-ECO-002 (configure and rotate) and FIX-ECO-006 (resolving the name at send) settle the runtime read.
-- **Placeholder (fails closed).** `ecosystem.integration_credential_refs.variable_name` accepts only `INTEGRATION_SECRET_` followed by upper-case letters, digits and single underscores, at most 128 characters, unique across all references, so a reference can never name a platform secret (`DATABASE_URL`, the identity or payment secrets). No variable exists until the owner sets one at the lead's cue.
+- **Placeholder (fails closed).** `ecosystem.integration_credential_refs.variable_name` accepts only `INTEGRATION_SECRET_` followed by upper-case letters, digits and single underscores, at most 64 characters (so a full 256-bit hex or base32 secret cannot fit after the prefix), unique across all references, so a reference can never name a platform secret (`DATABASE_URL`, the identity or payment secrets). No variable exists until the owner sets one at the lead's cue.
 
 ### G-ECO-001-2 The test event and the integration-health subset (lead item; raised by the FIX-ECO-001 plan, D-10)
 

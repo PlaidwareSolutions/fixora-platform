@@ -10,10 +10,16 @@ import {
   WEBHOOK_DELIVERY_STATES,
 } from '../../domain/value-objects/vocabulary.js';
 import { createIntegration, refusal, useTestDatabase } from './ecosystem.test-support.js';
-import { BLOB_TYPE, SECRET_NAME } from './secret-scan.test-support.js';
+import {
+  BLOB_TYPE,
+  EXPECTED_COLUMN_LINES,
+  INFORMATION_SCHEMA_TYPE,
+  SECRET_NAME,
+  columnLines,
+} from './secret-scan.test-support.js';
 
 /**
- * AC-1 to AC-4 and AC-6 of FIX-ECO-001 against a real PostgreSQL: migration `0094` creates the ten
+ * AC-1 to AC-4 and AC-6 of FIX-ECO-001 against a real PostgreSQL: the `_ecosystem-foundation.sql` migration creates the ten
  * entity tables and the idempotency table and nothing else, no foreign key crosses a schema, no
  * column is named or typed to hold a secret and the one column that points at a secret refuses
  * anything but a variable name (invariant 5), no column can name a homeowner, a home or a job
@@ -66,6 +72,15 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
     expect(tables).not.toContain('integration_credentials');
   });
 
+  test('every table has exactly the pinned columns and types, and nothing else (plan section 4; review D1)', async () => {
+    const live = (await columns()).map((c) => [c.table_name, c.column_name, c.data_type] as const);
+    const expected = EXPECTED_COLUMN_LINES.map((line) => {
+      const [name = '', type = ''] = line.split(' ');
+      return `${name} ${INFORMATION_SCHEMA_TYPE[type] ?? 'unknown'}`;
+    }).sort();
+    expect(columnLines(live)).toEqual(expected);
+  });
+
   test('no foreign key leaves the ecosystem schema, and no other schema points into it (D-15)', async () => {
     const crossing = await rows<{ conname: string }>(
       `SELECT conname FROM pg_constraint
@@ -103,7 +118,7 @@ describe('FIX-ECO-001 AC-1 to AC-4, AC-6: the ecosystem schema', () => {
       'c3VwZXItc2VjcmV0LXZhbHVl',
       'INTEGRATION_SECRET_dGhpcyBpcyBhIHNlY3JldA==',
       'INTEGRATION_SECRET_ABC/DEF+GHI',
-      `INTEGRATION_SECRET_${'A'.repeat(110)}`,
+      `INTEGRATION_SECRET_${'A'.repeat(46)}`,
     ]) {
       expect((await insertRef(value)).constraint, value).toBe(
         'integration_credential_refs_variable_name_check',

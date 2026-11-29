@@ -1,6 +1,6 @@
 /**
  * The closed vocabularies of the `ecosystem` schema (FIX-ECO-001 decisions D-6, D-7, D-9 to D-11,
- * D-14). Each list is held equal to its named CHECK constraint of migration `0094` by the schema
+ * D-14). Each list is held equal to its named CHECK constraint of the `_ecosystem-foundation.sql` migration by the schema
  * suite. The integration and delivery states are those of Ecosystem specification section 5; the
  * moves between them are FIX-ECO-003's. A value no source defines is not here: adapter keys, sync
  * keys, external sources and reason codes stay opaque.

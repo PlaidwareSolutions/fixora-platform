@@ -12,7 +12,7 @@ import {
 describe('FIX-ECO-001: input checks', () => {
   test('a credential reference is an INTEGRATION_SECRET_ variable name and nothing else (D-7, D-16)', () => {
     expect(isVariableName('INTEGRATION_SECRET_SCRIPTED_PARTNER_OUT')).toBe(true);
-    expect(isVariableName(`INTEGRATION_SECRET_${'A'.repeat(109)}`)).toBe(true);
+    expect(isVariableName(`INTEGRATION_SECRET_${'A'.repeat(45)}`)).toBe(true);
     for (const refused of [
       'DATABASE_URL',
       'AUTH_PROVIDER_SECRET',
@@ -24,7 +24,9 @@ describe('FIX-ECO-001: input checks', () => {
       'INTEGRATION_SECRET_c2VjcmV0',
       'INTEGRATION_SECRET_ABC+/=',
       'INTEGRATION_SECRET_WITH SPACE',
-      `INTEGRATION_SECRET_${'A'.repeat(110)}`,
+      // a 256-bit secret in upper-case hex after the prefix is too long to be a name (review D5)
+      `INTEGRATION_SECRET_${'AB12'.repeat(16)}`,
+      `INTEGRATION_SECRET_${'A'.repeat(46)}`,
     ]) {
       expect(isVariableName(refused), refused).toBe(false);
     }

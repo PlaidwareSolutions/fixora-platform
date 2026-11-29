@@ -77,6 +77,13 @@ Set by the plan, following FIX-EVT-001 to 004 and the FIX-ENG-004 record. Metric
 - [ ] An unentitled event is never delivered (tested).
 - [ ] With the scripted partner down, deliveries end `RETRYING` then `FAILED_FINAL` and reach the fallback; no other consumer is delayed (tested).
 
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] The consumer that creates a delivery checks "entitlement current at creation" (the FIX-ECO-003 rule) in the same transaction as `createDeliveryForEvent`, reading the entitlement row `FOR SHARE` or by version, so a revocation cannot race the create (FIX-ECO-001 plan section 7, item 2).
+- [ ] Name the test event type and the integration-health subset of Ecosystem's eight events (G-ECO-001-2); the test event is admitted by an expand migration on `partner_entitlements_entitlement_key_check` and `webhook_deliveries_event_type_check`.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

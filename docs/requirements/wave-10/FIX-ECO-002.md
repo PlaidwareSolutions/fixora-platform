@@ -80,6 +80,15 @@ Set by the plan, following the specification (sections 13, 15, 19) and the FIX-E
 - [ ] An inbound webhook replay changes nothing.
 - [ ] The OpenAPI contract and the domain manifest match the routes.
 
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] Activate the `ecosystem-aggregate-operation` retention class: export its expiry operation from the domain, bind it in `apps/worker/src/retention.ts` and turn the class active with FD-14 statement 8's 30 days by one reviewed registry change (FIX-ECO-001 D-14, D-17; `platform/retention/src/registry.ts`). The FIX-ECO-001 retention test pins the class deferred today and cannot detect it never being activated.
+- [ ] Decide and build the record of a verified inbound partner webhook (`RecordInboundWebhook`; G-ECO-001-3): no table of FIX-ECO-001 holds it. A new table arrives by expand migration with its own deferred retention class under OD-W10-07, or the plan records the reading that the mapping, catalogue-reference or checkpoint change is the record.
+- [ ] Credential rotation and endpoint retirement are commands of this requirement over the FIX-ECO-001 repositories (`addCredentialReference`, `retireCredentialReference`; `webhook_endpoints` is append only, so retiring an endpoint needs an expand migration if a column is required). Every child write passes the integration version the command read.
+- [ ] Resolve a credential reference only as a Railway variable name in the `INTEGRATION_SECRET_` format (G-ECO-001-1); the name is never returned with a secret, logged or audited.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.
