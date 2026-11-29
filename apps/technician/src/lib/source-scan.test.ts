@@ -934,7 +934,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(save.indexOf('store.begin('));
     expect(save).toMatch(
-      /if \(fitted === undefined\) \{\s*setDraft\(\{ \.\.\.draft, equipmentId: null \}\);\s*setGone\(true\);\s*return;\s*\}/,
+      /if \(fitted === undefined\) \{\s*setDraft\(\{ \.\.\.draft, equipmentId: null \}\);\s*setGone\(goneReason\(equipmentRef\.current, false\)\);\s*return;\s*\}/,
     );
     expect(save).toMatch(/equipment_id: fitted === null \? null : fitted\.id,/);
     // one read: the list is read inside the load effect after the parts, checked against the gate,
@@ -947,7 +947,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(screen).toMatch(/apply\(\{ phase: 'ready', view, equipment \}\);/);
     // a chosen item no longer offered goes back to none, with the notice (never dropped silently)
     expect(screen).toMatch(
-      /offeredItem\(equipment, chosen\) === undefined\) \{[\s\S]*?equipmentId: null[\s\S]*?setGone\(true\);/,
+      /offeredItem\(equipment, chosen\) === undefined\) \{[\s\S]*?equipmentId: null[\s\S]*?setGone\(goneReason\(equipment, false\)\);/,
     );
   });
 

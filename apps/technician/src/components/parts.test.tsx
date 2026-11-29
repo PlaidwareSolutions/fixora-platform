@@ -12,9 +12,13 @@ import {
   SETTLED_BODIES,
   SETTLED_TITLES,
   type Screen,
+  EQUIPMENT_EARLIER_GONE,
   EQUIPMENT_GONE,
+  EQUIPMENT_NOT_READ,
+  type EquipmentGone,
   announcementOf,
   correctionOf,
+  goneReason,
   draftOfSent,
   firstProblemField,
   isEmptyDraft,
@@ -74,7 +78,7 @@ const render = (
   draft: Draft = EMPTY_DRAFT,
   outcome?: Outcome,
   problems?: Problems,
-  extra: { refreshing?: boolean; rereadFailed?: boolean; gone?: boolean } = {},
+  extra: { refreshing?: boolean; rereadFailed?: boolean; gone?: EquipmentGone } = {},
 ) =>
   renderToStaticMarkup(
     <PartsBody
@@ -463,13 +467,55 @@ describe('FIX-SVC-008 Part B: "Fitted to" (D-1, D-5)', () => {
   });
 
   it('C-6 the gone notice: in the group, named by it and spoken by the live region', () => {
-    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, { gone: true });
+    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, {
+      gone: 'not_offered',
+    });
     expect(html).toContain('data-testid="part-equipment-gone"');
     expect(html).toContain(EQUIPMENT_GONE.replace("'", '&#x27;'));
     expect(html).toMatch(/aria-describedby="part-equipment-help part-equipment-gone"/);
     const live = /data-testid="parts-live"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
     expect(live).toContain('no longer listed by Fixora');
     expect(render(ready({}, BOTH))).not.toContain('part-equipment-gone');
+  });
+
+  const liveOf = (html: string): string =>
+    /data-testid="parts-live"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
+  const escaped = (words: string): string => words.replaceAll("'", '&#x27;');
+
+  it('C-6b review m1: a list that could not be read says only that, never "no longer listed"', () => {
+    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, { gone: 'not_read' });
+    expect(EQUIPMENT_NOT_READ).toBe(
+      'The equipment list could not be read just now, so Fitted to was set back to None of these. Read the parts again to choose the item again, or record the part without it.',
+    );
+    expect(html).toContain(escaped(EQUIPMENT_NOT_READ));
+    expect(liveOf(html)).toContain(escaped(EQUIPMENT_NOT_READ));
+    expect(html).not.toContain('no longer listed');
+    expect(html).not.toContain('you chose');
+  });
+
+  it('C-6c review m2: a correction whose earlier item is not offered names the earlier part, not a choice', () => {
+    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, {
+      gone: 'earlier_not_offered',
+    });
+    expect(EQUIPMENT_EARLIER_GONE).toBe(
+      'The equipment item on the earlier part is no longer offered, so Fitted to is set to None of these.',
+    );
+    expect(html).toContain(escaped(EQUIPMENT_EARLIER_GONE));
+    expect(liveOf(html)).toContain(escaped(EQUIPMENT_EARLIER_GONE));
+    expect(html).not.toContain('you chose');
+    expect(html).not.toContain('no longer listed by Fixora');
+  });
+
+  it('C-6d the reason follows what the list says: an answer, or only that it could not be read', () => {
+    const list = { kind: 'list', items: [] } as const;
+    expect(goneReason(list, false)).toBe('not_offered');
+    expect(goneReason({ kind: 'not_listed' }, false)).toBe('not_offered');
+    expect(goneReason(list, true)).toBe('earlier_not_offered');
+    expect(goneReason({ kind: 'not_listed' }, true)).toBe('earlier_not_offered');
+    for (const kind of ['failed', 'unreadable', 'not_read'] as const) {
+      expect(goneReason({ kind }, false), kind).toBe('not_read');
+      expect(goneReason({ kind }, true), kind).toBe('not_read');
+    }
   });
 });
 
@@ -544,17 +590,18 @@ describe('FIX-SVC-008 Part B: one label everywhere (D-7, ruling 3)', () => {
         correcting: P2,
         equipmentId: E2,
       },
-      gone: false,
+      gone: undefined,
     });
     expect(correctionOf({ ...part, equipmentId: E1 }, MIXED)).toMatchObject({
       draft: { equipmentId: null },
-      gone: true,
+      gone: 'earlier_not_offered',
     });
+    // review m1: a list that could not be read is not "no longer offered"
     expect(correctionOf({ ...part, equipmentId: E2 }, { kind: 'failed' })).toMatchObject({
       draft: { equipmentId: null },
-      gone: true,
+      gone: 'not_read',
     });
-    expect(correctionOf({ ...part, equipmentId: null }, MIXED).gone).toBe(false);
+    expect(correctionOf({ ...part, equipmentId: null }, MIXED).gone).toBeUndefined();
     expect(isEmptyDraft({ ...EMPTY_DRAFT, equipmentId: E2 })).toBe(false);
     expect(render(ready({}, BOTH), { ...EMPTY_DRAFT, equipmentId: E2 })).not.toContain(
       'data-testid="correct-part"',
