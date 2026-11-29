@@ -56,11 +56,13 @@ export interface ServiceExecutionRoutesOptions {
    */
   readonly contractorExists: (contractorId: string) => Promise<boolean>;
   /**
-   * FIX-SVC-008 D-2: built by the bootstrap over Home Intelligence (S4): the equipment ids of a
-   * property (`ListEquipmentForTechnician`), empty for an unknown or archived property. Read only
-   * when a part names the equipment it was fitted to; the command checks the name against it.
+   * FIX-SVC-008 D-2: built by the bootstrap (`composeWorkOrderEquipment`, S4) over the work order's
+   * request, Fulfillment's property of it and Home Intelligence's equipment, every read on the
+   * DECISION pool (ADR-0011 P1; review MAJOR-1): the route calls it inside its transaction. Empty
+   * for an unknown work order, request or property, or an archived property. Read only when a part
+   * names the equipment it was fitted to; the command checks the name against it.
    */
-  readonly propertyEquipmentIds: (propertyId: string) => Promise<readonly string[]>;
+  readonly workOrderEquipmentIds: (workOrderId: string) => Promise<readonly string[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -161,7 +163,7 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
     requestProperty,
     contractorOfTechnician,
     contractorExists,
-    propertyEquipmentIds,
+    workOrderEquipmentIds,
   } = options;
   const { commands, queries, lookups } = application;
 
@@ -254,19 +256,15 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
   }
 
   /**
-   * FIX-SVC-008 D-2 (S4): the equipment ids of the work order's property, read from the owners
-   * (the work order's request, Fulfillment's property of it, Home's equipment), only when a part
-   * names one; an unknown work order or request gives none, so the command refuses the name.
+   * FIX-SVC-008 D-2 (S4): the equipment ids of the work order's property, only when a part names
+   * one; read on the decision pool by the composed closure (P1, review MAJOR-1).
    */
   async function equipmentOfWorkOrder(
     request: ApiRequest,
     equipmentId: unknown,
   ): Promise<readonly string[] | undefined> {
     if (equipmentId === undefined || equipmentId === null) return undefined;
-    const facts = await lookups.workOrderFacts(pathId(request, 'workOrderId', 'work_order_id'));
-    const property =
-      facts === undefined ? undefined : await requestProperty(facts.serviceRequestId);
-    return property === undefined ? [] : propertyEquipmentIds(property);
+    return workOrderEquipmentIds(pathId(request, 'workOrderId', 'work_order_id'));
   }
 
   /** The common input of a work-order mutation: actor, a fresh operation id, the path id, the version. */

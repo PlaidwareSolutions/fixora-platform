@@ -36,6 +36,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let coilId = '';
   let foreignEquipmentId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
+  const DEADLINE_MS = 4000;
 
   const sql = <R extends Record<string, unknown>>(
     text: string,
@@ -113,7 +114,11 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   }
 
   beforeAll(async () => {
+    // review MAJOR-1 (ADR-0011 P1): a request pool of two, so a test can hold one connection and
+    // leave the record exactly its own; a read on the request pool would wait to the deadline
     api = await startIdentityApi({
+      requestPool: { max: 2 },
+      requestTimeoutMs: DEADLINE_MS,
       serviceExecution: {
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
@@ -320,5 +325,43 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       equipment_id: coilId,
       serial_number: 'PART-SERIAL-NEEDLE',
     });
+  });
+
+  test('review MAJOR-1 (ADR-0011 P1): with the request pool held but for the record own connection, a part naming an equipment is recorded well before the deadline (every equipment read is on the decision pool)', async () => {
+    const order = await inProgress();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding!: () => void;
+    const taken = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const holder = a().database.transaction(async () => {
+      holding();
+      await held;
+    });
+    await taken;
+    try {
+      const started = performance.now();
+      const recorded = await call(
+        'recordInstalledPart',
+        'POST',
+        `/technician/work-orders/${order.id}/parts`,
+        company.tech.principal,
+        {
+          expected_version: order.version,
+          description: 'Flame sensor',
+          quantity: 1,
+          installed_at: new Date().toISOString(),
+          equipment_id: furnaceId,
+        },
+      );
+      expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+      expect(performance.now() - started).toBeLessThan(DEADLINE_MS / 2);
+    } finally {
+      release();
+      await holder;
+    }
   });
 });

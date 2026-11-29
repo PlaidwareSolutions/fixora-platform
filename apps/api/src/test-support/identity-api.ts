@@ -97,7 +97,8 @@ import {
   createRequirementsAdapter,
   createStepGateAdapter,
 } from '../composition/supply.js';
-import { composeTechnicianBrief, equipmentIdsOf } from '../composition/technician-brief.js';
+import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
   createTradeCatalogAdapter,
@@ -951,6 +952,14 @@ export async function startIdentityApi(
     telemetry: riskTelemetry,
     outbox,
   });
+  // FIX-SVC-008 review MAJOR-1 (P1): the request facts the part's equipment check reads, on the
+  // decision pool as the bootstrap's `fulfillmentForService`
+  const decisionFulfillment = composeFulfillmentApplication({
+    database: decision,
+    logger,
+    telemetry: riskTelemetry,
+    outbox,
+  });
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decision });
   const serviceSupply = createMarketplaceSupplyFacade({ database: faults });
@@ -996,8 +1005,17 @@ export async function startIdentityApi(
     contractorOfTechnician: async (technicianId: string) =>
       (await serviceSupply.technicianAffiliation(technicianId))?.contractorId,
     contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
-    // FIX-SVC-008 D-2 (S4): a property's equipment ids, for the part's equipment check
-    propertyEquipmentIds: (propertyId: string) => equipmentIdsOf(home, propertyId),
+    // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, every read on the decision pool
+    workOrderEquipmentIds: composeWorkOrderEquipment({
+      workOrderFacts: composeServiceApplication({
+        database: decision,
+        logger,
+        telemetry: riskTelemetry,
+        outbox, // never used: only the lookups of this instance are read
+      }).lookups.workOrderFacts,
+      requestFacts: (id: string) => decisionFulfillment.lookups.requestFacts(id),
+      home: homeOnDecisionPool,
+    }),
   };
   // FIX-CON-009: the work-order counts, and the switchable failures of the three report reads
   const workOrderCounts = createServiceExecutionWorkOrderCounts({ database: faults });

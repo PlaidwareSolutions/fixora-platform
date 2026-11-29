@@ -113,7 +113,8 @@ import {
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
-import { composeTechnicianBrief, equipmentIdsOf } from '../composition/technician-brief.js';
+import { composeTechnicianBrief } from '../composition/technician-brief.js';
+import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import { composeTrustRisk } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definitions.js';
@@ -675,6 +676,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // facade, real candidate pool over the Supply facade and the Trust & Risk readers). Only the
   // INPUTS no route creates yet (a service request, its offers, the technician's eligibility facts)
   // are seeded by the control server below; every read and write under test is the real route.
+  // FIX-SVC-008 review MAJOR-1 (P1): the request facts the part's equipment check reads, on the
+  // decision pool as the bootstrap's `fulfillmentForService`
+  const decisionFulfillmentLookups = composeFulfillmentApplication({
+    database: decisionDatabase,
+    logger,
+    outbox,
+  }).lookups;
   // FIX-DIAG-010 review item 3 (ADR-0011 P1): the booking's Diagnosis read on the decision pool
   const diagnosisBooking = createDiagnosisBookingReader({ database: decisionDatabase });
   const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
@@ -891,8 +899,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
-            // FIX-SVC-008 D-2 (S4): a property's equipment ids, for the part's equipment check
-            propertyEquipmentIds: (propertyId) => equipmentIdsOf(home, propertyId),
+            // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): as the bootstrap, on the decision pool
+            workOrderEquipmentIds: composeWorkOrderEquipment({
+              workOrderFacts: composeServiceApplication({
+                database: decisionDatabase,
+                logger,
+                outbox, // never used: only the lookups of this instance are read
+              }).lookups.workOrderFacts,
+              requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
+              home: homeOnDecisionPool,
+            }),
           },
           fulfillment: {
             application: fulfillment,

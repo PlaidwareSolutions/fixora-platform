@@ -123,7 +123,7 @@ export function stubServiceExecutionRoutes(): ApiDomains['serviceExecution'] {
     requestProperty: refuse('request'),
     contractorOfTechnician: refuse('technician'),
     contractorExists: refuse('contractor'),
-    propertyEquipmentIds: refuse('equipment'),
+    workOrderEquipmentIds: refuse('equipment'),
   });
 }
 
