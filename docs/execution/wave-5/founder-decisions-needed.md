@@ -490,6 +490,10 @@ Not a founder decision today. The Technician App Specification section 11 lists 
 
 Not a founder decision. **Owed:** after the first deploy with the worker, confirm in the browser's network panel that `/sw.js` on the technician host answers `cache-control: no-store, max-age=0` with no `cf-cache-status: HIT`, and that `/version` names the deployed build. No change to `deploy/` is expected (as FIX-HO-018 H-5). **Owner:** the lead or the owner.
 
+### G-TECH-015-5 Real-device installs on iOS and Android are not verified (lead item, verification; raised by the FIX-TECH-015 plan; lead ruling 2026-11-29)
+
+Not a founder decision. The browser suites run desktop Chromium only: Chromium's own installability check passes, but installing from Safari on iPhone and iPad (Share, Add to Home Screen), Chrome's install prompt on an Android phone, standalone launch, the maskable icon crop and an update reaching an installed app were not exercised on a real device. **Owed:** in the first Staging session, install the technician app on one iPhone and one Android phone, open it standalone, and apply one update through "Update now". **Owner:** the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **The suspended-but-assigned rule (OD-W4-10; FIX-VS-004 GAP-1 and GAP-2; `docs/implementation/FIX-VS-004-plan.md` section 7).** GAP-1 (a suspended assignee may not progress the visit; the frozen visit surfaces to a person through the OD-W5-02 path) and GAP-2 (the audited staff takeover) were **decided in founder round 17** (`docs/01-business/founder-decisions/founder-round-17.md`) and built by FIX-FUL-008. On the Service Execution routes the refusal of a non-`ACTIVE` assignee is round 17's GAP-1 applied by FIX-SVC-002 D-13; FIX-SVC-005 proves it over HTTP on every technician route (`apps/api/src/service-matrix.integration.test.ts`). Still open under OD-W4-10: cancellation, no-show and unfulfilled requests (with counsel), and OD-FUL-008-01.

@@ -94,7 +94,9 @@ describe('the allowlist (FIX-TECH-016 D-1, D-2; OD-W5-12 option A)', () => {
       JSON.stringify({ version: 1, operations: [forged] }),
     );
     expect(queue.list(A)).toEqual([]);
-    expect(queue.hasAny()).toBe(false);
+    // FIX-TECH-015 lead ruling: it is never returned or sent, but it still counts as pending work on
+    // the device, so the update hold covers it (kind-agnostic `hasAny`, T-PH-8)
+    expect(queue.hasAny()).toBe(true);
   });
 
   it('a malformed payload is refused: only the fields the route takes', () => {

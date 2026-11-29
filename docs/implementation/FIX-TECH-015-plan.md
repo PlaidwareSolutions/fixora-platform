@@ -102,6 +102,7 @@ None of D1 to D16 is a Constitution section 31 trigger: a client-side worker and
 - **G-TECH-015-2 (lead, server and client):** `CLIENT_VERSION_UNSUPPORTED` has no server minimum; as FIX-HO-018 H-4, the client does not react to it until a server requirement sets a minimum and the client can tell a newer build is deployed.
 - **G-TECH-015-3 (lead, product and privacy):** the specification's section 11 cache list (current assigned-job context, safe property context) is not built: no read is approved for the device, the brief is excluded by the 2026-11-15 amendment, and the device retention window is the founder's (FD-14 F-4). Offline, a navigation shows the offline page; a page already open keeps working with the queue.
 - **G-TECH-015-4 (lead or owner, Staging):** after the first deploy, confirm `/sw.js` answers `cache-control: no-store, max-age=0` with no `cf-cache-status: HIT`, and `/version` names the deployed build.
+- **G-TECH-015-5 (lead, verification; lead ruling 2026-11-29):** real-device installs on iOS and Android are not verified (Safari Add to Home Screen, Chrome's Android prompt, standalone launch, the maskable icon, an update reaching an installed app); owed in the first Staging session.
 
 ## 6. Hand-offs
 
@@ -231,3 +232,10 @@ The final review of FIX-TECH-017 (`26994dc0`: no blocker or major) left minors; 
 | 4 the round's owner read at the tap was unpinned (mutation M9) | Extracted into `roundOfSendNow` (`lib/sync-center.ts`): the owner is read before the replay starts and what still waits is counted for that person; the screen calls it | `sync-center-rounds.test.ts` T-SC-4 (the owner read after the answer: failed) |
 
 **Evidence of section 9.6 (`fa13c13b`):** technician unit suite 77 files, 1347 passed, 1 todo; technician `tsc` and `eslint` clean; `prettier --check` clean on every file changed since `e8ef0ddb`; `node --test scripts/*.test.mjs` 240 pass, 0 fail; `check-planning-docs.mjs` OK. Browser (technician app rebuilt; `technician` and `technician-pwa`, `--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 101 of 101 passed (tech-015 10, tech-017 14, tech-003 27, tech-005 14, tech-016 11, tech-020 25).
+
+### 9.7a Lead rulings (session A, 2026-11-29)
+
+- **The update hold covers ANY queue entry by construction.** `OfflineQueue.hasAny()` was kind-filtered: it counted only entries this build's parser reads, so an entry of a new operation type (for example a FIX-TECH-016 Part 3 evidence envelope written by a newer build in another tab) was invisible to the hold for the life of the page. It now counts every stored entry, and a record that does not parse, without reading or sending any of it. Proved by `pending-hold.test.ts` **T-PH-8** ("the hold covers ANY queued entry by construction, a kind this build cannot read included": a made-up `service.add_completion_evidence_metadata` entry written through the queue's storage holds the update, `ready_pending`, and `apply` refuses). FIX-TECH-016's `offline-queue.test.ts` assertion that such an entry reads as "nothing pending" is updated to the ruling (it is still never returned or sent). The replayer then reads the owner and sends nothing, as before.
+- **G-TECH-015-5** registered (real-device installs, section 5).
+- **FIX-TECH-017** requirement Status and a Parts section, and its plan's "Status of this row", set as the lead ruled. FIX-TECH-015's Status stays IN PROGRESS.
+

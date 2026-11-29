@@ -287,7 +287,22 @@ export function createOfflineQueue(
       notify();
     },
     hasAny() {
-      return load().length > 0;
+      // FIX-TECH-015 lead ruling (session A): kind-agnostic by construction. ANY stored entry counts,
+      // also one of an operation type this build does not read (a later part of FIX-TECH-016 written
+      // by a newer build in another tab), and a record that does not parse: the update hold must not
+      // miss pending work because this build's parser cannot read it. Nothing here sends or reads it
+      if (memoryOnly) return memory.length > 0;
+      const raw = readRaw();
+      if (raw === null || raw === '') return false;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isPlainRecord(parsed) && Array.isArray(parsed.operations)) {
+          return parsed.operations.length > 0;
+        }
+      } catch {
+        // not JSON: counted below
+      }
+      return true;
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
