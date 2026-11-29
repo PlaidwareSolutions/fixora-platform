@@ -1,0 +1,401 @@
+# FIX-SEC-005 plan - Staff session backend-for-frontend and edge access
+
+**Requirement:** `docs/requirements/wave-8/FIX-SEC-005.md` (P0, review tier HIGH; `/security-review`
+before the pull request is marked ready).
+**Branch:** `req/FIX-SEC-005-staff-bff` (from `origin/main` `8350113b`).
+**Carries:** FIX-SEC-004 Part 4 with AC-11, AC-12 and AC-14 (W8-C3), extended to `management-web`.
+
+**Rule R-1 stands.** Nothing in this pull request lifts it. No staff member uses real data in either
+staff application until this requirement is complete (all three parts below), the AC-14 live proof is
+recorded for both hosts and both hosts are behind Cloudflare Access with origin lock (ADR-0015).
+
+## 0. Sources read
+
+- The requirement; the Wave 8 sequence, outline (G-2, H-1, W8-C3, section 8) and register (OD-W8-13,
+  OD-W8-28, OD-W8-01 and the round 23 answers in `docs/01-business/founder-decisions/founder-round-23.md`).
+- ADR-0013 (and its option C amendment of 2026-11-07), ADR-0014 (with the amendments and notes of
+  2026-11-07 and 2026-11-09), ADR-0015.
+- `docs/requirements/wave-2/FIX-SEC-004.md` (Part 4, AC-11 to AC-14) and
+  `docs/implementation/FIX-SEC-004-plan.md` (section 6: the check and the proposed build).
+- `docs/implementation/FIX-OPSW-001-plan.md` (R-1, H-3, H-10) and `apps/operations/README.md`.
+- Architecture Constitution sections 3, 14, 16, 20, 27, 28 and 31; Initial Deployment Specification
+  sections 5.3, 5.5, 5.6 and the 2026-09-27 amendment; Client & Experience Standard (secure cookies,
+  CSRF where applicable).
+- Code: `platform/auth` (credential, recent, errors), `platform/auth-stytch` (server adapter over
+  `fetch`), `packages/auth-client` (port, session controller, Stytch and fixture adapters),
+  `packages/api-client/src/client.ts`, all of `apps/operations/src` and `apps/operations/e2e`,
+  `apps/management` (the FIX-REPO-002 skeleton), `platform/security/edge/baseline.json`,
+  `deploy/railway/{development,staging}.json`, the architecture rules (`tests/architecture`).
+
+## 1. The requirement checked against the code: mismatches and facts
+
+| # | Requirement or source says | Code says | Resolution |
+| --- | --- | --- | --- |
+| M1 | One requirement for both staff apps, the shared shell, the edge binding and the live proof | `apps/management` is a skeleton (`src/app/page.tsx`, `health`, no gate); FIX-MGMT-001 (lane C, another session) is building its gate now on the OD-W8-28 placeholder (B, a copy) | **Split into three parts** (section 3). Part 1 here: the backend-for-frontend for `operations-web`, built as shared server and browser modules so Part 2 composes them in `apps/management` without new transport code. |
+| M2 | FIX-SEC-004 plan 6.1 item 1: a true backend-for-frontend calls the provider's backend API with the project secret | `operations-web` carries no provider secret; only `fixora-api` does | Confirmed: `operations-web` will need the sealed `STYTCH_PROJECT_ID` and `STYTCH_SECRET` and the plain `STYTCH_ENV`. An owner action by name (section 7), not done here. The keys stay commented in `.env.example` (the FIX-OPSW-001 H-3 pattern) and are not added to either manifest in Part 1. |
+| M3 | ADR-0013 decision 2: the swap lives in `@fixora/auth-client`, the `credential` hook of `@fixora/api-client` and `platform/auth` | `createApiClient` sends `credentials: 'omit'` and builds every URL from the base URL's origin | One additive option on the API client, `credentials: 'same-origin'`, so the browser's calls to its own origin carry the HttpOnly cookie; the default stays `omit` (every other client unchanged). |
+| M4 | "the browser holds only an HttpOnly first-party cookie" | The browser adapter loads the vendor SDK, which keeps `stytch_session` and `stytch_session_jwt` readable by script | `operations-web` stops composing the browser SDK adapter. A new browser adapter of the same port talks only to the application's own `/session` routes; the vendor SDK leaves the operations bundle and the CSP loses the provider origins. The SDK adapter stays for the homeowner app (ADR-0013 decision 1). |
+| M5 | Streaming and upload paths keep working; the plan states what must be proxied | `apps/operations` has no upload and no stream; evidence links are signed storage URLs fetched by the browser (FIX-OPSW-005 D10) | Nothing streams through the layer. Evidence links stay direct to the storage origin (`img-src`, `media-src`), not proxied. API calls are proxied, with bodies read in full (all are small JSON). |
+| M6 | The Next.js server keeps the session; where? | FIX-SEC-004 plan 6.1 item 2 proposed process memory, keyed by a random cookie value, entries ending at the 8-hour limit | Adopted (D4). One replica today; a restart signs every staff member out (an accepted failure flow). More than one replica moves the store to Redis, recorded then. |
+| M7 | Next.js bundles route handlers separately | A module-level map may not be shared by every route bundle | The store and the composed layer are held on `globalThis` under a `Symbol.for` key, so every route handler of the process sees one store. |
+| M8 | AC-14 for both apps, the edge baseline "once OD-W8-13 is done" | No hostname is bound; ADR-0015 decision 3 puts the Access JWT check in the requirement that binds the first staff host | Part 3 (section 3). Not built here; live not verified. |
+| M9 | The browser tests stub the provider and the API in the browser with `route()` | With a backend-for-frontend the provider and the API are called by the Next.js server, which `route()` cannot see | The two stubs move into a Node HTTP server inside the Playwright worker process (`e2e/server-stubs.ts`), on fixed loopback ports the Next.js server is configured with. The stubs keep their state object, so the specs keep their shape. The provider stub answers the vendor's backend API paths (`/v1/...`), not the browser SDK's. |
+| M10 | The test can point the server adapter at a stub | The server adapter's hosts are fixed vendor constants | The server sign-in adapter takes an optional `apiOrigin` that it accepts only as `http` on a loopback address, and the operations composition reads it from one key, `STAFF_PROVIDER_API_ORIGIN`, that is refused unless `APP_ENV=development` **and** the process is not on the hosting platform (no non-empty `RAILWAY_*` variable; review MINOR-1, amended 2026-11-28: the deployed Development services run `APP_ENV=development`, so `APP_ENV` alone did not keep the key off a deployed service). The project secret can only ever travel to the vendor's hosts or to loopback. |
+
+## 2. The Constitution and Initial Deployment Specification check (FIX-SEC-004 Part 4 item 1; AC-13 of FIX-SEC-004; this requirement's third criterion), for both applications
+
+**Result: no new deployable is needed for either application.** The layer lives inside each
+application's existing Next.js server process (`next start`), which is the Railway service
+`operations-web` (and, in Part 2, `management-web`). The five clients and three backend deployables
+stay five and three. No ADR beyond the ADR-0013 option C amendment is needed, and the owner is not
+asked for one. Checked point by point:
+
+- **Section 27 (deployment baseline) and the IDS 2026-09-27 amendment.** The deployables are
+  `homeowner-web`, `technician-web`, `operations-web`, `contractor-web`, `management-web`,
+  `fixora-api`, `fixora-worker`, `fixora-ai-worker`. The route handlers run in the `operations-web`
+  process: no new Railway service, image, port, start command or hostname. For `management-web` the
+  same holds (Part 2): its own Next.js server hosts its own layer, as OD-W8-28 A says. No shared layer
+  service is built (OD-W8-28 option C was not taken).
+- **IDS section 5.5 and the amendment.** The Management Console is its own deployable, not a route
+  group of `operations-web`. Each app therefore has its own layer, its own cookie on its own origin and
+  its own allowed origin. No cookie or session is shared between the two hosts.
+- **Section 31 (ADR rule).** "creating a new service": not met. "material security/auth architecture
+  changes": met and covered by the ADR-0013 amendment of 2026-11-07, which records this shape (option C,
+  "a server route layer inside the existing `apps/operations` Next.js application ... adds no
+  deployable") and by OD-W8-28 A for `apps/management`. Stop conditions that would need a new ADR and
+  the owner, none of which this plan takes: a separate service or Railway resource for the layer; a new
+  public hostname for it; a new data store; Redis as more than a cache of a session the provider can
+  re-verify; a change to the API's transport, CORS or CSRF posture.
+- **Section 3 (domain ownership).** The layer owns no business entity, writes no table and calls no
+  domain directly: it holds a provider session and forwards contract calls to `fixora-api`.
+- **Section 14 (vendor isolation).** Every vendor call is in the server adapter
+  `@fixora/platform-auth-stytch` (over `fetch`, no SDK), behind a vendor-neutral port declared in
+  `@fixora/platform-auth`. Route handlers and the layer name no vendor; the one composition module of
+  the app does, as today. Secrets stay in runtime configuration (sealed variables, owner action).
+- **Section 16 (client authority) and section 20.** The layer decides nothing about access: the API
+  still authenticates the bearer and applies the factor, age and recency rules of ADR-0014, then
+  authorises. The layer carries the credential and grants nothing. It refuses only transport faults
+  (a foreign origin, an unknown operation, a malformed body).
+- **IDS section 5.3.** `operations-web` stays one public service behind one future host (OD-W8-13).
+
+Flagged, not stop conditions: (1) `operations-web` becomes a holder of the restricted provider secret
+(owner action, section 7); (2) the session store is process memory, so a restart signs staff out.
+
+## 3. The parts
+
+| Part | Holds | Acceptance criteria it meets |
+| --- | --- | --- |
+| **1 (this pull request)** | The server layer and port in `platform/auth` (`@fixora/platform-auth/staff-session`); the server sign-in adapter in `platform/auth-stytch`; the browser adapter `@fixora/auth-client/staff-session`; the API client's `credentials` option; `apps/operations` composed on them (route handlers, configuration, CSP, the gate unchanged); the browser suite moved to server-side stubs plus a new transport spec; the written check (section 2); the README correction (lines 21 to 22) | AC-11 and AC-12 **for `operations-web`**; the check criterion (both apps); AC-14 not verified |
+| 2 | OD-W8-28 A: the FIX-OPSW-001 gate, settings and draft store extracted into a shared client package, used by `apps/operations` and `apps/management`; `apps/management` composed on the Part 1 modules (its own route handlers, cookie name, allowed origin, operation list) with its browser suite. Starts when FIX-MGMT-001 has merged its gate (lane C owns `apps/management` until then) | AC-11 and AC-12 **for `management-web`** |
+| 3 | ADR-0015 decision 2 and 3: the Access JWT check (`Cf-Access-Jwt-Assertion` against the team keys) in both apps' request hook, refusing a request without a valid assertion; the edge baseline (`accessMechanism: "cloudflare-access"`, `originLock: "cloudflare-access-jwt"`) for both roles; the manifest keys of both services (sealed names and plain values) after the owner's OD-W8-13 actions; the recorded bypass check; the AC-14 live proof for both apps | AC-14 (both apps); the edge binding of the Primary Flow step 5 and 6 |
+
+The requirement is DONE only after Part 3 and the reconciliation. Rule R-1 stands through Parts 1 and 2.
+
+## 4. Decisions (Part 1)
+
+All adopted under the owner's standing rules (process, evidence and product mechanics: adopt the
+recommendation and report). None sets a founder, legal or commercial value, selects a vendor, adds a
+deployable, environment or spend.
+
+- **D1. Split** as section 3.
+- **D2. Where the code lives.** The vendor-neutral port (`ServerSignInProvider`) and the
+  framework-neutral layer (cookie, origin check, session store, the `/session` handlers, the API
+  forwarder) are in `platform/auth` on a new entry `@fixora/platform-auth/staff-session` (the outline
+  names `platform/auth` as this row's package; ADR-0013 decision 2 names it as the server half of the
+  transport seam). The vendor calls are a new module of `@fixora/platform-auth-stytch`. The browser
+  adapter is a new entry of `@fixora/auth-client`. Each app adds only route files and one composition
+  module. Rejected: a new workspace package (more surface, no gain); code inside `apps/operations`
+  (Part 2 would copy it).
+- **D3. The bearer.** The layer holds the provider's session token and its short-lived session JWT.
+  The API receives `Authorization: Bearer <session JWT>` (the API's adapter already verifies a JWT as
+  `session_jwt`). The JWT is renewed through the provider's session check with the session token when
+  it is older than four minutes (an implementation bound below the vendor's documented five-minute JWT
+  lifetime; not a policy). The renewal never passes a session duration, so it never extends the
+  session. Rejected: sending the long-lived session token to the API (works, but a wider credential on
+  every request).
+- **D4. The session store.** Process memory on `globalThis`. The key is the SHA-256 of a random
+  32-byte cookie value, so a memory read of the map does not yield a usable cookie. Entries are a
+  pending sign-in (the email-code attempt, ten minutes, the adapter's existing email-code bound) or a
+  session (ending at the provider's `started_at` plus `STAFF_SESSION_MAX_AGE_MS`, the existing 8-hour
+  constant; no new value). An entry past its end is removed when read and by a sweep on every write.
+  Implementation bounds, not policy (amended at the review, MINOR-3): 10 000 sessions (a new session is
+  refused as unavailable when full) and, separately, 1 000 pending sign-ins (when full, the oldest
+  pending sign-in is evicted). Pending sends never take session capacity. Amended at the re-review
+  (F1): when the pending bound is full, entries without a provider attempt (unknown addresses) are
+  evicted first, so random-address sends push out only each other; a burst of sends to addresses the
+  provider knows can still evict real pending sign-ins, because `/session/email-code` has no rate limit
+  of its own (G-SEC-005-4).
+- **D5. The cookie.** `__Host-fixora-ops` (Part 2: `__Host-fixora-mgmt`): `Secure`, `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, no `Domain`, `Max-Age` equal to the seconds left to the session's end
+  (ten minutes for a pending sign-in). The value changes at sign-in (a new key for the session; the
+  pending entry is deleted), so a value seen before sign-in is worthless after it. Removed
+  (`Max-Age=0`) at sign-out, when the provider says the session ended, when the entry is past its end,
+  and when the API answers `AUTH_SESSION_TOO_OLD`. Every layer response carries
+  `Cache-Control: no-store`.
+- **D6. CSRF: an origin check, with `SameSite=Strict` beside it.** Every request other than `GET` and
+  `HEAD` to `/session/*` or to the forwarder must carry `Origin` exactly equal to the configured
+  application origin, and, when the browser sends `Sec-Fetch-Site`, the value `same-origin`; otherwise
+  403 with the API's own code `API_CORS_ORIGIN_NOT_ALLOWED` (amended at the review: the plan first named
+  `origin_refused`, which the code never returns), nothing is called and nothing changes. A `POST` must also be
+  `Content-Type: application/json` (a cross-site form cannot send it without a preflight). Chosen over a
+  double-submit token because it needs no script-readable value (FIX-SEC-004 plan 6.2 item 3). `GET`
+  handlers change no state except removing an ended session.
+- **D7. The configured origin.** A new server key `STAFF_APP_ORIGIN`: the exact public origin of this
+  application (https; http only on loopback in development). Required with the provider; absent means
+  sign-in is not available. Its value is the hostname of OD-W8-13 (owner). Rejected: comparing `Origin`
+  with `Host` (a proxy may rewrite `Host`).
+- **D8. The forwarder.** `/api/v1/*` on the application origin forwards to `PUBLIC_API_BASE_URL` (the
+  existing key; now read by the server only). It forwards only the operations this app calls (the nine
+  of `src/lib/server/forwarded-operations.ts`, which the source scan ties to the calls in `src/lib`),
+  matched by method and the contract's path template; anything else is 404 locally and reaches nothing.
+  Request headers forwarded: `accept`, `content-type`, `x-request-id`, `x-correlation-id`,
+  `x-fixora-client`, `x-fixora-client-version`, `x-fixora-build-id`, `idempotency-key`; never `cookie`
+  or a browser `authorization`. The bearer is added by the layer when a session exists; without one the
+  request goes without a bearer and the API answers for itself. Response headers returned:
+  `content-type`, `x-request-id`, `x-correlation-id`, `idempotency-replayed`, `retry-after`. A request
+  body over 64 KiB is refused locally (an implementation bound; the calls of this app send a few
+  hundred bytes). Upstream deadline 15 seconds (the API client's own). Redirects are not followed.
+- **D9. The port.** `ServerSignInProvider`: `sendEmailCode`, `confirmEmailCode`, `refresh`,
+  `secondFactorStatus`, `startEnrolment`, `authenticateTotp`, `revoke`. Tokens travel wrapped in the
+  existing `BearerCredential` (redacted in every conversion). Failure reasons are the client port's
+  (`invalid`, `expired`, `rate_limited`, `unavailable`, `not_supported`).
+- **D10. The Stytch server calls** (vendor's public backend API reference; unverified against a live
+  project until AC-14): `POST /v1/otps/email/send` (login-only: FIX-SEC-004 D14 kept; an unknown
+  address answers `code_sent` and the code step `invalid`), `POST /v1/otps/authenticate` with
+  `session_duration_minutes: 480`, `POST /v1/sessions/authenticate` with the session token,
+  `POST /v1/sessions/revoke`, `GET /v1/users/{user_id}` (a verified `totps` entry), `POST /v1/totps`
+  (ten-minute expiry, refused when a verified authenticator exists: FIX-SEC-004 D13a kept),
+  `POST /v1/totps/authenticate` with the session token. Basic authentication with the project id and
+  secret, as the API adapter does. Error mapping as the browser adapter's (FIX-SEC-004 M6, M8).
+- **D11. The browser adapter.** `createServerSessionSignInProvider()` implements `SignInProvider` over
+  `fetch` to `/session/*` with `credentials: 'same-origin'`, `cache: 'no-store'`, `redirect: 'error'`.
+  `credential()` answers `undefined` (the browser holds none). `subject()` is an opaque per-person
+  value the layer returns (a SHA-256 of the provider user id, so the browser holds no vendor id).
+  Methods: `email_code` only, and `secondFactor`. `contentSecurityOrigins` is empty.
+- **D12. The operations composition.** `PUBLIC_AUTH_PROVIDER=stytch` now selects the
+  backend-for-frontend: the browser no longer receives the API origin or a provider token, the API
+  client's base URL is `STAFF_APP_ORIGIN` with `credentials: 'same-origin'`, and the CSP's
+  `connect-src` is `'self'` only. The server additionally needs `STYTCH_PROJECT_ID`, `STYTCH_SECRET`,
+  `STYTCH_ENV` and `STAFF_APP_ORIGIN`; a missing one is a misconfiguration (pages and `/health` answer
+  503, as for any other). `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` is no longer read by this app. The
+  development fixture keeps its direct path (development only, as today).
+- **D13. Logging.** The layer and the adapter log nothing. Every handler catches and answers a fixed
+  body by stable reason; no token, code, secret, address or vendor answer enters an error, a log, a URL
+  or the health route. A capture test runs the handlers with every console method trapped.
+- **D14. Age refusal (FIX-SEC-004 D16 kept).** The forwarder removes the session and its cookie and
+  revokes the provider session when the API answers `AUTH_SESSION_TOO_OLD`; the app then signs out as
+  today (`session-limit.ts`), which finds nothing left to end.
+
+## 5. Acceptance criteria and their evidence (Part 1)
+
+| AC | Evidence |
+| --- | --- |
+| AC-11 (`operations-web`) | browser `e2e/specs/session-transport.spec.ts` "AC-11": after sign-in and the second factor, `document.cookie` is empty, the only cookie is `__Host-fixora-ops` with `httpOnly`, `secure`, `sameSite: Strict`; no browser request goes to the provider stub or the API stub origin; no browser request carries `authorization`; the API stub received `Bearer <JWT the provider stub issued>` on every staff call. Unit: `platform/auth/src/staff-session/layer.test.ts` (bearer added server side, browser `authorization` and `cookie` never forwarded) |
+| AC-12 (`operations-web`) | browser "AC-12": a `POST` to `/session/sign-out` and to the forwarder with a foreign `Origin` is 403 and nothing reaches the stubs (request counts); sign-out removes the cookie and revokes at the provider; `AUTH_SESSION_TOO_OLD` removes the cookie and the server session (the next `GET /session` is signed out). Unit: `origin.test.ts`, `cookie.test.ts`, `store.test.ts`, `layer.test.ts` |
+| Check | Section 2 |
+| AC-14 | Not verified (Part 3) |
+| FIX-SEC-004 AC-15 kept | `layer.test.ts` capture test; browser "AC-15" kept (URLs, storage, `document.cookie`, console) |
+
+## 6. Open decisions, gaps and placeholders
+
+- OD-W8-13 (owner actions): the placeholder stands (no hostname bound; local only; R-1 stands).
+- OD-W8-28: adopted A; Part 2 builds the extraction.
+- **G-SEC-005-1 (engineering gap, new).** The vendor's backend answers (field names, the login-only
+  send's answer for an unknown address, the error types of a project without TOTP, whether
+  `sessions.authenticate` without a duration leaves `expires_at` alone) are from the vendor's public
+  reference, not a live project. A wrong guess fails closed. Checked in the AC-14 live proof (Part 3).
+- **G-SEC-005-2 (engineering gap, new).** The session store is one process's memory. A second replica
+  of `operations-web` would split sessions; the move to Redis (existing namespace scheme, a TTL no
+  longer than 8 hours, the provider authoritative) is recorded here for whichever change adds a replica.
+
+## 7. Owner actions (named, not performed; at the lead's cue, with OD-W8-13)
+
+For `operations-web` in each environment, when the hostname is bound (Part 3): seal
+`STYTCH_PROJECT_ID` and `STYTCH_SECRET` (the same project as that environment's `fixora-api`); set
+`STYTCH_ENV`, `STAFF_APP_ORIGIN` (the bound origin), `PUBLIC_API_BASE_URL` (the environment's API
+origin) and `PUBLIC_AUTH_PROVIDER=stytch`. No browser token is needed and none is set. The provider's
+authorised domains need no entry for the staff origin (the browser no longer talks to the provider),
+and `API_CORS_ALLOWED_ORIGINS` needs no staff origin (the browser no longer calls the API). Those two
+statements replace the corresponding parts of OD-W8-13's question; the lead confirms them with the
+owner before the cue. Never set `STAFF_PROVIDER_API_ORIGIN` on any deployed service, Development
+included; the process refuses to start if it is set there (review MINOR-1).
+
+**Owner input for Part 3 (review MINOR-4, G-SEC-005-3).** Both manifests set `sleepApplication: true`
+on `operations-web` and redeploy it on every merge that touches `platform/` or `packages/`. With the
+in-memory store every staff member is signed out after each idle sleep and after most merges. Options
+for the owner before the live proof: turn sleep off for `operations-web` and `management-web` (a spend
+decision), or move the store to Redis (G-SEC-005-2). No manifest change is made in Part 1.
+
+## 8. Out of scope
+
+ADR-0014's rules and values; hostnames and Access policy values (OD-W8-13); a new deployable; the
+homeowner app's transport (OD-W2-10); a step-up screen; Parts 2 and 3.
+
+## 9. Implementation record (Part 1)
+
+### 9.1 Built
+
+- `@fixora/platform-auth/staff-session` (`platform/auth/src/staff-session/`): `port.ts`
+  (`ServerSignInProvider`), `cookie.ts`, `origin.ts`, `store.ts`, `layer.ts` (`createStaffSessionLayer`
+  with `session()` and `forward()`).
+- `createStytchServerSignInProvider` (`platform/auth-stytch/src/sign-in.ts`).
+- `@fixora/auth-client/server-session` (`packages/auth-client/src/adapters/server-session.ts`).
+- `@fixora/api-client`: the additive `credentials` option (default `omit`).
+- `apps/operations`: route handlers `src/app/session/[[...action]]/route.ts` and
+  `src/app/api/v1/[...path]/route.ts`; server modules `src/lib/server/` (composition, configuration
+  section, forwarded operations); `server-settings.ts` loads and checks the server half; settings, the
+  browser composition, the proxy's CSP and the app context switched to the same-origin transport;
+  `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` is no longer read; `.env.example` documents the new keys in
+  comments. No manifest change.
+- Browser suite: the provider and API stubs moved into HTTP servers in the Playwright worker
+  (`e2e/fixtures.ts`), ports from `OPERATIONS_E2E_PORT_BASE`; new `e2e/specs/session-transport.spec.ts`.
+- `ARCH_VENDOR_SDK_SINGLE_MODULE` admits the two operations server modules that name the vendor
+  (`lib/server-settings.ts`, `lib/server/staff-session.ts`); no browser module imports either.
+- Lockfile: the two new workspace links of `apps/operations` were written into `pnpm-lock.yaml` by hand
+  (`pnpm install --offline` cannot re-resolve under the pinned runtime without the registry); the
+  frozen offline install accepts the file.
+- No migration, no contract change, no event, no new deployable.
+
+### 9.2 Findings while building
+
+- F-1: the API rate-limits by the verified identity, not the client address, so routing every staff
+  call through the application server changes no limit.
+- F-2: the review notice in the operations screens (`components/review/not-for-real-data.tsx`) still says
+  the session transport is not decided; it is presentation copy and rule R-1 still applies, so it is
+  left for FIX-SEC-005 Part 3 to reword when R-1 is lifted.
+
+### 9.3 Break by hand (each after a commit, restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| B1 cookie without `HttpOnly` | unit 25 failed; browser "AC-11" failed |
+| B2 a missing `Origin` accepted | unit 2 failed; browser "AC-12: a state-changing call ..." failed |
+| B3 the browser's `authorization` forwarded | unit 1 failed |
+| B4 the age refusal keeps the session | unit 1 failed; browser "the server itself ends the session ..." failed |
+| B5 every `/api/v1` path forwarded | unit 1 failed |
+| B6 the renewal passes a session duration | adapter test 1 failed |
+| B7 no new key at sign-in | unit 17 failed |
+| B9 login-or-create instead of the login-only send | adapter test 4 failed |
+| B10 the provider host override allowed on staging | composition test 1 failed |
+| B11 the API origin sent to the browser | settings test 2 failed |
+| B12 sign-out leaves the store entry | unit 3 failed |
+| B13 the forwarded list drifts from the calls | source scan 1 failed |
+
+The first browser age test (sign-in, then the app's own sign-out) did not fail under B4, because the
+app signs out on the refusal anyway; the server-side test was added so the server's own removal is
+proven.
+
+### 9.4 Not done
+
+AC-11 and AC-12 for `management-web` (Part 2); AC-14 and the edge binding (Part 3); live not verified.
+Rule R-1 stands.
+
+### 9.5 Checks on the lane (2026-11-28)
+
+Full battery once (`build`, `lint`, `format:check`, `typecheck`, `bundles:check`, `events:validate`,
+`db:validate`, the planning check and the operations browser project, 60 of 60): all passed. Failed in
+that run and fixed or rerun: `test:architecture` (the vendor rule, fixed), `contracts:validate` and
+`test:contract` (generated client files reformatted by an earlier formatter run, restored), `test`
+(two load timeouts in Fulfillment and Trust & Risk unit tests, which pass on rerun); all four pass on
+the rerun. Integration: every package passed except `@fixora/api` and
+`@fixora/domain-service-execution`, both with 60-second timeouts under shared load; the `@fixora/api`
+rerun passed `vs-004` but timed out in `service-matrix` instead (6 of 826, one timeout and its
+cascade). No package this change touches has an integration suite; CI on the exact head is the gate.
+
+## 10. Review fix round (security review of PR #493, 2026-11-28)
+
+The review found no blocker or major and five minors; the lead accepted the hand-edited lockfile and the
+two-module vendor-rule allow-list.
+
+- **MINOR-1.** `STAFF_PROVIDER_API_ORIGIN` is refused on any deployed service: it is accepted only with
+  `APP_ENV=development` and no non-empty `RAILWAY_*` variable (`runsOnHostingPlatform`,
+  `apps/operations/src/lib/server/staff-session-config.ts`; precedent: every manifest start command
+  already reads `RAILWAY_GIT_COMMIT_SHA`). The adapter's loopback-only rule is unchanged. M10, the key's
+  description, `.env.example`, the README and section 7 are corrected. Tests: development local
+  (accepted), development deployed by two different markers, staging local and staging deployed
+  (refused), an empty marker, the deployed service without the key (starts), a non-loopback origin.
+- **MINOR-2.** New tests: the maps are indexed by the SHA-256 of the cookie value (a test seam passes
+  the backing maps in); a JSON body with another content type is refused 400
+  `API_UNSUPPORTED_MEDIA_TYPE` and nothing is called; the pending cookie is the literal 600 seconds and
+  the entry ends at exactly 600 seconds; the forwarder's `redirect: 'manual'`; `redirect: 'error'` on
+  every one of the seven provider calls that carry the project secret.
+- **MINOR-3.** Separate bounds (D4, amended): 10 000 sessions, 1 000 pending sign-ins; when the pending
+  bound is full the oldest pending sign-in is evicted. Tests at store and layer level: with the bound
+  full a waiting sign-in confirms, the oldest is the one evicted (its code step answers `expired`),
+  sessions are untouched by any number of sends.
+- **MINOR-4.** Owner input recorded in section 7 and as G-SEC-005-3 in the Wave 8 register: the staff
+  web services sleep when idle and redeploy on most merges, so the memory store signs staff out each
+  time. No manifest change.
+- **MINOR-5.** `apps/operations/src/proxy.test.ts` runs the proxy: `connect-src` is exactly `'self'` with
+  no API, provider or vendor origin, `frame-src 'none'`, and the request goes on to the route handlers
+  with its `Origin` and `Sec-Fetch-Site` untouched and no CORS answer.
+- **Notes.** The renewal is registered before the provider is called (the call runs in a `.then` after
+  the map entry exists) and the map is keyed by the store digest; a provider whose `refresh` throws at
+  once leaves nothing behind (test). The forwarder reads at most 1 MiB of an API answer (an
+  implementation bound, not a policy) and answers 503 `API_NOT_READY` beyond it (test). D6 now names
+  the code the route returns. The authenticator step no longer sends `session_duration_minutes`, so a
+  factor cannot extend the session.
+
+**AC-14 live-proof checklist, additions (Part 3, G-SEC-005-1):** the provider's per-user lockout applies
+to the server-side email-code and authenticator checks; a session check without a duration does not
+extend the provider session (`expires_at` unchanged); an authenticator check without a duration
+attaches the factor to the session and does not extend it.
+
+### 10.1 Break by hand, this round (after `af7d49bd`, each restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| R1 the store indexed by the raw cookie value | store test 1 failed |
+| R2 the JSON content-type check always true | layer test 1 failed |
+| R3 the pending bound changed to 15 minutes | layer tests 2 failed (the literal 600 seconds) |
+| R4 the forwarder follows redirects | layer test 1 failed |
+| R5 the provider calls follow redirects | adapter test 1 failed |
+| R6 the provider host override allowed on a deployed Development service | composition test 1 failed |
+| R7 pending sends share the session bound | store test 1 failed |
+| R8 the newest pending sign-in evicted instead of the oldest | 2 failed |
+| R9 a settled renewal is never removed from the map | 2 failed (the synchronous-throw test) |
+| R10 the API answer read without a bound | layer test 1 failed |
+
+### 10.2 Checks, this round
+
+Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/auth-client`,
+`@fixora/api-client` and `@fixora/operations-web` (`--concurrency=2`): `build` 10/10, `typecheck`
+14/14, `lint` 14/14, `test` 13 tasks with one `platform-auth` failure in the untouched
+`credential.test.ts` under load, which passed on rerun (220/220); `test:architecture` passed;
+`prettier --check` on every changed file passed. The operations browser project passed 60/60 (a first
+run spanned a five-hour machine sleep and lost 16 tests to it; the rerun is the evidence). No touched
+package has an integration suite, so none was run.
+
+## 11. Re-review fix round (independent re-review, 2026-11-28)
+
+No blocker or major.
+
+- **F1 (minor).** Pending eviction takes the oldest entry without a provider attempt first and a real
+  pending sign-in only when none remains (`platform/auth/src/staff-session/store.ts`). D4 is corrected:
+  sends to known addresses in bulk can still evict real pending sign-ins. The missing rate limit on
+  `/session/email-code` is registered as G-SEC-005-4 (edge or application; no value is set here).
+- **F2 (note).** `runsOnHostingPlatform` is described honestly: it covers the hosting platform's
+  services and fails open on any other host; the adapter's loopback-only rule is the backstop. No key is
+  added: the browser suite has no positive local opt-in other than `STAFF_PROVIDER_API_ORIGIN` itself.
+- **F3 (note).** A renewal no longer overwrites an entry that changed while the provider answered (the
+  authenticator step stored a session holding the factor): it answers with the current entry.
+- **F4 (note).** Kept retryable. The operations client re-sends a command with the same
+  `Idempotency-Key`: the key of a submission comes from the draft store and is reused on a retry of
+  the same body, the runner retrying a timeout, a network failure, a 429 and a 503 with it
+  (`apps/operations/src/lib/review/review-api.ts`, lines 20 to 26; browser test "a command that meets a
+  503, a 429 or a deadline keeps the text and reuses its key", `e2e/specs/review.spec.ts`). A retried
+  write after an oversized or redirecting answer is therefore deduplicated by the API.
+
+### 11.1 Break by hand (after the round's commit, each restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| F1 the oldest pending entry evicted whatever its attempt | 2 failed (store and layer) |
+| F1b real pending sign-ins evicted before unknown-address ones | 2 failed |
+| F3 a renewal overwrites an entry that changed meanwhile | 1 failed |
+
+### 11.2 Checks
+
+Filtered to the five touched packages (`--concurrency=2`): `build` 10/10, `typecheck` 14/14, `lint`
+14/14, `test` 14/14; `test:architecture` passed; `prettier --check` on the changed files passed; the
+operations browser project 60/60.

@@ -1,0 +1,26 @@
+[
+  {
+    "event_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149005",
+    "event_type": "fixora.commerce.payment_capture_failed",
+    "event_version": 1,
+    "aggregate_type": "Payment",
+    "aggregate_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+    "occurred_at": "2026-11-27T16:00:01.000Z",
+    "recorded_at": "2026-11-27T16:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "b2a30da1-30d7-4ba0-bdf2-5978b6237203",
+    "market_id": null,
+    "correlation_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149105",
+    "causation_id": null,
+    "payload": {
+      "payment_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+      "work_order_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140101",
+      "reconciliation_item_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140701",
+      "payment_state": "CAPTURE_PENDING"
+    },
+    "metadata": {
+      "producer": "commerce",
+      "schema": "fixora.commerce.payment_capture_failed.v1"
+    }
+  }
+]

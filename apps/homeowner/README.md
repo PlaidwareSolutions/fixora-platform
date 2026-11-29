@@ -415,3 +415,25 @@ permission. Ops fallback: `SERVICE_WORKER_ENABLED = false` in `src/lib/pwa/ident
 removes the worker and its caches from every browser that loads a page. Browser specs:
 `tests/e2e/src/specs/ho-018-pwa.spec.ts` in the `pwa` Playwright project (the other homeowner
 projects block service workers).
+
+## Maintenance and warranty records (FIX-HO-016)
+
+`/maintenance?property=`: the maintenance the household recorded and the warranty entries it typed
+in, with add and correct; the equipment item page shows that item's warranty entries the same way.
+Record: `docs/implementation/FIX-HO-016-plan.md`.
+
+- **Interim wording, refused in production** (`src/lib/records/release.ts`): the screens, the header
+  entry and the dashboard link are shown in development and staging only, under the label
+  "INTERIM — pending counsel review"; a production build shows none of them and reads nothing.
+- **Approved wording list** (`src/lib/records/words.ts`): every sentence of the record screens. The
+  wording scan (`src/lib/records/wording-scan.test-support.ts`) replaced the FIX-HO-003 AC-10 scan:
+  no coverage, claim, insurance, expiry, due, reminder or guarantee word anywhere in the property or
+  record modules, "warranty" only in the approved list, never "you entered".
+- **The server's reads and answers only:** `listWarranties` and `listMaintenanceRecords` in
+  `src/lib/records/load.ts`, the four writes in `src/lib/records/send.ts`; dates shown as entered;
+  "Entered by your household" from `source_type`; a correction supersedes and its earlier versions
+  are shown on request. Each write is confirmed in place, sent once per intent, and its outcome is
+  the server's answer (archived, staff refused, already corrected, subject gone).
+- **Tests:** `src/lib/records/*.test.ts`, `src/components/records/records-view.test.tsx`,
+  `tests/e2e/src/specs/ho-016-records-live.spec.ts` (unmocked, chromium project) and
+  `ho-016-records-states.spec.ts` (stubbed, contract-guarded).

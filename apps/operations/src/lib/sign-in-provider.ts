@@ -1,39 +1,29 @@
-import {
-  type ContentSecurityOrigins,
-  NO_ORIGINS,
-  type SignInMethodName,
-  type SignInProvider,
-} from '@fixora/auth-client';
+import { NO_ORIGINS, type SignInMethodName, type SignInProvider } from '@fixora/auth-client';
 import { createFixtureSignInProvider } from '@fixora/auth-client/fixture';
-import {
-  CONTENT_SECURITY_ORIGINS,
-  type StytchSignInOptions,
-  createStytchSignInProvider,
-} from '@fixora/auth-client/stytch';
+import { createServerSessionSignInProvider } from '@fixora/auth-client/server-session';
 
-import type { AuthProviderSetting, ClientSettings } from './settings';
+import type { ClientSettings } from './settings';
 
 /**
- * The one composition module that maps the configured provider to an adapter (FIX-OPSW-001 D9, D10):
- * the only place in this app that names the identity vendor. Screens see only the port.
+ * The one browser composition module that maps the configured provider to an adapter (FIX-OPSW-001
+ * D9, D10). With the identity provider the browser composes the server-session adapter of the
+ * backend-for-frontend (FIX-SEC-005 D11, D12): it talks only to this application's own `/session`
+ * routes, holds no token and loads no vendor SDK; the vendor's calls are made by this application's
+ * server (`server/staff-session.ts`). Screens see only the port.
  */
-
-/** The founder's staff session length, 8 hours (OD-HO-001-04 item 7), in minutes. */
-export const STAFF_SESSION_MINUTES = 8 * 60;
 
 /**
  * The sign-in methods this app offers: the email code, the one method that works live today. No
  * password, passkey or OAuth. The second factor (an authenticator app, FIX-SEC-004) is the
- * adapter's `secondFactor`, kept by the spread below. The adapter keeps every method; adding one
- * back is this one edit.
+ * adapter's `secondFactor`, kept by the spread below.
  */
 export const STAFF_OFFERED_METHODS: readonly SignInMethodName[] = Object.freeze(['email_code']);
 
 export interface SignInProviderExtras {
   /** Told when sign-out could not end the session at the provider (the local session is gone anyway). */
   readonly onRevokeFailed?: () => void;
-  /** Test seam: the loaded SDK. */
-  readonly load?: StytchSignInOptions['load'];
+  /** Test seam: the browser's fetch for the server-session adapter. */
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 /** The provider when sign-in is not configured: it offers nothing and is always signed out. */
@@ -60,15 +50,10 @@ export function createSignInProvider(
       if (settings.appEnv !== 'development') return UNAVAILABLE; // never outside development
       return createFixtureSignInProvider(storage);
     case 'stytch': {
-      if (settings.providerPublicToken === undefined) return UNAVAILABLE;
-      const provider = createStytchSignInProvider({
-        publicToken: settings.providerPublicToken,
-        sessionMinutes: STAFF_SESSION_MINUTES,
-        passkeyDomain: () => window.location.hostname,
-        // FIX-SEC-004 D14 (FIX-OPSW-001 M-1): the staff form never creates a provider user
-        createUsers: false,
+      if (!settings.sameOriginApi) return UNAVAILABLE;
+      const provider = createServerSessionSignInProvider({
         ...(extras.onRevokeFailed === undefined ? {} : { onRevokeFailed: extras.onRevokeFailed }),
-        ...(extras.load === undefined ? {} : { load: extras.load }),
+        ...(extras.fetch === undefined ? {} : { fetch: extras.fetch }),
       });
       return Object.freeze({
         ...provider,
@@ -77,9 +62,4 @@ export function createSignInProvider(
       });
     }
   }
-}
-
-/** The CSP origins of the configured provider, for the proxy; the vendor's come from its adapter. */
-export function providerOrigins(setting: AuthProviderSetting): ContentSecurityOrigins {
-  return setting === 'stytch' ? CONTENT_SECURITY_ORIGINS : NO_ORIGINS;
 }

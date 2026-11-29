@@ -2,7 +2,7 @@ import { type Money, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
-import { getContext } from '@fixora/platform-observability';
+import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type CallOutcome,
   type PaymentCallRequest,
@@ -13,7 +13,11 @@ import {
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
-import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type {
+  Payment,
+  PaymentAuthorization,
+  ProviderCallIntent,
+} from '../../domain/aggregates/model.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { FactSource, TransitionRecord } from '../../domain/state-machines/common.js';
@@ -24,7 +28,17 @@ import {
   confirmCapture,
   failAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
-import { type CommerceRuntime, handOver, requireDatabase, requireProviders } from './runtime.js';
+import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
+import { PROVIDER_ANSWER_ACTOR } from './actors.js';
+import {
+  type CommerceRuntime,
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
+  approvedScopeOf,
+  handOver,
+  requireDatabase,
+  requireProviders,
+} from './runtime.js';
 
 /**
  * The advance of a recorded intent (FIX-COM-002 plan D-4, D-5; ADR-0019 PC-3 to PC-5, PC-8): what
@@ -54,6 +68,11 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'APPLY_CONFLICT',
   // G-COM-002-2: an authorization whose call was never recorded cannot be sent again (no method kept)
   'PROVIDER_CALL_NOT_SENT',
+  // FIX-COM-004 review MAJOR-2: the sweep could not advance the intent at all (it would otherwise
+  // head every oldest-first batch for good)
+  'SWEEP_ADVANCE_FAILED',
+  // re-review N-1: a call not sent because the work order was cancelled or its state unknown
+  'WORK_ORDER_NOT_CHARGEABLE',
 ] as const);
 export type ReconciliationKind = (typeof RECONCILIATION_KINDS)[number];
 
@@ -163,9 +182,15 @@ export async function openReconciliation(
   tx: Transaction,
   intent: ProviderCallIntent,
   kind: ReconciliationKind,
-  options: { readonly resolve: boolean; readonly fact?: PaymentProviderFact | null },
+  options: {
+    readonly resolve: boolean;
+    readonly fact?: PaymentProviderFact | null;
+    /** Who opened it (FIX-COM-004 D-5): the advance's system actor, or the confirming person. */
+    readonly actor: CommerceEventActor;
+  },
 ): Promise<AdvanceOutcome> {
   let itemId = intent.reconciliationItemId;
+  const facts: CommerceFact[] = [];
   if (itemId === null) {
     const item = await runtime.reconciliation.createReconciliationItem(tx, {
       id: runtime.newId(),
@@ -179,13 +204,29 @@ export async function openReconciliation(
     // defect; refuse rather than leave a second, orphaned item
     if (!link.linked) throw new AppError(COMMERCE_WRITE_CONFLICT);
     itemId = item.id;
+    // FIX-COM-004 D-3, D-4: RECONCILIATION_EXCEPTION_CREATED in the item's transaction
+    facts.push({ kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id });
   }
+  let resolvedNow = false;
   if (options.resolve) {
-    await runtime.intents.resolveIntent(tx, intent.operationId, {
+    const resolved = await runtime.intents.resolveIntent(tx, intent.operationId, {
       resolution: 'RECONCILIATION',
       resolvedAt: runtime.clock(),
     });
+    resolvedNow = resolved.resolved;
   }
+  // review MAJOR-3: a capture the provider declined publishes PAYMENT_CAPTURE_FAILED when the
+  // decline is established, against the intent's item whether it is new or was opened earlier (an
+  // unknown outcome, a confirmation, a sweep item); the decline resolves the intent, so it is
+  // published once. The item keeps the kind it was opened with (D-5: an item's kind is fixed).
+  if (kind === 'PROVIDER_DECLINED' && intent.providerOperation === 'capture' && resolvedNow) {
+    facts.push({
+      kind: 'CAPTURE_DECLINED',
+      paymentId: intent.paymentId,
+      reconciliationItemId: itemId,
+    });
+  }
+  await handOver(runtime, tx, intent.command, [], options.actor, facts);
   return Object.freeze({
     kind: 'RECONCILIATION',
     reconciliationKind: kind,
@@ -218,6 +259,28 @@ export interface Application {
   readonly confirmer?: { readonly kind: 'PERSON'; readonly userId: string };
 }
 
+/** What an application of a provider fact wrote: its moves and its non-move facts (FIX-COM-004 D-3). */
+export interface AppliedChange {
+  readonly transitions: readonly TransitionRecord[];
+  readonly facts: readonly CommerceFact[];
+}
+
+const changeOf = (
+  transitions: readonly TransitionRecord[],
+  facts: readonly CommerceFact[],
+): AppliedChange => Object.freeze({ transitions, facts });
+
+function authorizationFact(
+  paymentId: string,
+  saved: { readonly authorization: PaymentAuthorization },
+): CommerceFact {
+  return {
+    kind: 'AUTHORIZATION_CONFIRMED',
+    paymentId,
+    paymentAuthorizationId: saved.authorization.id,
+  };
+}
+
 /**
  * Applies a provider fact to the intent's payment through the FIX-COM-003 operation of its command,
  * in the caller's transaction: the root, then its children; the minted change saved first, then each
@@ -230,7 +293,7 @@ export async function applyFact(
   intent: ProviderCallIntent,
   fact: PaymentProviderFact,
   how: Application,
-): Promise<'ALREADY_APPLIED' | readonly TransitionRecord[]> {
+): Promise<'ALREADY_APPLIED' | AppliedChange> {
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('applyFact: the intent names no payment');
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
@@ -251,7 +314,7 @@ export async function applyFact(
         const declined = failAuthorization(payment, { fact: evidence, ...confirmation });
         if (declined.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
         await runtime.payments.savePayment(tx, declined.change);
-        return declined.transitions;
+        return changeOf(declined.transitions, []);
       }
       const held = confirmAuthorization(payment, {
         approvedPrice,
@@ -262,13 +325,18 @@ export async function applyFact(
       });
       if (held.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       const saved = await runtime.payments.savePayment(tx, held.change);
-      await runtime.payments.appendAuthorization(tx, payment.id, saved.version, held.authorization);
-      return held.transitions;
+      const hold = await runtime.payments.appendAuthorization(
+        tx,
+        payment.id,
+        saved.version,
+        held.authorization,
+      );
+      return changeOf(held.transitions, [authorizationFact(payment.id, hold)]);
     }
     case 'adjustAuthorization': {
       if (approvedPrice === undefined) throw new Error('applyFact: no scope version on the intent');
       // FIX-COM-003 D-7: a declined raise writes nothing and the earlier hold stands
-      if (fact.outcome === 'DECLINED') return [];
+      if (fact.outcome === 'DECLINED') return changeOf([], []);
       const raised = confirmAuthorizationAdjustment(payment, {
         authorizations,
         approvedPrice,
@@ -278,13 +346,13 @@ export async function applyFact(
       });
       if (raised.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       const saved = await runtime.payments.savePayment(tx, raised.change);
-      await runtime.payments.appendAuthorization(
+      const hold = await runtime.payments.appendAuthorization(
         tx,
         payment.id,
         saved.version,
         raised.authorization,
       );
-      return raised.transitions;
+      return changeOf(raised.transitions, [authorizationFact(payment.id, hold)]);
     }
     case 'capture': {
       const fee = intent.feePolicy;
@@ -316,7 +384,9 @@ export async function applyFact(
         policyVersion: fee.policyVersion,
         computedAt: appliedAt,
       });
-      return captured.transitions;
+      return changeOf(captured.transitions, [
+        { kind: 'CAPTURE_CONFIRMED', paymentId: payment.id, paymentCaptureId: recorded.capture.id },
+      ]);
     }
     case 'refund': {
       if (intent.refundId === null)
@@ -334,9 +404,32 @@ export async function applyFact(
       if (completed.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       const saved = await runtime.payments.savePayment(tx, completed.change);
       await runtime.payments.completeRefund(tx, payment.id, saved.version, completed.completion);
-      return completed.transitions;
+      return changeOf(completed.transitions, [
+        {
+          kind: 'REFUND_COMPLETED',
+          paymentId: payment.id,
+          refundId: completed.completion.refundId,
+        },
+      ]);
     }
   }
+}
+
+/**
+ * Who runs an advance and what it may do (FIX-COM-004 D-5 to D-7): the actor of every event, item
+ * and audit row it writes (the after-commit step's `commerce.provider-answer`, the sweep's
+ * `commerce.reconcile-payments`, or the confirming person), the person whose READ asked for it, and
+ * whether a person may send the call again.
+ */
+export interface AdvanceRun {
+  readonly actor: CommerceEventActor;
+  readonly resolverUserId?: string;
+  readonly canResend?: boolean;
+  /**
+   * The sweep (review MAJOR-2): a call the provider reported PENDING and that nothing settled past
+   * the margin goes to a person as an unknown outcome instead of waiting with no item.
+   */
+  readonly recordOnly?: boolean;
 }
 
 /**
@@ -348,16 +441,19 @@ async function applyOutcome(
   tx: Transaction,
   operationId: string,
   outcome: CallOutcome,
-  resolverUserId: string | undefined,
-  canResend: boolean,
+  run: AdvanceRun,
 ): Promise<AdvanceOutcome> {
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
   if (intent.resolution !== null) {
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  const actor = run.actor;
   if (outcome.kind === 'MISMATCH') {
-    return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_MISMATCH', { resolve: true });
+    return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_MISMATCH', {
+      resolve: true,
+      actor,
+    });
   }
   if (outcome.kind === 'IN_PROGRESS')
     return Object.freeze({ kind: 'WAITING', reason: 'IN_PROGRESS' });
@@ -365,13 +461,17 @@ async function applyOutcome(
     return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
       resolve: false,
       fact: unknownFact(outcome.result),
+      actor,
     });
   }
   if (outcome.conflict) {
     // ADR-0019 PC-9 fallback: the answer disagrees with a settlement the record received meanwhile
-    return openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', { resolve: true });
+    return openReconciliation(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      resolve: true,
+      actor,
+    });
   }
-  return applyResult(runtime, tx, intent, outcome.result, undefined, resolverUserId, canResend);
+  return applyResult(runtime, tx, intent, outcome.result, undefined, run);
 }
 
 function unknownFact(result: PaymentCallResult): PaymentProviderFact | null {
@@ -389,22 +489,30 @@ export async function applyResult(
   intent: ProviderCallIntent,
   result: PaymentCallResult,
   how: Application | undefined,
-  resolverUserId?: string,
-  canResend = false,
+  run: AdvanceRun,
 ): Promise<AdvanceOutcome> {
+  const actor = run.actor;
   switch (result.status) {
     case 'PENDING':
+      if (run.recordOnly === true) {
+        return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
+          resolve: false,
+          actor,
+        });
+      }
       return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
     case 'NOT_APPLIED':
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
-        resolve: !(result.retryable && canResend),
+        resolve: !(result.retryable && run.canResend === true),
+        actor,
       });
     case 'UNKNOWN':
       return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
         resolve: false,
         fact: result.fact,
+        actor,
       });
     case 'SUCCEEDED':
     case 'DECLINED':
@@ -417,6 +525,7 @@ export async function applyResult(
     return openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
       resolve: false,
       fact,
+      actor,
     });
   }
   if (
@@ -424,7 +533,11 @@ export async function applyResult(
     (intent.providerOperation === 'capture' || intent.providerOperation === 'refund')
   ) {
     // OD-COM-003-03: a declined capture or refund has no state; it reaches a person
-    return openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', { resolve: true, fact });
+    return openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', {
+      resolve: true,
+      fact,
+      actor,
+    });
   }
   const origin = fact.origin;
   const application: Application = how ?? {
@@ -434,6 +547,8 @@ export async function applyResult(
         : // never reached: a fact from an event or a read always needs a person here
           { kind: 'PROVIDER_RESPONSE', operationId: intent.operationId },
   };
+  const before = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (before === undefined) throw new Error('advance: the intent names no payment');
   let applied;
   try {
     applied = await applyFact(runtime, tx, intent, fact, application);
@@ -453,6 +568,7 @@ export async function applyResult(
       return openReconciliation(runtime, tx, intent, 'PROVIDER_FACT_REFUSED', {
         resolve: true,
         fact,
+        actor,
       });
     }
     throw error;
@@ -462,13 +578,42 @@ export async function applyResult(
     resolvedAt: runtime.clock(),
   });
   // the person who asked for this application (a READ or a CONFIRM) closes the item it settles
-  const resolver = how?.confirmer?.userId ?? resolverUserId;
+  const resolver = how?.confirmer?.userId ?? run.resolverUserId;
   if (intent.reconciliationItemId !== null && resolver !== undefined) {
     await closeItem(runtime, tx, intent.reconciliationItemId, resolver);
   }
   if (applied === 'ALREADY_APPLIED') return Object.freeze({ kind: 'ALREADY_APPLIED' });
-  await handOver(runtime, tx, intent.command, applied);
-  return Object.freeze({ kind: 'APPLIED', transitions: applied });
+  await handOver(runtime, tx, intent.command, applied.transitions, actor, applied.facts);
+  if (how?.confirmer === undefined) {
+    // FIX-COM-004 D-6 (G-COM-002-3): an answer applied with nobody confirming it is audited under
+    // the system actor that ran the advance; a confirmation is the person's own audited command
+    await auditAppliedAnswer(runtime, tx, intent, before, actor);
+  }
+  return Object.freeze({ kind: 'APPLIED', transitions: applied.transitions });
+}
+
+/** One audit row per applied answer (D-6): ids, states and versions only. */
+async function auditAppliedAnswer(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  before: Payment,
+  actor: CommerceEventActor,
+): Promise<void> {
+  const after = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (after === undefined) throw new Error('advance: the payment vanished');
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.provider-answer.apply',
+    resource: { type: 'payment', id: intent.paymentId },
+    before: { state: before.state, version: before.version },
+    after: {
+      state: after.state,
+      version: after.version,
+      operation_id: intent.operationId,
+      command: intent.command,
+    },
+  });
 }
 
 /** The intent as a call to make, or its resolution when it is resolved already. */
@@ -479,7 +624,12 @@ async function prepare(
   paymentMethodReference: string | undefined,
 ): Promise<
   | { readonly kind: 'RESOLVED'; readonly resolution: 'APPLIED' | 'RECONCILIATION' }
-  | { readonly kind: 'CALL'; readonly request: PaymentCallRequest; readonly provider: string }
+  | {
+      readonly kind: 'CALL';
+      readonly request: PaymentCallRequest;
+      readonly provider: string;
+      readonly workOrderId: string;
+    }
   | { readonly kind: 'RECORD'; readonly provider: string }
 > {
   const intent = await runtime.intents.loadIntent(tx, operationId);
@@ -490,7 +640,7 @@ async function prepare(
   const request = await requestOf(runtime, tx, intent, payment, paymentMethodReference);
   return request === undefined
     ? { kind: 'RECORD', provider: payment.provider }
-    : { kind: 'CALL', request, provider: payment.provider };
+    : { kind: 'CALL', request, provider: payment.provider, workOrderId: payment.workOrderId };
 }
 
 /** What the call record says, as an orchestrator outcome (PC-8), when the request cannot be rebuilt. */
@@ -507,40 +657,115 @@ async function recordedOutcome(
 }
 
 /**
+ * Re-review N-1: immediately before a call is SENT (none recorded yet, or a re-send of one the
+ * provider did not take), the work order must still be chargeable. Its state is read through the
+ * approved-scope port, outside any transaction; on `CANCELLED` or `CLOSED` (OD-COM-004-01) nothing is sent and the intent is
+ * handed to a person and closed (`WORK_ORDER_NOT_CHARGEABLE`); on an unknown or unreadable state, or
+ * with no port composed, nothing is sent and the item stays open for a person (fail closed). A call
+ * already recorded (answered, unclear, in flight) sends nothing, so its answer is still applied.
+ */
+async function withholdIfNotChargeable(
+  runtime: CommerceRuntime,
+  operationId: string,
+  workOrderId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
+  const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
+  if (!sends) return undefined;
+  let state: 'CHARGEABLE' | 'REFUSED' | 'UNKNOWN';
+  try {
+    const view = await approvedScopeOf(runtime, workOrderId);
+    state =
+      view === undefined || !WORK_ORDER_STATES_KNOWN.has(view.workOrderState)
+        ? 'UNKNOWN'
+        : WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)
+          ? 'REFUSED'
+          : 'CHARGEABLE';
+  } catch {
+    state = 'UNKNOWN';
+  }
+  if (state === 'CHARGEABLE') return undefined;
+  return database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
+      resolve: state === 'REFUSED',
+      actor: run.actor,
+    });
+  });
+}
+
+export interface AdvanceOptions {
+  readonly read?: boolean;
+  /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
+  readonly resolverUserId?: string;
+  /** `AuthorizePayment`'s method reference, in memory only (never stored, FIX-COM-001 D-15). */
+  readonly paymentMethodReference?: string;
+  /**
+   * Review round 2, A: a replayed key's advance. It sends a call that was never claimed, replays a
+   * recorded one and waits on one in progress, but never claims again a call the provider did not
+   * take (`PROVIDER_UNAVAILABLE`): sending again stays a person's `READ` (plan D-4).
+   */
+  readonly noResend?: boolean;
+  /**
+   * FIX-COM-004 D-7: the sweep. No provider is needed or called and nothing is read from it: only
+   * the call record is read. A call never claimed opens `PROVIDER_CALL_NOT_SENT` (intent open, for
+   * a person's READ); a recorded answer is applied or reconciled as the advance does.
+   */
+  readonly recordOnly?: boolean;
+  /** The actor of what the advance writes; `commerce.provider-answer` by default (D-5). */
+  readonly actor?: CommerceEventActor;
+}
+
+/**
  * The advance (plan D-4). `read`: a person's `ReconcilePayment READ` (plan D-6) may settle an open
  * call from a bound read. Must run outside any transaction (`callPaymentProvider` refuses inside one).
  */
 export async function advancePaymentIntent(
   runtime: CommerceRuntime,
   operationId: string,
-  options: {
-    readonly read?: boolean;
-    /** The staff member whose `READ` runs this advance: resolves the item if the call is applied now. */
-    readonly resolverUserId?: string;
-    /** `AuthorizePayment`'s method reference, in memory only (never stored, FIX-COM-001 D-15). */
-    readonly paymentMethodReference?: string;
-    /**
-     * Review round 2, A: a replayed key's advance. It sends a call that was never claimed, replays a
-     * recorded one and waits on one in progress, but never claims again a call the provider did not
-     * take (`PROVIDER_UNAVAILABLE`): sending again stays a person's `READ` (plan D-4).
-     */
-    readonly noResend?: boolean;
-  } = {},
+  options: AdvanceOptions = {},
+): Promise<AdvanceOutcome> {
+  // FIX-COM-004 D-6: the audit row and the events of an applied answer carry a correlation; an
+  // advance called outside any unit of work (a test, a bare script) runs in a fresh one
+  if (getContext() !== undefined) return advanceInContext(runtime, operationId, options);
+  return runWithContext({ correlation_id: runtime.newId() }, () =>
+    advanceInContext(runtime, operationId, options),
+  );
+}
+
+async function advanceInContext(
+  runtime: CommerceRuntime,
+  operationId: string,
+  options: AdvanceOptions,
 ): Promise<AdvanceOutcome> {
   const database = requireDatabase(runtime);
-  const providers = requireProviders(runtime);
+  const recordOnly = options.recordOnly === true;
+  // the sweep needs no provider: it never calls one (D-7)
+  const providers = recordOnly ? undefined : requireProviders(runtime);
   const prepared = await database.transaction((tx) =>
     prepare(runtime, tx, operationId, options.paymentMethodReference),
   );
   if (prepared.kind === 'RESOLVED') return Object.freeze(prepared);
-  if (prepared.provider !== providers.provider) {
+  if (providers !== undefined && prepared.provider !== providers.provider) {
     throw new TypeError('advancePaymentIntent: the composed provider is not the payment provider');
   }
+  const run: AdvanceRun = {
+    actor: options.actor ?? PROVIDER_ANSWER_ACTOR,
+    ...(options.resolverUserId === undefined ? {} : { resolverUserId: options.resolverUserId }),
+    // what a person may do next: send again a call whose request can be rebuilt
+    canResend: prepared.kind === 'CALL',
+    ...(recordOnly ? { recordOnly: true } : {}),
+  };
   const context = {
     correlationId: getContext()?.correlation_id ?? operationId,
     cancellation: NEVER_CANCELLED,
   };
-  const canResend = prepared.kind === 'CALL';
   let outcome: CallOutcome;
   const held =
     prepared.kind === 'CALL' && options.noResend === true
@@ -550,12 +775,15 @@ export async function advancePaymentIntent(
     // the replay path never re-sends: the record answers, and the intent stays open for a person's
     // READ, which may send again (canResend keeps describing what a person may do)
     outcome = held;
-  } else if (prepared.kind === 'CALL') {
+  } else if (prepared.kind === 'CALL' && providers !== undefined) {
+    const withheld = await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
+    if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context);
   } else {
     const recorded = await recordedOutcome(runtime, operationId);
     if (recorded === undefined) {
-      // never claimed, so never sent (PC-3); without the method reference it cannot be sent now
+      // never claimed, so never sent (PC-3); without the method reference it cannot be sent now,
+      // and the sweep sends nothing at all (D-7)
       return database.transaction(async (tx) => {
         const intent = await runtime.intents.lockIntent(tx, operationId);
         if (intent === undefined) throw new Error('advance: the intent vanished');
@@ -566,12 +794,13 @@ export async function advancePaymentIntent(
         // (a READ ahead of the first attempt's claim) is applied, or confirmed, not lost
         return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
           resolve: false,
+          actor: run.actor,
         });
       });
     }
     outcome = recorded;
   }
-  if (outcome.kind === 'RECONCILE' && options.read === true) {
+  if (outcome.kind === 'RECONCILE' && options.read === true && providers !== undefined) {
     const resolved = await resolvePaymentCall(database, providers, operationId, context);
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
       outcome = Object.freeze({
@@ -584,17 +813,13 @@ export async function advancePaymentIntent(
   }
   const settled = outcome;
   try {
-    return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId, canResend),
-    );
+    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }
   // the FIX-COM-003 hand-off: re-read and re-run the rule once, then hand the fact to a person
   try {
-    return await database.transaction((tx) =>
-      applyOutcome(runtime, tx, operationId, settled, options.resolverUserId, canResend),
-    );
+    return await database.transaction((tx) => applyOutcome(runtime, tx, operationId, settled, run));
   } catch (error) {
     if (!isWriteConflict(error)) throw error;
   }
@@ -604,6 +829,9 @@ export async function advancePaymentIntent(
     if (intent.resolution !== null) {
       return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
     }
-    return openReconciliation(runtime, tx, intent, 'APPLY_CONFLICT', { resolve: false });
+    return openReconciliation(runtime, tx, intent, 'APPLY_CONFLICT', {
+      resolve: false,
+      actor: run.actor,
+    });
   });
 }

@@ -32,6 +32,7 @@ import type {
   ServiceOutcomeCodesPort,
 } from '../ports/governed-configuration.js';
 import type { ServicePolicyPort } from '../ports/policy.js';
+import type { ServicePropertyAccessPort } from '../ports/property-access.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 
@@ -80,8 +81,10 @@ export interface ServiceRuntime {
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */
   readonly policy: ServicePolicyPort | undefined;
   readonly outcomeCodes: ServiceOutcomeCodesPort;
-  /** OD-SVC-003-03: the reasons of the staff close; `null` (production today) refuses every close. */
+  /** OD-SVC-003-03: the reasons of the staff close; `null` (no list passed) refuses every close. */
   readonly closeReasons: ServiceCloseReasonsPort;
+  /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
+  readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;
   readonly evidenceLimits: EvidenceLimits | null;
   readonly transitions: TransitionSink;

@@ -20,9 +20,10 @@ import { REVIEWER_ME, ReviewStub, review } from '../review-stub';
  * (D16); the staff form never creates a provider user (AC-10); no secret, recovery code or code
  * reaches a URL, storage, the console or a report (AC-15); axe on every state (AC-16).
  *
- * The provider is the real SDK against a real-shaped stub of its documented endpoints, and the API
- * a stub that refuses every `/manage` call without a session JWT the provider issued after a TOTP
- * code. They prove this application, not the provider (live proof AC-14 is not done).
+ * The provider is the app server's adapter (FIX-SEC-005) against a real-shaped stub of the vendor's
+ * documented backend endpoints, and the API a stub that refuses every `/manage` call without a
+ * session JWT the provider issued after a TOTP code. They prove this application, not the provider
+ * (live proof AC-14 is not done).
  */
 
 const REFUSED_STATUS = /Failed to load resource/;
@@ -216,7 +217,7 @@ test('AC-10: the staff form never creates a provider user and does not reveal an
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('alert').first()).toBeVisible();
   await expect(page.getByLabel('The code we emailed you')).toBeVisible();
-  expect(stubs.providerRequests).toContain('POST /otps/email/send/primary');
+  expect(stubs.providerRequests).toContain('POST /otps/email/send');
   expect(stubs.providerRequests.some((r) => r.includes('login_or_create'))).toBe(false);
   expect(stubs.apiRequests).toEqual([]);
   await axe(page);

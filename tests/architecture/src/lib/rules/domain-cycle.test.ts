@@ -178,6 +178,8 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/service-execution TechnicianIdentity marketplace-supply',
       // FIX-SVC-005 review M1: the independence rule reads the work order's own technician row
       'domains/service-execution TechnicianAffiliation marketplace-supply',
+      // OD-SVC-003-04 option D (founder round 25): the staff close refuses the request's household
+      'domains/service-execution PropertyAccess customer-identity',
       'domains/service-execution CompletionEvidencePolicy trust-risk',
       'domains/service-execution DecidedPolicyValues trust-risk',
     ]);
