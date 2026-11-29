@@ -332,6 +332,47 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     expect(JSON.stringify(r().sink.records)).not.toMatch(needles);
   });
 
+  test('OD-SUP-007-01: with no confirmed document, nothing typed is shown (lead ruling, fail closed)', async () => {
+    const { technician } = await submittedTechnician();
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: technician.id },
+        body: {
+          credential_code: 'FIXTURE_LICENSE',
+          kind: 'LICENSE',
+          expires_at: FUTURE,
+          license: {
+            license_number: 'needle-nd-number-43',
+            issuing_authority: 'needle-nd-authority-43',
+            jurisdiction: 'US-NDZ',
+          },
+        },
+      }),
+    );
+    await evidence(submitted.data.id, false); // an open slot only: no confirmed document
+    const answer = await readEvidence(submitted.data.id);
+    expect(answer.evidence).toEqual([]);
+    expect(answer.typed_detail).toEqual({
+      license_number: null,
+      issuing_authority: null,
+      jurisdiction: null,
+      carrier_name: null,
+      policy_number: null,
+    });
+    expect(await readAudits(submitted.data.id)).toEqual([
+      {
+        actor_id: reviewer,
+        after_summary: { status: 'SUBMITTED', evidence_count: 0, typed_detail_fields: [] },
+      },
+    ]);
+    const needles = /needle-nd-number-43|needle-nd-authority-43|US-NDZ/;
+    expect(JSON.stringify(answer)).not.toMatch(needles);
+    expect(JSON.stringify(await wholeAuditRows(submitted.data.id))).not.toMatch(needles);
+    expect(JSON.stringify(r().sink.records)).not.toMatch(needles);
+  });
+
   test('a store shorter than 300 seconds shortens the link', async () => {
     const { technician } = await submittedTechnician();
     const credential = await credentialOf({ technicianId: technician.id });

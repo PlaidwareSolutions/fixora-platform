@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database, Transaction } from '@fixora/platform-database';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -334,6 +335,18 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     ]);
     expect(otherReads).toContain(credentialId);
     expect(otherReads).not.toMatch(
+      /needle-license-778|needle-authority-778|US-NDL|license_number|issuing_authority|jurisdiction|typed_detail/,
+    );
+    // no event payload of the credential, the technician or the company carries a value or a name
+    const events = [
+      ...(await readOutboxEvents(db(), { aggregateId: credentialId })),
+      ...(await readOutboxEvents(db(), { aggregateId: technician.id })),
+      ...(await readOutboxEvents(db(), { aggregateId: contractorId })),
+    ];
+    expect(events.map((event) => event.aggregate_id)).toContain(credentialId);
+    expect(
+      JSON.stringify(events.map((event) => [event.payload_json, event.metadata_json])),
+    ).not.toMatch(
       /needle-license-778|needle-authority-778|US-NDL|license_number|issuing_authority|jurisdiction|typed_detail/,
     );
     // a person's id is the audit actor, but no log line carries it
@@ -813,6 +826,15 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
     expect(otherReads).not.toMatch(
       /needle-policy-1|needle-carrier-1|carrier_name|policy_number|typed_detail/,
     );
+    // no event payload of the credential or the company carries a value or a name
+    const events = [
+      ...(await readOutboxEvents(db(), { aggregateId: held.data.id })),
+      ...(await readOutboxEvents(db(), { aggregateId: contractorId })),
+    ];
+    expect(events.map((event) => event.aggregate_id)).toContain(held.data.id);
+    expect(
+      JSON.stringify(events.map((event) => [event.payload_json, event.metadata_json])),
+    ).not.toMatch(/needle-policy-1|needle-carrier-1|carrier_name|policy_number|typed_detail/);
   });
 
   async function withStoreEvidence2(credentialId: string) {

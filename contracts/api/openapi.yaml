@@ -27570,7 +27570,7 @@ components:
         credential:
           $ref: '#/components/schemas/SupplyCredentialResponse'
         typed_detail:
-          description: 'RESTRICTED. The licence or policy detail the company typed, shown to the reviewer beside the document (OD-SUP-007-01, founder round 31, option A). In this read only: never in another read, an audit row, a log line or an event. A field the credential kind does not carry is null (OTHER: every field).'
+          description: 'RESTRICTED. The licence or policy detail the company typed, shown to the reviewer beside the document (OD-SUP-007-01, founder round 31, option A). In this read only: never in another read, an audit row, a log line or an event. A field the credential kind does not carry is null (OTHER: every field). Shown beside a document only: while the credential has no confirmed document, every field is null (lead ruling of 2026-11-29, fail closed).'
           type: object
           additionalProperties: false
           required:

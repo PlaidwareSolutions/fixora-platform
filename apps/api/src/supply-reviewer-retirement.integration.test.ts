@@ -178,6 +178,9 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
       carrier_name: 'needle-http-carrier-52',
       policy_number: 'needle-http-policy-52',
     });
+    expect(JSON.stringify(readInsurance.data.credential)).not.toMatch(needles);
+    expect(JSON.stringify(readInsurance.data.credential)).not.toMatch(fieldNames);
+    expect(JSON.stringify(readLicence.data.credential)).not.toMatch(fieldNames);
 
     // the audit rows name the fields shown, never a value
     const audits = await world.sql<{ resource_id: string; after_summary: unknown }>(
@@ -281,6 +284,30 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
         [licenceId],
       ),
     ).toHaveLength(before.length);
+
+    // once the licence is decided, the read is refused (409) and the refusal carries no typed value
+    const started = await world.post(
+      world.reviewer,
+      'startCredentialVerification',
+      `/manage/credentials/${licenceId}/start-verification`,
+      { expected_version: licence.data.version },
+    );
+    expect(started.status).toBe(200);
+    const rejected = await world.post(
+      world.reviewer,
+      'rejectCredential',
+      `/manage/credentials/${licenceId}/reject`,
+      { expected_version: started.data.version, reason_code: 'FIXTURE_UNREADABLE' },
+    );
+    expect(rejected.status).toBe(200);
+    const decided = await world.get(
+      world.reviewer,
+      'getCredentialEvidence',
+      `/manage/credentials/${licenceId}/evidence`,
+    );
+    expect([decided.status, decided.code]).toEqual([409, 'SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW']);
+    expect(JSON.stringify(decided.body)).not.toMatch(needles);
+    expect(JSON.stringify(decided.body)).not.toMatch(fieldNames);
   });
 
   test('the queue refuses a malformed limit, cursor or status with 400', async () => {

@@ -97,6 +97,15 @@ function toTypedDetail(found: CredentialAggregate): CredentialTypedDetail {
   });
 }
 
+/** The typed detail of a read with no confirmed document: every field withheld. */
+const NO_TYPED_DETAIL: CredentialTypedDetail = Object.freeze({
+  license_number: null,
+  issuing_authority: null,
+  jurisdiction: null,
+  carrier_name: null,
+  policy_number: null,
+});
+
 /** The field names of the typed detail that carry a value, sorted: what the audit row records. */
 function shownFieldNames(detail: CredentialTypedDetail): string[] {
   return Object.entries(detail)
@@ -145,7 +154,9 @@ export function createReviewerReads(
           throw new AppError(SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW);
         }
         const documents = readableEvidence(found.evidence);
-        const typedDetail = toTypedDetail(found);
+        // shown beside a document only: with no confirmed document, nothing typed is shown (lead
+        // ruling of 2026-11-29 on OD-SUP-007-01, fail closed; the owner may reopen it)
+        const typedDetail = documents.length === 0 ? NO_TYPED_DETAIL : toTypedDetail(found);
         await runtime.audit(tx, {
           actor: auditActor(actor),
           action: 'credential-evidence.read',
