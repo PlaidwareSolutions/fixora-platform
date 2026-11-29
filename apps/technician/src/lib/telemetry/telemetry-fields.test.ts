@@ -54,6 +54,15 @@ const SAMPLES = [
   'https://storage.example.test/upload?sig=abc',
   'Error: Cannot read properties of undefined (reading "description")',
   'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig',
+  // review M-1: upper-case snake strings shaped like a server code, each customer content
+  'ZIP_77406',
+  'LAT_29_7604_LNG_95_3698',
+  'MARIA_ALVAREZ',
+  'OAK_LANE_RICHMOND',
+  'SN_4471_AB',
+  'A7135550100_X',
+  'PHONE_713_555_0100',
+  'ALVAREZ',
 ];
 
 /** A seeded generator (mulberry32), so a failure is reproducible. */
@@ -175,11 +184,21 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
       operation: ['recordTechnicianFinding', 'getTechnicianFindings'],
     };
     const extraNames = ['lat', 'lng', 'description', 'address', 'notes'];
+    const names = Object.keys(TELEMETRY_EVENTS) as (keyof typeof TELEMETRY_EVENTS)[];
     for (let n = 0; n < 5000; n += 1) {
-      const fields: Record<string, unknown> = {};
-      for (const [field, values] of Object.entries(valid)) {
-        if (random() < 0.7)
-          fields[field] = random() < 0.8 ? pick(random, values) : pick(random, SAMPLES);
+      // an event of the catalog with mostly its own fields, so that valid reports do pass
+      const name = pick(random, names);
+      const entry = TELEMETRY_EVENTS[name];
+      const fields: Record<string, unknown> = {
+        kind: random() < 0.9 ? entry.kind : pick(random, valid.kind ?? []),
+        name: random() < 0.9 ? name : pick(random, SAMPLES),
+        route: random() < 0.85 ? pick(random, valid.route ?? []) : pick(random, SAMPLES),
+      };
+      for (const field of ['code', 'state', 'correlationId', 'operation'] as const) {
+        const own = (entry.fields as readonly string[]).includes(field);
+        if (random() < (own ? 0.7 : 0.05)) {
+          fields[field] = random() < 0.8 ? pick(random, valid[field] ?? []) : pick(random, SAMPLES);
+        }
       }
       if (random() < 0.1) fields[pick(random, extraNames)] = pick(random, SAMPLES);
       reporter.report(fields);

@@ -14,7 +14,10 @@
 
 export type EventKind = 'funnel' | 'error';
 
-/** The optional fields an event may carry beyond kind, name, route and the app's stamp. */
+/**
+ * The optional fields an event may carry beyond kind, name, route and the app's stamp. Enforced by
+ * the reporter (review minor 3): a report with an optional field outside its row is dropped.
+ */
 export type EventField = 'correlationId' | 'state' | 'code' | 'operation';
 
 export interface EventEntry {

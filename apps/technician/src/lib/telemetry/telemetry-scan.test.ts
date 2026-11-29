@@ -134,4 +134,62 @@ describe('the event catalog against the source (D-3)', () => {
       }
     }
   });
+
+  /** Every literal report object: its body with a closing brace, the file it is in. */
+  const objects = files.flatMap((file) => {
+    const text = readFileSync(file, 'utf8');
+    return [...text.matchAll(/(?:\.report|\breport|\bsend)\(\{([\s\S]*?)\}\)/g)].map((m) => ({
+      file,
+      text,
+      body: `${m[1] ?? ''}}`,
+    }));
+  });
+
+  it('every literal report carries only the optional fields of its catalog row (review minor 3, T-TS-5)', () => {
+    let checked = 0;
+    for (const { file, body } of objects) {
+      const names = reportedNames(`.report({${body})`).filter((n) => n in TELEMETRY_EVENTS);
+      if (names.length === 0) continue;
+      const fields = ['code', 'state', 'correlationId', 'operation'].filter((field) =>
+        new RegExp(`\\b${field}\\s*[:,}\\n]`).test(body),
+      );
+      for (const name of names) {
+        const row = TELEMETRY_EVENTS[name as keyof typeof TELEMETRY_EVENTS]
+          .fields as readonly string[];
+        for (const field of fields) expect(row, `${name}.${field} in ${file}`).toContain(field);
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('every correlation id a report carries comes from the call it describes (review minor 4, T-TS-6)', () => {
+    // allowed sources: a `createCorrelation()` id of the same file (the shorthand), an API failure's
+    // own id, a stored intent's id, a queued envelope's id, and the failed profile step's reference
+    // (`lib/profile-onboarding.ts` sets it from `failure.correlationId`)
+    const allowed = [
+      /^(?:\w+\.)?failure\.correlationId$/,
+      /^intent\.correlationId$/,
+      /^(?:\w+\.)?operation\.correlation_id$/,
+      /^settled\.reference$/,
+    ];
+    let seen = 0;
+    for (const { file, text, body } of objects) {
+      const match = /\bcorrelationId(?:\s*:\s*([^,\n}]+?))?\s*[,}\n]/.exec(body);
+      if (match === null) continue;
+      seen += 1;
+      const source = match[1]?.trim();
+      if (source === undefined) {
+        expect(text, `${file}: shorthand correlationId without createCorrelation`).toMatch(
+          /\{ correlationId \} = createCorrelation\(|createCorrelation\(\)/,
+        );
+      } else {
+        expect(
+          allowed.some((pattern) => pattern.test(source)),
+          `${file}: ${source}`,
+        ).toBe(true);
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
+  });
 });

@@ -4,6 +4,7 @@ import type { ViewState } from '../../components/state-view';
 import type { CompletionSettled } from '../completion';
 import type { Problem } from '../evidence';
 import type { LocalStateRejection } from '../pwa/local-state';
+import { SERVER_CODES_BY_OPERATION } from './server-codes';
 
 /**
  * FIX-TECH-019 D-5: the closed vocabularies of the `state` and `code` fields. A value outside them
@@ -93,6 +94,8 @@ const FIELD_CODES = [
   'network',
   'timeout',
   'malformed',
+  // a server code the contract does not declare for the operation (review M-1): reported as this
+  'undeclared_code',
 ] as const;
 
 /** Every app-defined `code` a report may carry. */
@@ -102,11 +105,19 @@ export const REPORT_CODES: ReadonlySet<string> = new Set<string>([
   ...FIELD_CODES,
 ]);
 
+const SERVER_CODES: ReadonlySet<string> = new Set(Object.values(SERVER_CODES_BY_OPERATION).flat());
+
 /**
- * The shape of a server error code (`SERVICE_WRITE_NOT_ALLOWED_IN_STATE`): upper case words joined
- * by underscores, at least two words. Only ever taken from the API's own `code` field.
+ * Review M-1: a server error code passes only when the contract declares it: for the operation the
+ * report names, from that operation's own list; with no operation, from the union of the lists of
+ * the operations this app calls. Any other upper-case string (a ZIP, a name, a serial number) fails.
  */
-export const SERVER_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){1,10}$/;
+export function isServerCode(code: string, operation?: string): boolean {
+  if (operation === undefined) return SERVER_CODES.has(code);
+  return Object.prototype.hasOwnProperty.call(SERVER_CODES_BY_OPERATION, operation)
+    ? (SERVER_CODES_BY_OPERATION[operation] ?? []).includes(code)
+    : false;
+}
 
 // the compile-time checks above are values only so that the type checker evaluates them
 export const VOCABULARY_CHECKED = Object.freeze([

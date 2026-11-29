@@ -130,8 +130,10 @@ describe('FIX-TECH-001 source scans', () => {
   });
 
   it('FIX-TECH-002: the inbox never accepts or declines and reads no address-like field', () => {
-    // only the offer-actions module names the two writes (FIX-TECH-003)
-    for (const file of files.filter((f) => !f.endsWith(join('lib', 'offer-actions.ts')))) {
+    // only the offer-actions module names the two writes (FIX-TECH-003); FIX-TECH-019 review M-1:
+    // the telemetry table of the contract's error codes names them as keys of data, never as a call
+    const exempt = [join('lib', 'offer-actions.ts'), join('lib', 'telemetry', 'server-codes.ts')];
+    for (const file of files.filter((f) => !exempt.some((e) => f.endsWith(e)))) {
       const text = code(file);
       expect(text, file).not.toMatch(/acceptJobOffer|declineJobOffer/);
     }

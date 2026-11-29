@@ -1,6 +1,7 @@
 import { type ApiClient, type ApiFailure, classifyFailure } from '@fixora/api-client';
 
 import { routeTemplate } from './route-template';
+import { isServerCode } from './vocabulary';
 
 /**
  * FIX-TECH-019 D-7, D-8: the field telemetry of the technician app, composed once in `app-context`,
@@ -20,8 +21,10 @@ export function currentRoute(): string {
 }
 
 /** The stable code of a failure: the server's own code, or the failure's kind when none came back. */
-function codeOf(failure: ApiFailure): string {
-  return failure.kind === 'api' ? failure.code : failure.kind;
+function codeOf(failure: ApiFailure, operation: string): string {
+  if (failure.kind !== 'api') return failure.kind;
+  // review M-1: only a code the contract declares for this operation; any other is named as such
+  return isServerCode(failure.code, operation) ? failure.code : 'undeclared_code';
 }
 
 /**
@@ -44,7 +47,7 @@ export function observeApi(
           name: 'api_failed',
           route: route(),
           operation,
-          code: codeOf(answer.failure),
+          code: codeOf(answer.failure, operation),
           state: classifyFailure(answer.failure),
           correlationId: answer.failure.correlationId,
         });

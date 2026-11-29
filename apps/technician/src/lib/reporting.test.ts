@@ -84,6 +84,28 @@ describe('the client reporter (FIX-TECH-001 D9, made strict by FIX-TECH-019 D-3 
     expect(JSON.stringify(seen)).not.toContain(JOB);
   });
 
+  it('accepts the literal "unmatched" as a route, so currentRoute() labels instead of dropping (review minor 5)', () => {
+    const { seen, reporter } = collect();
+    reporter.report({ kind: 'funnel', name: 'offline_entered', route: 'unmatched' });
+    expect(seen.map((r) => r.route)).toEqual(['unmatched']);
+  });
+
+  it('drops an event that carries an optional field outside its catalog row (review minor 3)', () => {
+    const { seen, reporter } = collect();
+    // findings_viewed carries no optional field; offline_entered no code; load_failed no operation
+    reporter.report({ kind: 'funnel', name: 'findings_viewed', route: '/sync', state: 'offline' });
+    reporter.report({ kind: 'funnel', name: 'offline_entered', route: '/sync', code: 'network' });
+    reporter.report({
+      kind: 'error',
+      name: 'load_failed',
+      route: '/sync',
+      operation: 'getTechnicianFindings',
+    });
+    expect(seen).toEqual([]);
+    reporter.report({ kind: 'error', name: 'load_failed', route: '/sync', state: 'offline' });
+    expect(seen).toHaveLength(1);
+  });
+
   it('stamps the app, the build id and the network state (D-6)', () => {
     const { seen, reporter } = collect(() => ({
       app: 'technician',

@@ -1,8 +1,8 @@
 import { OPERATIONS, isUuid } from '@fixora/api-client';
 
 import { TELEMETRY_EVENTS, eventOf } from './telemetry/events';
-import { routeTemplate } from './telemetry/route-template';
-import { REPORT_CODES, REPORT_STATES, SERVER_CODE } from './telemetry/vocabulary';
+import { UNMATCHED_ROUTE, routeTemplate } from './telemetry/route-template';
+import { REPORT_CODES, REPORT_STATES, isServerCode } from './telemetry/vocabulary';
 
 /**
  * Client reporting (FIX-HO-001 D12, reused by FIX-TECH-001 D9; OD-HO-001-05 keeps the vendor open): a
@@ -11,7 +11,8 @@ import { REPORT_CODES, REPORT_STATES, SERVER_CODE } from './telemetry/vocabulary
  * - a report names an event of the catalog (`telemetry/events.ts`) with its kind, or it is dropped;
  * - the route is always the page's TEMPLATE (`telemetry/route-template.ts`), never the address bar;
  * - exactly the fields of `REPORT_FIELDS` exist, each with its own check (a closed vocabulary, a
- *   UUID, an operation id of the contract, a server code's shape), so free text, an address, an
+ *   UUID, an operation id of the contract, a server code the contract declares for that operation),
+ *   and an event carries only the optional fields of its catalog row, so free text, an address, an
  *   email, a phone number, a coordinate or an identifier cannot pass in any field; any other field
  *   or value drops the WHOLE report (never a partial report);
  * - `app`, `build` and `network` are stamped by the app's reporter only (FIX-OBS-002 D2); a call
@@ -66,9 +67,8 @@ const own = (record: object, key: string): boolean =>
 export const REPORT_FIELDS = Object.freeze({
   kind: (value: string) => value === 'funnel' || value === 'error',
   name: (value: string) => eventOf(value) !== undefined,
-  route: (value: string) => routeTemplate(value) !== undefined,
-  code: (value: string) =>
-    REPORT_CODES.has(value) || (value.length <= 64 && SERVER_CODE.test(value)),
+  route: (value: string) => value === UNMATCHED_ROUTE || routeTemplate(value) !== undefined,
+  code: (value: string) => REPORT_CODES.has(value) || isServerCode(value),
   state: (value: string) => REPORT_STATES.has(value),
   correlationId: (value: string) => isUuid(value),
   operation: (value: string) => own(OPERATIONS, value),
@@ -78,6 +78,8 @@ export const REPORT_FIELDS = Object.freeze({
 } satisfies Record<string, (value: string) => boolean>);
 
 type Field = keyof typeof REPORT_FIELDS;
+
+const OPTIONAL = ['code', 'state', 'correlationId', 'operation'] as const;
 
 const STAMPED: ReadonlySet<string> = new Set<Field>(['app', 'build', 'network']);
 
@@ -97,8 +99,18 @@ export function createReporter(sink: ReportSink, stamp?: () => ReportStamp): Cli
         }
         const { kind, name, route } = out;
         if (kind === undefined || name === undefined || route === undefined) return;
-        if (eventOf(name)?.kind !== kind) return;
-        const template = routeTemplate(route);
+        const entry = eventOf(name);
+        if (entry?.kind !== kind) return;
+        // review minor 3: an optional field outside the event's catalog row drops the report
+        for (const field of OPTIONAL) {
+          if (out[field] !== undefined && !entry.fields.includes(field)) return;
+        }
+        // review M-1: a server code must be one the contract declares for the named operation
+        const { code } = out;
+        if (code !== undefined && !REPORT_CODES.has(code) && !isServerCode(code, out.operation)) {
+          return;
+        }
+        const template = route === UNMATCHED_ROUTE ? UNMATCHED_ROUTE : routeTemplate(route);
         if (template === undefined) return;
         out.route = template;
         if (stamp !== undefined) {

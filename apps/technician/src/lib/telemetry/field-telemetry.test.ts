@@ -58,8 +58,15 @@ describe('observeApi (D-7)', () => {
     const { api, sent } = answering(apiFailure);
     const { seen, report } = reports();
     const observed = observeApi(api, report, () => '/jobs/[requestId]/findings');
-    const answer = await observed.call('getTechnicianFindings', {
+    const answer = await observed.call('recordTechnicianFinding', {
       params: { workOrderId: WORK_ORDER },
+      body: {
+        expected_version: 1,
+        description: 'x',
+        observed_at: '2030-01-05T15:00:00.000Z',
+        supersedes_finding_id: null,
+      },
+      idempotencyKey: SENT,
       correlationId: SENT,
     });
     expect(answer.ok).toBe(false);
@@ -69,7 +76,7 @@ describe('observeApi (D-7)', () => {
         kind: 'error',
         name: 'api_failed',
         route: '/jobs/[requestId]/findings',
-        operation: 'getTechnicianFindings',
+        operation: 'recordTechnicianFinding',
         code: 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE',
         state: 'conflict',
         correlationId: SENT,
@@ -79,6 +86,19 @@ describe('observeApi (D-7)', () => {
     for (const leak of ['Alvarez', 'Oak Lane', 'Water stain', WORK_ORDER]) {
       expect(text).not.toContain(leak);
     }
+  });
+
+  it('names a server code the contract does not declare for the operation `undeclared_code` (review M-1, T-FT-1b)', async () => {
+    const { api } = answering(apiFailure);
+    const { seen, report } = reports();
+    // getTechnicianFindings declares no SERVICE_WRITE_NOT_ALLOWED_IN_STATE
+    await observeApi(api, report, () => '/sync').call('getTechnicianFindings', {
+      params: { workOrderId: WORK_ORDER },
+      correlationId: SENT,
+    });
+    expect(seen.map((r) => [r.operation, r.code])).toEqual([
+      ['getTechnicianFindings', 'undeclared_code'],
+    ]);
   });
 
   it('reports a network failure by its kind and its id; reports nothing for a success or an abort (T-FT-2)', async () => {
@@ -247,4 +267,105 @@ describe('the offline replay carries the envelope correlation id (D-10)', () => 
     ]);
     expect(JSON.stringify(seen)).not.toContain('Corroded');
   });
+});
+
+describe('the conflict and refused replays carry the envelope correlation id too (review minor 2)', () => {
+  const answers = {
+    conflict: {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 409,
+        code: 'VERSION_CONFLICT',
+        message: 'x',
+        retryable: false,
+        details: {},
+        correlationId: 'set-below',
+      },
+    },
+    rejected: {
+      ok: false,
+      failure: {
+        kind: 'api',
+        status: 403,
+        code: 'AUTH_FORBIDDEN',
+        message: 'x',
+        retryable: false,
+        details: {},
+        correlationId: 'set-below',
+      },
+    },
+  } as const;
+  for (const [outcome, answer] of Object.entries(answers)) {
+    it(`a ${outcome} replay reports offline_operation_${outcome} with the id the request sent (T-FT-6 ${outcome})`, async () => {
+      let stored: string | null = null;
+      const storage = {
+        getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? stored : null),
+        setItem: (_k: string, v: string) => {
+          stored = v;
+        },
+        removeItem: () => {
+          stored = null;
+        },
+      };
+      const queue = createOfflineQueue(storage, {
+        now: () => Date.parse('2030-01-05T15:00:00.000Z'),
+      });
+      const made = queue.enqueue({
+        type: 'service.record_finding',
+        subjectId: REQUEST,
+        ownerId: USER,
+        entityId: WORK_ORDER,
+        payload: {
+          expected_version: 4,
+          description: 'Corroded valve near the water heater',
+          observed_at: '2030-01-05T15:00:00.000Z',
+          supersedes_finding_id: null,
+        },
+      });
+      if (made.kind !== 'queued') throw new Error('expected queued');
+      const kept = made.operation.correlation_id;
+      const sent: (string | undefined)[] = [];
+      const api = {
+        call: (operation: string, input: { readonly correlationId?: string }) => {
+          const correlationId = input.correlationId ?? 'missing';
+          if (operation === 'getOrganizationMemberships') {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              data: { user_id: USER, memberships: [] },
+              replayed: false,
+              correlationId,
+            });
+          }
+          sent.push(input.correlationId);
+          return Promise.resolve({
+            ...answer,
+            failure: { ...answer.failure, correlationId },
+          });
+        },
+      };
+      const { seen, report } = reports();
+      const replayer = createReplayer({
+        api: api as never,
+        session: {
+          withRenewal: (run: () => Promise<unknown>) => run(),
+          getState: () => ({ status: 'signed_in' }),
+        } as never,
+        queue,
+        reporter: { report },
+        command: { sleep: () => Promise.resolve(), attempts: 1 },
+      });
+      expect((await replayer.replay()).map((r) => r.replay)).toEqual([outcome.toUpperCase()]);
+      expect(sent).toEqual([kept]);
+      expect(seen).toEqual([
+        {
+          kind: 'funnel',
+          name: `offline_operation_${outcome}`,
+          route: '/jobs/[requestId]/findings',
+          correlationId: kept,
+        },
+      ]);
+    });
+  }
 });
