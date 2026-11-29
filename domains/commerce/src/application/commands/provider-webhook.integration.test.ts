@@ -9,6 +9,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   type PaymentFactSubject,
   type PaymentWebhookFact,
+  readPaymentCall,
   readPaymentWebhook,
   registerPaymentProviders,
   settleCallFromWebhook,
@@ -598,12 +599,9 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     const asked = await captureAsked(paymentId, held);
     const operationId = followUpOf(asked).operationId;
     const advancing = held.providerCalls.advance(followUpOf(asked));
+    // the call is claimed (in flight) once its record exists; readPaymentCall reads it as UNKNOWN
     for (let i = 0; i < 100; i += 1) {
-      const [call] = await rows<{ state: string }>(
-        'SELECT state FROM platform.payment_provider_calls WHERE operation_id = $1',
-        [operationId],
-      );
-      if (call?.state === 'IN_FLIGHT') break;
+      if ((await inTx((tx) => readPaymentCall(tx, operationId))) !== undefined) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     const { delivery, outcome } = await deliver(
