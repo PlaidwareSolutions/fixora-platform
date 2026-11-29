@@ -16,11 +16,15 @@ const UPDATE_COPY: Readonly<Record<Exclude<UpdateNotice, 'none'>, readonly [stri
   ],
   ready_pending: [
     'A new version of Fixora Technician is ready',
-    'It will be offered once the changes kept on this device have been sent to Fixora or forgotten. Nothing reloads until then.',
+    'It will be offered once nothing you wrote is waiting here: once the changes kept on this device have been sent to Fixora or forgotten, and any words Fixora did not save have been handed back to you or removed. Nothing reloads until then.',
   ],
   updated_elsewhere: [
     'Fixora Technician was updated',
     'It was updated in another tab or window. Reload this page when you are ready. Until you do, this page does not send the changes kept on this device.',
+  ],
+  updated_elsewhere_held: [
+    'Fixora Technician was updated',
+    'It was updated in another tab or window. This page does not send the changes kept on this device. Reload it when you have finished here.',
   ],
   applying: ['Updating Fixora Technician', 'The page will reload in a moment.'],
   applying_held: [

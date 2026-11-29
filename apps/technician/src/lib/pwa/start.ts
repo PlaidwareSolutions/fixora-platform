@@ -16,25 +16,39 @@ import type { UpdateController } from './update-controller';
 /** A return to the tab looks for a new build at most this often (an engineering value, not a founder one). */
 export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
+/**
+ * D6 `pending` (review M1): a waiting build is held while the device keeps a queued change, while a
+ * replay is in flight (its answer may hand words back), and while this tab holds words the device
+ * no longer keeps (a conflict or refusal not yet back on its screen; with FIX-TECH-017 also the
+ * Sync Center's log of them). Recomputed whenever the queue or the gate says something changed.
+ */
+export function connectPendingHold(
+  updates: Pick<UpdateController, 'setPending'>,
+  queue: Pick<OfflineQueue, 'hasAny' | 'subscribe'>,
+  gate: Pick<ReplayGate, 'inFlight' | 'subscribe'> & {
+    readonly replayer: Pick<ReplayGate['replayer'], 'holdsWords'>;
+  },
+): () => void {
+  const sync = (): void => {
+    updates.setPending(queue.hasAny() || gate.inFlight() || gate.replayer.holdsWords());
+  };
+  sync();
+  const stopQueue = queue.subscribe(sync);
+  const stopGate = gate.subscribe(sync);
+  return () => {
+    stopQueue();
+    stopGate();
+  };
+}
+
 export function startPwa(
   pwa: { readonly updates: UpdateController; readonly gate: ReplayGate },
   queue: Pick<OfflineQueue, 'hasAny' | 'subscribe'>,
   builtRuntime: boolean,
 ): () => void {
   if (typeof window === 'undefined') return () => undefined;
-  // D6: a pending queue, or a replay in flight, holds a waiting build
-  const syncPending = (): void => {
-    pwa.updates.setPending(queue.hasAny() || pwa.gate.inFlight());
-  };
-  syncPending();
-  const stopQueue = queue.subscribe(syncPending);
-  const stopGate = pwa.gate.subscribe(syncPending);
-  if (!builtRuntime) {
-    return () => {
-      stopQueue();
-      stopGate();
-    };
-  }
+  const stopHold = connectPendingHold(pwa.updates, queue, pwa.gate);
+  if (!builtRuntime) return stopHold;
   const supported = window.isSecureContext && 'serviceWorker' in navigator;
   void pwa.updates.start({
     container: supported ? navigator.serviceWorker : undefined,
@@ -53,8 +67,7 @@ export function startPwa(
   };
   document.addEventListener('visibilitychange', onVisible);
   return () => {
-    stopQueue();
-    stopGate();
+    stopHold();
     document.removeEventListener('visibilitychange', onVisible);
   };
 }

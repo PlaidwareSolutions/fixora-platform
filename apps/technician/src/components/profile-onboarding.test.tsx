@@ -40,6 +40,7 @@ const offline = {
     onResult: () => () => undefined,
     take: () => undefined,
     clear: () => undefined,
+    holdsWords: () => false,
   },
 } satisfies AppServices['offline'];
 /** The services the flow reads; the static render never calls them. */

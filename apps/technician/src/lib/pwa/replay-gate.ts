@@ -5,20 +5,33 @@ import type { ReplayResult, Replayer } from '../offline-replay';
  * app services, so every replay goes through it: the `online` event, a sign-in, opening the
  * findings screen, "Send now", and any later screen that uses the shared replayer.
  *
- * - **A stale page sends nothing from the queue** (D7; closes FIX-TECH-016 plan 10.7 for builds
- *   from this one on): once a newer build controls this page (another tab applied an update, or
- *   this page's own update took over and the reload waits), this page runs old code, so it answers
- *   every replay with nothing sent and reports `offline_replay_suspended` once. The queue stays on
- *   the device for the newer build, which reads it, or rejects it visibly (`local-state.ts`).
- * - **In flight** (D6 `pending`): whether a replay is running, so the update hold also covers the
- *   moment between a queue's last entry leaving storage and its answer being shown.
+ * - **Every method of the replayer passes through unchanged** (review B1): the gate is the inner
+ *   replayer spread, with `replay` replaced and the methods that change what the tab holds in
+ *   memory wrapped to tell the update hold afterwards. A method added to `Replayer` later (such as
+ *   the FIX-TECH-017 Sync Center's) passes through without an edit here.
+ * - **A stale page sends nothing from the queue** (D7): once a newer build controls this page, this
+ *   page runs old code, so it answers every replay with nothing sent and reports
+ *   `offline_replay_suspended` once. The queue stays on the device for the newer build. A round
+ *   already running stops before its next send too (review m3: `mayContinue` of the replayer).
+ * - **In flight and words in memory** (D6 `pending`, review M1): whether a replay is running, and
+ *   (through the replayer's `holdsWords`) whether this tab holds words the device no longer keeps.
+ *   `subscribe` is called when either may have changed.
  */
 export interface ReplayGate {
   readonly replayer: Replayer;
   inFlight(): boolean;
-  /** Called when a replay starts or ends. */
+  /** Called when a replay starts or ends, or the replayer's memory may have changed. */
   subscribe(listener: () => void): () => void;
 }
+
+/**
+ * The replayer methods that change what this tab holds in memory (the words of a conflict or a
+ * refusal); the gate tells the hold after each. Methods missing from the replayer are skipped (the
+ * last two arrive with FIX-TECH-017).
+ */
+export const MEMORY_MUTATORS = Object.freeze(['take', 'clear', 'dismiss', 'restore'] as const);
+
+type Method = (...args: unknown[]) => unknown;
 
 export function createReplayGate(options: {
   readonly replayer: Replayer;
@@ -34,32 +47,41 @@ export function createReplayGate(options: {
   };
   const NOTHING: readonly ReplayResult[] = Object.freeze([]);
 
-  const replayer: Replayer = Object.freeze({
-    replay() {
-      if (options.isStale()) {
-        if (!reported) {
-          reported = true;
-          try {
-            options.report('offline_replay_suspended', 'stale_build');
-          } catch {
-            // reporting never breaks the gate
-          }
+  const replay = (): Promise<readonly ReplayResult[]> => {
+    if (options.isStale()) {
+      if (!reported) {
+        reported = true;
+        try {
+          options.report('offline_replay_suspended', 'stale_build');
+        } catch {
+          // reporting never breaks the gate
         }
-        return Promise.resolve(NOTHING);
       }
-      running += 1;
+      return Promise.resolve(NOTHING);
+    }
+    running += 1;
+    notify();
+    return inner.replay().finally(() => {
+      running -= 1;
       notify();
-      return inner.replay().finally(() => {
-        running -= 1;
-        notify();
-      });
-    },
-    onResult: (listener: (result: ReplayResult) => void) => inner.onResult(listener),
-    take: (subjectId: string, ownerId: string) => inner.take(subjectId, ownerId),
-    clear: () => {
-      inner.clear();
-    },
-  });
+    });
+  };
+
+  const passed: Record<string, unknown> = { ...inner };
+  for (const name of MEMORY_MUTATORS) {
+    const method = passed[name];
+    if (typeof method !== 'function') continue;
+    passed[name] = (...args: unknown[]) => {
+      const result = (method as Method)(...args);
+      notify();
+      return result;
+    };
+  }
+  const replayer = Object.freeze({ ...(passed as unknown as Replayer), replay });
+
+  // a replayer that announces its own changes (FIX-TECH-017's `onChange`) is heard as well
+  const onChange = (inner as unknown as Record<string, unknown>).onChange;
+  if (typeof onChange === 'function') (onChange as Method).call(inner, notify);
 
   return Object.freeze({
     replayer,

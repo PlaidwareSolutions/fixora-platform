@@ -117,7 +117,14 @@ function build(settings: ClientSettings): AppServices {
   const queue = deviceOfflineQueue();
   // FIX-TECH-015 D6, D7: every replay goes through the gate
   const gate = createReplayGate({
-    replayer: createReplayer({ api, session, queue, reporter }),
+    replayer: createReplayer({
+      api,
+      session,
+      queue,
+      reporter,
+      // review m3: a round already running stops before its next send once the build is replaced
+      mayContinue: () => !updates.getSnapshot().stale,
+    }),
     isStale: () => updates.getSnapshot().stale,
     report: (name, code) => {
       pwaReport('error', name, code);

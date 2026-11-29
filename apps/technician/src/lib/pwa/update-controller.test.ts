@@ -227,8 +227,10 @@ describe('the update controller', () => {
     container.controllerChanged();
     expect(updates.getSnapshot().status).toBe('updated_elsewhere');
     expect(reloads()).toBe(0);
+    // review m1: on a critical page the stale page still says so, without a button
     updates.setHeld(true);
-    expect(updateNoticeFor(updates.getSnapshot())).toBe('none');
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('updated_elsewhere_held');
+    expect(updates.apply()).toBe(false);
     updates.setHeld(false);
     expect(updates.apply()).toBe(true);
     expect(reloads()).toBe(1);

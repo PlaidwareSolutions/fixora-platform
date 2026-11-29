@@ -1,0 +1,163 @@
+import type { ApiResult } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from '../offline-queue';
+import { createReplayer } from '../offline-replay';
+import { createReplayGate } from './replay-gate';
+import { connectPendingHold } from './start';
+import { createUpdateController, updateNoticeFor } from './update-controller';
+
+/**
+ * FIX-TECH-015 D6 `pending` (review M1, M6, m3): what holds a waiting build, composed as the app
+ * composes it, over the real queue, replayer, gate and update controller.
+ */
+
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const A = '44444444-4444-4444-8444-444444444444';
+
+const memoryStorage = () => {
+  let value: string | null = null;
+  return {
+    getItem: (key: string) => (key === OFFLINE_QUEUE_STORAGE_KEY ? value : null),
+    setItem: (_key: string, next: string) => {
+      value = next;
+    },
+    removeItem: () => {
+      value = null;
+    },
+  };
+};
+const conflict: ApiResult<never> = {
+  ok: false,
+  failure: {
+    kind: 'api',
+    status: 409,
+    code: 'VERSION_CONFLICT',
+    message: 'x',
+    retryable: false,
+    details: { current_version: 6 },
+    correlationId: 'r',
+  },
+};
+const saved = {
+  ok: true,
+  status: 200,
+  data: { work_order: { id: WORK_ORDER } },
+  replayed: false,
+  correlationId: 'c',
+} as ApiResult<unknown>;
+
+function world(sends: ApiResult<unknown>[], options: { mayContinue?: () => boolean } = {}) {
+  let n = 0;
+  const queue = createOfflineQueue(memoryStorage(), {
+    generateId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`,
+  });
+  const answers = [...sends];
+  let release: (() => void) | undefined;
+  const gated = { hold: false };
+  const finds: string[] = [];
+  const api = {
+    call: async (operation: string, input: { idempotencyKey?: string }) => {
+      if (operation === 'getOrganizationMemberships') {
+        return { ok: true, status: 200, data: { user_id: A, memberships: [] }, replayed: false };
+      }
+      finds.push(input.idempotencyKey ?? '');
+      if (gated.hold) await new Promise<void>((resolve) => (release = resolve));
+      return answers.shift() ?? conflict;
+    },
+  } as never;
+  const session = {
+    withRenewal: <T>(run: () => Promise<T>) => run(),
+    getState: () => ({ status: 'signed_in', epoch: 1 }),
+  } as never;
+  const replayer = createReplayer({
+    api,
+    session,
+    queue,
+    command: { sleep: () => Promise.resolve(), attempts: 1 },
+    ...(options.mayContinue === undefined ? {} : { mayContinue: options.mayContinue }),
+  });
+  const updates = createUpdateController({ report: () => undefined });
+  const gate = createReplayGate({ replayer, isStale: () => false, report: () => undefined });
+  connectPendingHold(updates, queue, gate);
+  const enqueue = (subjectId = REQUEST) =>
+    queue.enqueue({
+      type: 'service.record_finding',
+      subjectId,
+      ownerId: A,
+      entityId: WORK_ORDER,
+      payload: {
+        expected_version: 4,
+        description: 'Corroded valve',
+        observed_at: '2030-01-05T15:00:00.000Z',
+        supersedes_finding_id: null,
+      },
+    });
+  return { queue, replayer, gate, updates, enqueue, finds, gated, release: () => release?.() };
+}
+
+describe('the pending hold', () => {
+  it('holds while a replay is in flight even when the queue is already empty (T-PH-1, review M6)', async () => {
+    const w = world([saved]);
+    w.enqueue();
+    w.gated.hold = true;
+    const running = w.gate.replayer.replay();
+    // let the round reach the send
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(w.finds).toHaveLength(1);
+    // the entry is still stored until the answer; take it away to isolate the in-flight half
+    w.queue.remove(w.queue.list(A)[0]?.operation_id ?? '');
+    expect(w.queue.hasAny()).toBe(false);
+    expect(w.gate.inFlight()).toBe(true);
+    expect(w.updates.getSnapshot().pending).toBe(true);
+    w.release();
+    await running;
+    expect(w.updates.getSnapshot().pending).toBe(false);
+  });
+
+  it('a conflict leaves the words in memory only: the update stays held, with no button, until the screen takes them (T-PH-2, review M1)', async () => {
+    const w = world([conflict]);
+    w.enqueue();
+    expect(w.updates.getSnapshot().pending).toBe(true);
+    await w.gate.replayer.replay();
+    // the device keeps nothing of it, but this tab's memory holds the words
+    expect(w.queue.hasAny()).toBe(false);
+    expect(w.replayer.holdsWords()).toBe(true);
+    expect(w.updates.getSnapshot().pending).toBe(true);
+    expect(updateNoticeFor({ ...w.updates.getSnapshot(), status: 'ready' })).toBe('ready_pending');
+    // the findings screen takes the words back into its form (a critical page from then on)
+    expect(w.gate.replayer.take(REQUEST, A)?.replay).toBe('CONFLICT');
+    expect(w.replayer.holdsWords()).toBe(false);
+    expect(w.updates.getSnapshot().pending).toBe(false);
+  });
+
+  it('a commit leaves no words: nothing is held after it (T-PH-3)', async () => {
+    const w = world([saved]);
+    w.enqueue();
+    await w.gate.replayer.replay();
+    expect(w.replayer.holdsWords()).toBe(false);
+    expect(w.updates.getSnapshot().pending).toBe(false);
+  });
+
+  it('a round stops before its next send once mayContinue says no (T-PH-4, review m3)', async () => {
+    let stale = false;
+    const w = world([saved, saved], {
+      mayContinue: () => !stale,
+    });
+    w.enqueue(REQUEST);
+    w.enqueue('88888888-8888-4888-8888-888888888888');
+    w.gated.hold = true;
+    const running = w.replayer.replay();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(w.finds).toHaveLength(1);
+    stale = true;
+    w.gated.hold = false;
+    w.release();
+    await running;
+    expect(w.finds).toHaveLength(1);
+    expect(w.queue.hasAny()).toBe(true);
+  });
+});

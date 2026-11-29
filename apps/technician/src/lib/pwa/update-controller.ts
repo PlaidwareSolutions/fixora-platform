@@ -303,11 +303,20 @@ export function createUpdateController(options: UpdateControllerOptions): Update
  * waiting build while changes wait to be sent is announced without a button (`ready_pending`).
  */
 export type UpdateNotice =
-  'none' | 'ready' | 'ready_pending' | 'updated_elsewhere' | 'applying' | 'applying_held';
+  | 'none'
+  | 'ready'
+  | 'ready_pending'
+  | 'updated_elsewhere'
+  | 'updated_elsewhere_held'
+  | 'applying'
+  | 'applying_held';
 
 export function updateNoticeFor(snapshot: UpdateSnapshot): UpdateNotice {
   if (snapshot.status === 'applying') return snapshot.held ? 'applying_held' : 'applying';
-  if (snapshot.held || snapshot.dismissed) return 'none';
+  if (snapshot.dismissed) return 'none';
+  // review m1: a stale page says so on a critical page too, without a button (nothing reloads there)
+  if (snapshot.status === 'updated_elsewhere' && snapshot.held) return 'updated_elsewhere_held';
+  if (snapshot.held) return 'none';
   if (snapshot.status === 'ready') return snapshot.pending ? 'ready_pending' : 'ready';
   if (snapshot.status === 'updated_elsewhere') return 'updated_elsewhere';
   return 'none';

@@ -412,7 +412,11 @@ describe('the triggers (D-7)', () => {
       addEventListener: (name: string, h: () => void) => handlers.set(name, h),
       removeEventListener: (name: string) => handlers.delete(name),
     };
-    const stop = startReplayTriggers(replayer, session as never, target as never);
+    const stop = startReplayTriggers(
+      { ...replayer, holdsWords: () => false },
+      session as never,
+      target as never,
+    );
     expect(fired).toBe(0);
     handlers.get('online')?.();
     expect(fired).toBe(1);

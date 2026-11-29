@@ -46,6 +46,22 @@ describe('UpdateNoticeView', () => {
     expect(html).toContain('this page does not send the changes kept on this device');
   });
 
+  it('a replaced build on a critical page is said, with NO button (T-UI-3b, review m1)', () => {
+    const html = renderToStaticMarkup(
+      <UpdateNoticeView notice="updated_elsewhere_held" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(html).toContain('This page does not send the changes kept on this device');
+    expect(html).not.toContain('<button');
+  });
+
+  it('the pending notice also covers words not yet handed back (review M1)', () => {
+    expect(
+      renderToStaticMarkup(
+        <UpdateNoticeView notice="ready_pending" onUpdate={noop} onDismiss={noop} />,
+      ),
+    ).toContain('any words Fixora did not save have been handed back to you or removed');
+  });
+
   it('applying shows no button; a held reload says it waits', () => {
     for (const notice of ['applying', 'applying_held'] as const) {
       const html = renderToStaticMarkup(
@@ -66,6 +82,7 @@ describe('UpdateNoticeView', () => {
       'ready',
       'ready_pending',
       'updated_elsewhere',
+      'updated_elsewhere_held',
       'applying',
       'applying_held',
     ];

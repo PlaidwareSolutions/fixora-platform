@@ -70,6 +70,12 @@ export interface Replayer {
   take(subjectId: string, ownerId: string): ReplayResult | undefined;
   /** Sign-out: every answer held in memory is dropped. */
   clear(): void;
+  /**
+   * FIX-TECH-015 review M1: whether this tab's memory holds words the device no longer keeps (a
+   * conflict or a refusal not yet handed back to its screen). A reload would lose them, so the
+   * update hold counts them.
+   */
+  holdsWords(): boolean;
 }
 
 type Caller = Pick<ApiClient, 'call'>;
@@ -96,6 +102,11 @@ export interface ReplayerOptions {
   readonly reporter?: Pick<ClientReporter, 'report'>;
   /** Passed to the command runner (tests shorten its waits). */
   readonly command?: RunCommandOptions;
+  /**
+   * FIX-TECH-015 review m3: checked before every send of a round; false stops the round (the rest
+   * stay queued). The app passes "this page's build was not replaced".
+   */
+  readonly mayContinue?: () => boolean;
 }
 
 export function createReplayer(options: ReplayerOptions): Replayer {
@@ -144,6 +155,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       // only an allowlisted type is ever read back from the queue (offline-queue.ts); the allowlist
       // holds one type today (`service.record_finding`), so there is one sender; a new type adds its own
       if (!same()) break;
+      // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
+      if (options.mayContinue?.() === false) break;
       const outcome = await sendFinding(
         guarded,
         session,
@@ -207,6 +220,9 @@ export function createReplayer(options: ReplayerOptions): Replayer {
     },
     clear() {
       unseen.clear();
+    },
+    holdsWords() {
+      return [...unseen.values()].some((r) => r.replay === 'CONFLICT' || r.replay === 'REJECTED');
     },
   });
 }
