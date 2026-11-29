@@ -349,7 +349,8 @@ branch were merged; `--json` lists each DONE requirement's completion commit, da
 
 ```text
 node scripts/reconcile.mjs --sync [--pr <N>]           # rewrite every computed part of the report
-node scripts/reconcile.mjs --sync --dry-run            # before a merge: exit 1 if the report would change
+node scripts/reconcile.mjs --sync --dry-run            # exit 1 if the report would change
+node scripts/pre-merge-check.mjs                       # the merge tooling's gate on a PR merged with current main (0/1/2)
 node scripts/reconcile.mjs --manifest <file.json>      # the same, plus a batched narrative refresh
 ```
 

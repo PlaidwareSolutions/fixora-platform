@@ -426,22 +426,26 @@ record:
    evidence text is kept) and writes every computed part of the report (the claims block, the
    "As of `main` commit" and "Last updated" rows, the counts of the wave rows of sections 3 and 5);
 4. `node scripts/progress-metrics.mjs --check` and `pnpm progress-site:build`, commit, push;
-5. immediately before merging: `git fetch origin && git merge origin/main` and
-   `node scripts/reconcile.mjs --sync --dry-run`. If it reports that the report would change, `main`
-   moved since CI ran in a way that changes the counts: run `--sync`, push, and merge only after CI
-   passes on that head. One completing merge at a time.
+5. immediately before merging, the lead's merge tooling checks out the pull request with current
+   `main` merged in and calls `node scripts/pre-merge-check.mjs`. Exit 0: the report is current for
+   that merge. Exit 1: `main` moved since CI ran in a way that changes the report (or the merge has
+   findings of its own); run `node scripts/reconcile.mjs --sync`, push, and merge only after CI
+   passes on that head. Exit 2: a conflict is still in the report. The merge tooling must call it;
+   one completing merge at a time.
 
 **A batch**: each requirement branch follows steps 1 to 4 on its own branch (with its own number);
 the batch assembler merges the branches into the batch branch, opens the batch pull request #B, then
 runs `node scripts/reconcile.mjs --sync --pr <B>` once, which rewrites the rows of every requirement
 the batch makes DONE to `completed by pull request #B on <today>`, commits, pushes, and follows
-step 5 before merging #B.
+step 5 before merging #B. A lead merges batch members only through the batch pull request, never
+individually: a member merged directly would conflict with the batch.
 
 **What is checked.** CI runs the check in `pnpm test` on every pull request and on `main`. A
 requirement the change makes DONE needs the bare status, a plan record, an implementation commit
 among the change's own commits that touches something outside `docs/`, and a ledger row in the new
-form with a calendar date not in the future; once merged, that date is within one day (UTC) of the
-merge that set DONE. The merge commit and date are derived from git history
+form. Its date is the day `--sync --pr` wrote the row (the pull request's own date): it must be a
+real calendar date, not in the future, and not after the merge that set DONE on `main`; a merge
+days later is fine. The merge commit and date are derived from git history
 (`node scripts/progress-metrics.mjs`, `completions` in `--json`), never written by hand.
 `main_sha` is the `main` commit the computed values were last synchronised from; it must be on both
 the checked history and `main` and may never move back past the sync point of the comparison

@@ -28,7 +28,7 @@ export function preMergeCheck(root, options = {}) {
     };
   let would;
   try {
-    would = sync(root, { ...options, dryRun: true, log: () => {} });
+    would = sync(root, { ...options, dryRun: true, log: () => undefined });
   } catch (error) {
     return {
       code: 1,

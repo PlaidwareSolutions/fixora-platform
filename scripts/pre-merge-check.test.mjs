@@ -87,7 +87,7 @@ describe('pre-merge-check', () => {
         '',
       ].join('\n'),
     );
-    sync(tmp, { today: '2026-11-29', log: () => {} });
+    sync(tmp, { today: '2026-11-29', log: () => undefined });
     commitAll('report');
     assert.equal(preMergeCheck(tmp).code, 0);
     assert.equal(run().status, 0);
