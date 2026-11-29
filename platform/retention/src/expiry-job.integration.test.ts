@@ -380,14 +380,20 @@ describe('FIX-DATA-007 retention expiry job against a real PostgreSQL', () => {
     if (other === undefined) throw new Error('second handle not initialised');
     const second = instance(registry, { 'probe-a': probeOperation('probe-a') }, {}, other);
     const firstRun = first.tick();
-    await Promise.race([
-      inside,
-      firstRun.then((report) => {
-        throw new Error(`the first run ended before it held its lease: ${JSON.stringify(report)}`);
-      }),
-    ]);
-    const secondReport = await second.tick();
-    release();
+    let secondReport;
+    try {
+      await Promise.race([
+        inside,
+        firstRun.then((report) => {
+          throw new Error(
+            `the first run ended before it held its lease: ${JSON.stringify(report)}`,
+          );
+        }),
+      ]);
+      secondReport = await second.tick();
+    } finally {
+      release();
+    }
     const firstReport = await firstRun;
     expect([firstReport.status, secondReport.status]).toEqual(['ran', 'skipped']);
     expect(metric(first.exporter, 'scheduler.ticks.skipped')).toEqual([]);

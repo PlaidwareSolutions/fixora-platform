@@ -320,9 +320,15 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
+    // resolved once the call reached the provider: its claim is committed and it is in flight
+    let reached: () => void = () => undefined;
+    const entered = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
     const gateway = {
       ...fake.gateway,
       authorize: async () => {
+        reached();
         await gate;
         throw providerFailure(PROVIDER_OUTCOME_UNKNOWN, {
           provider: fake.providers.provider,
@@ -355,6 +361,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
       held,
       paymentId: payment.id,
       followUp: followUpOf(asked),
+      entered,
       release: () => {
         open();
       },
@@ -394,17 +401,24 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
 
   test('review M2, order 2: the READ while the call is in flight: one item, nothing applied', async () => {
     const job = seedJob(world);
-    const { held, paymentId, followUp, release } = await askedUnknownHeld(job);
+    const { held, paymentId, followUp, entered, release } = await askedUnknownHeld(job);
     const readAsk = await read(paymentId, followUp.operationId);
     const advancing = held.providerCalls.advance(followUp);
-    for (let i = 0; i < 100; i += 1) {
-      if ((await inTx((tx) => readPaymentCall(tx, followUp.operationId))) !== undefined) break;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    let duringCall;
+    try {
+      // the call must be in flight before the READ runs; an advance that ends first fails here
+      await Promise.race([
+        entered,
+        advancing.then((outcome) => {
+          throw new Error(`the call ended before it reached the provider: ${outcome.kind}`);
+        }),
+      ]);
+      duringCall = await held.providerCalls.advance(followUpOf(readAsk), {
+        resolverUserId: STAFF,
+      });
+    } finally {
+      release();
     }
-    const duringCall = await held.providerCalls.advance(followUpOf(readAsk), {
-      resolverUserId: STAFF,
-    });
-    release();
     const outcomes = [duringCall, await advancing];
     expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
     await exactlyOneItem(paymentId);
@@ -413,9 +427,13 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
   test('review M2, order 3: the READ before the call is claimed, then the call: one item, nothing applied', async () => {
     const job = seedJob(world);
     const { held, paymentId, followUp, release } = await askedUnknownHeld(job);
-    const readAsk = await read(paymentId, followUp.operationId);
-    const before = await held.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF });
-    release();
+    let before;
+    try {
+      const readAsk = await read(paymentId, followUp.operationId);
+      before = await held.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF });
+    } finally {
+      release();
+    }
     const outcomes = [before, await held.providerCalls.advance(followUp)];
     expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
     await exactlyOneItem(paymentId);
