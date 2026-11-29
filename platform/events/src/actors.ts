@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 29,
+  version: 33,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -716,6 +716,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 29,
       description:
         'The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.',
+    }),
+    // G-ECO-DEL-1 (reporting half): version 33 (30 and 31 are session B's, 32 session A's Commerce
+    // report; the lead orders them at the train)
+    Object.freeze({
+      key: 'ecosystem.erasure-held-report',
+      actor_id: '980b70fd-d8a7-4766-897f-4d6cf36f19e0',
+      kind: 'consumer',
+      owner: 'ecosystem',
+      since: 33,
+      description:
+        'The Ecosystem held report of the ADR-0017 account-deletion run (G-ECO-DEL-1, reporting half): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every ecosystem table as held under its retention class; it reads and writes no ecosystem row and erases nothing.',
     }),
   ]),
 });

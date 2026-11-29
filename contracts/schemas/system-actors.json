@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 33,
   "entries": [
     {
       "key": "anonymous",
@@ -584,6 +584,14 @@
       "owner": "FIX-OPS-001",
       "since": 29,
       "description": "The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing."
+    },
+    {
+      "key": "ecosystem.erasure-held-report",
+      "actor_id": "980b70fd-d8a7-4766-897f-4d6cf36f19e0",
+      "kind": "consumer",
+      "owner": "ecosystem",
+      "since": 33,
+      "description": "The Ecosystem held report of the ADR-0017 account-deletion run (G-ECO-DEL-1, reporting half): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every ecosystem table as held under its retention class; it reads and writes no ecosystem row and erases nothing."
     }
   ]
 }

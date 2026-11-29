@@ -42,10 +42,39 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
-export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
-  return [...stripComments(source).matchAll(/from '([^']+)'/g)]
+/** The packages every source may import. */
+const ALLOWED_EVERYWHERE = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+/**
+ * The packages only the application layer and its composition entry may import: since G-ECO-DEL-1
+ * (reporting half) the held report uses the event envelope type, the audit writer, the system-actor
+ * registry, the consumer marker and the retention registry. The domain model, the repositories and
+ * the public contract stay on the three packages above; no other domain and no vendor package is
+ * ever allowed.
+ */
+const ALLOWED_IN_APPLICATION =
+  /^@fixora\/(event-types|platform-audit|platform-events|platform-idempotency|platform-retention)$/;
+
+/** Whether `file` (relative to `src/`) is the application layer or its composition entry. */
+const isApplicationSource = (file: string): boolean =>
+  file.replaceAll('\\', '/').startsWith('application/') ||
+  file.replaceAll('\\', '/') === 'contracts/application.ts';
+
+/**
+ * Import specifiers of one source file (`file` relative to `src/`) that are not an own module,
+ * node:crypto or a platform package allowed for that file.
+ */
+export function importFindings(source: string, file = ''): string[] {
+  const application = isApplicationSource(file);
+  // static (`from '...'`), side-effect (`import '...'`) and dynamic (`import('...')`) imports
+  return [...stripComments(source).matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)]
     .map((m) => m[1] ?? '')
-    .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));
+    .filter(
+      (s) =>
+        !(
+          s.startsWith('.') ||
+          s === 'node:crypto' ||
+          ALLOWED_EVERYWHERE.test(s) ||
+          (application && ALLOWED_IN_APPLICATION.test(s))
+        ),
+    );
 }

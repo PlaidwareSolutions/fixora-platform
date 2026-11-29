@@ -21,6 +21,7 @@ describe('FIX-ECO-001 D-20: the source touches only the ecosystem schema', () =>
     expect(sources.some((s) => s.name.startsWith('domain/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('infrastructure/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('contracts/'))).toBe(true);
+    expect(sources.some((s) => s.name.startsWith('application/'))).toBe(true);
   });
 
   test('no source names another schema, changes the search_path or touches a table outside ecosystem', () => {
@@ -28,7 +29,7 @@ describe('FIX-ECO-001 D-20: the source touches only the ecosystem schema', () =>
   });
 
   test('the sources import only own modules, the platform and node:crypto', () => {
-    for (const { name, text } of sources) expect(importFindings(text), name).toEqual([]);
+    for (const { name, text } of sources) expect(importFindings(text, name), name).toEqual([]);
   });
 
   test('the scan sees what it must: probes with a quoted identifier, a search_path change and a plain foreign table', () => {
@@ -53,5 +54,23 @@ describe('FIX-ECO-001 D-20: the source touches only the ecosystem schema', () =>
     ).toEqual([]);
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
     expect(importFindings("import x from '@fixora/domain-customer-identity';")).not.toEqual([]);
+    // G-ECO-DEL-1: the held report's platform packages are allowed in the application layer and its
+    // composition entry only; the domain model, the repositories and the public contract stay refused
+    const audit = "import { recordAuditEvent } from '@fixora/platform-audit';";
+    expect(importFindings(audit, 'infrastructure/repositories/partner-repository.ts')).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(importFindings(audit, 'domain/aggregates/model.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'contracts/public.ts')).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit)).toEqual(['@fixora/platform-audit']);
+    expect(importFindings(audit, 'application/commands/erasure-held-report.ts')).toEqual([]);
+    expect(importFindings(audit, 'contracts/application.ts')).toEqual([]);
+    expect(
+      importFindings("import x from '@fixora/domain-operations';", 'application/commands/x.ts'),
+    ).toEqual(['@fixora/domain-operations']);
+    expect(importFindings("import '@fixora/domain-operations';")).toEqual([
+      '@fixora/domain-operations',
+    ]);
+    expect(importFindings("const m = await import('pg');")).toEqual(['pg']);
   });
 });

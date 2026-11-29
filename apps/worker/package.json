@@ -27,6 +27,7 @@
     "@fixora/domain-commerce": "workspace:*",
     "@fixora/domain-customer-identity": "workspace:*",
     "@fixora/domain-diagnosis-ai": "workspace:*",
+    "@fixora/domain-ecosystem": "workspace:*",
     "@fixora/domain-engagement": "workspace:*",
     "@fixora/domain-home-intelligence": "workspace:*",
     "@fixora/domain-marketplace-fulfillment": "workspace:*",

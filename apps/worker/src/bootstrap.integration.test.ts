@@ -307,6 +307,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.deletion-vetoed',
         // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
         'operations.erasure-held-report',
+        // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
+        'ecosystem.erasure-held-report',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',
