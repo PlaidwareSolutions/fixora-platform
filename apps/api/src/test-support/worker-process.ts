@@ -146,7 +146,7 @@ export function createWorkerProcess(options: WorkerProcessOptions): WorkerProces
       }
       if (!existsSync(WORKER_ENTRY)) {
         throw new Error(
-          `worker: ${WORKER_ENTRY} is missing; run \`pnpm build\` first (CI builds before the integration step)`,
+          `worker: ${WORKER_ENTRY} is missing; run \`pnpm build\` first (turbo.json makes @fixora/api#test:integration depend on @fixora/worker#build)`,
         );
       }
       const before = lines.length;
