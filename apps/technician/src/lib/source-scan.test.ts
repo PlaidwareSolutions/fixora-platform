@@ -18,6 +18,7 @@ import { OFFER_OPERATIONS } from './offers';
 import { PROFILE_ACTION_OPERATIONS } from './profile-onboarding';
 import { SCOPE_OPERATIONS } from './scope';
 import { SCOPE_CHANGE_OPERATIONS } from './scope-change';
+import { SYNC_OPERATIONS } from './sync-center';
 import { VISIT_TIME_OPERATIONS } from './visit-time';
 
 /**
@@ -111,6 +112,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...COMPLETION_OPERATIONS,
           // FIX-TECH-014: the technician's own credential status (one self read)
           ...CREDENTIAL_OPERATIONS,
+          // FIX-TECH-017: the Sync Center reads the owner and the job's findings (both already read)
+          ...SYNC_OPERATIONS,
           'acceptOrganizationInvitation',
           'registerUser',
         ]),
@@ -1370,5 +1373,59 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
     expect(start.indexOf(refusal)).toBeGreaterThan(-1);
     expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('store.begin('));
     expect(start.indexOf(refusal)).toBeLessThan(start.indexOf('run('));
+  });
+});
+
+describe('FIX-TECH-017 Sync Center source scans', () => {
+  const syncFiles = ['lib/sync-center.ts', 'components/sync-center.tsx', 'app/sync/page.tsx'];
+  const screen = code(join(SRC, 'components/sync-center.tsx'));
+  const lib = code(join(SRC, 'lib/sync-center.ts'));
+
+  it('the Sync Center files exist and are scanned', () => {
+    for (const name of syncFiles)
+      expect(
+        files.map((f) => f.slice(SRC.length + 1)),
+        name,
+      ).toContain(name);
+  });
+
+  it('nothing new on the device: no storage API, cache, worker, timer, console or reconnect listener', () => {
+    for (const name of syncFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /localStorage|sessionStorage|indexedDB|document\.cookie|\bcaches\b|serviceWorker|console\.|setInterval\(|setTimeout\(|addEventListener\(\s*'online'/,
+      );
+    }
+  });
+
+  it('reads only the owner and the findings; sends only the Part 1 replay, and only from Send now after the offline check', () => {
+    expect([...screen.matchAll(/\.call\('([A-Za-z]+)'/g)].map((m) => m[1])).toEqual([
+      'getOrganizationMemberships',
+    ]);
+    expect(screen.match(/loadFindings\(/g)).toHaveLength(1);
+    for (const text of [screen, lib]) {
+      expect(text).not.toMatch(/runCommand|\.enqueue\(|\bsend[A-Z][A-Za-z]*\(|method:\s*'POST'/);
+    }
+    expect(lib).not.toMatch(/\.call\(|\.replay\(/);
+    // the one send: replay(), inside sendNow, after the device's offline word is read at the tap
+    expect(screen.match(/\.replay\(\)/g)).toHaveLength(1);
+    const send = /sendNow: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(send.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
+    expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay()'));
+  });
+
+  it('section 0: no row, count or placeholder for photos, notes or checklist progress (FIX-TECH-016 Parts 3 and 4)', () => {
+    for (const name of syncFiles) {
+      expect(code(join(SRC, name)), name).not.toMatch(
+        /photo|upload|evidence|checklist|\bnotes?\b/i,
+      );
+    }
+  });
+
+  it('S-7: the reapply is decided by reviewOf from the server statement only, and puts words back without sending', () => {
+    const body = /export function reviewOf[\s\S]*?\n}\n/.exec(lib)?.[0] ?? '';
+    expect(body).toMatch(/Object\.is\(current\.answer\.view\.canRecord, true\)/);
+    const reapply = /reapply: \(answer\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
+    expect(reapply).toMatch(/offline\.replayer\.restore\(answer\.operationId\)/);
+    expect(reapply).not.toMatch(/\.replay\(|\.call\(/);
   });
 });

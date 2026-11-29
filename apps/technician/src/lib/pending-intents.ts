@@ -43,6 +43,8 @@ export interface IntentStore {
   begin(offerId: string, action: OfferAction): PendingIntent | undefined;
   /** Removes the intent: the server answered definitively. */
   resolve(offerId: string): void;
+  /** FIX-TECH-017 S-4: every stored unresolved offer response, oldest first. Nothing is written. */
+  list(): readonly PendingIntent[];
 }
 
 function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent[] {
@@ -140,6 +142,9 @@ export function createIntentStore(
         storage,
         readAll(storage, now()).filter((i) => i.offerId !== offerId),
       );
+    },
+    list() {
+      return Object.freeze(readAll(storage, now()).sort((a, b) => a.createdAt - b.createdAt));
     },
   });
 }

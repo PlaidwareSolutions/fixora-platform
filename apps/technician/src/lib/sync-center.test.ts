@@ -1,0 +1,328 @@
+import { describe, expect, it } from 'vitest';
+
+import { ACTION_INTENTS_STORAGE_KEY, createActionIntentStore } from './action-intents';
+import { createFindingIntentStore } from './finding-intents';
+import type { FindingSettled, FindingsAnswer } from './findings';
+import type { JobIntent } from './job-intents';
+import { createOfflineQueue } from './offline-queue';
+import { createIntentStore } from './pending-intents';
+import {
+  type CurrentState,
+  type SyncStores,
+  UNCONFIRMED_LABELS,
+  arrivalOf,
+  hrefOf,
+  labelOf,
+  lastTryWords,
+  reviewOf,
+  toReview,
+  unconfirmedOf,
+  waitingOf,
+} from './sync-center';
+
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const APPOINTMENT = '77777777-7777-4777-8777-777777777777';
+const OFFER = '12121212-1212-4212-8212-121212121212';
+const TECH = 'abcdef12-3333-4333-8333-333333333333';
+const A = '44444444-4444-4444-8444-444444444444';
+const B = '45555555-4444-4444-8444-444444444444';
+
+/** One storage of several keys, as a device holds them. */
+const deviceLike = () => {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: (key: string) => {
+      values.delete(key);
+    },
+    raw: (key: string) => values.get(key) ?? null,
+  };
+};
+const ids = () => {
+  let n = 0;
+  return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
+};
+const none = { list: () => [], hasAny: () => false };
+/** A person-bound store holding the given entries (of anyone). */
+const holding = (entries: JobIntent<string, unknown>[]) => ({
+  list: (owner: string) => entries.filter((e) => e.ownerId === owner),
+  hasAny: () => entries.length > 0,
+});
+const intent = (action: string, ownerId = A, createdAt = 10): JobIntent<string, unknown> => ({
+  subjectId: REQUEST,
+  ownerId,
+  workOrderId: WORK_ORDER,
+  action,
+  idempotencyKey: `bbbbbbbb-bbbb-4bbb-8bbb-${String(createdAt).padStart(12, '0')}`,
+  correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  body: {},
+  createdAt,
+});
+
+function stores(
+  storage: ReturnType<typeof deviceLike>,
+  over: Partial<SyncStores> = {},
+): SyncStores {
+  const now = () => 5000;
+  return {
+    finding: createFindingIntentStore(storage, { now, generateId: ids() }),
+    scope: none,
+    scopeChange: none,
+    part: none,
+    action: createActionIntentStore(storage, { now, generateId: ids() }),
+    offer: createIntentStore(storage, { now, generateId: ids() }),
+    ...over,
+  };
+}
+
+const BODY = {
+  expected_version: 4,
+  description: 'Corroded valve',
+  observed_at: '2030-01-05T15:00:00.000Z',
+  supersedes_finding_id: null,
+};
+
+describe('AC-1: every unresolved send on the device is listed (FIX-TECH-017 S-2, S-4)', () => {
+  it('lists the owner’s finding send, every appointment-like tap and every offer response, oldest first, each with its screen', () => {
+    const storage = deviceLike();
+    const s = stores(storage);
+    const at = (n: number) => () => n;
+    createFindingIntentStore(storage, { now: at(101), generateId: ids() }).begin(
+      REQUEST,
+      A,
+      WORK_ORDER,
+      'record',
+      BODY,
+    );
+    createActionIntentStore(storage, {
+      now: at(102),
+      generateId: () => 'dddddddd-dddd-4ddd-8ddd-000000000001',
+    }).begin(APPOINTMENT, 'reschedule', { window: 'x' });
+    createIntentStore(storage, {
+      now: at(103),
+      generateId: () => 'eeeeeeee-eeee-4eee-8eee-000000000001',
+    }).begin(OFFER, 'accept');
+    const listed = unconfirmedOf(s, A);
+    expect(listed.hidden).toBe(false);
+    expect(listed.items.map((i) => [i.store, i.action, i.label, i.href])).toEqual([
+      ['finding', 'record', 'A finding', `/jobs/${REQUEST}/findings`],
+      ['action', 'reschedule', 'Rescheduling an appointment', `/schedule/${APPOINTMENT}`],
+      ['offer', 'accept', 'Accepting a job offer', `/offers/${OFFER}`],
+    ]);
+    expect(listed.items.map((i) => i.createdAt)).toEqual([101, 102, 103]);
+  });
+
+  it('another person’s entry of a person-bound store is never listed', () => {
+    const s = stores(deviceLike(), { scope: holding([intent('confirm', B)]) });
+    expect(unconfirmedOf(s, A).items).toEqual([]);
+    expect(unconfirmedOf(s, B).items.map((i) => i.label)).toEqual(['Confirming the scope']);
+  });
+
+  it('every person-bound store is read: scope, scope change and part sends each appear', () => {
+    const s = stores(deviceLike(), {
+      scope: holding([intent('start', A, 1)]),
+      scopeChange: holding([intent('path', A, 2)]),
+      part: holding([intent('record', A, 3)]),
+    });
+    expect(unconfirmedOf(s, A).items.map((i) => [i.label, i.href])).toEqual([
+      ['Starting the work', `/jobs/${REQUEST}/scope`],
+      ['Your choice after a rejected scope change', `/jobs/${REQUEST}/scope-change`],
+      ['A part you installed', `/jobs/${REQUEST}/parts`],
+    ]);
+  });
+
+  it('a Wave 4 queued tap (never sent, FIX-TECH-016 Part 2) is not listed and is not written', () => {
+    const storage = deviceLike();
+    const queued = JSON.stringify({
+      version: 1,
+      intents: [
+        {
+          subjectId: APPOINTMENT,
+          action: 'arrived',
+          idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-000000000009',
+          correlationId: 'dddddddd-dddd-4ddd-8ddd-000000000008',
+          payload: {},
+          createdAt: 4000,
+          offline: true,
+          sent: false,
+        },
+      ],
+    });
+    storage.setItem(ACTION_INTENTS_STORAGE_KEY, queued);
+    expect(unconfirmedOf(stores(storage), A).items).toEqual([]);
+    expect(storage.raw(ACTION_INTENTS_STORAGE_KEY)).toBe(queued);
+  });
+
+  it('G-TECH-017-1: with no owner known the person-bound stores are not shown but are said to hold something; the person-free ones are listed', () => {
+    const storage = deviceLike();
+    createActionIntentStore(storage, { now: () => 4000, generateId: ids() }).begin(
+      TECH,
+      'availability',
+      {},
+    );
+    const s = stores(storage, { part: holding([intent('record', A)]) });
+    const listed = unconfirmedOf(s, undefined);
+    expect(listed.hidden).toBe(true);
+    expect(listed.items.map((i) => [i.label, i.href])).toEqual([
+      ['Your availability', '/availability'],
+    ]);
+    expect(unconfirmedOf(stores(deviceLike()), undefined).hidden).toBe(false);
+  });
+
+  it('every action of every store has words; an unknown one is still listed with neutral words', () => {
+    for (const [store, words] of Object.entries(UNCONFIRMED_LABELS)) {
+      for (const [action, text] of Object.entries(words)) {
+        expect(text, `${store}.${action}`).not.toBe('');
+        expect(labelOf(store as keyof typeof UNCONFIRMED_LABELS, action)).toBe(text);
+      }
+    }
+    expect(labelOf('action', 'teleport')).toBe('A request this app does not name');
+  });
+
+  it('links go only to this app’s screens, and never from an id that is not a UUID', () => {
+    expect(hrefOf('action', 'profile_submit', 'step:x')).toBe('/home');
+    expect(hrefOf('action', 'schedule', REQUEST)).toBe(`/jobs/${REQUEST}/visit-time`);
+    expect(hrefOf('action', 'en_route', '../x')).toBeUndefined();
+    expect(hrefOf('offer', 'decline', 'javascript:alert(1)')).toBeUndefined();
+    expect(hrefOf('finding', 'accept', '')).toBeUndefined();
+  });
+});
+
+describe('AC-1: the queued findings (S-2)', () => {
+  it('lists the owner’s queued findings oldest first; with no owner, says the queue holds something', () => {
+    let t = 0;
+    const queue = createOfflineQueue(deviceLike(), {
+      now: () => (t += 1000),
+      generateId: ids(),
+    });
+    const payload = { ...BODY };
+    queue.enqueue({
+      type: 'service.record_finding',
+      subjectId: REQUEST,
+      ownerId: A,
+      entityId: WORK_ORDER,
+      payload,
+    });
+    queue.enqueue({
+      type: 'service.record_finding',
+      subjectId: '88888888-8888-4888-8888-888888888888',
+      ownerId: B,
+      entityId: WORK_ORDER,
+      payload,
+    });
+    expect(waitingOf(queue, A).operations.map((o) => o.owner_id)).toEqual([A]);
+    expect(waitingOf(queue, A).hidden).toBe(false);
+    expect(waitingOf(queue, undefined)).toEqual({ operations: [], hidden: true });
+  });
+
+  it('the last try is worded: "may or may not" only when no answer came', () => {
+    expect(lastTryWords(undefined)).toBeUndefined();
+    expect(lastTryWords({ kind: 'unconfirmed' })).toContain('may or may not');
+    expect(lastTryWords({ kind: 'not_delivered' })).toContain('It was not saved');
+  });
+});
+
+const findings = (canRecord: boolean): CurrentState => ({
+  kind: 'read',
+  answer: {
+    kind: 'findings',
+    view: {
+      workOrderId: WORK_ORDER,
+      findings: [],
+      version: 6,
+      canRecord,
+      correctable: [],
+      canAccept: false,
+    },
+  } satisfies FindingsAnswer,
+});
+const review = (kind: FindingSettled, current: CurrentState) =>
+  reviewOf({ settled: kind }, current);
+
+describe('AC-2, AC-3: the review of a conflict or refusal (S-7)', () => {
+  it('a version conflict offers the words back only when Fixora says it takes a finding now', () => {
+    expect(review({ kind: 'changed' }, findings(true))).toMatchObject({
+      reapply: true,
+      personOnly: false,
+    });
+    expect(review({ kind: 'changed' }, findings(false))).toMatchObject({
+      reapply: false,
+      personOnly: true,
+    });
+    expect(review({ kind: 'correction_stale' }, findings(true)).reapply).toBe(true);
+    expect(review({ kind: 'invalid', fields: [] }, findings(true)).reapply).toBe(true);
+  });
+
+  it('AC-3: a refusal of the assignment (403) or of the job’s state never offers a reapply: a person resolves it', () => {
+    for (const kind of [
+      { kind: 'forbidden' },
+      { kind: 'not_now' },
+      { kind: 'key_reused' },
+    ] as FindingSettled[]) {
+      for (const current of [findings(true), findings(false)]) {
+        expect(review(kind, current), kind.kind).toMatchObject({
+          reapply: false,
+          personOnly: true,
+        });
+      }
+    }
+  });
+
+  it('no reapply while Fixora’s record is unread, unreadable, refused or failed (fails closed)', () => {
+    const states: CurrentState[] = [
+      { kind: 'loading' },
+      { kind: 'error', reference: 'r' },
+      { kind: 'read', answer: { kind: 'refused' } },
+      { kind: 'read', answer: { kind: 'unreadable' } },
+    ];
+    for (const current of states) {
+      expect(review({ kind: 'changed' }, current).reapply, current.kind).toBe(false);
+    }
+  });
+
+  it('only the exact boolean true opens the reapply', () => {
+    const odd = findings(true);
+    if (odd.kind === 'read' && odd.answer.kind === 'findings') {
+      const view = { ...odd.answer.view, canRecord: 'true' as unknown as boolean };
+      expect(
+        review({ kind: 'changed' }, { kind: 'read', answer: { kind: 'findings', view } }).reapply,
+      ).toBe(false);
+    }
+  });
+
+  it('every answer kind has a title and a body', () => {
+    const kinds: FindingSettled[] = [
+      { kind: 'saved' },
+      { kind: 'changed' },
+      { kind: 'correction_stale' },
+      { kind: 'not_now' },
+      { kind: 'forbidden' },
+      { kind: 'invalid', fields: [] },
+      { kind: 'key_reused' },
+    ];
+    for (const kind of kinds) {
+      const r = review(kind, { kind: 'loading' });
+      expect(r.title, kind.kind).not.toBe('');
+      expect(r.body, kind.kind).not.toBe('');
+    }
+  });
+});
+
+describe('S-6: answers on any screen', () => {
+  it('counts only the answers that need review and words an arrival', () => {
+    expect(
+      toReview([{ replay: 'COMMITTED' }, { replay: 'CONFLICT' }, { replay: 'REJECTED' }]),
+    ).toBe(2);
+    expect(arrivalOf([])).toBe('');
+    expect(arrivalOf([{ replay: 'COMMITTED' }])).toBe(
+      'Fixora confirmed a finding you kept offline.',
+    );
+    expect(arrivalOf([{ replay: 'COMMITTED' }, { replay: 'REJECTED' }])).toContain(
+      'Open Sync to review it',
+    );
+  });
+});

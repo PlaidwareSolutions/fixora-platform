@@ -1,0 +1,254 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import type { OfflineOperation } from '../lib/offline-queue';
+import type { LoggedAnswer } from '../lib/offline-replay';
+import type { CurrentState } from '../lib/sync-center';
+import {
+  type OwnerState,
+  type SyncSnapshot,
+  type SyncViewProps,
+  SyncCenterView,
+  toldText,
+  snapshotOf,
+} from './sync-center';
+
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const A = '44444444-4444-4444-8444-444444444444';
+const OP = '11111111-1111-4111-8111-111111111111';
+const CORR = '22222222-2222-4222-8222-222222222222';
+
+const noop = () => undefined;
+const handlers = {
+  sendNow: noop,
+  reapply: noop,
+  askRemove: noop,
+  cancelRemove: noop,
+  remove: noop,
+  checkAgain: noop,
+};
+const operation: OfflineOperation = {
+  operation_id: OP,
+  operation_type: 'service.record_finding',
+  operation_version: 1,
+  entity_type: 'WorkOrder',
+  entity_id: WORK_ORDER,
+  expected_entity_version: 4,
+  created_at: '2030-01-05T15:00:00.000Z',
+  payload: {
+    expected_version: 4,
+    description: 'Water stain behind the heater',
+    observed_at: '2030-01-05T15:00:00.000Z',
+    supersedes_finding_id: null,
+  },
+  subject_id: REQUEST,
+  owner_id: A,
+  correlation_id: CORR,
+  status: 'QUEUED',
+};
+const answer = (over: Partial<LoggedAnswer> = {}): LoggedAnswer => ({
+  operationId: OP,
+  subjectId: REQUEST,
+  ownerId: A,
+  entityId: WORK_ORDER,
+  correlationId: CORR,
+  operationType: 'service.record_finding',
+  queuedAt: '2030-01-05T15:00:00.000Z',
+  replay: 'CONFLICT',
+  settled: { kind: 'changed' },
+  words: { text: 'Cracked flue collar', correcting: null },
+  seq: 1,
+  ...over,
+});
+const EMPTY: SyncSnapshot = {
+  waiting: { operations: [], hidden: false },
+  unconfirmed: { items: [], hidden: false },
+  answers: [],
+};
+const server: OwnerState = { kind: 'server', id: A };
+const current = (canRecord: boolean): CurrentState => ({
+  kind: 'read',
+  answer: {
+    kind: 'findings',
+    view: {
+      workOrderId: WORK_ORDER,
+      findings: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          text: 'Recorded elsewhere',
+          observedAt: '2030-01-05T15:00:00Z',
+          recordedAt: '2030-01-05T15:01:00Z',
+          corrects: null,
+        },
+      ],
+      version: 6,
+      canRecord,
+      correctable: [],
+      canAccept: false,
+    },
+  },
+});
+const render = (over: Partial<SyncViewProps> = {}) =>
+  renderToStaticMarkup(
+    <SyncCenterView
+      owner={server}
+      snapshot={EMPTY}
+      current={{}}
+      lastTry={() => undefined}
+      told={undefined}
+      confirming={undefined}
+      handlers={handlers}
+      {...over}
+    />,
+  );
+
+describe('the Sync Center view (FIX-TECH-017)', () => {
+  it('nothing held: says nothing is waiting, and draws no group, no photo, told or checklist row', () => {
+    const out = render();
+    expect(out).toContain('Nothing on this device is waiting to be sent or confirmed.');
+    expect(out).not.toMatch(/data-testid="sync-(waiting|unconfirmed|review|confirmed)"/);
+    expect(out).not.toMatch(/photo|upload|evidence|\bnotes?\b|checklist/i);
+  });
+
+  it('AC-1: a queued finding is listed with its words, its time and Send now; a last try is worded', () => {
+    const out = render({
+      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false } },
+      lastTry: () => 'The last try got no answer, so it may or may not have been saved.',
+    });
+    expect(out).toContain('Not sent to Fixora yet');
+    expect(out).toContain('data-testid="sync-waiting-text">Water stain behind the heater<');
+    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(out).toContain('data-testid="sync-send-now"');
+    expect(out).toContain('may or may not');
+    expect(out).toContain(`href="/jobs/${REQUEST}/findings"`);
+    expect(out).not.toContain('Nothing on this device is waiting');
+  });
+
+  it('Send now refused offline says nothing was sent', () => {
+    const out = render({
+      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false } },
+      told: 'offline',
+    });
+    expect(out).toContain('This device is offline, so nothing was sent.');
+    expect(toldText('offline')).toBe('This device is offline, so nothing was sent.');
+  });
+
+  it('AC-1: an unconfirmed send is listed with its screen and never with a send control of its own', () => {
+    const out = render({
+      snapshot: {
+        ...EMPTY,
+        unconfirmed: {
+          items: [
+            {
+              key: 'action:k',
+              store: 'action',
+              action: 'reschedule',
+              label: 'Rescheduling an appointment',
+              createdAt: Date.parse('2030-01-05T15:00:00Z'),
+              href: '/schedule/x',
+            },
+          ],
+          hidden: false,
+        },
+      },
+    });
+    expect(out).toContain('Sent, but not confirmed by Fixora');
+    expect(out).toContain('Rescheduling an appointment');
+    expect(out).toContain('href="/schedule/x"');
+    const group = /data-testid="sync-unconfirmed"[\s\S]*?<\/section>/.exec(out)?.[0] ?? '';
+    expect(group).not.toContain('<button');
+  });
+
+  it('no unsynced item hidden: with no owner known, it says the device holds work it cannot show', () => {
+    const out = render({
+      owner: { kind: 'unknown', reference: 'ref-9' },
+      snapshot: { ...EMPTY, waiting: { operations: [], hidden: true } },
+    });
+    expect(out).toContain('This device holds work that Fixora has not confirmed');
+    expect(out).toContain('ref-9');
+    expect(out).not.toContain('Nothing on this device is waiting');
+  });
+
+  it('a remembered owner (Fixora not reachable) is said', () => {
+    expect(render({ owner: { kind: 'memory', id: A, reference: 'r' } })).toContain(
+      'Fixora could not be reached, so this is what this device holds now.',
+    );
+  });
+
+  it('AC-2: a conflict shows Fixora’s record now, keeps the words, and offers them back when Fixora takes a finding', () => {
+    const out = render({
+      snapshot: { ...EMPTY, answers: [answer()] },
+      current: { [OP]: current(true) },
+    });
+    expect(out).toContain('The job changed before your finding was sent');
+    expect(out).toContain('data-testid="sync-review-text">Cracked flue collar<');
+    expect(out).toContain('This device no longer keeps them');
+    expect(out).toContain('data-testid="sync-current-finding">Recorded elsewhere<');
+    expect(out).toContain('Fixora takes a new finding on this job now.');
+    expect(out).toContain('data-testid="sync-reapply"');
+    expect(out).toContain('data-escalate="help"');
+    expect(out).toContain(CORR);
+  });
+
+  it('AC-3: a refusal (403) offers no reapply; a person is the only path, with the reference', () => {
+    const out = render({
+      snapshot: {
+        ...EMPTY,
+        answers: [answer({ replay: 'REJECTED', settled: { kind: 'forbidden' } })],
+      },
+      current: { [OP]: current(true) },
+    });
+    expect(out).toContain('Fixora did not let you record this finding');
+    expect(out).not.toContain('data-testid="sync-reapply"');
+    expect(out).toContain('data-escalate="person"');
+    expect(out).toContain('A person needs to look at this.');
+    expect(out).toContain('Cracked flue collar');
+  });
+
+  it('AC-3: a conflict while Fixora takes no finding now offers no reapply', () => {
+    const out = render({
+      snapshot: { ...EMPTY, answers: [answer()] },
+      current: { [OP]: current(false) },
+    });
+    expect(out).not.toContain('data-testid="sync-reapply"');
+    expect(out).toContain('Fixora does not take a finding on this job now.');
+    expect(out).toContain('data-escalate="person"');
+  });
+
+  it('removing an answer asks first, in place, and says the words go', () => {
+    const asking = render({ snapshot: { ...EMPTY, answers: [answer()] }, confirming: OP });
+    expect(asking).toContain('Your words are kept nowhere else');
+    expect(asking).toContain('data-testid="sync-remove-yes"');
+    expect(asking).not.toContain('data-testid="sync-remove"');
+  });
+
+  it('a commit is listed as confirmed, with no words', () => {
+    const out = render({
+      snapshot: {
+        ...EMPTY,
+        answers: [answer({ replay: 'COMMITTED', settled: { kind: 'saved' }, words: null })],
+      },
+    });
+    expect(out).toContain('Confirmed by Fixora');
+    expect(out).not.toContain('Needs your review');
+    expect(out).not.toContain('Cracked flue collar');
+  });
+
+  it('the snapshot keeps the owner’s answers only when the owner is known', () => {
+    const queue = { list: () => [], hasAny: () => false };
+    const none = { list: () => [], hasAny: () => false };
+    const stores = {
+      finding: none,
+      scope: none,
+      scopeChange: none,
+      part: none,
+      action: { list: () => [] },
+      offer: { list: () => [] },
+    };
+    const mine = answer();
+    const theirs = answer({ operationId: 'x', ownerId: 'someone-else' });
+    expect(snapshotOf(stores, queue, [mine, theirs], A).answers).toEqual([mine]);
+    expect(snapshotOf(stores, queue, [mine, theirs], undefined).answers).toHaveLength(2);
+  });
+});

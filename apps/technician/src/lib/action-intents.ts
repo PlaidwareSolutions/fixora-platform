@@ -92,6 +92,11 @@ export interface ActionIntentStore {
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
   /** Removes the intent: the server answered definitively. */
   resolve(subjectId: string): void;
+  /**
+   * FIX-TECH-017 S-4: every stored unresolved send, oldest first, read exactly as `get` reads one (a
+   * Wave 4 queued tap is never returned). Nothing is written.
+   */
+  list(): readonly ActionIntent[];
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -241,6 +246,9 @@ export function createActionIntentStore(
         storage,
         readAll(storage, now()).filter((i) => i.subjectId !== subjectId),
       );
+    },
+    list() {
+      return Object.freeze(readAll(storage, now()).sort((a, b) => a.createdAt - b.createdAt));
     },
   });
 }
