@@ -15,6 +15,7 @@ implementation record and the steps that need the owner's approval.
 | [Staff script](staff-script.md) | platform (FIX-VS-003) | `scripts/staff/staff-call.mjs`, the audited API client of OD-W2-05, OD-W3-11 and OD-W4-01: what it may call, handing it the session, the record, and the staff legs of the exit proofs |
 | [Onboarding run on Staging](onboarding-staging-run.md) | platform (FIX-VS-003) | The run sheet of the FIX-VS-003 Part 2b joint session: who does what, each call in order, the evidence recorded |
 | [Dispatch run on Staging](dispatch-staging-run.md) | marketplace-fulfillment (FIX-VS-004) | The run sheet of the FIX-VS-004 Part 2 joint session: fixture policy versions, booking, staff-driven matching, accept, schedule, en route and arrived, the forced-failure run, the evidence, and the readiness items that block it today |
+| [TEST lists for incidents, complaints and claims](risk-test-lists.md) | trust-risk (FIX-RISK-009, founder round 25) | DRAFT: the proposed `TEST_` lists of the three Trust & Risk policies, the owner's create, approve and activate commands for Development and Staging, retirement, and what keeps them out of Production |
 
 The remaining runbooks of IDS section 57 ("Redis unavailable" included) belong to FIX-PROD-006, and
 the Production backup restore drill to FIX-PROD-001.
