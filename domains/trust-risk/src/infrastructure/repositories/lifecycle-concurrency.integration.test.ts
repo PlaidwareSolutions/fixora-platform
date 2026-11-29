@@ -114,6 +114,7 @@ describe('FIX-RISK-003 AC-09: concurrent lifecycle transitions against a real Po
     async (tx: Transaction) => {
       if (isolation !== undefined) await tx.query(isolation);
       return harness.versions.activate(tx, {
+        environment: 'development' as const,
         expected: expectedOf(version),
         actor: newUser(),
         at: new Date(),

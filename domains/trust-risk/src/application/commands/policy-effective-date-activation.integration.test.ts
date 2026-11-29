@@ -158,6 +158,7 @@ describe('FIX-RISK-004 policy effective-date job against a real PostgreSQL', () 
     const approved = await walk(db(), ops, policy, { until: 'APPROVED' });
     const version = await inRequest(db(), (tx) =>
       ops.activate.handle(tx, {
+        environment: 'development' as const,
         versionId: approved.id,
         expectedVersion: approved.version,
         reason: REASON,

@@ -337,6 +337,7 @@ describe('FIX-HOME-007 waitlist deletion under the two-phase protocol, end to en
     );
     const active = await inTx((tx) =>
       app.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: 'Reviewed at the policy board',
