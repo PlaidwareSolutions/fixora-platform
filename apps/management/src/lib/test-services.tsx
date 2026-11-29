@@ -32,6 +32,7 @@ export const CONFIGURED: ClientSettings = Object.freeze({
   appEnv: 'development',
   configured: true,
   apiBaseUrl: 'http://127.0.0.1:1',
+  sameOriginApi: false,
   authProvider: 'fixture',
   client: Object.freeze({ app: 'management-web', version: 't', buildId: 't' }),
 });

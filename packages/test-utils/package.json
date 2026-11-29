@@ -12,6 +12,10 @@
     "./vitest": {
       "types": "./dist/vitest.d.ts",
       "default": "./dist/vitest.js"
+    },
+    "./staff-session-stubs": {
+      "types": "./dist/staff-session-stubs.d.ts",
+      "default": "./dist/staff-session-stubs.js"
     }
   },
   "files": [
