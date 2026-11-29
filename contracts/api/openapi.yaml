@@ -17089,7 +17089,7 @@ paths:
     get:
       operationId: listTechnicianPropertyEquipment
       summary: 'The equipment a part of my request may be fitted to'
-      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): every equipment item of the request property by id, the category key of the case own equipment only (null for every other item) and the categories of the property systems as the brief shows them (none for an unknown or stopped case), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
+      description: 'FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): every equipment item of the request property by id and category key, and the categories of the property systems (for an unknown or stopped case, as the brief, the ids only: every category_key null and no system), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
       security:
         - bearerAuth: []
       parameters:
@@ -28923,7 +28923,7 @@ components:
         description: { type: string, minLength: 1, maxLength: 4000 }
         completed_at: { type: string, format: date-time }
     TechnicianPropertyEquipmentResponse:
-      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories.'
+      description: 'FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment items of an assigned request property in recording order: every id and category key, and the systems categories. For an unknown or stopped case every category_key is null and systems is empty. Nothing else: no model, serial, fact, provenance or actor.'
       type: object
       required: [request_id, equipment, systems]
       additionalProperties: false

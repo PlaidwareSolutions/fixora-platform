@@ -40,6 +40,8 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let furnaceCaseId = '';
   /** A published case of the furnace that a safety escalation stops (review MINOR-A). */
   let stoppedCaseId = '';
+  /** A published case that names no equipment (G-SVC-008-1 option A: every category still shows). */
+  let noEquipmentCaseId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
   const DEADLINE_MS = 4000;
 
@@ -158,6 +160,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     const fixtures = await setUpDiagnosisActors(a());
     furnaceCaseId = (await publishedCase(a(), fixtures)).caseId;
     stoppedCaseId = (await publishedCase(a(), fixtures)).caseId;
+    noEquipmentCaseId = (await publishedCase(a(), fixtures)).caseId;
     for (const id of [furnaceCaseId, stoppedCaseId]) {
       await sql('UPDATE diagnosis.diagnostic_cases SET equipment_id = $2 WHERE id = $1', [
         id,
@@ -234,7 +237,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     return { ...order, requestId: seeded.requestId };
   }
 
-  test('D-11, review MAJOR-2 (OD-W4-16 placeholder): the assigned technician lists every equipment id, a category only for the case own equipment, and the system categories', async () => {
+  test('D-11, G-SVC-008-1 option A (founder round 31): the assigned technician lists every equipment item by id and category key, and the system categories, nothing else', async () => {
     const { requestId } = await seedAssigned(technicianId, furnaceCaseId);
     const got = await equipmentList(requestId, company.tech);
     expect(got.status, JSON.stringify(got.body)).toBe(200);
@@ -242,21 +245,39 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       request_id: requestId,
       equipment: [
         { equipment_id: furnaceId, category_key: 'furnace' },
-        { equipment_id: coilId, category_key: null },
+        { equipment_id: coilId, category_key: 'heat_pump' },
       ],
       systems: [{ category_key: 'heating_cooling' }],
     });
+    // privacy: exactly these keys, no model, serial, fact, provenance or actor
+    expect(Object.keys(got.data).sort()).toEqual(['equipment', 'request_id', 'systems']);
+    for (const item of got.data.equipment as Record<string, unknown>[]) {
+      expect(Object.keys(item).sort()).toEqual(['category_key', 'equipment_id']);
+    }
     const text = JSON.stringify(got.body);
     for (const secret of [
       propertyId,
       ownerUserId,
       ADDRESS.line1,
       'BRIEF-SERIAL-NEEDLE',
-      'heat_pump',
+      'serial',
+      'model',
+      'provenance',
+      'created_by',
+      foreignEquipmentId,
     ]) {
       expect(text, secret).not.toContain(secret);
     }
-    // a request whose case names no equipment of the property shows no equipment category at all
+    // a case that names no equipment of the property still shows every item's category
+    const bare = await seedAssigned(technicianId, noEquipmentCaseId);
+    const all = await equipmentList(bare.requestId, company.tech);
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    expect(all.data.equipment).toEqual([
+      { equipment_id: furnaceId, category_key: 'furnace' },
+      { equipment_id: coilId, category_key: 'heat_pump' },
+    ]);
+    expect(all.data.systems).toEqual([{ category_key: 'heating_cooling' }]);
+    // review MINOR-A: an unknown case shows no property context, as the brief: ids only
     const other = await seedAssigned();
     const none = await equipmentList(other.requestId, company.tech);
     expect(none.status, JSON.stringify(none.body)).toBe(200);
@@ -264,7 +285,6 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       { equipment_id: furnaceId, category_key: null },
       { equipment_id: coilId, category_key: null },
     ]);
-    // review MINOR-A: an unknown case shows no property context either, as the brief
     expect(none.data.systems).toEqual([]);
   });
 

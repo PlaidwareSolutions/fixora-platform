@@ -104,7 +104,7 @@ Break-by-hand (at least eight): v1 writes a fact; another property's equipment w
 
 | Id | What | Fails closed meanwhile |
 | --- | --- | --- |
-| **G-SVC-008-1 (new, founder (privacy), OD-W4-16)** | May the technician's equipment list show the category key of equipment items other than the case's own? Option A (every category) is recommended and awaits the owner | Built closed (review MAJOR-2): every equipment id, a category only for the case's own equipment, the systems' categories |
+| **G-SVC-008-1 (founder (privacy), OD-W4-16): decided 2026-11-29 (founder, round 31): option A** (`docs/01-business/founder-decisions/founder-round-31.md`) | May the technician's equipment list show the category key of equipment items other than the case's own? Option A: every item's id and category key, nothing else. Built (section 9); OD-SVC-008-B1 closes with it | Built closed (review MAJOR-2): every equipment id, a category only for the case's own equipment, the systems' categories |
 | G-HOME-008-2, OD-HOME-007-01 (open) | The technician's id on the confirmed facts' provenance on an erasure | Kept, as every Home provenance row |
 | FIX-HOME-001 OI-1 (open) | A "historical" status for a replaced unit | The superseded-fact placeholder (D-8) |
 | OD-W7-14 (deferred) | Retention period | One deferred class; nothing purged |
@@ -273,3 +273,15 @@ The third pass approved with two MINORs and a NIT; the lead's rulings are applie
 **Validation:** Home `equipment-facts` integration: 20 passed. api `svc-008-equipment`: 5 passed. Both ran through `with-int-slot.sh` with the migrations renamed locally to 0083 and 0084 and restored. Filtered checks: see the round's report.
 
 **Renumbered at merge (batch `batch/w7-eng006-svc008`, 2026-11-29).** Assembled with FIX-ENG-006 on top of `main` with FIX-RISK-014 (migrations through `0086`). This requirement's migrations merged as `0087_service-installed-part-equipment.sql` and `0088_home-equipment-fact-records.sql` (was `0089`); headers and references above are updated. The system actor `home-intelligence.part-installed-equipment-facts` stays at registry version 25 (FIX-ENG-006 takes 26). Count pins: API routes 274 and published operations 271 with this requirement's one route.
+
+## 9. G-SVC-008-1 decided (founder round 31, 2026-11-29)
+
+**Decision.** Option A (`docs/01-business/founder-decisions/founder-round-31.md`): the technician's equipment list carries every equipment item's id and category key, and nothing else (no model, serial, fact, provenance or actor). OD-SVC-008-B1 closes with it. Built on `req/FIX-SVC-008-technician-equipment-categories` from the train `47a323b3`. D-11's "category only for the case's own equipment" is superseded.
+
+**What changed.**
+
+- **Home Intelligence.** `ListEquipmentForTechnician(propertyId)` drops the `caseEquipmentId` input and returns every item's `category_key` (non-null in the DTO); facade, DTO and README updated; new unit test `property-queries.test.ts` (exact keys; no model, serial, actor, address or provenance; archived is `HOME_PROPERTY_NOT_FOUND`). Specification section 8 bullet gains a dated decision line.
+- **API.** `listTechnicianPropertyEquipment` keeps every guard: `technician: 'assigned'`, `TECHNICIAN_DIAGNOSTIC_BRIEF_READ`, `proveActiveAssignee` at read time, `requestFacts`, the one `FULFILLMENT_ACTOR_NOT_PERMITTED`. Review MINOR-A is kept: an unknown or stopped case shows the ids only (every `category_key` null, no system), as the brief. The composition's `equipment` reader takes the property only.
+- **Contract.** `category_key` stays nullable (the MINOR-A case); the operation and `TechnicianPropertyEquipmentResponse` descriptions name the decision; generated OpenAPI JSON and client types regenerated. No route, operation or pin count changes.
+- **Tests.** api `svc-008-equipment`: the case's and the other item's categories both shown; a published case that names no equipment shows every category; exact keys per item; no serial, model, provenance, actor, property id or other property's equipment; unknown and stopped cases still ids only.
+
