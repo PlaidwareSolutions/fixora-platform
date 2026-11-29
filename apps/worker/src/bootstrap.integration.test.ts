@@ -288,6 +288,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment.diagnostic-result-ready',
         // FIX-SVC-004 D-10: the assignment ends at completion
         'fulfillment.work-completed',
+        // G-FUL-DEL-1 (reporting half): the Marketplace Fulfillment held report of the ADR-0017 run
+        'marketplace-fulfillment.erasure-held-report',
         // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
         'service-execution.technician-assigned',
         'service-execution.technician-arrived',

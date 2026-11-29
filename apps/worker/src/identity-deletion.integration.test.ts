@@ -20,6 +20,10 @@ import {
   ERASURE_HELD_REPORT_CONSUMER,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
+import {
+  ERASURE_HELD_REPORT_CONSUMER as FULFILLMENT_HELD_REPORT_CONSUMER,
+  createFulfillmentWorker,
+} from '@fixora/domain-marketplace-fulfillment/application';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
@@ -45,6 +49,7 @@ import { EVENT_DISPATCH_JOB, type EventJob } from '@fixora/platform-queues';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createConsumerRouter } from './consumers.js';
+import { FULFILLMENT_JOB_SETTINGS, FULFILLMENT_RETRY_SETTINGS } from './fulfillment-config.js';
 
 /**
  * FIX-ID-006 Part B end to end (ADR-0017) against a real PostgreSQL, through the worker's consumer
@@ -135,6 +140,17 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
         ...createServiceWorker({ logger, telemetry: NOOP_TELEMETRY, outbox }).consumers.filter(
           (c) => c.name === ERASURE_HELD_REPORT_CONSUMER,
         ),
+        // G-FUL-DEL-1: the Marketplace Fulfillment held report on the same event (no port: the
+        // report reads no other domain, and the matching jobs are never run here)
+        ...createFulfillmentWorker({
+          database: db(),
+          logger,
+          telemetry: NOOP_TELEMETRY,
+          outbox,
+          matching: { wired: false },
+          jobs: FULFILLMENT_JOB_SETTINGS,
+          retry: FULFILLMENT_RETRY_SETTINGS,
+        }).consumers.filter((c) => c.name === FULFILLMENT_HELD_REPORT_CONSUMER),
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
@@ -249,16 +265,15 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
   }
   const count = async (text: string, params: readonly (string | number | Date)[] = []) =>
     Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
-  /** G-SVC-DEL-1: the generations of the Service Execution held reports of a user. */
-  const heldReports = async (userId: string): Promise<number[]> =>
+  /** G-SVC-DEL-1: the generations of a domain's held reports of a user (Service Execution by default). */
+  const heldReports = async (
+    userId: string,
+    consumer: string = ERASURE_HELD_REPORT_CONSUMER,
+  ): Promise<number[]> =>
     (
       await ta().rows<{ generation: number; intent_id: string; domain: string }>(
         "SELECT (after_summary->>'generation')::int AS generation, after_summary->>'intent_id' AS intent_id, after_summary->>'domain' AS domain FROM platform.audit_events WHERE action = $1 AND resource_type = 'user' AND resource_id = $2 AND actor_id = $3 ORDER BY 1",
-        [
-          ACCOUNT_ERASURE_HELD_ACTION,
-          userId,
-          systemActorId(ERASURE_HELD_REPORT_CONSUMER, SYSTEM_ACTORS),
-        ],
+        [ACCOUNT_ERASURE_HELD_ACTION, userId, systemActorId(consumer, SYSTEM_ACTORS)],
       )
     ).map((r) => r.generation);
   const unavailable = async (promise: Promise<unknown>): Promise<void> => {
@@ -492,12 +507,15 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await sweep(now)).toMatchObject({ reopened: 1 });
     // G-SVC-DEL-1: the first generation was reported held once by Service Execution
     expect(await heldReports(user)).toEqual([1]);
+    // G-FUL-DEL-1: and once by Marketplace Fulfillment
+    expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1]);
     await deliver(REOPENED);
     expect(await intentOf(user)).toMatchObject({ state: 'REQUESTED', generation: 2 });
     expect(await requestState(user)).toBe('DUE');
     await deliver(REQUESTED, { twice: true });
     // the re-opened intent is reported again, once, even though its event was processed twice
     expect(await heldReports(user)).toEqual([1, 2]);
+    expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
     now = at(1 + WINDOW_HOURS);
     await sweep(now);
     await deliver(CLEARED);

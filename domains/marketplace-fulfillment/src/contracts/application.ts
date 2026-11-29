@@ -209,6 +209,15 @@ export {
   TECHNICIAN_AVAILABILITY_CHANGED_CONSUMER,
   TECHNICIAN_SUSPENDED_CONSUMER,
 } from '../application/commands/consumers.js';
+// G-FUL-DEL-1 (reporting half): the held report in the ADR-0017 account-deletion run
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  ERASURE_HELD_REPORT_CONSUMER,
+  ERASURE_HELD_REPORT_INTENT_CLAIM,
+  fulfillmentHeldTables,
+} from '../application/commands/erasure-held-report.js';
+export type { HeldReportTable } from '../application/commands/erasure-held-report.js';
 export {
   DISPATCH_RETRY_JOB_NAME,
   MATCHING_SWITCHED_OFF,
@@ -801,9 +810,9 @@ export interface FulfillmentWorker {
 }
 
 /**
- * The worker side of Fulfillment (FIX-FUL-004): the five consumers and the four time-driven jobs, over
- * the same command runtime as the application, with the outbox sink so every event a command appends
- * is in its own transaction.
+ * The worker side of Fulfillment (FIX-FUL-004): the five consumers (and the G-FUL-DEL-1 held report)
+ * and the four time-driven jobs, over the same command runtime as the application, with the outbox
+ * sink so every event a command appends is in its own transaction.
  */
 export function createFulfillmentWorker(options: FulfillmentWorkerOptions): FulfillmentWorker {
   const owner = 'createFulfillmentWorker';

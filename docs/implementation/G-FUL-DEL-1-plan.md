@@ -46,6 +46,13 @@ Consequence for the agreed shape: the report lists each table with `retention_cl
 - System actor version 31 `marketplace-fulfillment.erasure-held-report` (kind consumer, owner `marketplace-fulfillment`); manifest `consumes` gains `ACCOUNT_ERASURE_REQUESTED`; spec amendment in `docs/04-domains/05-marketplace-fulfillment.md`; runbook expected list; coverage test moves the domain from exempt to held report; Wave 5 register "Built" line (reporting half only).
 - No migration, no event, no `fulfillment` table read or written.
 
+### As built (commit 2, 2026-11-29)
+
+- `domains/marketplace-fulfillment/src/application/commands/erasure-held-report.ts`: the consumer and the pure builder `fulfillmentHeldTables(registry)`; added to `createFulfillmentConsumers` and `FULFILLMENT_CONSUMER_NAMES`; exported from `contracts/application.ts`. The second claim's key is the domain's `derivedOperationId` of the intent and generation (a stable name-based id, as Service Execution's).
+- The consumer name keeps the domain's full name (`marketplace-fulfillment.`), as the brief and the shared contract say, although the five older Fulfillment consumers use the prefix `fulfillment.`.
+- The authority is the lead's ruling with session A (2026-11-29), on the pattern founder round 31 decided for Service Execution and Operations; round 31 itself does not name Fulfillment.
+- The worker end-to-end suite `apps/worker/src/identity-deletion.integration.test.ts` composes the consumer beside Service Execution's: a vetoed then re-opened intent is reported once per generation by each.
+
 ## 4. Pins, tests, risks
 
 - Pins: worker consumer set and route tests, the domain's consumer-name list, system-actor registry tests (count, version 31), the coverage test, the workspace domain validation.
