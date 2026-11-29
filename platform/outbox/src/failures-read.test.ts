@@ -34,12 +34,12 @@ function stored(n: number, change: Record<string, unknown> = {}) {
 
 function recordingTx(rows: readonly QueryRow[]) {
   const calls: { sql: string; params: readonly QueryParam[] | undefined }[] = [];
-  const tx = {
+  const tx: Transaction = {
     query<Row extends QueryRow>(sql: string, params?: readonly QueryParam[]) {
       calls.push({ sql, params });
       return Promise.resolve({ rows, rowCount: rows.length } as unknown as QueryResult<Row>);
     },
-  } as unknown as Transaction;
+  };
   return { tx, calls };
 }
 
