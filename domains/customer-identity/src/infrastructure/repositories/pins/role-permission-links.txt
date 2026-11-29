@@ -50,6 +50,7 @@ platform_admin contractor.update
 platform_admin credential.evidence.upload
 platform_admin credential.read
 platform_admin credential.reject
+platform_admin credential.review.read
 platform_admin credential.submit
 platform_admin credential.verify
 platform_admin diagnostic.evidence.read
@@ -82,6 +83,7 @@ platform_admin policy-version.create
 platform_admin policy-version.read
 platform_admin policy-version.retire
 platform_admin policy-version.validate
+platform_admin policy.preview
 platform_admin property-access.grant
 platform_admin property-access.revoke
 platform_admin property.activate

@@ -50,6 +50,7 @@ correctMaintenanceRecord
 correctWarranty
 createContractor
 createDiagnosticCase
+createEligibilityBlock
 createHousehold
 createMessageTemplateVersion
 createPayment
@@ -86,6 +87,7 @@ getContractorAgreement
 getContractorJobReport
 getContractorServiceZones
 getCredential
+getCredentialEvidence
 getCurrentScope
 getCurrentScopeAsTechnician
 getCurrentUserContext
@@ -93,6 +95,7 @@ getCustomerApprovalStatus
 getDiagnosticCase
 getDiagnosticEvidence
 getEffectiveConsent
+getEligibilityBlocks
 getEquipment
 getHealthLive
 getHealthReady
@@ -108,6 +111,7 @@ getMyCredentialStatus
 getMyTechnician
 getNotificationDeliveryStatus
 getOrganizationMemberships
+getOverrideHistory
 getPayment
 getPaymentAsStaff
 getPaymentStatus
@@ -173,14 +177,19 @@ listMyAssignments
 listMyJobOffers
 listMyWaitlistEntries
 listMyWorkOrders
+listNeedsPersonRecords
 listNotifications
 listOpenDispatchExceptions
 listOrganizationMembers
 listPendingScopeChanges
 listPolicies
+listPolicyVersions
 listProperties
+listRefusedCompletions
 listRiskQueue
+listTechnicianActivationReview
 listTechnicianCredentials
+listTechnicianPropertyEquipment
 listTechnicians
 listTradesWithSkills
 listUnconfirmedRejectionPaths
@@ -198,6 +207,7 @@ openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
 placeRetentionHold
+previewPolicy
 proposeComplaintResolution
 reconcilePayment
 recordBackgroundCheck
@@ -232,6 +242,8 @@ rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
 resolveComplaint
 retirePolicyVersion
+retireSkill
+retireTrade
 reviseTechnicianSkills
 revokeOrganizationInvitation
 revokePropertyAccess

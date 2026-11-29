@@ -17,6 +17,7 @@ confirmOnboardingStep
 confirmPaymentReadiness
 confirmRejectionPath
 createContractor
+createEligibilityBlock
 createMessageTemplateVersion
 createPolicyVersion
 createSkill
@@ -29,10 +30,13 @@ generateMatchCandidates
 getAITrace
 getClaim
 getComplaint
+getCredentialEvidence
 getDiagnosticEvidence
+getEligibilityBlocks
 getIncident
 getMatchCandidates
 getNotificationDeliveryStatus
+getOverrideHistory
 getPaymentAsStaff
 getPolicyDecision
 getPolicyVersion
@@ -50,10 +54,14 @@ listHumanReviewQueue
 listIncidents
 listJobFailures
 listMarkets
+listNeedsPersonRecords
 listOpenDispatchExceptions
 listPendingScopeChanges
 listPolicies
+listPolicyVersions
+listRefusedCompletions
 listRiskQueue
+listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listWorkOrdersForServiceRequestAsStaff
@@ -65,6 +73,7 @@ openServiceRegion
 overrideEligibilityBlock
 overrideTechnicianAvailability
 placeRetentionHold
+previewPolicy
 proposeComplaintResolution
 reconcilePayment
 recordBackgroundCheck
@@ -79,6 +88,8 @@ renameCommunity
 renameServiceRegion
 resolveComplaint
 retirePolicyVersion
+retireSkill
+retireTrade
 reviseTechnicianSkills
 revokeRole
 routeHeldCaseToReview
