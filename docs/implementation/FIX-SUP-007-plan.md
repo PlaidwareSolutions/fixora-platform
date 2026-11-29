@@ -88,4 +88,47 @@ The screens (FIX-OPSW-007, FIX-MGMT-003); the credential-code vocabulary and per
 
 ## 7. Implementation record
 
-Filled in at the end of the build.
+Built in one pull request (no split). All three pieces of section 1 are built as section 2 decides.
+
+### 7.1 What was added
+
+- **Migration `0104_supply-reference-retirement.sql`** (marketplace-supply): `retired_at` on `supply.trades` and `supply.skills`; guard triggers `trades_reference_guard_update` and `skills_reference_guard_update` (functions `supply.trades_reference_guard()`, `supply.skills_reference_guard()`; one function per table, because PL/pgSQL resolves every `NEW` field an expression names, so one shared function failed on the other table's columns: found by the first run, fixed before review). Listed in `BUNDLED_MIGRATION_FUNCTIONS`.
+- **Migration `0105_identity-credential-review-permission.sql`** (customer-identity): `credential.review.read`, platform-typed, granted to `platform_admin` only.
+- **Domain** (`domains/marketplace-supply`): `RetireTrade` / `RetireSkill` (`application/commands/reference-commands.ts`); `refuseNewlyChosenRetired` (`application/commands/runtime.ts`) applied in `AssignSkill`, `ReviseTechnicianSkills`, `SetServiceZone`, `SubmitCredential` (licence trade) and `CreateSkill`; `GetCredentialEvidence` and `ListTechnicianActivationReview` (`application/queries/reviewer-reads.ts`) over `infrastructure/repositories/review-repository.ts`; `listTrades` and the facade's `listTradeCodes` answer active trades only; `TradeView` / `SkillView` carry `retired_at`; errors `SUPPLY_REFERENCE_RETIRED`, `SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW`; key `CREDENTIAL_REVIEW_READ`; manifest commands and queries.
+- **API** (`apps/api/src/routes/supply.ts`): four staff routes; `SUPPLY_REFERENCE_RETIRED` declared on the seven routes that can answer it. `contracts/api/openapi.yaml` (four operations; `RetireReferenceRequest`, `CredentialEvidenceReadResponse`, `TechnicianActivationReviewResponse`; `retired_at` on `TradeResponse`, `SkillResponse`), regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`.
+- **Docs:** specification amendments (Marketplace Supply, API & Contract, 2026-11-28); register entries OD-SUP-007-01 and OD-SUP-007-02 (`docs/execution/wave-8/founder-decisions-needed.md` section 5).
+
+### 7.2 Tests
+
+- `domains/marketplace-supply/src/application/commands/retirement.integration.test.ts` (7), `.../queries/reviewer-reads.integration.test.ts` (6).
+- `apps/api/src/supply-reviewer-retirement.integration.test.ts` (4: the evidence read over HTTP with `no-store`, audit row and no link in any log line; the queue's 400s; retirement over HTTP; Diagnosis refuses a new result naming a retired trade and an earlier result keeps it).
+- Supply matrix: four rows (`retireTrade`, `retireSkill` with `powerDeny`; the two reads with `staffDeny`), pins 53 routes, 20 staff rows, `{ allow: 69, deny: 410 }`; the zone-options test reads active trades only. Pins moved: `staff-routes.test.ts` (100 staff routes, `retireSkill` and `retireTrade` in `POWER_ACTIONS`), `api.contract.test.ts` (267 operations), `bootstrap.integration.test.ts` (270 routes), the authorization role matrix, the identity seed suite (161 keys, `platform_admin` 98 links), the Supply application contract (34 keys), the FIX-SUP-006 reference suite (`retired_at: null`).
+
+### 7.3 Break-by-hand (each committed state broken once, the named test failed, restored)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| B1 | Evidence read ignores the review state (D-3) | `reviewer-reads` "the read is refused ... once the credential is decided" |
+| B2 | Links signed before the audit row (D-2) | three `reviewer-reads` tests, including "when the audit row cannot be written, no link is issued" |
+| B3 | `listTradeCodes` lists retired trades (D-7 a) | `retirement` "a retired trade leaves the choices and the cross-domain list" |
+| B4 | No retired check on new choices (D-7 c) | `retirement` skills, zones and licence tests |
+| B5 | Held codes not kept on a replace (D-7 d) | `retirement` skills and zones tests |
+| B6 | Trigger lets `retired_at` change once set (D-6) | `retirement` "the guard" |
+| B7 | `retireTrade` not a power action (OD-W8-24 A) | `staff-routes.test.ts` "exactly the founder power actions declare a recent sign-in" |
+
+### 7.4 Owner and lead items
+
+- The founder is told that `retireTrade` and `retireSkill` joined the 15-minute power-action list (OD-W8-24 A).
+- OD-SUP-007-01 (owner, privacy) and OD-SUP-007-02 (lead may adopt) are open with their placeholders in force.
+- H-1: FIX-ID-009 grants `credential.review.read` to `ops_agent`.
+
+### 7.5 Checks run on this branch
+
+Filtered runs only (lead instruction: no whole-repository heavy steps); integration runs through `with-int-slot.sh` on `fixora_test_sup007`, with `0104` and `0105` renamed to `0082` and `0083` for the run only (never committed), because `main` ends at `0081`.
+
+- `pnpm format:check`: pass. `node scripts/engineering-control/check-planning-docs.mjs`: pass (181 files). `node scripts/validate-workspace.mjs`: pass.
+- `turbo run test:architecture` (api, Supply, database): 35 of 35 tasks. `turbo run test test:contract` (api, Supply, Customer & Identity): api 1229 and 7, Supply 165 and 19, Customer & Identity 215 and 9, all pass. Typecheck and lint of api and Supply: pass.
+- `pnpm contracts:validate`, `pnpm contracts:generate` (no diff), `pnpm events:validate`: pass.
+- `db:validate` and the database unit suite (403): pass with the local renumbering; with the reserved numbers both report only `MIGRATION_VERSION_GAP` (0081 to 0104), which closes when the lead renumbers at merge.
+- Integration: Supply package (20 files, 154 tests) pass; the two new Supply suites pass; api `supply-matrix` (63), `supply-reviewer-retirement` (4), `staff-routes`, `authorization-matrix`, `bootstrap`, `supply-reference-availability`, `diagnosis-trade`, `supply-routes`, `supply-audit`, `technician-onboarding`, `supply-credential-status` (69): pass; Customer & Identity seeds (5): pass; database integration: pass (the migration-gate suite timed out at its 5-second default under the shared machine's load and passed alone with a 60-second timeout).
+- Not run: the whole-repository `pnpm build`, `pnpm test`, `pnpm test:integration` and PostgreSQL 18; CI on the exact head is the full gate.
