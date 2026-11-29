@@ -191,21 +191,32 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     // the link lives 300 seconds, not the store's longer 900
     expect(new Date(item?.expires_at ?? 0).getTime() - NOW.getTime()).toBe(300_000);
     expect(gets()).toBe(before + 1);
+    // an OTHER credential carries no typed detail: every field is null (OD-SUP-007-01)
+    expect(answer.typed_detail).toEqual({
+      license_number: null,
+      issuing_authority: null,
+      jurisdiction: null,
+      carrier_name: null,
+      policy_number: null,
+    });
     // the restricted view only: no number, no decider, no key or bucket outside the link itself
     const text = JSON.stringify({
-      ...answer,
+      credential: answer.credential,
       evidence: answer.evidence.map((item) =>
         Object.fromEntries(Object.entries(item).filter(([field]) => field !== 'read_url')),
       ),
     });
     expect(text).not.toMatch(
-      /object_key|bucket|license_number|decided_by|memory-bucket|technicians\//,
+      /object_key|bucket|license_number|policy_number|carrier|issuing|jurisdiction|decided_by|memory-bucket|technicians\//,
     );
 
-    // one audit row per read: the credential, its status and a count; no key, no link
+    // one audit row per read: the credential, its status, a count and no typed field; no key, no link
     const audits = await readAudits(credential.id);
     expect(audits).toEqual([
-      { actor_id: reviewer, after_summary: { status: 'SUBMITTED', evidence_count: 1 } },
+      {
+        actor_id: reviewer,
+        after_summary: { status: 'SUBMITTED', evidence_count: 1, typed_detail_fields: [] },
+      },
     ]);
     await readEvidence(credential.id);
     expect(await readAudits(credential.id)).toHaveLength(2);
@@ -213,6 +224,153 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     for (const record of r().sink.records) {
       expect(JSON.stringify(record)).not.toContain('?read');
     }
+  });
+
+  /** Every audit row on one credential by the reviewer or the company, whole (summaries and reason). */
+  const wholeAuditRows = async (credentialId: string) => {
+    const rows = [
+      ...(await readAuditEvents(db(), { actorId: reviewer })),
+      ...(await readAuditEvents(db(), { actorId: admin })),
+    ].filter((row) => row.resource_id === credentialId);
+    expect(rows.map((row) => row.action)).toContain('credential-evidence.read');
+    return rows;
+  };
+
+  test('OD-SUP-007-01: the reviewer read shows the typed licence detail beside the document; no audit row, log line or queue item carries it', async () => {
+    const { technician } = await submittedTechnician();
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: technician.id },
+        body: {
+          credential_code: 'FIXTURE_LICENSE',
+          kind: 'LICENSE',
+          expires_at: FUTURE,
+          license: {
+            license_number: 'needle-rr-number-41',
+            issuing_authority: 'needle-rr-authority-41',
+            jurisdiction: 'US-RRQ',
+          },
+        },
+      }),
+    );
+    await evidence(submitted.data.id, true);
+    const answer = await readEvidence(submitted.data.id);
+    expect(answer.typed_detail).toEqual({
+      license_number: 'needle-rr-number-41',
+      issuing_authority: 'needle-rr-authority-41',
+      jurisdiction: 'US-RRQ',
+      carrier_name: null,
+      policy_number: null,
+    });
+    // the credential view beside it stays the restricted DTO
+    expect(answer.credential).toEqual(submitted.data);
+
+    // the audit row names the fields shown, never a value
+    expect(await readAudits(submitted.data.id)).toEqual([
+      {
+        actor_id: reviewer,
+        after_summary: {
+          status: 'SUBMITTED',
+          evidence_count: 1,
+          typed_detail_fields: ['issuing_authority', 'jurisdiction', 'license_number'],
+        },
+      },
+    ]);
+    const needles = /needle-rr-number-41|needle-rr-authority-41|US-RRQ/;
+    expect(JSON.stringify(await wholeAuditRows(submitted.data.id))).not.toMatch(needles);
+    expect(JSON.stringify(r().sink.records)).not.toMatch(needles);
+
+    // the review queue, the other staff read of this credential, withholds every field
+    const queued = (await wholeQueue()).find((item) => item.technician_id === technician.id);
+    expect(queued?.credentials.map((c) => c.id)).toEqual([submitted.data.id]);
+    expect(JSON.stringify(queued)).not.toMatch(needles);
+    expect(JSON.stringify(queued)).not.toMatch(
+      /license_number|issuing_authority|jurisdiction|carrier_name|policy_number|typed_detail/,
+    );
+  });
+
+  test('OD-SUP-007-01: the reviewer read shows the typed policy detail of an insurance credential; no audit row or log line carries it', async () => {
+    const { contractorId } = await submittedTechnician();
+    const recorded = await r().run((tx) =>
+      r().app.commands.recordInsurance(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { contractorId },
+        body: {
+          credential_code: 'FIXTURE_INSURANCE',
+          carrier_name: 'needle-rr-carrier-42',
+          policy_number: 'needle-rr-policy-42',
+          effective_at: '2026-01-01T00:00:00Z',
+          expires_at: FUTURE,
+        },
+      }),
+    );
+    await evidence(recorded.data.id, true);
+    const answer = await readEvidence(recorded.data.id);
+    expect(answer.typed_detail).toEqual({
+      license_number: null,
+      issuing_authority: null,
+      jurisdiction: null,
+      carrier_name: 'needle-rr-carrier-42',
+      policy_number: 'needle-rr-policy-42',
+    });
+    expect(answer.credential).toEqual(recorded.data);
+    expect(await readAudits(recorded.data.id)).toEqual([
+      {
+        actor_id: reviewer,
+        after_summary: {
+          status: 'SUBMITTED',
+          evidence_count: 1,
+          typed_detail_fields: ['carrier_name', 'policy_number'],
+        },
+      },
+    ]);
+    const needles = /needle-rr-carrier-42|needle-rr-policy-42/;
+    expect(JSON.stringify(await wholeAuditRows(recorded.data.id))).not.toMatch(needles);
+    expect(JSON.stringify(r().sink.records)).not.toMatch(needles);
+  });
+
+  test('OD-SUP-007-01: with no confirmed document, nothing typed is shown (lead ruling, fail closed)', async () => {
+    const { technician } = await submittedTechnician();
+    const submitted = await r().run((tx) =>
+      r().app.commands.submitCredential(tx, {
+        actor: user(admin),
+        operationId: newOperation(),
+        holder: { technicianId: technician.id },
+        body: {
+          credential_code: 'FIXTURE_LICENSE',
+          kind: 'LICENSE',
+          expires_at: FUTURE,
+          license: {
+            license_number: 'needle-nd-number-43',
+            issuing_authority: 'needle-nd-authority-43',
+            jurisdiction: 'US-NDZ',
+          },
+        },
+      }),
+    );
+    await evidence(submitted.data.id, false); // an open slot only: no confirmed document
+    const answer = await readEvidence(submitted.data.id);
+    expect(answer.evidence).toEqual([]);
+    expect(answer.typed_detail).toEqual({
+      license_number: null,
+      issuing_authority: null,
+      jurisdiction: null,
+      carrier_name: null,
+      policy_number: null,
+    });
+    expect(await readAudits(submitted.data.id)).toEqual([
+      {
+        actor_id: reviewer,
+        after_summary: { status: 'SUBMITTED', evidence_count: 0, typed_detail_fields: [] },
+      },
+    ]);
+    const needles = /needle-nd-number-43|needle-nd-authority-43|US-NDZ/;
+    expect(JSON.stringify(answer)).not.toMatch(needles);
+    expect(JSON.stringify(await wholeAuditRows(submitted.data.id))).not.toMatch(needles);
+    expect(JSON.stringify(r().sink.records)).not.toMatch(needles);
   });
 
   test('a store shorter than 300 seconds shortens the link', async () => {

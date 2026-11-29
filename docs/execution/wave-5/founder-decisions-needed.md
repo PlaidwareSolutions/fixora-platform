@@ -148,7 +148,52 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Resolved by.** The counsel answer on FD-14 and OD-W5-11 (a period and a rule), then a Service Execution participant that at minimum REPORTS each table as held under its class in the deletion run. Reporting the tables as held needs no counsel answer and is engineering-recommended work.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
 - **Decided 2026-11-29 (founder, round 31): build the reporting half now** (`docs/01-business/founder-decisions/founder-round-31.md`): a Service Execution participant in the ADR-0017 deletion run that reports each Service Execution table as held and under which class. Nothing is erased and no period is named. The gap stays open and blocking real customers for the erasure half, which waits for counsel on FD-14 and OD-W5-11.
-- **See also.** OD-HO-014-02 (`docs/execution/wave-7/founder-decisions-needed.md`).
+- **Built 2026-11-29 (reporting half only; branch `req/G-SVC-DEL-1-held-report`, plan `docs/implementation/G-SVC-DEL-1-plan.md`).** The consumer `service-execution.erasure-held-report` (system actor, registry version 28) on `ACCOUNT_ERASURE_REQUESTED` writes one audit row `account-erasure.held` per intent and generation listing every Service Execution table from the retention registry held under its class (`HELD` with OD-W5-11 or OD-W8-12; `service.aggregate_operations` `EXPIRES` under its class with its window), `erased: 0`; it reads and writes no `service` row. The report lists tables only, never content: `service.customer_concerns.statement` and the technician's finding text are free text that can name a person, and the report does not say whether they do. **The gap stays open** for the erasure half and blocks real customers. Runbook: `docs/runbooks/account-erasure.md`, the held report beside step 2, and "Confirm every participant domain reported".
+- **See also.** OD-HO-014-02 (`docs/execution/wave-7/founder-decisions-needed.md`); G-SVC-DEL-2 below.
+
+### G-SVC-DEL-2 Nothing central knows which domains should answer the account-deletion run (engineering; the lead's ruling with session A, raised in the G-SVC-DEL-1 review, 2026-11-29)
+
+- **Gap.** The ADR-0017 run has no list of the domains that hold a person's data: a domain with no participant consumer stays silent, and nothing notices. Today Commerce, Ecosystem, Marketplace Fulfillment, Marketplace Supply and Operations (until G-OPS-001-1's held report lands) neither erase nor report.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test must assert completeness); not the build.
+- **Interim checks.** The runbook's list of domains expected to report (`docs/runbooks/account-erasure.md`, "Confirm every participant domain reported"); the contract test `platform/retention/src/erasure-coverage.contract.test.ts`, which names every domain once as a participant, a held reporter, the arbiter, a domain with no table, or an exemption with its reason, checked against its manifest and the retention registry.
+- **Resolved by.** Each exempt domain gains a participant or a held report (the test then moves it out of the exemptions), and FIX-PROD-005 asserts that every domain holding the person's data erased it or reported it held.
+- **Placeholder until resolved (fails closed).** Account erasure stays switched off for real people.
+
+### G-COM-DEL-1 Commerce has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
+
+- **Gap.** Commerce has no ADR-0017 deletion participant and no held report. An account deletion neither erases nor reports as held any of `commerce` and the claims tables; the run is silent about them. It is one of the four domains the G-SVC-DEL-2 coverage test names as exempt.
+- **Prior record.** OD-W6-14 (`docs/execution/wave-6/founder-decisions-needed.md`), whose placeholder says erasure leaves Commerce rows in place and the specification (`docs/04-domains/07-commerce.md`, W6-C6 hand-offs) says Commerce joins no erasure list because its rows hold identifiers, provider references and amounts only. That is a placeholder for a counsel answer, not a report: the deletion run is silent about the tables.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
+- **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Commerce participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
+- **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+
+### G-FUL-DEL-1 Marketplace Fulfillment has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
+
+- **Gap.** Marketplace Fulfillment has no ADR-0017 deletion participant and no held report. An account deletion neither erases nor reports as held any of the `fulfillment` tables (requests, assignments, appointments and their records); the run is silent about them. It is one of the four domains the G-SVC-DEL-2 coverage test names as exempt.
+- **Prior record.** no earlier register entry (searched the Wave 5 to 11 registers and the domain specification on 2026-11-29). The tables reference the homeowner and the technician and may hold more; whether any holds personal data beyond internal ids is for the domain's own review.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
+- **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Marketplace Fulfillment participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
+- **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+
+### G-SUP-DEL-1 Marketplace Supply has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
+
+- **Gap.** Marketplace Supply has no ADR-0017 deletion participant and no held report. An account deletion neither erases nor reports as held any of the `supply` tables (technician and organization records, credentials and their evidence); the run is silent about them. It is one of the four domains the G-SVC-DEL-2 coverage test names as exempt.
+- **Prior record.** no earlier register entry (searched on 2026-11-29). Supply holds a technician's profile and licensing and background-check records, which may be personal data; the Wave 3 retention classes name the periods the counsel answers will set.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
+- **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Marketplace Supply participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
+- **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+
+### G-ECO-DEL-1 Ecosystem has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
+
+- **Gap.** Ecosystem has no ADR-0017 deletion participant and no held report. An account deletion neither erases nor reports as held any of the `ecosystem` tables; the run is silent about them. It is one of the four domains the G-SVC-DEL-2 coverage test names as exempt.
+- **Prior record.** a note only: Ecosystem keeps staff ids by reference (found by session C on FIX-ECO-004) and every Ecosystem table is a deferred retention class deleted only through the ADR-0017 path (Wave 10 register placeholder, `docs/execution/wave-10/founder-decisions-needed.md`); there is no registered gap and no participant or held report.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
+- **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Ecosystem participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
+- **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
 
 ### OD-W5-12 Offline queue allowlist, conflict handling and data kept on the device (founder (privacy; engineering proposes))
 

@@ -452,6 +452,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) FIX-OPS-004 Part A gains the participant (the `USER_DELETION_DUE` consumer, a tombstone and an expand migration relaxing exactly the guards it needs), and the export section once counsel answers OD-W8-07. (B) A new Wave 8 or Wave 11 row for both. (C) Defer to Wave 11 with every account a test account until then.
 - **Engineering recommendation.** A for the participant; the export section waits for counsel's OD-W8-07 answer.
 - **Placeholder until decided (fails closed).** Nothing in `operations` is erased or exported; account erasure is not activated for real users before the participant exists (the OD-W8-12 placeholder already holds that no real person's data is in `operations` while every account is a test account).
+- **Decided in part, founder round 31 (2026-11-29): the reporting half is built** (`docs/implementation/FIX-OPS-001-erasure-report-plan.md`): the consumer `operations.erasure-held-report` of `ACCOUNT_ERASURE_REQUESTED` writes one `account-erasure.held` audit row per account intent and generation naming every `operations` table held under its class; nothing is erased. **The erasure half stays open and blocks real customers** (relaxing the guards under ADR-0017, the rule for notes naming a person, the privacy-export section after OD-W8-07); the placeholder above stands for it.
 
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
@@ -504,7 +505,7 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
 
-**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`). Built on branch `req/OD-SUP-007-01-reviewer-typed-detail` (`docs/implementation/OD-SUP-007-01-plan.md`).
 
 **Not blocking; the read fails closed.** `GetCredentialEvidence` gives a staff reviewer the restricted credential view (kind, opaque code, status, expiry, decision reason code) and short-lived links to the documents. Every Supply read so far withholds the typed licence number, issuing authority, jurisdiction, carrier and policy number (FIX-SUP-002, FIX-CON-005, FIX-TECH-014). A reviewer checking a licence against the board's search (`docs/01-business/founder-decisions/texas-trade-licensing-evidence-2026-11.md`) needs the number, which today they read in the document itself.
 

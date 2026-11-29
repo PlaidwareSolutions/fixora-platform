@@ -291,6 +291,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-004 D-7, D-8: the two Service Execution consumers
         'service-execution.technician-assigned',
         'service-execution.technician-arrived',
+        // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
+        'service-execution.erasure-held-report',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
@@ -303,6 +305,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.erasure-requested',
         'engagement.deletion-cleared',
         'engagement.deletion-vetoed',
+        // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
+        'operations.erasure-held-report',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',

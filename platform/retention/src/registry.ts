@@ -154,7 +154,7 @@ const OPERATIONS_RECORD_BLOCKER = 'OD-W8-12 period (founder with counsel; FD-14 
 
 /** The OD-W8-12 placeholder, as the Wave 8 register states it, closing every operations reason. */
 const OD_W8_12_PLACEHOLDER =
-  'Until then (OD-W8-12 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE; no Operations account-erasure participant exists yet (G-OPS-001-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+  'Until then (OD-W8-12 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the schema refuses DELETE; the Operations participant reports these records held and erases nothing (G-OPS-001-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
 
 /**
  * One Operations table under the OD-W8-12 deferral (FIX-OPS-001 decision D-13; founder round 23:
