@@ -18,7 +18,7 @@ import {
   type UnconfirmedList,
   type WaitingList,
   SUPPORT_PATH,
-  arrivalText,
+  announcementText,
   createLatestReads,
   createReturnGate,
   readRecords,
@@ -798,13 +798,13 @@ export function SyncNavLink() {
   });
   useEffect(() => {
     const seen = new Set(offline.replayer.answers().map((a) => a.operationId));
-    let arrivals = 0;
+    let announced = 0;
     const update = (): void => {
       const answers = offline.replayer.answers();
       const fresh = answers.filter((a) => !seen.has(a.operationId));
       for (const a of fresh) seen.add(a.operationId);
-      if (fresh.length > 0) arrivals += 1;
-      const said = fresh.length === 0 ? undefined : arrivalText(fresh, arrivals);
+      if (fresh.length > 0) announced += 1;
+      const said = fresh.length === 0 ? undefined : announcementText(fresh, announced);
       setShown((was) => ({ review: toReview(answers), said: said ?? was.said }));
     };
     update();
