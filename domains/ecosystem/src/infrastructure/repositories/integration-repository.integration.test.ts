@@ -172,7 +172,10 @@ describe('FIX-ECO-001: the integration repository', () => {
         purpose: 'OUTBOUND_SIGNING',
         webhookEndpointId: endpoint.value.id,
         variableName: freshVariable(),
-        registeredAt: at,
+        // a second later than the inbound reference: the list orders by registered_at, then by a
+        // random id, so two references at the same instant would list in either order (train
+        // 2026-12-01: this test failed once on that tie)
+        registeredAt: new Date(at.getTime() + 1000),
       }),
     );
     expect(outbound.integrationVersion).toBe(4);
