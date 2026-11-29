@@ -482,6 +482,11 @@ New tests prove that each of these weakenings fails:
 - a work job that waits for another, carries a condition, lacks its timeout or has the wrong
   services;
 - FFmpeg in the browser job;
+- a condition on the gate step (a skipped only step would leave `checks` green);
+- a `defaults:` block or a `shell:` anywhere;
+- an action outside `actions/checkout`, `pnpm/action-setup`, `actions/setup-node` and
+  `actions/cache` at `v4` (or those three setup actions out of order), or a non-pnpm run step in a
+  work job;
 - `cancel-in-progress` turned off.
 
 ### 11.4 Billed minutes per run (estimates)
