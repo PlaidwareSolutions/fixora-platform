@@ -17,6 +17,11 @@ export const COMMERCE_SYSTEM_ACTORS = Object.freeze({
   'commerce.claim-closed': '3b0d48cd-371c-4d4f-8d3e-b439a3cd6460',
   /** Part 2 (P2-D7): the recorder of verified payment webhooks (`ProcessProviderWebhook`). */
   'commerce.provider-webhook': '8df1bfeb-6803-4bd5-b804-c3dcf081067a',
+  /**
+   * G-COM-DEL-1 (reporting half): the held report of the account-deletion run, registry version 32
+   * (a provisional number: 30 and 31 are other branches'; the lead orders the registry at stacking).
+   */
+  'commerce.erasure-held-report': '03482629-6d7e-42ec-89ec-45a649fae11e',
 } as const);
 
 export type CommerceSystemActorKey = keyof typeof COMMERCE_SYSTEM_ACTORS;

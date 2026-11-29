@@ -167,6 +167,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Commerce participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
 - **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+- **2026-11-29: reporting half built** (branch `req/G-COM-DEL-1-held-report`, `docs/implementation/G-COM-DEL-1-plan.md`). The consumer `commerce.erasure-held-report` writes, once per account intent and generation, one `account-erasure.held` audit row in the shape of G-SVC-DEL-1 section 2 naming every `commerce` table held under its retention class, copied from the registry; nothing is erased. The gap stays **open and blocks real customers** for the erasure half.
 
 ### G-FUL-DEL-1 Marketplace Fulfillment has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
 

@@ -4,9 +4,10 @@ import {
 } from '@fixora/domain-commerce/application';
 import type { Database } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
-import { type EventConsumer, defineEventConsumer } from '@fixora/platform-idempotency';
+import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
+import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
 /**
@@ -18,6 +19,9 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  *
  * - The seven consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
  *   runner validates the envelope (ADR-0011 E1) and runs it under `consumeOnce`.
+ * - G-COM-DEL-1 (reporting half): `commerce.erasure-held-report`, the held report of the ADR-0017
+ *   account-deletion run, bound here to the retention registry and to `consumeOnce` for its intent
+ *   claim (Commerce takes neither package, FIX-COM-004 D-2); it erases nothing.
  * - `commerce-reconcile-payments`, the record-only sweep of unresolved provider-call intents
  *   (`ReconcilePayments` part 1): it stops between intents at the signal or the bound, an intent
  *   that fails is counted and left for the next run, and every unclear outcome is a reconciliation
@@ -44,7 +48,20 @@ export function createCommerceWorker(deps: {
     outbox: deps.outbox,
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
-  const consumers = commerce.consumers.map((consumer) =>
+  const heldReport = commerce.erasureHeldReportConsumer({
+    retention: RETENTION_CLASSES,
+    claimOnce: async (tx, claim, work) =>
+      (
+        await consumeOnce(
+          tx,
+          { consumer: claim.consumer, event: { event_id: claim.eventId } },
+          work,
+        )
+      ).outcome === 'applied'
+        ? 'applied'
+        : 'duplicate',
+  });
+  const consumers = [...commerce.consumers, heldReport].map((consumer) =>
     defineEventConsumer({
       name: consumer.name,
       eventType: consumer.eventType,

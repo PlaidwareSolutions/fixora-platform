@@ -59,6 +59,12 @@ import {
   createCommerceConsumers,
 } from '../application/commands/consumers.js';
 import {
+  type CommerceClaimOnce,
+  type CommerceHeldReportConsumer,
+  type CommerceRetentionEntry,
+  createCommerceHeldReportConsumer,
+} from '../application/commands/erasure-held-report.js';
+import {
   BY_FACT,
   EVENT_OF_FACT,
   EVENT_OF_RECORD,
@@ -125,6 +131,19 @@ export {
   PAYMENT_STAFF_READ,
   type CommercePermission,
 } from '../application/commands/permissions.js';
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  COMMERCE_HELD_REPORT_CONSUMER,
+  COMMERCE_HELD_REPORT_INTENT_CLAIM,
+  commerceHeldReport,
+  createCommerceHeldReportConsumer,
+  intentClaimKey as commerceHeldReportIntentKey,
+  type CommerceClaimOnce,
+  type CommerceHeldReportConsumer,
+  type CommerceRetentionEntry,
+  type HeldReport as CommerceHeldReport,
+} from '../application/commands/erasure-held-report.js';
 export { COMMERCE_APPLICATION_ERRORS } from '../domain/errors/commerce-application-errors.js';
 export { COMMERCE_ERRORS } from '../domain/errors/commerce-errors.js';
 export { COMMERCE_RULE_ERRORS } from '../domain/errors/commerce-rule-errors.js';
@@ -277,6 +296,15 @@ export interface CommerceApplication {
    * shape; `fixora-worker` wraps each with `defineEventConsumer` and runs it under `consumeOnce`.
    */
   readonly consumers: readonly CommerceEventConsumer[];
+  /**
+   * G-COM-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run, on the
+   * composition root's retention registry and intent claim (`consumeOnce`), with this domain's
+   * audit writer. `fixora-worker` wraps it with `defineEventConsumer`. It erases nothing.
+   */
+  readonly erasureHeldReportConsumer: (ports: {
+    readonly retention: readonly CommerceRetentionEntry[];
+    readonly claimOnce: CommerceClaimOnce;
+  }) => CommerceHeldReportConsumer;
   readonly jobs: {
     /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
     readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
@@ -382,6 +410,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     }),
     transitionSink: sink,
     consumers: createCommerceConsumers(runtime, consumedFactRepository),
+    erasureHeldReportConsumer: (
+      ports: Parameters<CommerceApplication['erasureHeldReportConsumer']>[0],
+    ) =>
+      createCommerceHeldReportConsumer({
+        audit: runtime.audit,
+        retention: ports.retention,
+        claimOnce: ports.claimOnce,
+      }),
     jobs: Object.freeze({
       reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
     }),

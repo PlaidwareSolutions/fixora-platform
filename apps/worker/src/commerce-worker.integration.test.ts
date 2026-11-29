@@ -165,6 +165,8 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       'fixora.trust_risk.claim_opened': ['commerce.claim-opened'],
       'fixora.trust_risk.claim_closed': ['commerce.claim-closed'],
       'fixora.trust_risk.eligibility_block_created': ['commerce.eligibility-block-created'],
+      // G-COM-DEL-1 (reporting half)
+      'fixora.customer_identity.account_erasure_requested': ['commerce.erasure-held-report'],
     });
   });
 
