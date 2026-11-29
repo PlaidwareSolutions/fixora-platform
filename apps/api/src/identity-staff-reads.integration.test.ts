@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -123,12 +124,14 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
     await grantRole(agent.userId, 'ops_agent');
     // the person's own address, set through their own command (FIX-ID-008)
     const started = api;
-    await started.database.transaction((tx) =>
-      started.application.commands.setContactAddress(tx, {
-        actor: { type: 'user', userId: person.userId },
-        channel: 'email',
-        body: { address },
-      }),
+    await runWithContext({ correlation_id: randomUUID() }, () =>
+      started.database.transaction((tx) =>
+        started.application.commands.setContactAddress(tx, {
+          actor: { type: 'user', userId: person.userId },
+          channel: 'email',
+          body: { address },
+        }),
+      ),
     );
     api.authorizer.useReal();
   });
@@ -260,8 +263,15 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
     expect(keys).toContain('credential.verify');
     expect(keys).not.toContain('role.assign');
     expect(keys).not.toContain('user.close');
-    expect(keys).not.toContain('payment.');
-    expect(keys).not.toContain('policy-version.');
+    // the money keys are staff ones; the homeowner's own payment keys come with registration
+    for (const key of [
+      'payment.capture',
+      'payment.refund',
+      'payment.reconcile',
+      'policy-version.',
+    ]) {
+      expect(keys).not.toContain(key);
+    }
   });
 
   test('D-15 (OD-W8-04 B): account closure is one person, with a reason and a sign-in within 15 minutes', async () => {
@@ -293,6 +303,6 @@ describe('FIX-ID-009 staff administration reads and staff role changes through t
       reason: 'Requested by the person',
     });
     expect(closed.status).toBe(200);
-    expect(closed.data).toMatchObject({ status: 'CLOSED' });
+    expect(closed.data).toMatchObject({ account_status: 'CLOSED' });
   });
 });
