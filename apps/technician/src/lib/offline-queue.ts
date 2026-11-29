@@ -104,6 +104,11 @@ export interface OfflineQueue {
   remove(operationId: string): void;
   /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
   hasAny(): boolean;
+  /**
+   * Final-tip review MINOR-1: whether the queue holds any entry THIS build can read and send
+   * (anyone's). The replayer and the Sync Center use this; the update hold uses `hasAny`.
+   */
+  hasReadable(): boolean;
   /** Called after every change of the queue (this tab's, or another tab's when the device tells). */
   subscribe(listener: () => void): () => void;
 }
@@ -304,6 +309,9 @@ export function createOfflineQueue(
       }
       return true;
     },
+    hasReadable() {
+      return load().length > 0;
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -364,7 +372,13 @@ export type StoredQueueCheck =
   /** The record itself is not one this build reads: it was removed whole. */
   | { readonly kind: 'envelope_rejected'; readonly reason: 'unknown_version' | 'malformed' }
   /** These entries could not be read (another type or version, a broken field, a duplicate) and were removed. */
-  | { readonly kind: 'entries_rejected'; readonly removed: number };
+  | { readonly kind: 'entries_rejected'; readonly removed: number }
+  /**
+   * Final-tip review MINOR-2: entries could not be read, but the device refused the rewrite while
+   * readable entries share the record: nothing was removed (deleting sendable work is worse than a
+   * held update); the unreadable ones are still never read or sent (G-TECH-015-6).
+   */
+  | { readonly kind: 'rewrite_refused' };
 
 /**
  * FIX-TECH-015 D8 (Client Experience Standard section 11 item 6): before any screen reads or
@@ -413,7 +427,10 @@ export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueC
   try {
     storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: keptRaw }));
   } catch {
-    // storage refused: the unreadable entries are still never read or sent
+    // final-tip review MINOR-2: the device refused the rewrite (a full storage)
+    if (keptRaw.length > 0) return { kind: 'rewrite_refused' };
+    // nothing in it can be sent: removing the whole record loses nothing and frees the hold
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
   }
   device?.notify();
   return { kind: 'entries_rejected', removed };

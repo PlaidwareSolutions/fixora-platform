@@ -213,12 +213,14 @@ export interface WaitingList {
 }
 
 export function waitingOf(
-  queue: Pick<OfflineQueue, 'list' | 'hasAny'>,
+  queue: Pick<OfflineQueue, 'list' | 'hasReadable'>,
   ownerId: string | undefined,
 ): WaitingList {
-  if (ownerId === undefined) return { operations: [], hidden: queue.hasAny(), others: false };
+  // final-tip review MINOR-1: only entries this build reads count here; an unreadable one (another
+  // build's kind, a corrupt record) is no one's work this page can show (it only holds the update)
+  if (ownerId === undefined) return { operations: [], hidden: queue.hasReadable(), others: false };
   const operations = queue.list(ownerId);
-  return { operations, hidden: false, others: operations.length === 0 && queue.hasAny() };
+  return { operations, hidden: false, others: operations.length === 0 && queue.hasReadable() };
 }
 
 /** Fixora's record of the job now, read fresh for a conflict or a refusal (S-7). */
