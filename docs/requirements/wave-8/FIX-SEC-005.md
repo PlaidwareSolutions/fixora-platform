@@ -1,6 +1,6 @@
 # FIX-SEC-005 - Staff session backend-for-frontend and edge access for both staff applications
 
-**Status:** READY
+**Status:** IN PROGRESS (Part 1 of 3 on branch `req/FIX-SEC-005-staff-bff`; plan `docs/implementation/FIX-SEC-005-plan.md`)
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) at the head of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). First of the minimal Operations surface before invited users (OD-W8-16 A); runs beside FIX-OPS-001.
 **Priority:** P0

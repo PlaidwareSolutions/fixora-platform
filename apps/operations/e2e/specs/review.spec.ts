@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, type Route, expect } from '@playwright/test';
 
 import { type Stubs, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
-import { API_ORIGIN, STORAGE_ORIGIN } from '../playwright.config';
+import { STORAGE_ORIGIN, WEB_ORIGIN } from '../playwright.config';
 import {
   ME_ID,
   OTHER_ID,
@@ -300,6 +300,8 @@ test('conclude refusals keep the typed text; the same body reuses its key and an
   // the same body sent again is the same submission: the same key
   await press(form, 'Review and confirm').click();
   await press(form, 'Confirm: Write the result').click();
+  // the request reaches the stub through the app's server, so it is awaited, not assumed
+  await expect.poll(() => rs.requestsTo(/conclude-with-result$/).length).toBe(4);
   const sent = rs.requestsTo(/conclude-with-result$/);
   expect(sent.map((r) => (r.body as { recommendation_code: string }).recommendation_code)).toEqual([
     'PRICE_450',
@@ -539,14 +541,13 @@ test('M-2: going offline keeps the shell and the text; coming back restores the 
   await enter(page, rs, open(1));
   const form = panel(page, 'complete');
   await form.getByLabel(/Private note/).fill('typed while online');
-  // the network fails for requests to the API; `route()` answers before the network, so the failure
-  // is made by a later route that aborts them
+  // the network fails for the browser's API requests (to this app's own origin, FIX-SEC-005)
   const dropAll = (route: Route): Promise<void> => route.abort('internetdisconnected');
-  await page.route(`${API_ORIGIN}/**`, dropAll);
+  await page.route(`${WEB_ORIGIN}/api/v1/**`, dropAll);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByTestId('degraded')).toBeVisible();
   await expect(form.getByLabel(/Private note/)).toHaveValue('typed while online');
-  await page.unroute(`${API_ORIGIN}/**`, dropAll);
+  await page.unroute(`${WEB_ORIGIN}/api/v1/**`, dropAll);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByTestId('degraded')).toHaveCount(0);
   await expect(form.getByLabel(/Private note/)).toHaveValue('typed while online');

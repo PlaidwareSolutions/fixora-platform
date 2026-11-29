@@ -45,6 +45,20 @@ FIX-PLAT-008 adapter conventions (`platform/adapters/README.md`).
   `stytch`, the three settings, or a `ConfigError` with one `CONFIG_MISSING` finding per missing
   key (named by key, never by value), so the API refuses to start.
 
+- **`createStytchServerSignInProvider({ config, appEnv?, fetch?, timeoutMs?, apiOrigin? })`**
+  (FIX-SEC-005 D10): the server sign-in adapter of the staff backend-for-frontend, implementing
+  `ServerSignInProvider` of `@fixora/platform-auth/staff-session` over the vendor's backend API with
+  the same basic authentication and no SDK. Calls: `POST /v1/otps/email/send` (login-only: it never
+  creates a provider user; an unknown address answers `sent` with no attempt), `POST /v1/otps/authenticate`
+  (an 8-hour session from `STAFF_SESSION_MAX_AGE_MS`), `POST /v1/sessions/authenticate` with the session
+  token and no duration (so it never extends a session), `POST /v1/sessions/revoke`,
+  `GET /v1/users/{user_id}` (a verified `totps` entry), `POST /v1/totps` (refused when a verified
+  authenticator exists) and `POST /v1/totps/authenticate` with the session token. An answer without a
+  user, a session token, a three-part JWT or a strict ISO 8601 UTC `started_at` is not trusted
+  (`unavailable`). `apiOrigin` replaces the vendor's host only with `http` on a loopback address (the
+  browser suite's stub). Failures carry a stable reason only. `AUTH_PROVIDER` is not consulted; the
+  three Stytch keys are required. Unverified live (G-SEC-005-1).
+
 ## Status
 
 Unverified against a live Stytch project: the owner creates the Development and Staging projects

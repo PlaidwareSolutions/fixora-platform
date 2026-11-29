@@ -1,8 +1,126 @@
 /**
  * @fixora/domain-commerce - domain event contract (`contracts/events.ts`).
  *
- * The "./events" entry point of the exports map. The canonical events this domain publishes are
- * declared in `manifest.yaml` and registered in the canonical event registry; their schemas and
- * TypeScript types arrive with FIX-COM-004. FIX-COM-001 publishes nothing, so nothing is exported.
+ * The "./events" entry point of the exports map. FIX-COM-004 Part 1 (plan D-4, section 4) registers
+ * eight of the seventeen events of specification section 9 at version 1; their payload schemas are
+ * `contracts/events/commerce/<fact>.v1.schema.json` and the types below mirror them. The other seven
+ * non-membership events stay `pending` for Part 2 (disputes and payouts, which nothing produces
+ * yet); the two membership events are out of Wave 6 (W6-C7).
+ *
+ * Every payload is strict (every field required, nothing else): identifiers, closed codes, instants
+ * and amounts as the ADR-0018 M-7 object. Never a provider reference, a payer id, a fee, a reason
+ * text or a card field. Classification `CONFIDENTIAL` (the amounts of a household's job).
  */
-export {};
+import type { MoneyWire } from '@fixora/money';
+
+export const COMMERCE_PRODUCER = 'commerce';
+
+export interface CommerceEventIdentity {
+  readonly constant: string;
+  readonly eventType: string;
+  readonly version: number;
+}
+
+const identity = (constant: string): CommerceEventIdentity =>
+  Object.freeze({
+    constant,
+    eventType: `fixora.commerce.${constant.toLowerCase()}`,
+    version: 1,
+  });
+
+export const PAYMENT_CREATED = identity('PAYMENT_CREATED');
+export const PAYMENT_AUTHORIZED = identity('PAYMENT_AUTHORIZED');
+export const PAYMENT_AUTHORIZATION_FAILED = identity('PAYMENT_AUTHORIZATION_FAILED');
+export const PAYMENT_CAPTURED = identity('PAYMENT_CAPTURED');
+export const PAYMENT_CAPTURE_FAILED = identity('PAYMENT_CAPTURE_FAILED');
+export const REFUND_REQUESTED = identity('REFUND_REQUESTED');
+export const REFUND_COMPLETED = identity('REFUND_COMPLETED');
+export const RECONCILIATION_EXCEPTION_CREATED = identity('RECONCILIATION_EXCEPTION_CREATED');
+
+/** The events Part 1 publishes, in specification section 9 order. */
+export const COMMERCE_PUBLISHED_EVENTS: readonly CommerceEventIdentity[] = Object.freeze([
+  PAYMENT_CREATED,
+  PAYMENT_AUTHORIZED,
+  PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_CAPTURED,
+  PAYMENT_CAPTURE_FAILED,
+  REFUND_REQUESTED,
+  REFUND_COMPLETED,
+  RECONCILIATION_EXCEPTION_CREATED,
+]);
+
+/** ADR-0018 M-7 on the wire (`toWire` of `@fixora/money`, M-8): whole minor units and the code. */
+export type WireAmount = MoneyWire;
+
+export interface PaymentCreatedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly payee_organization_id: string;
+  readonly currency: string;
+  readonly payment_state: 'CREATED';
+}
+
+export interface PaymentAuthorizedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly payment_authorization_id: string;
+  readonly sequence_number: number;
+  readonly scope_version_id: string;
+  readonly amount: WireAmount;
+  readonly payment_state: 'AUTHORIZED';
+}
+
+export interface PaymentAuthorizationFailedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly payment_state: 'AUTH_FAILED';
+}
+
+export interface PaymentCapturedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly payment_capture_id: string;
+  readonly amount: WireAmount;
+  readonly payment_state: 'CAPTURED';
+}
+
+export interface PaymentCaptureFailedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly reconciliation_item_id: string;
+  readonly payment_state: 'CAPTURE_PENDING';
+}
+
+export interface RefundRequestedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly refund_id: string;
+  readonly amount: WireAmount;
+}
+
+export interface RefundCompletedPayloadV1 {
+  readonly payment_id: string;
+  readonly work_order_id: string;
+  readonly refund_id: string;
+  readonly amount: WireAmount;
+  readonly payment_state: 'PARTIALLY_REFUNDED' | 'REFUNDED';
+}
+
+export interface ReconciliationExceptionCreatedPayloadV1 {
+  readonly reconciliation_item_id: string;
+  readonly payment_id: string;
+  readonly kind: string;
+  /** Signed: provider-reported minus Fixora-recorded; zero when the mismatch is not an amount. */
+  readonly difference: WireAmount;
+}
+
+/** The consumed event types (specification section 10), as `fixora.<owner>.<constant>`. */
+export const COMMERCE_CONSUMED_EVENT_TYPES = Object.freeze({
+  SCOPE_CONFIRMED: 'fixora.service_execution.scope_confirmed',
+  SCOPE_CHANGE_APPROVED: 'fixora.service_execution.scope_change_approved',
+  WORK_COMPLETED: 'fixora.service_execution.work_completed',
+  CUSTOMER_SIGNED_OFF: 'fixora.service_execution.customer_signed_off',
+  CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
+  CLAIM_CLOSED: 'fixora.trust_risk.claim_closed',
+  ELIGIBILITY_BLOCK_CREATED: 'fixora.trust_risk.eligibility_block_created',
+} as const);
