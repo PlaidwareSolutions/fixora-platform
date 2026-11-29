@@ -216,3 +216,35 @@ The independent review (tier HIGH) requested changes. These are the lead's rulin
 | Integration: Service Execution (`installed-part-equipment`, `service-events`, `schema`) | 19 passed |
 | Integration: worker (`home-equipment-facts`, `home-service-history`, `bootstrap`) | 9 passed |
 | Integration: api (`svc-008-equipment`, `service-routes`, `tech-006-brief`) | 25 passed |
+
+### 9.1 Second review pass (2026-11-28, PR #495)
+
+The second independent pass found one new MAJOR, caused by the MINOR-2 fix. The lead's rulings are applied after `d630baac`; `main` was not merged again.
+
+| Item | Ruling | Change |
+| --- | --- | --- |
+| MAJOR-A | A fact the chain only *found unchanged* (another job's technician confirmation, or a human review) lent the correction exception, so a correction superseded it with no person, against OD-W7-22 and D-8 | `planTechnicianConfirmation` takes a `CorrectionChain` (`factIds`, `sourceReference`, `technicianUserId`). A fact lends the correction exception, or triggers the cleared-value check, only when the chain **wrote** it: the chain holds it, its provenance is `TECHNICIAN_CONFIRMED`, its `source_reference` is `work_order:<this work order>`, and it was created by this technician. A correction that states nothing is now planned like any other part (so the cleared-value check sees provenance); with no predecessor it stays `NO_IDENTIFIERS`. The ledger still keeps the facts found unchanged (MINOR-2), so P1 -> P2 -> P3 on one work order by the same technician stays accepted. `CORRECTION_EQUIPMENT_CHANGED` still counts every fact the chain holds (conservative: a person decides) |
+| MINOR-A | The list showed the system categories for an unknown or stopped case | `listTechnicianPropertyEquipment` returns `systems: []` and no equipment category when the brief is unknown or `STOPPED`, as the brief does; the equipment ids stay (the record check needs them) |
+| NIT | `DIAGNOSIS_STORAGE_UNAVAILABLE` was over-declared | Removed from the route's errors and the contract; the route still declares `DIAGNOSIS_RESULT_NOT_READY` |
+| NIT-B | The list depends on the Diagnosis brief read | Accepted. The list reads the case's equipment from the brief, so a brief that fails (not ready, a Diagnosis failure) fails the list closed with the brief's own error. The record check does not read the brief: it reads ids only, on the decision pool (MAJOR-1) |
+
+**Tests added:**
+- `technician-confirmation.test.ts`: another job's confirmation or a human review held by the chain needs a person; clearing such a fact is not flagged.
+- `equipment-facts.integration.test.ts`: "review MAJOR-A" (the reviewer's repro: job A confirms, job B's P1 finds the fact unchanged, P2 corrects it; it reaches a person with `CONFIRMED_FACT_DIFFERS` and the fact stays current), and the same with a `HUMAN_REVIEWED` fact recorded through `confirmFact`.
+- `svc-008-equipment.integration.test.ts`: "review MINOR-A" for a stopped case, plus the unknown-case `systems: []` assertion.
+
+**Break-by-hand (each committed first, broken, run, restored with `git checkout`):**
+
+| # | Rule broken | Suite and test that failed |
+| ---: | --- | --- |
+| 15 | No `source_reference` check in `chainWrote` | Home: "review MAJOR-A: another job's technician-confirmed fact" |
+| 16 | Every fact held by the chain counts as written | Home: both "review MAJOR-A" tests; unit: the MAJOR-A rule test |
+| 17 | No fact counts as written by the chain | Home: "D-8, D-9" correction, "review MINOR-1", "review MINOR-2" (P1 -> P2 -> P3) |
+| 18 | System categories always listed | api: "review MINOR-A" (stopped case) and "D-11, review MAJOR-2" (the unknown-case assertion) |
+
+4 of 4 caught; 18 of 18 over the three rounds.
+
+**Validation (integration through `with-int-slot.sh`, migrations renamed locally to 0082 and 0083 and restored):**
+- Home Intelligence integration, 16 files: 271 passed.
+- api `svc-008-equipment`: 5 passed.
+- Filtered checks: the round's report.
