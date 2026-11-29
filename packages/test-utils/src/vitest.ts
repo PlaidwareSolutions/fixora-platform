@@ -4,6 +4,7 @@ import {
   DATABASE_URLS_VARIABLE,
   type IntegrationIsolationOptions,
   WORKER_ENV_VARIABLE,
+  effectiveWorkers,
   isolatedIntegrationEnv,
   isolatedWorkerEnvs,
   packageNameAt,
@@ -74,7 +75,9 @@ export function defineFixoraIntegrationConfig(
     options.overrides ?? {},
   ) as ViteUserConfig;
   const name = packageNameAt(options.configUrl);
-  const workers = options.workers ?? 1;
+  const decided = effectiveWorkers(options.workers ?? 1, options);
+  if (decided.reason !== undefined) console.warn(`${name}: ${decided.reason}`);
+  const workers = decided.workers;
   const globalSetup = options.database
     ? { globalSetup: [options.globalSetup ?? ISOLATION_GLOBAL_SETUP] }
     : {};

@@ -20,10 +20,16 @@ import { fileURLToPath } from 'node:url';
  * key under the default queue prefix of its environment, so two such packages at once are not
  * isolated by prefixes alone. When `FIXORA_INTEGRATION_REDIS_ISOLATION=1` (set by CI, whose Redis is a
  * throwaway service with the sixteen default logical databases), each Redis-using package gets its
- * own logical database from `REDIS_DATABASES`. Without the variable `REDIS_URL` is passed through
- * unchanged, which is safe only when the packages run one at a time (`--concurrency=1`, the local
- * default of the lane rules): on a shared developer machine the logical database numbers belong to
- * the lanes.
+ * own logical database from `REDIS_DATABASES` (one per worker for a package that runs on several
+ * workers). Without the variable `REDIS_URL` is passed through unchanged, which is safe only when
+ * the Redis-using suites run one file at a time machine-wide for that URL: packages one at a time
+ * (`--concurrency=1`, the local default of the lane rules) and a Redis-using package on ONE worker,
+ * which `effectiveWorkers` enforces (its `workers` setting falls back to 1). On a shared developer
+ * machine the logical database numbers belong to the lanes, so they are never rewritten there.
+ *
+ * One base database per lane: two runs of the same package against the same base database at once
+ * use the same per-package database, and each run's setup drops and recreates it under the other;
+ * concurrent runs must name different base databases.
  *
  * Test-time only; pure (reads the package's own `package.json`, never the network).
  */
@@ -161,6 +167,29 @@ export const WORKER_ENV_VARIABLE = 'FIXORA_INTEGRATION_WORKER_ENV';
 
 /** The variable that lists every database the global setup provisions (a JSON array of URLs). */
 export const DATABASE_URLS_VARIABLE = 'FIXORA_INTEGRATION_DATABASE_URLS';
+
+/**
+ * The number of workers a package actually runs on. Several workers need a Redis database each when
+ * the package uses Redis: without Redis isolation they would share one Redis, and suites that start
+ * a real worker process on the default queue prefix could take each other's jobs. So a Redis-using
+ * package falls back to one worker unless `FIXORA_INTEGRATION_REDIS_ISOLATION=1`; `reason` says why.
+ */
+export function effectiveWorkers(
+  requested: number,
+  options: IntegrationIsolationOptions,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { readonly workers: number; readonly reason?: string } {
+  if (!Number.isInteger(requested) || requested < 1) {
+    throw new Error(`workers must be a whole number of at least 1 (found ${String(requested)})`);
+  }
+  if (requested > 1 && options.redis && env.FIXORA_INTEGRATION_REDIS_ISOLATION !== '1') {
+    return {
+      workers: 1,
+      reason: `integration isolation: ${String(requested)} workers need FIXORA_INTEGRATION_REDIS_ISOLATION=1 (one Redis database each); running on 1 worker so the workers cannot share Redis`,
+    };
+  }
+  return { workers: requested };
+}
 
 /** One isolated environment per Vitest worker of the package (`workers` >= 2). */
 export function isolatedWorkerEnvs(

@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   REDIS_DATABASES,
   WORKER_ENV_VARIABLE,
   applyWorkerEnv,
+  effectiveWorkers,
   isolatedWorkerEnvs,
   isolatedDatabaseUrl,
   isolatedIntegrationEnv,
@@ -11,6 +17,7 @@ import {
   packageNameAt,
   packageSlot,
 } from './integration.js';
+import { defineFixoraIntegrationConfig } from './vitest.js';
 
 describe('per-package integration isolation', () => {
   it('derives a slot from the workspace package name', () => {
@@ -130,5 +137,60 @@ describe('per-package integration isolation', () => {
     const untouched: Record<string, string | undefined> = { DATABASE_URL: 'x' };
     applyWorkerEnv(untouched);
     expect(untouched).toEqual({ DATABASE_URL: 'x' });
+  });
+});
+
+describe('several workers only with Redis isolation', () => {
+  it('falls a Redis-using package back to one worker when Redis isolation is off, saying why', () => {
+    expect(effectiveWorkers(2, { database: true, redis: true }, {})).toEqual({
+      workers: 1,
+      reason: expect.stringMatching(/need FIXORA_INTEGRATION_REDIS_ISOLATION=1/) as string,
+    });
+    expect(
+      effectiveWorkers(
+        2,
+        { database: true, redis: true },
+        { FIXORA_INTEGRATION_REDIS_ISOLATION: '1' },
+      ),
+    ).toEqual({ workers: 2 });
+    // a package without Redis keeps its workers: each has its own database either way
+    expect(effectiveWorkers(2, { database: true, redis: false }, {})).toEqual({ workers: 2 });
+    expect(effectiveWorkers(1, { database: true, redis: true }, {})).toEqual({ workers: 1 });
+    expect(() => effectiveWorkers(0, { database: true, redis: true }, {})).toThrow(/at least 1/);
+  });
+
+  it('the API-shaped config runs one file at a time without Redis isolation and two workers with it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fixora-isolation-'));
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@fixora/api' }));
+      const configUrl = pathToFileURL(join(dir, 'vitest.integration.config.ts')).href;
+      const options = { configUrl, database: true, redis: true, workers: 2 } as const;
+      vi.stubEnv('DATABASE_URL', 'postgres://fixora@localhost:5432/fixora_test');
+      vi.stubEnv('REDIS_URL', 'redis://localhost:6379/0');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+      vi.stubEnv('FIXORA_INTEGRATION_REDIS_ISOLATION', '');
+      const off = defineFixoraIntegrationConfig(options).test;
+      expect(off?.fileParallelism).toBe(false);
+      expect(off?.maxWorkers).toBeUndefined();
+      expect(off?.env?.REDIS_URL).toBeUndefined();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toMatch(/^@fixora\/api: .*running on 1 worker/);
+
+      vi.stubEnv('FIXORA_INTEGRATION_REDIS_ISOLATION', '1');
+      const on = defineFixoraIntegrationConfig(options).test;
+      expect(on?.fileParallelism).toBe(true);
+      expect(on?.maxWorkers).toBe(2);
+      const perWorker = JSON.parse(String(on?.env?.[WORKER_ENV_VARIABLE])) as {
+        REDIS_URL: string;
+      }[];
+      expect(perWorker.map((w) => w.REDIS_URL)).toEqual([
+        'redis://localhost:6379/3',
+        'redis://localhost:6379/6',
+      ]);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
