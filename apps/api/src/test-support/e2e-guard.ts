@@ -1,8 +1,11 @@
+import { LOCAL_DATABASE_HOSTS } from '@fixora/platform-database/testing-isolation';
+
 /**
  * The E2E composition drops and recreates its schemas, so it refuses to start unless it is plainly a
- * local test run: not `NODE_ENV=production`, and a database on this machine (FIX-HO-002 review).
+ * local test run: not `NODE_ENV=production`, and a database on this machine (FIX-HO-002 review). The
+ * host allowlist is the one the per-package integration databases use (one list, one place).
  */
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '']);
+const LOCAL_HOSTS = LOCAL_DATABASE_HOSTS;
 
 export function assertLocalTestRun(databaseUrl: string, nodeEnv: string | undefined): void {
   if (nodeEnv === 'production') {
