@@ -390,7 +390,7 @@ test('MINOR-6: in-app navigation to /sync with a queued entry sends no request o
   await page.goto('/credentials');
   await expect.poll(() => sent.length).toBeGreaterThan(0);
   // the round (the command runner's own retries included) is over once nothing more is sent for 2.5 s
-  for (let quiet = -1; quiet !== sent.length; ) {
+  for (let quiet = -1; quiet !== sent.length;) {
     quiet = sent.length;
     await page.waitForTimeout(2500);
   }

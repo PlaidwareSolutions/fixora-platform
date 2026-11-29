@@ -123,3 +123,44 @@ FIX-TECH-016 Parts 3 and 4 (section 0); the service worker and update behaviour 
 | H-1 | When an allowlisted type is added (FIX-TECH-016 Part 3 or 4), it adds its rows to the Sync Center (words, last try, review) and its source-scan exception; until then the scans pin that no photo, upload, evidence, note or checklist word appears in the Sync Center files | FIX-TECH-016 Parts 3 and 4 (note in `FIX-TECH-016.md`) |
 | H-2 | The update strategy must not drop the replay log or the queue while a person reviews them (Client Experience Standard section 11: "migrate or safely reject incompatible pending local state"); a reload drops the log by design (memory only) | FIX-TECH-015 |
 | H-3 | Field observability names `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed` (route only) | FIX-TECH-019 |
+
+## 9. Review fix round (independent HIGH review of `ea5c73e1`: no blocker, one MAJOR, six MINORs)
+
+**Base:** the local branch `fix/tech-intent-stores-owner-bound` (FIX-TECH-OWNER-BIND, tip `5be16a98`, which already contains `origin/main` `1045d9e3`) is merged into this branch, as the lead asked; that branch is not edited here. Where this section and sections 2 to 8 disagree, this section wins.
+
+| Item | Change |
+| --- | --- |
+| MAJOR (G-TECH-017-2) | The appointment and offer intent stores are bound to the signed-in person by FIX-TECH-OWNER-BIND (its plan, section 6, "hand-off to #523"). The merge conflicts keep that branch's owner-bound interfaces and bodies. `ActionIntentStore.list(ownerId)` and `IntentStore.list(ownerId)` are read only and owner-bound (`known(ownerId) ? readAll(...).filter(owner).sort(byCreatedAt) : []`), each with `hasAny()`, so all six intent stores have the `OwnedStore` shape. `unconfirmedOf` lists all six in one owned loop: only the known owner's entries, `hidden` when no owner is known; the two unowned loops are gone. **G-TECH-017-2 is withdrawn** in the register, in section 5 and in the specification amendment. Every seeded appointment or offer entry in the unit tests and both `tech-017` specs carries its owner (the unmocked spec reads the technician's real `user_id`), and a case proves that another person's entry is never listed |
+| MINOR-2 | When the owner is known and a store or the queue holds only another sign-in's entries (`WaitingList.others`, `UnconfirmedList.others`; for the job intent stores `hasAny` is read before the owner's list, since that read deletes others' entries), the page shows "This device also holds work kept under another sign-in. It is not shown here and is not sent while you are signed in." with no words, kind or link, and never "Nothing on this device is waiting" |
+| MINOR-3 | "Send now" reports from the replay's answer: no result (the owner read failed, or the session changed) is `not_sent`: "Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected."; "Sending finished" only when something was answered (`sentOutcome`) |
+| MINOR-4 | `reviewOf` gains `pending`: while Fixora's record is being read, an answer that could offer the reapply (`changed`, `correction_stale`, `invalid`) shows a neutral line ("Checking Fixora's record of this job before saying what you can do") instead of "A person needs to look at this"; a refusal (`forbidden`, `not_now`, `key_reused`) names the person at once. The record is read again on "Check again" and when the page regains focus or becomes visible (the shown answer stays until the new one arrives) |
+| MINOR-5 | Focus moves to the in-place remove confirmation when it opens, and to a focusable result line (`sync-result`, `tabIndex=-1`) after a removal and after "Send now" (whether or not the waiting group cleared), the `focusKey` pattern of `findings.tsx` and `parts.tsx`. The navigation's live region alternates a trailing no-break space between arrivals (`arrivalText`), so consecutive identical conflicts are announced again |
+| MINOR-6 | Everything the page does when it opens is `openSync` (reads the owner only; the replayer it is given is typed without `replay`). Unit tests drive it with a fake replayer whose `replay` throws; the source scan pins that the word `replay` occurs exactly once in the screen (inside "Send now"), which catches the reviewer's mutation M6 (`offline.replayer['replay']()` in the open effect), and that the open effect calls `openSync`. Browser: in-app navigation to `/sync` and "Check again" with a queued entry present send no request other than reads (after the Part 1 sign-in trigger's own round is quiet); opening and reloading `/sync` with another sign-in's queued entry send nothing. A reload is a new document, where the FIX-TECH-016 sign-in trigger replays the person's own entries by design; that is not this page's send |
+
+### 9.1 Hand-off to FIX-TECH-015 (update hold, `Replayer.holdsWords()`)
+
+This branch does not merge `req/FIX-TECH-015-pwa-install-update`. That branch adds `Replayer.holdsWords()` so the update flow holds back a reload while words exist only in memory. This branch's replay log also holds words in memory: a conflict's or refusal's `LoggedAnswer.words` stays in the log (`lib/offline-replay.ts`, the `log` map) until the person removes it or signs out, even after the findings screen has taken it from `unseen`. When the two branches meet, `holdsWords()` must therefore also return true when `[...log.values()].some((l) => l.entry.words !== null)`, besides whatever it checks in `unseen`; a unit test should add a conflict to the log, take it from `unseen`, and expect `holdsWords()` to stay true until `dismiss` or `clear`.
+
+### 9.2 Evidence of the fix round
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite | 64 files, 1226 passed, 1 todo |
+| `typecheck` and `lint` of `@fixora/technician-web` and `@fixora/e2e-tests`; `prettier --check` of the touched files | all exit 0 |
+| `node --test scripts/*.test.mjs` | 240 passed, 0 failed |
+| `check-planning-docs.mjs` | OK, 191 files |
+| Browser, technician project, `--no-deps`, ports 5900 to 5906, `fixora_test_tech017_e2e`, after rebuilding the E2E API composition and the apps at the merged head: `tech-017` (both), `tech-003`, `tech-005`, `tech-016` | 60 of 60 passed |
+| Integration | not run (no server change in this lane; the merged branch's own evidence is in its plan) |
+
+### 9.3 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Fix broken | Change | Test that failed |
+| --- | --- | --- |
+| MAJOR, owner-bound list | `ActionIntentStore.list` drops the owner filter | `sync-center.test.ts` "another person's appointment or offer send is not listed" |
+| MINOR-2 | `others` never set | `sync-center.test.ts` 2 |
+| MINOR-3 | `sentOutcome` always `done` | `sync-center.test.tsx` "Send now that sent nothing says so" |
+| MINOR-4 | `pending` always false | `sync-center.test.ts` 1, `sync-center.test.tsx` 1 |
+| MINOR-5, re-announce | `arrivalText` returns the plain words | `sync-center.test.ts` "the text alternates a trailing no-break space" |
+| MINOR-5, focus | the focus effect after an action removed | browser `tech-017-sync-center-states` "MINOR-3, MINOR-5" (`toBeFocused`) |
+| MINOR-6, M6 in the open effect | `void offline.replayer['replay']()` after the owner is set | `source-scan.test.ts` 1 |
+| MINOR-6, inside `openSync` | `(replayer as unknown as Replayer).replay()` after `rememberOwner` | `sync-center.test.tsx` "never calls replay" and `source-scan.test.ts` |
