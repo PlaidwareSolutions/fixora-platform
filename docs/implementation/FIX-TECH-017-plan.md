@@ -179,3 +179,8 @@ This branch does not merge `req/FIX-TECH-015-pwa-install-update`. That branch ad
 | MINOR-5, focus | the focus effect after an action removed | browser `tech-017-sync-center-states` "MINOR-3, MINOR-5" (`toBeFocused`) |
 | MINOR-6, M6 in the open effect | `void offline.replayer['replay']()` after the owner is set | `source-scan.test.ts` 1 |
 | MINOR-6, inside `openSync` | `(replayer as unknown as Replayer).replay()` after `rememberOwner` | `sync-center.test.tsx` "never calls replay" and `source-scan.test.ts` |
+
+### 9.4 Final review minors (fixed on the FIX-TECH-015 stack, 2026-11-29)
+
+The final review of `26994dc0` (no blocker or major) left four minors, fixed on the stacked branch `req/FIX-TECH-015-pwa-install-update` (commit `7125ca2a`; details and break-by-hand in `FIX-TECH-015-plan.md` section 9.5): the two documentation corrections; `sentOutcome` `some_done` for a round that answered part of what waited; the round's owner counts what still waits, with limits (a) and (b) of the empty-round wording accepted (narrow races, a less precise sentence, no loss, nothing sent wrongly); and the record reads restart and clear on Check again and on every return (`readRecords`, `restartRecords`), so a reapply is never offered on a read from before the person left.
+
