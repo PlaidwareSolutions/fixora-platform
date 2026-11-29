@@ -752,6 +752,8 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'joinWaitlist',
       'leaveWaitlist',
       'openServiceRegion',
+      'recordMaintenanceCompletion', // FIX-HOME-009
+      'recordWarranty', // FIX-HOME-009
       'removeUserWaitlistEntries',
       'renameCommunity',
       'renameServiceRegion',
@@ -769,10 +771,12 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'getProvenanceHistory',
       'getWaitlistDemand',
       'listEquipment',
+      'listMaintenanceRecords', // FIX-HOME-009 D-13
       'listMarkets',
       'listMyWaitlistEntries',
       'listPropertiesByIds',
       'listServiceHistory', // FIX-HOME-008 D-10
+      'listWarranties', // FIX-HOME-009 D-13
     ]);
     expect(() =>
       createHomeIntelligenceApplication({

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:home_intelligence:maintenance_completed:v1",
+  "title": "fixora.home_intelligence.maintenance_completed payload, version 1",
+  "description": "A homeowner recorded maintenance done at the property, or a correction of such a record, by RecordMaintenanceCompletion (Home Intelligence specification sections 7 and 9; FIX-HOME-009 plan D-12). supersedes_maintenance_record_id names the record a correction replaces, or null. Identifiers and closed values only: never the description, the date or any other text the homeowner entered, and no schedule, interval or due state (OD-W7-05 placeholder). The property market is the envelope market_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "maintenance_record_id",
+    "property_id",
+    "subject",
+    "source_type",
+    "status",
+    "supersedes_maintenance_record_id"
+  ],
+  "properties": {
+    "maintenance_record_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "property_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject": {
+      "description": "What the record is about, as the homeowner chose it: the property root with a null id, or a system or equipment item of the same property with its id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["property"]
+            },
+            "id": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": ["system", "equipment"]
+            },
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      ]
+    },
+    "source_type": {
+      "type": "string",
+      "enum": ["USER_PROVIDED"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["REPORTED"]
+    },
+    "supersedes_maintenance_record_id": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

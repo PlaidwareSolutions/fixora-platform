@@ -41,6 +41,8 @@ export const FUNNEL_EVENTS = Object.freeze([
   'insurance_viewed',
   'insurance_recorded',
   'insurance_document_uploaded',
+  // FIX-CON-009: the name only, never a count, a status or an identifier
+  'job_report_viewed',
 ] as const);
 
 export interface ClientReport {

@@ -1,0 +1,60 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000901",
+    "event_type": "fixora.home_intelligence.warranty_recorded",
+    "event_version": 1,
+    "aggregate_type": "Warranty",
+    "aggregate_id": "5e6f7081-92a3-4b4c-8d5e-000000009101",
+    "occurred_at": "2026-11-27T16:00:00.000Z",
+    "recorded_at": "2026-11-27T16:00:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000009021",
+    "market_id": "acd061c7-60c3-4619-b6e2-c138cbb34abe",
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000901",
+    "causation_id": null,
+    "payload": {
+      "warranty_id": "5e6f7081-92a3-4b4c-8d5e-000000009101",
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000009011",
+      "subject": {
+        "type": "equipment",
+        "id": "3c4d5e6f-7081-4a92-a3b4-000000009201"
+      },
+      "source_type": "USER_PROVIDED",
+      "status": "REPORTED",
+      "supersedes_warranty_id": null
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.warranty_recorded.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000902",
+    "event_type": "fixora.home_intelligence.warranty_recorded",
+    "event_version": 1,
+    "aggregate_type": "Warranty",
+    "aggregate_id": "5e6f7081-92a3-4b4c-8d5e-000000009102",
+    "occurred_at": "2026-11-27T16:00:00.000Z",
+    "recorded_at": "2026-11-27T16:00:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000009021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000902",
+    "causation_id": null,
+    "payload": {
+      "warranty_id": "5e6f7081-92a3-4b4c-8d5e-000000009102",
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000009011",
+      "subject": {
+        "type": "property",
+        "id": null
+      },
+      "source_type": "USER_PROVIDED",
+      "status": "REPORTED",
+      "supersedes_warranty_id": "5e6f7081-92a3-4b4c-8d5e-000000009101"
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.warranty_recorded.v1"
+    }
+  }
+]

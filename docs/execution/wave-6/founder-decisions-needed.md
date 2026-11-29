@@ -1,7 +1,7 @@
 # FIXORA
 # Founder Decisions Needed for Wave 6
 
-**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. ADR-0019 (OD-W6-24, drafted by FIX-COM-006) was accepted by the owner on 2026-11-25 with PC-5a option B (a person confirms). Still open: OD-W6-06, 07, 15 and 16, OD-W6-17 criteria 12 to 14 (proposed with ADR-0019), the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
+**Status:** Decided in part. Founder round 18 (2026-11-23) decided OD-W6-01, 02 (option level), 03, 04, 05 (shape), 08 and 09, approved the provider-selection process (17) and sent OD-W6-10 to 14 to counsel and a CPA (`docs/01-business/founder-decisions/founder-round-18.md`); the lead adopted 18 to 22 and 25 under the owner's standing delegation; the wave is open. ADR-0018 (OD-W6-23) was accepted by the owner on 2026-11-24. ADR-0019 (OD-W6-24, drafted by FIX-COM-006) was accepted by the owner on 2026-11-25 with PC-5a option B (a person confirms). Founder round 25 (2026-11-28) decided OD-RISK-009-03 and OD-RISK-009-04, recorded the decision on OD-COM-004-01, and gave an interim ruling on OD-W6-15 and OD-W6-16 (status unchanged). Still open: OD-W6-06, 07, 15 and 16, OD-W6-17 criteria 12 to 14 (proposed with ADR-0019), the provider pick, the counsel and CPA answers, and every value marked the founder's (fee percentage, windows, periods, lists, thresholds), each with its fail-closed placeholder. The options and recommendations stay below as the record.
 **Rule:** nothing here invents a founder, legal or commercial value or chooses a vendor. Every number, rule value, wording and vendor is the founder's (with counsel, a CPA or the broker where named); each decision has options, a recommendation where engineering can responsibly give one, and a fail-closed placeholder. Where engineering gives no recommendation it says so and why. Statements about how payment providers behave are questions to confirm in writing with the provider chosen, not facts asserted here.
 
 ## 1. What the founder must decide (needs-owner summary)
@@ -186,6 +186,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 
 ### OD-W6-15 Complaints: what a complaint is, who may open one, and what follows (founder with counsel; FIX-RISK-008; links FD-09)
 
+**Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real category list is still open): until counsel supply it, a clearly labelled TEST list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
+
 - **Question.** Who may open a complaint (homeowner, technician, staff), against what (a work order, a technician, a contractor), with which categories and severities, and does any complaint affect quality standing, eligibility or payout?
 - **Blocks.** FIX-RISK-008 for build beyond the placeholder.
 - **Options.** (A) Staff open complaints from a closed reason list the founder and counsel approve; no consequence follows. (B) Homeowners may also open one through a named flow (a client row, not in Wave 6). (C) Defer to Wave 8 with the workbench.
@@ -195,6 +197,8 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Built 2026-11-28 (FIX-RISK-009 plan section 12, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25's TEST list: drafted, not activated, in `docs/runbooks/risk-test-lists.md` (`TEST_COMPLAINT_CATEGORY_A` to `C`, the owner's commands for Development and Staging). Approval refuses any `TEST_` value in Production (`POLICY_TEST_VALUES_NOT_PERMITTED`).
 
 ### OD-W6-16 Claims and remediation policy (founder with counsel and the broker; FIX-RISK-009; links FD-07)
+
+**Interim ruling 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`; status unchanged, the real outcome list is still open): until counsel and the broker supply it, a clearly labelled TEST list drafted by the engineering lead is activated by the owner in Development and Staging only; Production stays refused; the test values carry no legal meaning.**
 
 - **Question.** What is a claim (damage, injury, defective work), who may open one, what evidence is gathered, who decides, what remediation is possible (rework, refund, insurance), and does an open claim hold the payee's payout?
 - **Why.** Constitution section 33 lists "claims/remediation policy" as unresolved; invariant 5 makes claims a payout condition.
@@ -492,7 +496,9 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
 - **Recommendation.** None on the rule: it is the founder's (FD-09). Engineering notes that (B) needs no new mechanism beyond a reason code.
 - **Placeholder until decided (fails closed).** Supply's `supply.claim-opened` reads nothing and writes nothing; no block, suspension or matching effect follows a claim.
 
-### OD-RISK-009-03 Who may decide and close a claim: a second person, and whether it is a money action (owner, with the founder for OD-W6-16; raised by the FIX-RISK-009 review, MAJOR-1 and MINOR-6; links OD-W6-08, OD-W6-16)
+### OD-RISK-009-03 Who may decide and close a claim: a second person, and whether it is a money action (owner, with the founder for OD-W6-16; raised by the FIX-RISK-009 review, MAJOR-1 and MINOR-6; links OD-W6-08, OD-W6-16) DECIDED 2026-11-28
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): in Production the person who decides a claim must differ from the person who opened it; in Development and Staging one person may do both; a recent sign-in stays required to decide or close a claim in every environment.** Not chosen: a second person everywhere; one person may do both everywhere.
 
 - **Question.** (1) Must the person who decides a claim differ from the person who opened it? (2) If so, may one person do both in Development, where one engineer may be the only staff member (the ADR-0010 PE-19 shape)? (3) Is deciding a claim, or closing one (which releases its payout hold, FIX-COM-004), a money action under OD-W6-08 option A, with its two factors and sign-in within 15 minutes?
 - **Why.** OD-W6-16 asks "who decides" and is open; OD-W6-08 decided the staff script for money actions but did not decide that a second person is needed for one. FIX-RISK-009 had to apply something, and applied the stricter answer to each.
@@ -503,7 +509,9 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
 - **Placeholder until decided (fails closed).** The opener cannot decide (`CLAIM_DECISION_SEPARATION_REQUIRED`) in every environment; `decideClaim` and `closeClaim` need a sign-in within 15 minutes (`AUTH_RECENT_SIGN_IN_REQUIRED`), as the Commerce capture and refund routes do.
 - **Built 2026-11-28 (FIX-RISK-009 plan section 12, R25-1 to R25-3, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25: in Production the opener may not decide (`CLAIM_DECISION_SEPARATION_REQUIRED`); in Development and Staging one person may do both. The route passes the configured `APP_ENV`; any value other than exactly `development` or `staging` is Production. The sign-in within 15 minutes for `decideClaim` and `closeClaim` stays in every environment, now as decided.
 
-### OD-RISK-009-04 Withdrawing a claim opened by mistake (founder for the rule; lead for the arrow; raised by the FIX-RISK-009 review, MAJOR-2; links OD-W6-16, OD-RISK-009-01, FIX-COM-004)
+### OD-RISK-009-04 Withdrawing a claim opened by mistake (founder for the rule; lead for the arrow; raised by the FIX-RISK-009 review, MAJOR-2; links OD-W6-16, OD-RISK-009-01, FIX-COM-004) DECIDED 2026-11-28
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): option A, an "opened in error" withdrawal.** A staff action withdraws a claim that is still OPEN or EVIDENCE_GATHERING, audited with who did it, by a different person from the opener in Production; it releases the payout hold. It needs one new step in the claim machine (a specification amendment by the lead). Not chosen: an outcome usable at any stage; nothing until outcomes are decided.
 
 - **Question.** How does a claim opened in error (a mis-keyed work order, a duplicate) leave the machine?
 - **Why.** Section 5 has no withdrawal arrow. A claim cannot reach REVIEW without evidence, and with no outcome list nothing passes REVIEW, so a mistaken claim stays open for good. Once FIX-COM-004 holds the payout on `CLAIM_OPENED`, a mis-keyed work order blocks a payee's payout, and the only way out would be a table edit, which the Constitution forbids (section 15 rule 7).
@@ -526,6 +534,10 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
   - (B) A new catalogued event `CLAIM_WITHDRAWN` version 1 (`claim_id`, `work_order_id`, `service_request_id`, `status`), which only the owner can add to the catalog; Commerce adds a consumer that releases the hold. `CLAIM_CLOSED` keeps meaning "decided and closed".
 - **Recommendation (engineering, labelled).** None chosen here (the lead's instruction). Engineering notes that (A) keeps one release path in Commerce and (B) keeps `CLAIM_CLOSED`'s meaning; both need a Commerce change.
 - **Placeholder until decided (fails closed).** None built: a claim opened by mistake stays open and keeps any hold FIX-COM-004 places.
+
+### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 plan; DECIDED 2026-11-28)
+
+**Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): creating a payment, holding or raising a hold, and capturing are allowed through completion and customer review, and refused once the work order is closed.** Not chosen: allow in every state but cancelled; capture only after completion. The full entry arrives with FIX-COM-004 Part 1 (pull request #479, unmerged when this note was written).
 
 ### G-RISK-009-2 Service Execution's `CLAIM_OPENED` consumer has no builder (engineering gap; raised by the FIX-RISK-009 plan, review NOTE-4)
 
