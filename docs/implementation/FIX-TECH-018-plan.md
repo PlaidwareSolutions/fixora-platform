@@ -73,4 +73,32 @@ Background location, a routing provider, any server, contract or header change, 
 
 ## 8. Implementation record
 
-Filled in after the build.
+**Audit result:** the requirement's behaviour already held in the code at `1664d133` (F1 to F7): no geolocation or Permissions API use, the progress body `{}`, no ETA field or input, and no copy promising location. This row therefore changes no behaviour; it states the decisions once and pins them.
+
+**One change during the build:** the key predicate `carriesLocation` moved from `lib/location-eta.ts` to `lib/location-eta.test-support.ts`. It is used only by tests, and the existing FIX-TECH-004 scan (`source-scan.test.ts`) rightly refuses the words `latitude` and `longitude` in app source; the shared scan is not narrowed. The browser spec mirrors the same key pattern.
+
+**New files:** `apps/technician/src/lib/location-eta.ts` (`LOCATION_ETA`, `PROGRESS_BODY`), `lib/location-eta.test-support.ts` (`carriesLocation`), `lib/location-eta.test.ts` (11 tests: the guard, the taps' body, seven source scans), `tests/e2e/src/specs/tech-018-location-eta.spec.ts` (3 unmocked journeys), this record.
+**Changed:** `lib/appointment-actions.ts` (`sendProgress` sends `PROGRESS_BODY`; one import), the requirement status (IN PROGRESS). No server, contract, generated file, manifest, migration, event, permission, route, header or copy changed. No specification amendment: the behaviour is unchanged (the FIX-TECH-005 D1 and D8 record stands).
+
+### 8.1 Test evidence
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`apps/technician`, `vitest run`) | 62 files, 1159 passed, 1 todo |
+| `pnpm --filter @fixora/technician-web run typecheck`, `run lint` | exit 0 |
+| `pnpm --filter @fixora/e2e-tests run typecheck`; eslint on the new spec | exit 0 |
+| `prettier --check` on every touched file | clean |
+| Browser, technician project (`--no-deps`, ports 5950 to 5956, `fixora_test_tech018_e2e`): `tech-018`, `tech-005`, `tech-016-appointment-taps` | 17 of 17 passed |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `pnpm --filter @fixora/architecture-tests run test`; `pnpm test:architecture` | 38 files, 251 passed; 38 of 38 tasks |
+| `check-planning-docs.mjs` | OK (189 files) |
+
+### 8.2 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 no coordinates sent | `sendProgress` body `{ latitude: 1 }` | unit: 4 (the taps' body, the body from the guard, the coordinate scan, and FIX-TECH-005's "no body field can carry a position"); browser (body `{ latitude: 29.6 }`): the real server refuses it, the tap is not confirmed |
+| B2 no geolocation API | `navigator.geolocation.getCurrentPosition` in the en-route handler | scan "no geolocation or Permissions API"; browser (with B3): `uses` received `geolocation.getCurrentPosition` |
+| B3 no permission query | `navigator.permissions.query({ name: 'geolocation' })` in the en-route handler | the same scan; browser (with B2): `permissions.query:geolocation` |
+| B4 no arrival estimate | a minutes-until-arrival input next to the en-route tap | scan "offers no arrival estimate" |
+| B5 no words promising location | "Fixora shares your location while you are on your way." added | scan "no words that promise location or tracking" |
