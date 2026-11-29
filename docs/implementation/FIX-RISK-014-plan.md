@@ -80,3 +80,26 @@ Domain: `create-eligibility-block.ts` (reason), `eligibility-block-repository.ts
 | H-2 | The preview evaluates the version in force only (G-RISK-014-1); a draft simulation needs a new query | FIX-MGMT-005, lead |
 | H-3 | The founder is told that `createEligibilityBlock` joined the ADR-0014 power-action list under OD-W8-24 A | lead (completion report) |
 | H-4 | The staff script runbook says "no API operation places a staff block"; once this merges the leg can move to the route (OD-W8-27 A moves it only when a screen is live) | FIX-OPSW-007, runbook owner |
+
+## 9. Break-by-hand
+
+Each mutation was applied after a commit, the named test run and the file restored with `git checkout` (database rows against PostgreSQL 16, `fixora_test_risk014`, with `0100` renamed to `0082` for the run only). Seven of seven failed as they must.
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-1 | `powerAction` removed from `createEligibilityBlock` | `staff-routes.test.ts`: exactly the founder power actions declare a recent sign-in; `routes/trust-risk.test.ts`: D-2 creating a block is a staff power action |
+| BH-2 | the reason required only when given (not for every person) | `create-eligibility-block.test.ts`: a person with no reason is RISK_TRANSITION_REASON_REQUIRED, before any read or write |
+| BH-3 | `sameBlock` actor comparison removed | `eligibility-block-commands.integration.test.ts`: D-5 an operation id stored by another person is RISK_WRITE_REJECTED |
+| BH-4 | the unknown-subject refusal removed from the route | `routes/trust-risk.test.ts`: D-4 an unknown subject is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN |
+| BH-5 | `readOnly` removed from the preview route (idempotent POST) | `routes/trust-risk.test.ts` (D-8; every mutation is idempotent) and `api.contract.test.ts` (same operations; published codes) |
+| BH-6 | the preview writes an audit row | `risk-staff-routes.integration.test.ts`: allow, review and deny ... with no row written anywhere |
+| BH-7 | the `0100` seed grants `policy.preview` to no role | `risk-permissions.integration.test.ts`: platform_admin holds all twenty-seven; `risk-staff-routes.integration.test.ts`: both preview tests (403) |
+
+## 10. Validation (PostgreSQL 16 on localhost, database `fixora_test_risk014`, Redis database 3)
+
+`0100` was renamed to `0082` for every database run and for `db:validate`, and restored (never committed). Integration runs went through the slot script (`with-int-slot.sh`); after the coordinator's resume only filtered runs were made.
+
+- `pnpm build`: 55 of 55. `pnpm typecheck`: 91 of 91. `pnpm test:architecture`: 37 of 37. `pnpm format:check`: clean after formatting the new suite. Lint of `@fixora/api`, `@fixora/domain-trust-risk` and `@fixora/worker`: clean after the two fixes.
+- `pnpm contracts:validate`: OK, 271 operations, generated artefacts current, baseline compared. `pnpm events:validate`: OK (182 catalogued, 119 registered). `pnpm db:validate` (renamed): OK, 82 migrations; on the branch as committed it shows the reserved gap. `check-planning-docs`: OK (181 files).
+- Unit: root node tests 1449 of which 2 failed on the first run: `scan-secrets.test.mjs` (the local rename, passes after restore: 11 of 11) and `staff-call.test.mjs` (the key-less preview, fixed in `d64268ab`: 38 of 38). Filtered turbo unit: `@fixora/api` 1245, `@fixora/domain-trust-risk` 1095, `@fixora/worker` 95, `@fixora/domain-customer-identity` 215, `@fixora/domain-marketplace-fulfillment` 333 (one property test timed out at load 76 in the whole-repository run and passed alone and in the filtered run), all passing. The whole-repository turbo test stopped after that timeout with 71 of 82 tasks done; it was not rerun (no whole-repository heavy steps after the resume).
+- Integration (filtered): `@fixora/domain-trust-risk` 39 files, 685 tests; `seeds.integration.test.ts` 5; worker `supply-blocks` and `fulfillment-ports` 8; API `risk-staff-routes` 15, `risk-override-routes`, `authorization-matrix` and `risk-permissions` (47 with the first run; `risk-permissions` 3 of 3 after its pins). The full `pnpm test:integration` was not run; CI on the exact head is the gate.
