@@ -415,7 +415,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   technician or contractor Supply knows (read on the decision pool by `apps/api/src/composition/block-subject.ts`;
   unknown is `ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN`) with **a person's reason**, required for every `user` and
   written to the audit row only (never the block, event, answer or a log). A replay by operation id compares
-  the creating actor (`RISK_WRITE_REJECTED` otherwise). `GET /api/v1/manage/eligibility-blocks` and
+  the creating actor (`RISK_WRITE_REJECTED` otherwise). A subject has at most one `ACTIVE` manual staff block (partial unique index of migration `0101`; a second create is `ELIGIBILITY_BLOCK_ALREADY_ACTIVE`, 409). `GET /api/v1/manage/eligibility-blocks` and
   `GET /api/v1/manage/manual-overrides` (`?subject_type=&subject_id=`) are the audited staff reads. Clearing
   stays the override.
 - **Staff read** `GetEligibilityBlocks` (`application` entry, audited with a count). Permissions
