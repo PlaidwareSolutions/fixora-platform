@@ -177,3 +177,9 @@ button.secondary {
 .badge {
   font-weight: 700;
 }
+
+/* FIX-HO-016: a maintenance description keeps the line breaks it was entered with */
+.record-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

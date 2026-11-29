@@ -20,7 +20,7 @@ import { useServices } from '../../lib/app-context';
 import { isExpiredAnswer } from '../../lib/commands';
 import { propertyStores } from '../../lib/property/stores';
 import { gatedRead } from '../../lib/property-dashboard/gated-read';
-import { factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
+import { attributeLabel, factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
 import type { DataState } from '../../lib/property-dashboard/revalidating-load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import {
@@ -31,6 +31,7 @@ import {
 } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
+import { EquipmentWarranties, RecordsLink } from '../records/records-screen';
 import { StateView } from '../state-view';
 import { FactHistory, FactList } from './fact-list';
 import {
@@ -194,6 +195,7 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
       <p>
         <Link href={ROUTES.diagnoseFor(property.property_id)}>Start a diagnosis for this home</Link>
       </p>
+      <RecordsLink propertyId={property.property_id} />
       {empty ? (
         <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(property.property_id)} />
       ) : (
@@ -437,6 +439,12 @@ function EquipmentItemScreen({
               ))}
             </ul>
           )}
+          <EquipmentWarranties
+            propertyId={propertyId}
+            equipmentId={data.equipment.equipment_id}
+            name={attributeLabel(data.equipment.category_key)}
+            zone={zone}
+          />
           <p>
             <Link href={ROUTES.propertyEquipmentList(propertyId)}>Back to the equipment list</Link>
           </p>

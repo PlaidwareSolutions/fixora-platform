@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payment_capture_failed:v1",
+  "title": "fixora.commerce.payment_capture_failed payload, version 1",
+  "description": "The provider declined a capture. Specification section 5 has no state for it (OD-COM-003-03): the payment stays CAPTURE_PENDING and the reconciliation item named here reaches a person. Never published for an unclear or untaken call. Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payment_id", "work_order_id", "reconciliation_item_id", "payment_state"],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reconciliation_item_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_state": {
+      "type": "string",
+      "enum": ["CAPTURE_PENDING"]
+    }
+  }
+}

@@ -203,6 +203,28 @@ export function createIntentRepository(): IntentRepository {
       return Object.freeze(rows.map(toIntent));
     },
 
+    async listSweepCandidates(tx: Transaction, input) {
+      const operation = 'listSweepCandidates';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isDate(input.askedBefore), operation, 'askedBefore', 'a valid Date');
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      // FIX-COM-004 D-7: unresolved, no item yet, asked before the margin; oldest first (open_idx)
+      const { rows } = await tx.query<IntentRow>(
+        `SELECT ${COLUMNS} FROM commerce.provider_call_intents
+           WHERE resolution IS NULL AND reconciliation_item_id IS NULL AND asked_at < $1
+           ORDER BY asked_at, operation_id
+           LIMIT $2`,
+        [input.askedBefore, input.limit],
+      );
+      return Object.freeze(rows.map(toIntent));
+    },
+
     async linkReconciliationItem(tx: Transaction, operationId, reconciliationItemId) {
       const operation = 'linkReconciliationItem';
       assertTransaction(tx, operation);
