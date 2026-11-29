@@ -57,7 +57,10 @@ describe('source scans of the shared staff shell', () => {
     expect(reporting.length).toBeGreaterThan(0);
     for (const { path, text } of reporting) {
       for (const call of text.matchAll(/reporter\.report\(\{[\s\S]*?\}\);/g)) {
-        expect(call[0], path).not.toMatch(/user_?[iI]d|email|code[^r]|draft|permissions/);
+        // the union of both apps' old rules (management's and operations')
+        expect(call[0], path).not.toMatch(
+          /user_?[iI]d|email|code[^r]|draft|permissions|review_id|reviewId|caseId|case_id|entry\.|notes|guidance|read_url|assets/,
+        );
       }
     }
   });

@@ -43,6 +43,29 @@ export function afterAccessAnswer(
   });
 }
 
+/** The last access answer the hook keeps, for the person epoch it was asked for. */
+export interface StoredAccess {
+  readonly epoch: number;
+  readonly access: AccessState;
+}
+
+/**
+ * The stored answer after a new one (2b review): the last grant is carried over (and marked degraded
+ * by `nextAccess` when the server or network could not answer) only for the same person epoch; an
+ * answer for a new epoch starts afresh, so a different person never inherits the first one's grant.
+ * Pure, so it is unit tested.
+ */
+export function nextStored(
+  previous: StoredAccess | undefined,
+  epoch: number,
+  answer: AccessState,
+): StoredAccess {
+  return {
+    epoch,
+    access: nextAccess(previous?.epoch === epoch ? previous.access : undefined, answer),
+  };
+}
+
 /**
  * The server's access answer for the signed-in person (FIX-OPSW-001 D7). Asked when the session
  * becomes signed in, when the tab becomes visible again, when the browser comes back online, for a
@@ -57,9 +80,7 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
   const signedIn = state.status === 'signed_in';
   const epoch = state.epoch ?? 0;
   const [attempt, setAttempt] = useState(0);
-  const [stored, setStored] = useState<
-    { readonly epoch: number; readonly access: AccessState } | undefined
-  >(undefined);
+  const [stored, setStored] = useState<StoredAccess | undefined>(undefined);
 
   const retry = useCallback(() => {
     setAttempt((value) => value + 1);
@@ -79,10 +100,7 @@ export function useAccess(): { readonly access: AccessState; readonly retry: () 
     void profile.loadAccess(api, session).then((access) => {
       if (!live) return;
       // the last grant stays when the server or network could not answer (FIX-OPSW-005 D8)
-      setStored((previous) => ({
-        epoch,
-        access: nextAccess(previous?.epoch === epoch ? previous.access : undefined, access),
-      }));
+      setStored((previous) => nextStored(previous, epoch, access));
       afterAccessAnswer(access, { drafts, reporter }, window.location.pathname);
     });
     return () => {
