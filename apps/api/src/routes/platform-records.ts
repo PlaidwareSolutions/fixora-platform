@@ -65,8 +65,10 @@ export interface PlatformRecordRoutesOptions {
   readonly reads: PlatformRecordReads;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+/** Any case, as the read functions and their presenters accept; lower-cased before binding (review item 4). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const TYPE_TOKEN = /^[a-z][a-z0-9_-]{0,63}$/;
 const ACTION = /^(?=.{1,128}$)[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/;
 const JOB_TYPE = /^[a-z][a-z0-9_.:-]{0,127}$/i;
@@ -88,27 +90,73 @@ function viewer(request: ApiRequest): string {
   return actor.id;
 }
 
+/** A rule answers the value to bind (normalised), or `undefined` when the value is refused. */
+type Rule = (value: string) => string | undefined;
+
+const pattern =
+  (expression: RegExp): Rule =>
+  (value) =>
+    expression.test(value) ? value : undefined;
+
+const uuid: Rule = (value) => (UUID.test(value) ? value.toLowerCase() : undefined);
+
 /**
- * Reads the closed query: every key must be in `allowed`, given once, and pass its rule. All
+ * An instant with an offset that names a real moment: the calendar date, the clock time and the
+ * offset must each be in range, so `2026-02-30T00:00:00Z` and `T24:00:00Z` are refused instead of
+ * rolling over (review item 2). The value is checked by round-tripping its fields through UTC.
+ */
+export function isRealInstant(value: string): boolean {
+  const match = INSTANT.exec(value);
+  if (match === null) return false;
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const offsetHours = match[8] === undefined ? 0 : Number(match[8]);
+  const offsetMinutes = match[9] === undefined ? 0 : Number(match[9]);
+  if (offsetHours > 23 || offsetMinutes > 59) return false;
+  const probe = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  probe.setUTCFullYear(year); // Date.UTC maps years 0..99 to 1900..1999
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day &&
+    probe.getUTCHours() === hour &&
+    probe.getUTCMinutes() === minute &&
+    probe.getUTCSeconds() === second &&
+    Number.isFinite(new Date(value).getTime())
+  );
+}
+
+const instantRule: Rule = (value) => (isRealInstant(value) ? value : undefined);
+
+/**
+ * Reads the closed query: every key must be one of the rules' OWN keys (an inherited name such as
+ * `constructor` or `__proto__` is unknown, review item 1), given once, and pass its rule. All
  * refusals are collected, so one answer names every bad field.
  */
 function readQuery(
   request: ApiRequest,
-  rules: Readonly<Record<string, RegExp>>,
+  rules: Readonly<Record<string, Rule>>,
 ): { readonly values: Readonly<Record<string, string>>; readonly bad: string[] } {
-  const values: Record<string, string> = {};
+  const values = Object.create(null) as Record<string, string>;
   const bad: string[] = [];
   const seen = new Set<string>();
   for (const [key, value] of request.query.entries()) {
-    const rule = rules[key];
-    if (rule === undefined || seen.has(key)) {
-      bad.push(rule === undefined ? 'query' : key);
+    const known = Object.hasOwn(rules, key);
+    if (!known || seen.has(key)) {
+      bad.push(known ? key : 'query');
       seen.add(key);
       continue;
     }
     seen.add(key);
-    if (!rule.test(value)) bad.push(key);
-    else values[key] = value;
+    const accepted = rules[key]?.(value);
+    if (accepted === undefined) bad.push(key);
+    else values[key] = accepted;
   }
   return { values, bad };
 }
@@ -140,13 +188,13 @@ function checkPairAndWindow(
 
 export function readAuditEventQuery(request: ApiRequest): AuditEventQuery {
   const { values, bad } = readQuery(request, {
-    resource_type: TYPE_TOKEN,
-    resource_id: UUID,
-    actor_id: UUID,
-    action: ACTION,
-    occurred_from: INSTANT,
-    occurred_before: INSTANT,
-    after: UUID,
+    resource_type: pattern(TYPE_TOKEN),
+    resource_id: uuid,
+    actor_id: uuid,
+    action: pattern(ACTION),
+    occurred_from: instantRule,
+    occurred_before: instantRule,
+    after: uuid,
   });
   checkPairAndWindow(
     values,
@@ -173,13 +221,13 @@ export function readAuditEventQuery(request: ApiRequest): AuditEventQuery {
 
 export function readJobFailureQuery(request: ApiRequest): JobFailureQuery {
   const { values, bad } = readQuery(request, {
-    status: /^(?:open|resolved)$/,
-    job_type: JOB_TYPE,
-    entity_type: ENTITY_TYPE,
-    entity_id: UUID,
-    failed_from: INSTANT,
-    failed_before: INSTANT,
-    after: UUID,
+    status: pattern(/^(?:open|resolved)$/),
+    job_type: pattern(JOB_TYPE),
+    entity_type: pattern(ENTITY_TYPE),
+    entity_id: uuid,
+    failed_from: instantRule,
+    failed_before: instantRule,
+    after: uuid,
   });
   checkPairAndWindow(values, bad, ['entity_type', 'entity_id'], ['failed_from', 'failed_before']);
   if (bad.length > 0) throw invalid(bad);

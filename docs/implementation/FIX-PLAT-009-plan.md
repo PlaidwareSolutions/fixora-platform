@@ -129,6 +129,18 @@ The founder power-action list (`POWER_ACTIONS`) is unchanged: neither route is a
 | B4 | a non-uuid `resource_id` returned unchanged | `read.test.ts` "an identifier that is not a uuid is withheld and named" |
 | B5 | `staffAccess` removed from `listAuditEvents` | `staff-routes.test.ts`: the staff-rule declaration and the `listAuditEvents` session refusals |
 
+### Review round (draft PR #497, no BLOCKER or MAJOR)
+
+1. An inherited query name (`constructor`, `toString`, `__proto__`) was looked up on the rules object and answered 500: the query reader now accepts only the rules' own keys (`Object.hasOwn`) into a null-prototype object; such a name is an unknown parameter (`PLATFORM_RECORD_QUERY_INVALID`, field `query`), nothing read or written.
+2. An impossible instant (`2026-02-30T00:00:00Z`, `T24:00:00Z`, an offset beyond `23:59`) rolled over silently: `isRealInstant` round-trips the fields through UTC and refuses any that changes.
+3. Migration `0102` begins with `SET LOCAL lock_timeout = '5s'` (a form the scanner already recognises; the runner opens one transaction per file, so it bounds only this file): a deploy that cannot take the index lock fails instead of stalling audited requests.
+4. A uuid filter accepts any case, as the presenters do, and is lower-cased before binding.
+
+### Known limits
+
+- `occurred_at` is the writer's transaction start, so a long-running writer transaction that commits after a reader has passed its time lands behind the cursor; each poll starts from the first page (D-4).
+- An action-only filter and the job-failure filters other than time use the newest-first index and filter as they scan (no index leads with `action`, `status`, `job_type` or the entity); bounded by the page and fine at pilot volume. Add an index when measured.
+
 ### Migration numbering
 
 `0102` and `0103` are the lane's reserved numbers; `main` ends at `0081`, so `db:validate` and four `platform-database` unit tests report `MIGRATION_VERSION_GAP` on the committed branch. Local runs renamed the two files to `0082`/`0083` (never committed); with that rename `db:validate` and every touched suite pass. The lead resolves the numbering at merge.

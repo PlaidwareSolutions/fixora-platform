@@ -292,14 +292,31 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
         ['occurred_before', 'occurred_from'],
       ],
       ['?reason=x', ['query']],
+      // review round item 1: inherited names are unknown parameters, not a 500
+      ['?constructor=x', ['query']],
+      ['?toString=x', ['query']],
+      ['?__proto__=x', ['query']],
+      // review round item 2: an instant that names no real moment is refused, not rolled over
+      ['?occurred_from=2026-02-30T00:00:00Z', ['occurred_from']],
+      ['?occurred_before=2026-01-01T24:00:00Z', ['occurred_before']],
       ['?action=a.b&action=c.d', ['action']],
     ] as const) {
       const result = await readAudit(admin, query);
       expect([result.status, result.code], query).toEqual([400, 'PLATFORM_RECORD_QUERY_INVALID']);
       expect((result.body.error as { details: unknown }).details, query).toEqual({ fields });
     }
-    const failures = await readFailures(admin, '?status=parked');
-    expect(failures.code).toBe('PLATFORM_RECORD_QUERY_INVALID');
+    for (const query of [
+      '?status=parked',
+      '?constructor=x',
+      '?__proto__=x',
+      '?failed_from=2026-02-30T00:00:00Z',
+    ]) {
+      const failures = await readFailures(admin, query);
+      expect([failures.status, failures.code], query).toEqual([
+        400,
+        'PLATFORM_RECORD_QUERY_INVALID',
+      ]);
+    }
     expect(await allReadRows()).toBe(before);
   });
 

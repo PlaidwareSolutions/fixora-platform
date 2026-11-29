@@ -9,6 +9,13 @@
 -- inserts for the build's duration once, at deploy; the reads themselves take only the lock of an
 -- ordinary SELECT. The statements touch audit_events before job_failures, the order running code
 -- writes them in when both are written (FIX-DATA-007 D13). Only SQL valid on PostgreSQL 16 and 18.
+--
+-- lock_timeout (review round): a build that cannot take its lock within five seconds fails this
+-- migration (the runner rolls the file back with its ledger row, and the deploy stops) instead of
+-- queueing behind a long transaction while every audited request queues behind it. SET LOCAL lasts
+-- only for this file's own transaction (the runner opens one per file); it is a technical bound,
+-- not policy.
+SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX audit_events_occurred_idx ON platform.audit_events (occurred_at DESC, audit_id DESC);
 
