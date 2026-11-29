@@ -220,3 +220,14 @@ The final review of FIX-TECH-017 (`26994dc0`: no blocker or major) left minors; 
 
 
 **Evidence of sections 9.4 and 9.5 together (head after `7125ca2a`):** technician unit suite 77 files, 1342 passed, 1 todo; technician `tsc` and `eslint` clean; `prettier --check` clean on every file changed since `15e32a53`; `node --test scripts/*.test.mjs` 240 pass, 0 fail; `check-planning-docs.mjs` OK (192 files). Browser (technician app rebuilt; `technician` and `technician-pwa`, `--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 101 of 101 passed (tech-015 10, tech-017 14, tech-003 27, tech-005 14, tech-016 11, tech-020 25).
+
+### 9.6 Narrow review of `e8ef0ddb` (no blocker or major; four minors)
+
+| Item | Change | Test that fails when the fix is removed (broken by hand, restored) |
+| --- | --- | --- |
+| 1 "The page will reload in a moment" stayed after the reload was deferred for words | A reload asked for that waits for words Fixora did not save shows `applying_words`: "Nothing reloads while this page holds words Fixora did not save. The update finishes once you have sent or removed them.", with no button (focus stays on the status text, as for the other applying states) | `update-controller.test.ts` T-UP-14 (the mapping removed: failed); component test T-UI-3d |
+| 2 "Sending finished" while work still waited after a round stopped for another reason | `sentOutcome` says `done` only when nothing still waits; any round with a definite answer that leaves work waiting (a try with no answer, the sign-in changed, the build was replaced, more was queued) is `some_done`, now worded "Fixora answered part of what was waiting. The rest is still kept on this device and is shown below." (true whatever stopped the round) | `sync-center-rounds.test.ts` T-SC-1 and the outcome table (the old rule: both failed) |
+| 3 the operation-id guard in `dismiss` was unpinned (mutation M8) | Test only: an older answer of a job is removed while the newer answer of the same job is still to be handed back; the newer one survives, the words stay held, and `take` hands it back | `pending-hold.test.ts` T-PH-7 (the guard removed: failed) |
+| 4 the round's owner read at the tap was unpinned (mutation M9) | Extracted into `roundOfSendNow` (`lib/sync-center.ts`): the owner is read before the replay starts and what still waits is counted for that person; the screen calls it | `sync-center-rounds.test.ts` T-SC-4 (the owner read after the answer: failed) |
+
+**Evidence of section 9.6 (`fa13c13b`):** technician unit suite 77 files, 1347 passed, 1 todo; technician `tsc` and `eslint` clean; `prettier --check` clean on every file changed since `e8ef0ddb`; `node --test scripts/*.test.mjs` 240 pass, 0 fail; `check-planning-docs.mjs` OK. Browser (technician app rebuilt; `technician` and `technician-pwa`, `--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 101 of 101 passed (tech-015 10, tech-017 14, tech-003 27, tech-005 14, tech-016 11, tech-020 25).
