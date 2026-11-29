@@ -77,7 +77,8 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | --- | --- | --- | --- |
 | `sign_in_started`, `sign_in_completed` | funnel | the sign-in ceremony began, ended signed in | - |
 | `sign_in_failed` | error | the sign-in ceremony failed | s |
-| `invitation_registered` | funnel | an organization invitation was accepted | - |
+| `invitation_registered` | funnel | an invitation was registered for this sign-in | - |
+| `invitation_accepted`, `invitation_not_accepted` | funnel | Fixora accepted the invitation; did not (not valid, or already a member) | - |
 | `invitation_accept_failed` | error | accepting an invitation failed | s, c |
 | `technician_context_viewed` | funnel | the profile and eligibility screen loaded | - |
 | `technician_profile_started`, `technician_profile_submitted` | funnel | the technician's own profile was started, submitted | - |
@@ -92,10 +93,13 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `technician_finding_saved` | funnel | Fixora confirmed a finding | c |
 | `scope_viewed`, `scope_confirmation_started`, `scope_confirmation_completed`, `work_started` | funnel | the scope screen loaded; the confirmation step opened; Fixora confirmed the scope; Fixora started the work | - |
 | `scope_change_viewed`, `scope_change_started`, `scope_change_requested`, `rejection_path_recorded` | funnel | the scope-change screen loaded; the proposal step opened; Fixora recorded the request; Fixora recorded the rejection path | - |
-| `evidence_viewed`, `evidence_captured` | funnel | the evidence screen loaded; Fixora attached a photo | - |
+| `evidence_viewed`, `evidence_captured` | funnel | the evidence screen loaded; a photo was chosen and its upload started | - |
+| `evidence_attached`, `evidence_upload_recovered` | funnel | Fixora attached a photo; attached it after an earlier try failed | - |
 | `evidence_upload_failed` | error | a photo upload did not complete (media failure) | s (the closed upload problem) |
 | `parts_viewed`, `installed_part_recorded` | funnel | the parts screen loaded; Fixora recorded a part | - |
 | `completion_viewed`, `completion_attempted` | funnel | the completion screen loaded; the completion was sent | - |
+| `completion_confirmed` | funnel | Fixora completed the work | s |
+| `completion_refused` | error | Fixora did not complete the work | s (the closed completion answer) |
 | `offline_operation_queued` | funnel | a finding was kept on the device, not sent | c |
 | `offline_operation_committed`, `offline_operation_conflict`, `offline_operation_rejected` | funnel | the replay's answer: saved, conflicted, refused | c |
 | `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed` | funnel | the Sync Center loaded; Send now; a reapply reviewed; an answer removed | - |
@@ -107,7 +111,7 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `offline_entered`, `online_restored` | funnel | the browser reported the device offline, online | - |
 | `feature_flag_exposed` | funnel | the page loaded with the service worker switch on or off | k |
 
-Not built and therefore not emitted: `offer_accept_attempted`, `assignment_confirmed`, `en_route_started`, `arrival_attempted/confirmed`, `diagnostic_brief_viewed`, `evidence_upload_recovered`, `completion_confirmed`, `sync_started/completed/conflicted` as separate names (the replay events above stand for them), `navigation_handoff` (section 0.1), workflow abandonment (Part 2), any permission failure (D-9), performance timings (section 0.2).
+Not built and therefore not emitted: `offer_accept_attempted`, `assignment_confirmed`, `en_route_started`, `arrival_attempted/confirmed`, `diagnostic_brief_viewed`, `sync_started/completed/conflicted` as separate names (the replay events above stand for them), `navigation_handoff` (section 0.1), workflow abandonment (Part 2), any permission failure (D-9), performance timings (section 0.2).
 
 ## 4. Acceptance criteria to tests
 

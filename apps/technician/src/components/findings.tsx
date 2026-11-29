@@ -929,7 +929,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       if (now.settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+        // FIX-TECH-019 D-10: the replayed request's correlation id
+        reporter.report({
+          kind: 'funnel',
+          name: 'technician_finding_saved',
+          route,
+          correlationId: result.operation.correlation_id,
+        });
       }
       announce({ kind: 'settled', settled: now.settled, queued: result.operation });
       reread();
@@ -975,7 +981,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       if (settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'technician_finding_saved', route });
+        reporter.report({
+          kind: 'funnel',
+          name: 'technician_finding_saved',
+          route,
+          correlationId: intent.correlationId,
+        });
         if (mounted.current) setDraft(EMPTY_DRAFT);
       } else if (isRefusal(settled) && mounted.current) {
         // a refusal loses no draft: the text sent is the text kept (the intent is the owner's own)
@@ -1166,7 +1177,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         });
         if (queued.kind === 'refused') return;
         if (queued.kind === 'queued') {
-          reporter.report({ kind: 'funnel', name: 'offline_operation_queued', route });
+          reporter.report({
+            kind: 'funnel',
+            name: 'offline_operation_queued',
+            route,
+            correlationId: queued.operation.correlation_id,
+          });
           setDraft(EMPTY_DRAFT);
           announce({ kind: 'queued', operation: queued.operation });
         } else {
