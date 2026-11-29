@@ -195,3 +195,31 @@ The independent review approved with changes, no blocker. The lead's rulings and
 | m-4 ADR-0020 still Proposed on main | Accepted (the owner's merge of #488) | ADR status line and the index row |
 | NITs | `whsec_` required; the survivor signature listed last; first only | `resend/verifier.ts` and its tests; cancellation and the event id echo unchanged |
 | G-ENG-006-1 | B stays recommended, in the switch-on change | the register |
+
+### Review round validation
+
+Filtered checks at `--concurrency=2`; integration under `with-int-slot.sh` with the provisional migration renamed to `0082` for the run only, never committed. No network was used (the lockfile did not change in this round).
+
+| Command | Result |
+| --- | --- |
+| `pnpm turbo run build --concurrency=2 --filter=@fixora/api... --filter=@fixora/worker...` | 38 of 38 |
+| `pnpm turbo run lint typecheck --concurrency=2` for `platform-notifications`, Engagement, `api`, `worker` | 44 of 44 |
+| `prettier --check` on every file changed in the round | clean |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (182 files) |
+| Unit: `platform/notifications` 41, Engagement 230, `apps/worker` 98, `apps/api` 1221 | all passed |
+| `node --test scripts/railway/manifest.test.mjs` | 287 of 287 |
+| Integration: `email-channel.integration` | 15 of 15 |
+| Integration: `apps/api` `email-webhook.integration` | 5 of 5 |
+
+**Break by hand, review round.** Committed before the script, each file restored with `git checkout`; 8 of 8 caught.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| R1 | The daily cap above the free tier (`max: 101`) | `resend/config.test` (the free-tier cap) |
+| R1b | The same mutation, against the manifest rule | `manifest.test.mjs` (`RAILWAY_EMAIL_BUDGET`: the caps read from the source) |
+| R2 | The cross-environment sum allows double | `manifest.test.mjs` (`RAILWAY_EMAIL_BUDGET`) |
+| R3 | No message check before the spend claim | `email-channel.integration` (empty subject) |
+| R4 | An adapter `TypeError` left unknown | `email-channel.integration` (provider answers) |
+| R5 | A `409` recorded as a definite refusal | `resend/provider.test` (409 is unknown) |
+| R6 | A signing secret without `whsec_` accepted | `resend/verifier.test` |
+| R7 | Only the first listed signature compared | `resend/verifier.test` (good signature listed last) |
