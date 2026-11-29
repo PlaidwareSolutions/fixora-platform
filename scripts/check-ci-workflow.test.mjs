@@ -194,6 +194,71 @@ describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
     assert.ok(codes(mediaInBrowser).includes('CI_PREPARE_MISPLACED'));
   });
 
+  test('a condition on the gate step, which could skip it', () => {
+    const gateStep = `      - run: ${GATE_COMMAND}\n`;
+    assert.ok(workflow.includes(gateStep));
+    for (const condition of [
+      "        if: github.event_name == 'push'\n",
+      '        if: failure()\n',
+    ]) {
+      const weakened = workflow.replace(gateStep, gateStep + condition);
+      assert.ok(codes(weakened).includes('CI_GATE_WEAKENED'), condition);
+    }
+    const leading = workflow.replace(
+      gateStep,
+      `      - if: always()\n        run: ${GATE_COMMAND}\n`,
+    );
+    assert.ok(codes(leading).includes('CI_GATE_WEAKENED'));
+  });
+
+  test('a defaults block or a shell anywhere', () => {
+    const defaults = workflow.replace(
+      '\njobs:\n',
+      '\ndefaults:\n  run:\n    shell: bash {0}\n\njobs:\n',
+    );
+    assert.ok(codes(defaults).includes('CI_SHELL_CHANGED'));
+    const jobDefaults = workflow.replace(
+      '    name: browser\n',
+      '    name: browser\n    defaults:\n      run:\n        working-directory: tests\n',
+    );
+    assert.ok(codes(jobDefaults).includes('CI_SHELL_CHANGED'));
+    const stepShell = workflow.replace(
+      '      - run: pnpm test:e2e\n',
+      '      - run: pnpm test:e2e\n        shell: bash {0}\n',
+    );
+    assert.ok(codes(stepShell).includes('CI_SHELL_CHANGED'));
+    const gateShell = workflow.replace(
+      `      - run: ${GATE_COMMAND}\n`,
+      `      - run: ${GATE_COMMAND}\n        shell: sh -c 'exit 0' {0}\n`,
+    );
+    assert.ok(codes(gateShell).includes('CI_SHELL_CHANGED'));
+  });
+
+  test('a work job using an action outside the allowed list, or a foreign run step', () => {
+    const foreignAction = workflow.replace(
+      '      - run: pnpm e2e:install\n',
+      '      - uses: some-org/upload-anything@v1\n      - run: pnpm e2e:install\n',
+    );
+    assert.ok(codes(foreignAction).includes('CI_FOREIGN_ACTION'));
+    const otherVersion = workflow.replace(
+      '      - uses: actions/cache@v4\n',
+      '      - uses: actions/cache@main\n',
+    );
+    assert.ok(codes(otherVersion).includes('CI_FOREIGN_ACTION'));
+    const reorderedSetup = workflow.replace(
+      '      - uses: pnpm/action-setup@v4\n      - uses: actions/setup-node@v4\n',
+      '      - uses: actions/setup-node@v4\n      - uses: pnpm/action-setup@v4\n',
+    );
+    assert.ok(codes(reorderedSetup).includes('CI_FOREIGN_ACTION'));
+    for (const step of ['echo hello', 'node scripts/anything.mjs', 'npx playwright test']) {
+      const foreignRun = workflow.replace(
+        '      - run: pnpm e2e:install\n',
+        `      - run: ${step}\n      - run: pnpm e2e:install\n`,
+      );
+      assert.ok(codes(foreignRun).includes('CI_FOREIGN_RUN_STEP'), step);
+    }
+  });
+
   test('the concurrency group and cancel-in-progress stay', () => {
     assert.ok(
       codes(

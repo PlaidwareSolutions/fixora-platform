@@ -73,6 +73,26 @@ export function stepEnvLines(text, command) {
   return envIndent === undefined ? undefined : found;
 }
 
+/**
+ * The actions a work job may use, exactly (name and version), in the order each job uses them: the
+ * checkout, pnpm, Node, the Turborepo cache and, in the browser job, the Playwright browser cache.
+ */
+export const ALLOWED_ACTIONS = Object.freeze([
+  'actions/checkout@v4',
+  'pnpm/action-setup@v4',
+  'actions/setup-node@v4',
+  'actions/cache@v4',
+]);
+
+/** `uses:` values of the text, in file order. */
+export function usesSteps(text) {
+  return text
+    .split('\n')
+    .map((line) => /^\s*-?\s*uses:\s*(.+?)\s*$/.exec(line))
+    .filter(Boolean)
+    .map((match) => match[1]);
+}
+
 /** The frozen install every work job starts with. */
 export const INSTALL_COMMAND = 'pnpm install --frozen-lockfile';
 
@@ -302,6 +322,18 @@ function checkWorkJob(id, jobText, spec, fail) {
   if (commands.some((command) => !command.startsWith('pnpm '))) {
     fail('CI_FOREIGN_RUN_STEP', `${id}: every run step is a pnpm root command; nothing else runs`);
   }
+  const actions = usesSteps(jobText);
+  const foreign = actions.filter((action) => !ALLOWED_ACTIONS.includes(action));
+  if (foreign.length > 0) {
+    fail(
+      'CI_FOREIGN_ACTION',
+      `${id}: a work job uses only ${ALLOWED_ACTIONS.join(', ')} (found: ${foreign.join(', ')})`,
+    );
+  }
+  const setup = ALLOWED_ACTIONS.slice(0, 3);
+  if (setup.some((action, i) => actions[i] !== action)) {
+    fail('CI_FOREIGN_ACTION', `${id}: a work job starts with ${setup.join(', ')}, in that order`);
+  }
   if (jobKey(jobText, 'if') !== undefined || jobNeeds(jobText).length > 0) {
     fail(
       'CI_JOB_NOT_ALWAYS_RUN',
@@ -342,6 +374,14 @@ export function checkWorkflow(text) {
   }
   if (/^\s*[a-z-]+:\s*write\s*$/m.test(text)) {
     fail('CI_PERMISSIONS_NOT_READ_ONLY', 'no permission may be write');
+  }
+  // a `defaults:` block or a `shell:` could run every step under another interpreter or options
+  // (for example `bash {0}` without -e); only the runner's default shell runs the steps
+  if (/^\s*defaults:/m.test(text) || /^\s*-?\s*shell:/m.test(text)) {
+    fail(
+      'CI_SHELL_CHANGED',
+      'no defaults: and no shell: anywhere; every step runs in the default shell',
+    );
   }
   if (/continue-on-error/.test(text)) {
     fail('CI_CONTINUE_ON_ERROR', 'no step and no job may continue on error');
@@ -403,6 +443,13 @@ export function checkWorkflow(text) {
       fail(
         'CI_GATE_WEAKENED',
         `${GATE_JOB} reads RESULTS: \${{ join(needs.*.result, ' ') }} through env`,
+      );
+    }
+    // a step-level condition could skip the gate step, and a job whose only step is skipped succeeds
+    if (/^ {8}if:/m.test(gate.text) || /^ {6}- if:/m.test(gate.text)) {
+      fail(
+        'CI_GATE_WEAKENED',
+        `${GATE_JOB}: the gate step carries no if: (a skipped gate step passes)`,
       );
     }
     if (jobServices(gate.text).length > 0 || /uses:/.test(gate.text)) {
