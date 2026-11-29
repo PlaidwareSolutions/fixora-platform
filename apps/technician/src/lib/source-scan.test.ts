@@ -1436,18 +1436,19 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
       /\/\/ S-7: Fixora's record of each job under review[\s\S]*?\n {2}\}, \[/.exec(
         readFileSync(join(SRC, 'components/sync-center.tsx'), 'utf8'),
       )?.[0] ?? '';
-    const token = effect.indexOf('const token = reads.current.begin(answer.operationId)');
-    const gate = effect.indexOf('!reads.current.isLatest(answer.operationId, token)');
-    expect(token).toBeGreaterThan(-1);
-    expect(gate).toBeGreaterThan(token);
-    expect(gate).toBeLessThan(effect.indexOf('setCurrent('));
+    // final review MINOR-3: the token logic is `readRecords` (behaviour-tested in sync-center.test.ts);
+    // the screen's effect uses it, and a return and Check again restart it (tokens reset, reads cleared)
+    expect(effect).toMatch(/readRecords\(\{[\s\S]*reads: reads\.current,/);
+    expect(effect).not.toMatch(/reads\.current\.begin\(/);
     const reread = /const reread = \(\): void => \{[\s\S]*?\n {4}\};/.exec(screen)?.[0] ?? '';
     expect(reread.indexOf('if (!returned.current.back()) return;')).toBeGreaterThan(-1);
     expect(reread.indexOf('if (!returned.current.back()) return;')).toBeLessThan(
-      reread.indexOf('setReadTick('),
+      reread.indexOf('restartRecords('),
     );
-    // Check again resets the tokens, so a read started before it is never applied after it
-    expect(screen).toMatch(/checkAgain: \(\) => \{\s*reads\.current\.reset\(\);/);
+    expect(reread.indexOf('restartRecords(')).toBeLessThan(reread.indexOf('setReadTick('));
+    expect(screen).toMatch(
+      /checkAgain: \(\) => \{\s*restartRecords\(\{\s*reads: reads\.current,\s*clear: /,
+    );
   });
 
   it('S-7: the reapply is decided by reviewOf from the server statement only, and puts words back without sending', () => {

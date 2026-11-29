@@ -77,7 +77,8 @@ export interface JobIntentStore<Action extends string, Body> {
   /**
    * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first. Read only (second
    * review MINOR-1): unlike `get`, it writes nothing, so another person's entry is not returned and is
-   * not deleted by it either (it goes at sign-out, or when that person's screens read it).
+   * not deleted by it either (it goes at sign-out, or when the signed-in person's `get` reads the
+   * job and finds an entry that is not theirs, which `get` deletes).
    */
   list(ownerId: string): readonly JobIntent<Action, Body>[];
   /** FIX-TECH-017 S-5: whether the storage holds any well-formed entry, whoever's (nothing returned). */

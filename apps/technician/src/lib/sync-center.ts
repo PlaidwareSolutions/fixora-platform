@@ -384,7 +384,7 @@ export function createReturnGate(): { away(): void; back(): boolean } {
 export const SUPPORT_PATH = 'Ask your company or Fixora support';
 
 /** What a Send now round reports (review MINOR-3, second review MINOR-4). */
-export type SyncSendOutcome = 'done' | 'no_answer' | 'nothing_left' | 'not_sent';
+export type SyncSendOutcome = 'done' | 'some_done' | 'no_answer' | 'nothing_left' | 'not_sent';
 
 /**
  * Send now's result from the round's answers and what still waits: nothing answered while something
@@ -397,5 +397,43 @@ export function sentOutcome(
 ): SyncSendOutcome {
   if (results.length === 0) return stillWaiting === 0 ? 'nothing_left' : 'not_sent';
   // second review MINOR-4: a round of retryable tries only confirmed nothing
-  return results.every((r) => r.replay === 'RETRYABLE_FAILURE') ? 'no_answer' : 'done';
+  if (results.every((r) => r.replay === 'RETRYABLE_FAILURE')) return 'no_answer';
+  // final review MINOR-2: some answered, then a try got no definite answer and work still waits
+  const stopped = results[results.length - 1]?.replay === 'RETRYABLE_FAILURE';
+  return stopped && stillWaiting > 0 ? 'some_done' : 'done';
+}
+
+/**
+ * Final review MINOR-3: reads Fixora's record of each conflict or refusal under review, one token
+ * per read; a read is applied only while it is the newest for its answer (an older one, or one
+ * started before Check again or a return to the page, is dropped).
+ */
+export function readRecords(args: {
+  readonly answers: readonly Pick<LoggedAnswer, 'operationId' | 'replay'>[];
+  readonly reads: ReturnType<typeof createLatestReads>;
+  readonly load: (operationId: string) => Promise<CurrentState>;
+  readonly apply: (operationId: string, state: CurrentState) => void;
+  readonly alive: () => boolean;
+}): void {
+  for (const answer of args.answers) {
+    if (answer.replay === 'COMMITTED' || args.reads.has(answer.operationId)) continue;
+    const token = args.reads.begin(answer.operationId);
+    void args.load(answer.operationId).then((state) => {
+      if (!args.alive() || !args.reads.isLatest(answer.operationId, token)) return;
+      args.apply(answer.operationId, state);
+    });
+  }
+}
+
+/**
+ * Final review MINOR-3: Check again and a return to the page start over: every read in flight is
+ * superseded and what was read before is cleared, so the page shows "Checking Fixora's record"
+ * until this time's read lands, and the reapply is never offered on an earlier read.
+ */
+export function restartRecords(args: {
+  readonly reads: ReturnType<typeof createLatestReads>;
+  readonly clear: () => void;
+}): void {
+  args.reads.reset();
+  args.clear();
 }

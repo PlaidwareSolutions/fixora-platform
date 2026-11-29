@@ -21,6 +21,8 @@ import {
   arrivalText,
   createLatestReads,
   createReturnGate,
+  readRecords,
+  restartRecords,
   sentOutcome,
   deviceSyncStores,
   lastTryWords,
@@ -71,6 +73,7 @@ export type SendState =
   | 'offline'
   | 'sending'
   | 'done'
+  | 'some_done'
   | 'no_answer'
   | 'nothing_left'
   | 'not_sent'
@@ -483,7 +486,12 @@ export function SyncCenterView(props: SyncViewProps) {
 export function toldText(told: SendState): string {
   if (told === 'sending') return 'Sending what was waiting. It is not confirmed yet.';
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
-  if (told === 'not_sent' || told === 'no_answer' || told === 'nothing_left')
+  if (
+    told === 'not_sent' ||
+    told === 'no_answer' ||
+    told === 'nothing_left' ||
+    told === 'some_done'
+  )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
   if (told === 'removed') return resultText('removed');
@@ -493,6 +501,8 @@ export function toldText(told: SendState): string {
 /** The visible result line after an action (focused, review MINOR-5); empty while none. */
 export function resultText(told: SendState): string {
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
+  if (told === 'some_done')
+    return 'Fixora answered part of it. What is still waiting stays on this device; its last try is shown below.';
   if (told === 'no_answer')
     return 'Fixora gave no definite answer, so nothing new was confirmed. What was waiting is still kept on this device; its last try is shown below.';
   if (told === 'nothing_left')
@@ -639,7 +649,13 @@ export function SyncCenterScreen() {
         return;
       }
       if (!returned.current.back()) return;
-      reads.current.reset();
+      // final review MINOR-3: this return's read only; nothing read before is judged again
+      restartRecords({
+        reads: reads.current,
+        clear: () => {
+          setCurrent({});
+        },
+      });
       setReadTick((t) => t + 1);
     };
     window.addEventListener('blur', leave);
@@ -665,25 +681,27 @@ export function SyncCenterScreen() {
 
   // S-7: Fixora's record of each job under review, read fresh (never compared or merged)
   useEffect(() => {
-    for (const answer of snapshot.answers) {
-      if (answer.replay === 'COMMITTED' || reads.current.has(answer.operationId)) continue;
-      const token = reads.current.begin(answer.operationId);
-      const { correlationId } = createCorrelation();
-      void (async () => {
+    const byId = new Map(snapshot.answers.map((a) => [a.operationId, a]));
+    // an older read, or one started before Check again or a return, is never applied over a newer one
+    readRecords({
+      answers: snapshot.answers,
+      reads: reads.current,
+      alive: () => mounted.current,
+      load: async (operationId) => {
+        const { correlationId } = createCorrelation();
+        const entityId = byId.get(operationId)?.entityId ?? '';
         const read = await session.withRenewal(
-          () => loadFindings(api, answer.entityId, correlationId),
+          () => loadFindings(api, entityId, correlationId),
           isExpiredAnswer,
         );
-        // an older read, or one started before Check again, is never applied over a newer one
-        if (!mounted.current || !reads.current.isLatest(answer.operationId, token)) return;
-        setCurrent((was) => ({
-          ...was,
-          [answer.operationId]: read.ok
-            ? { kind: 'read', answer: read.data }
-            : { kind: 'error', reference: read.failure.correlationId },
-        }));
-      })();
-    }
+        return read.ok
+          ? { kind: 'read', answer: read.data }
+          : { kind: 'error', reference: read.failure.correlationId };
+      },
+      apply: (operationId, state) => {
+        setCurrent((was) => ({ ...was, [operationId]: state }));
+      },
+    });
   }, [snapshot, api, session, readTick]);
 
   const lastTry = useCallback(
@@ -700,9 +718,11 @@ export function SyncCenterScreen() {
       }
       reporter.report({ kind: 'funnel', name: 'sync_send_now', route: ROUTE });
       setTold('sending');
+      // final review MINOR-1 (c): what still waits is counted for the person the round was sent for
+      const roundOwner = ownerRef.current;
       void offline.replayer.replay().then((results) => {
         if (!mounted.current) return;
-        const ownerId = ownerRef.current;
+        const ownerId = roundOwner;
         const waiting = typeof ownerId === 'string' ? offline.queue.list(ownerId).length : 0;
         setTold(sentOutcome(results, waiting));
         setActed((n) => n + 1);
@@ -728,8 +748,12 @@ export function SyncCenterScreen() {
       setActed((n) => n + 1);
     },
     checkAgain: () => {
-      reads.current.reset();
-      setCurrent({});
+      restartRecords({
+        reads: reads.current,
+        clear: () => {
+          setCurrent({});
+        },
+      });
       setTold(undefined);
       setAttempt((a) => a + 1);
     },
