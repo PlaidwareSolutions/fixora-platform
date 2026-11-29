@@ -114,3 +114,24 @@ Routes 266 -> 268 (`bootstrap.integration.test.ts`); published operations 263 ->
 | B11 | The lists answer the technician row (found by, and held by, the matrix leak scan; fixed as D-14) | `service-matrix.integration.test.ts`, leak scan | failed before D-14, passes after |
 
 B1, B3, B4, B6, B8 and B9 ran before the D-14 change, which touched only what the lists answer and the needs-person record's request column; none of those code paths changed.
+
+## 7. Review fix round (tier HIGH, pull request #500, head `cc99dfb8`; changes required)
+
+| Item | Finding | Change |
+| --- | --- | --- |
+| 1 BLOCKER | `schema.integration.test.ts` did not know the two tables, and `reason_code` broke its forbidden-column rule (OD-W5-06) | Both tables in the entity, comment (15 -> 17), exact-column and guard inventories; `needs_person_records.reason_code` renamed `error_code` (migration CHECK, repository, DTO, OpenAPI regenerated, runbook, spec, plan); the test-matrix lines on append-only and AC-2 corrected |
+| 2 MAJOR | The no-leak rule (D-14) was untested for the needs-person list | Exact key sets of both list rows in the domain suite; an API test that runs the real `TECHNICIAN_ASSIGNED` consumer to a refusal and asserts the staff answer names neither the assignment nor any technician id, and that a technician and a homeowner are refused 403 |
+| 3 MAJOR | D-5 is an ADR-0011 S3 change, not a precedent | `docs/implementation/FIX-SVC-007-adr-0011-proposal.md` (proposed dated amendment; ADR not edited); D-5 corrected; the spec amendment cites the proposal |
+| 4 MINOR | Read-only lists untested | A test hashes every `service` table and reads the outbox and the technician's audit rows through the platform testing readers before and after both lists: unchanged; the viewer has exactly the two list audit rows |
+| 5 MINOR | The no-foreign-key reason was wrong | D-5 and the migration comment: the record must commit whatever the request transaction holds or does and never block it (no lock wait exists) |
+| 6 MINOR | Unbounded rows per new `Idempotency-Key` | G-SVC-007-2 in the Wave 8 register (no route binds a rate-limit bucket yet) |
+| 7 MINOR | The keyset page is not an incremental feed | Stated in D-8; FIX-OPS-004 must use the G-SVC-007-1 events |
+| 8 NIT | No Fulfillment staff read states a request's assignment | Verified against the contract; OpenAPI, runbook and D-14 reworded; G-SVC-007-3 registered |
+
+Mutations of the new tests (each restored; the API-side one with the domain `dist` rebuilt before and after):
+
+| # | Mutation | Failed |
+| --- | --- | --- |
+| M1 | The needs-person answer names `assignment_id` | domain `ListNeedsPersonRecords` (exact keys); API "a consumer refusal is listed for staff by its request" |
+| M2 | A list read writes a `service` row | domain "the lists are read only" |
+| M3 | The column named `reason_code` again | schema suite: forbidden-column rule and exact columns |
