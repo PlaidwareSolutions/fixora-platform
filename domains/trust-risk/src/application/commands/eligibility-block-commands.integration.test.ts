@@ -63,7 +63,7 @@ const MIGRATIONS = join(
   dirname(fileURLToPath(import.meta.url)),
   '../../../../../platform/database/migrations',
 );
-const MIGRATION_0101 = join(
+const MIGRATION_ONE_ACTIVE_MANUAL = join(
   MIGRATIONS,
   readdirSync(MIGRATIONS).find((name) =>
     name.endsWith('_risk-eligibility-block-one-active-manual.sql'),
@@ -304,7 +304,7 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(await readAuditEvents(db(), { actorId: other.id })).toEqual([]);
     });
 
-    // FIX-RISK-014 review item 2: one ACTIVE manual staff block per subject, held by the index of 0101
+    // FIX-RISK-014 review item 2: one ACTIVE manual staff block per subject, held by the index of 0086
     test('a second manual block on a subject with one ACTIVE is ELIGIBILITY_BLOCK_ALREADY_ACTIVE; nothing written', async () => {
       const subjectId = randomUUID();
       const first = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
@@ -337,9 +337,9 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(await rowsOf(subjectId)).toHaveLength(1);
     });
 
-    test('0101 fails safely: over two ACTIVE manual blocks of one subject the index build is refused and nothing changes', async () => {
+    test('0086 fails safely: over two ACTIVE manual blocks of one subject the index build is refused and nothing changes', async () => {
       const subjectId = randomUUID();
-      const indexSql = readFileSync(MIGRATION_0101, 'utf8')
+      const indexSql = readFileSync(MIGRATION_ONE_ACTIVE_MANUAL, 'utf8')
         .split('\n')
         .filter((line) => !line.startsWith('--'))
         .join('\n');

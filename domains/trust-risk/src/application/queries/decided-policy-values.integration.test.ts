@@ -93,6 +93,7 @@ describe('readDecidedPolicyValues', () => {
     );
     await inRequest(db(), (tx) =>
       ops.activate.handle(tx, {
+        environment: 'development' as const,
         versionId: version.id,
         expectedVersion: version.version,
         reason: REASON,

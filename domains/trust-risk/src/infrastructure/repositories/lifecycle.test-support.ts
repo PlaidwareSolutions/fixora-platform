@@ -193,6 +193,7 @@ export async function activeThroughLifecycle(
   const approved = await approvedThroughLifecycle(database, harness, definition, { scope });
   const activated = await database.transaction((tx) =>
     harness.versions.activate(tx, {
+      environment: 'development' as const,
       expected: expectedOf(approved),
       actor: newUser(),
       at: new Date(),

@@ -286,7 +286,7 @@ Part C, the wiring, the four ADR-0010 checks and the documents:
 Declared in `application/commands/permissions.ts` (`PERMISSION_TABLE`), owner `trust-risk`. The
 `identity.permissions` rows and their `platform_admin` links are FIX-RISK-005's (H-9). The facade
 operations declare none: the caller is another domain whose own route authorized its action.
-`PreviewPolicy` declares `policy.preview` (no resource type, `platform_admin`, migration `0100`) for its
+`PreviewPolicy` declares `policy.preview` (no resource type, `platform_admin`, migration `0085`) for its
 staff route (FIX-RISK-014 D-9); its facade callers are not authorised on it. The later keys are listed
 in each section below.
 
@@ -415,7 +415,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   technician or contractor Supply knows (read on the decision pool by `apps/api/src/composition/block-subject.ts`;
   unknown is `ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN`) with **a person's reason**, required for every `user` and
   written to the audit row only (never the block, event, answer or a log). A replay by operation id compares
-  the creating actor (`RISK_WRITE_REJECTED` otherwise). A subject has at most one `ACTIVE` manual staff block (partial unique index of migration `0101`; a second create is `ELIGIBILITY_BLOCK_ALREADY_ACTIVE`, 409). `GET /api/v1/manage/eligibility-blocks` and
+  the creating actor (`RISK_WRITE_REJECTED` otherwise). A subject has at most one `ACTIVE` manual staff block (partial unique index of migration `0086`; a second create is `ELIGIBILITY_BLOCK_ALREADY_ACTIVE`, 409). `GET /api/v1/manage/eligibility-blocks` and
   `GET /api/v1/manage/manual-overrides` (`?subject_type=&subject_id=`) are the audited staff reads. Clearing
   stays the override.
 - **Staff read** `GetEligibilityBlocks` (`application` entry, audited with a count). Permissions
@@ -491,7 +491,7 @@ investigate, propose-resolution, resolve, close}` (version-checked), `GET
   it, the owner activates it. Until then every decision is `CLAIM_OUTCOMES_NOT_APPROVED`, so no claim is
   decided or closed and Commerce keeps the payout held: fail closed.
 - **Commands** (`claim-commands.ts`): `OpenClaim`, `RecordClaimEvidence` (the first reference starts the
-  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener, a placeholder under OD-RISK-009-03), `StartClaimRemediation`,
+  gathering), `SubmitClaimForReview`, `DecideClaim` (in Production not by the opener; in Development and Staging one person may do both: OD-RISK-009-03, founder round 25), `StartClaimRemediation`,
   `CloseClaim`. A person only; the operation id is looked up first (replay or `RISK_WRITE_REJECTED`); the
   four steps are version-checked under a row lock. Audit `risk.claim.open`, `.evidence`, `.review`,
   `.decide`, `.remediation`, `.close`; events `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` (v1,

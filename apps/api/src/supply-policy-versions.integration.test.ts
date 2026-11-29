@@ -140,6 +140,7 @@ describe('FIX-SUP-005 Supply across the policy-version lifecycle (acceptance cri
   const activateVersion = (id: string, version: number, effectiveTo?: Date) =>
     inTx((tx) =>
       risk().activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: id,
         expectedVersion: version,
         reason: REASON,

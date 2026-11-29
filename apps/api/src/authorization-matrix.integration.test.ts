@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { homeRoutes } from './routes/home.js';
 import { identityRoutes } from './routes/identity.js';
+import { PLATFORM_RECORD_PERMISSIONS } from './routes/platform-records.js';
 import { stubApiDomains } from './test-support/domains.js';
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
 
@@ -182,7 +183,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'risk.claim.progress',
     'risk.claim.decide',
     'risk.claim.read',
-    // FIX-RISK-014 (0100): the staff policy preview, platform_admin only
+    // FIX-RISK-014 (0085): the staff policy preview, platform_admin only
     'policy.preview',
     // FIX-DIAG-002 (0024): the three reviewer keys
     'diagnostic.review.read',
@@ -201,6 +202,10 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'work-order.staff-read',
     // OD-SVC-003-02 (0077): the staff close of a work order stranded after its assignment ended
     'work-order.ended-assignment.close',
+    // FIX-PLAT-009 (the identity-platform-record-read-permissions migration): the staff reads of
+    // audit events and job failures, platform_admin only (OD-W8-08 A)
+    'audit-event.read',
+    'job-failure.read',
     // FIX-ENG-002 (the identity-engagement-permissions migration): templates, suppressions and the
     // delivery status of a notice, platform_admin only
     'message-template.version.create',
@@ -319,6 +324,7 @@ const DECLARED = new Map<string, string | null>(
     ...SERVICE_PERMISSIONS,
     ...ENGAGEMENT_PERMISSIONS,
     ...COMMERCE_PERMISSIONS,
+    ...PLATFORM_RECORD_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

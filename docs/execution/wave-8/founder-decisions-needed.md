@@ -373,6 +373,42 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### (e) Engineering gaps raised by requirement plans
 
+### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
+
+- **Question.** The backend-for-frontend's server adapter (`platform/auth-stytch`, FIX-SEC-005 D10) calls the identity provider's backend API: the login-only email send, the code check, the session check without a duration, revocation, the user read and the authenticator calls. Their field names, the answer to an unknown address, the error types of a project without the authenticator setting, and whether a session check without a duration leaves the session's expiry alone are taken from the vendor's public reference. Do they hold on the real project?
+- **Why.** No live project variables exist on `operations-web` (OD-W8-13 and the sealed variables of the FIX-SEC-005 plan section 7).
+- **Blocks.** Lifting rule R-1 (the AC-14 live proof of FIX-SEC-005 Part 3 checks each call). Not the build.
+- **Options.** (A) Check them in the AC-14 live proof and fix the adapter there. (B) Check them earlier against the Development project from an engineer's machine (needs the owner's variables locally).
+- **Engineering recommendation.** A. A wrong guess fails closed (a person cannot sign in or pass the second factor), never open.
+- **Placeholder until decided (fails closed).** A: R-1 stands; nothing is live.
+
+### G-SEC-005-2 The staff session store is one process's memory (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
+
+- **Question.** The backend-for-frontend keeps each staff session in the memory of the application's Next.js process (FIX-SEC-005 D4). A restart signs every staff member out; a second replica would split the sessions between replicas. When the service runs more than one replica, does the store move to the existing Redis?
+- **Why.** The FIX-SEC-004 plan (section 6.1 item 2) proposed memory for one replica; both staff services run one replica today.
+- **Blocks.** Nothing today; any change that adds a replica to `operations-web` or `management-web`.
+- **Options.** (A) Memory, one replica, a restart signs staff out. (B) Redis under the existing namespace scheme, a TTL no longer than the staff session limit, the provider authoritative, recorded in the change that adds the replica.
+- **Engineering recommendation.** A now; B with the change that adds a replica.
+- **Placeholder until decided (fails closed).** A.
+
+### G-SEC-005-3 The staff web services sleep and redeploy, which signs staff out (owner input for FIX-SEC-005 Part 3; raised by the FIX-SEC-005 review, 2026-11-28)
+
+- **Question.** Both Railway manifests set `sleepApplication: true` on `operations-web` (and `management-web`) and redeploy them on every merge that touches `platform/` or `packages/`. With the in-memory session store (G-SEC-005-2) every staff member is signed out after each idle sleep and after most merges. Before the live proof, does the owner turn sleep off for the two staff web services, or does the store move to Redis?
+- **Why.** FIX-SEC-005 D4 keeps sessions in process memory; a sleeping or redeployed process forgets them.
+- **Blocks.** Nothing at build; the usability of the staff applications once live (FIX-SEC-005 Part 3).
+- **Options.** (A) Keep sleep on and accept sign-outs. (B) Turn sleep off for `operations-web` and `management-web` (spend; the owner's). (C) Move the store to Redis under the existing namespace scheme, a TTL no longer than the staff session limit, the provider authoritative (G-SEC-005-2 option B; engineering work, no new spend).
+- **Engineering recommendation.** None on spend (B is the owner's); C is the engineering alternative.
+- **Placeholder until decided (fails closed).** A: no manifest change; a staff member signs in again after a sleep or a redeploy.
+
+### G-SEC-005-4 No rate limit on the staff email-code send (lead; raised by the FIX-SEC-005 re-review, 2026-11-28)
+
+- **Question.** `POST /session/email-code` of the staff backend-for-frontend has no rate limit of its own. Unknown-address sends only push out each other (re-review F1), but a burst of sends to addresses the provider knows can evict real pending sign-ins from the bounded store, and each such send makes the provider email a code. Where is the send limited, and at what rate?
+- **Why.** The application adds no limit (FIX-SEC-005 D4 bounds only the store); the provider applies its own per-address limits; Cloudflare Access (ADR-0015) keeps everyone but the named staff away once the host is bound.
+- **Blocks.** Nothing at build; lifting rule R-1 should have the answer.
+- **Options.** (A) Rely on Cloudflare Access in front of the host and the provider's own limits. (B) An edge rate limit on the path at Cloudflare (owner configuration). (C) An application limit in the layer using the platform rate limiter (engineering work).
+- **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
+- **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
+
 ### G-RISK-014-1 The policy preview cannot simulate a draft version (lead item; raised by the FIX-RISK-014 plan; links OD-W8-21, FIX-MGMT-005)
 
 - **Gap.** `previewPolicy` (OD-W8-21 A, the staff route `previewPolicy` of FIX-RISK-014) evaluates the version in force for a subject path; it never evaluates the values of a DRAFT or VALIDATED version. FIX-MGMT-005's "simulate" therefore shows what the current policy answers, beside `ValidatePolicyVersion`'s check of the draft.
@@ -404,3 +440,23 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether campaigns and marketplace analytics were meant to ship before the Growth and Intelligence domains (W8-C9, W8-C10).
 - Whether an AI review is an Operations case or stays a Diagnosis queue (OD-W8-15).
 - Whether the Management console may create markets before an expansion decision (OD-W8-09, deferred).
+
+## 5. Raised at planning: FIX-PLAT-009 (staff reads of audit events and job failures)
+
+Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither changes a decision above.
+
+### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
+
+- **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
+- **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
+- **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
+- **Options.** (A) A per-row reveal route (`audit-event.reveal`, `platform_admin` only, each reveal audited) returning the reason and summaries. (B) Reasons shown in the list, summaries never. (C) Neither, ever, through the staff read.
+- **Engineering recommendation.** A, with counsel's view in the OD-W8-12 annex.
+- **Placeholder until decided (fails closed).** Neither is ever selected by the read; each row states only `reason_recorded`, `before_recorded` and `after_recorded`.
+
+### G-PLAT-009-1 Identifiers that are codes, not uuids (engineering)
+
+- **Gap.** The reads return an identifier only when it is a uuid. The retention expiry job's `job_id` (a registry entry id such as `resolved-job-failure`), queue-assigned job ids and the resource id `risk-findings` of `risk_queue` are therefore returned as null and named in `withheld`.
+- **Remedy.** A closed, tested list of code-shaped identifiers (the retention registry ids, the risk queue ids) that may be shown. No privacy decision is needed for registry codes.
+- **Placeholder.** Withheld.
+

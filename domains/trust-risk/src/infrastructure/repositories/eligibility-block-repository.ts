@@ -198,7 +198,7 @@ export function createEligibilityBlockRepository(
         }
       }
       // FIX-RISK-014 review item 2: the partial unique index `eligibility_blocks_active_manual_key`
-      // (migration 0101) held: the subject already has an ACTIVE manual staff block. The insert is
+      // (migration 0086) held: the subject already has an ACTIVE manual staff block. The insert is
       // the check; this read only names the refusal
       if (checked.reasonCode === MANUAL_BLOCK_REASON_CODE) {
         const active = (

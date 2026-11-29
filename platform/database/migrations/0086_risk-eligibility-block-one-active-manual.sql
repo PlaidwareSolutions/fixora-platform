@@ -1,4 +1,4 @@
--- 0101_risk-eligibility-block-one-active-manual.sql (FIX-RISK-014)
+-- 0086_risk-eligibility-block-one-active-manual.sql (FIX-RISK-014)
 -- owner: trust-risk
 --
 -- One ACTIVE manual staff block per subject (FIX-RISK-014 review item 2, lead-adopted product

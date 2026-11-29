@@ -321,6 +321,7 @@ describe('FIX-RISK-012 the manual override against a real PostgreSQL', () => {
       );
       await inTx((tx) =>
         ops().activate.handle(tx, {
+          environment: 'development' as const,
           versionId: version.id,
           expectedVersion: version.version,
           reason: REASON,

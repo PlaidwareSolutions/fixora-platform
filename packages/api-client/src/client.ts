@@ -36,6 +36,12 @@ export interface ApiClientOptions {
   readonly generateId?: IdGenerator;
   /** The client-side deadline of one request; 15 seconds by default. */
   readonly timeoutMs?: number;
+  /**
+   * Whether the browser attaches its cookies (FIX-SEC-005; ADR-0013 option C): `omit` by default, so
+   * the API never receives a cookie. `same-origin` only for a staff application whose base URL is its
+   * own origin, where the application's server holds the session and adds the bearer.
+   */
+  readonly credentials?: 'omit' | 'same-origin';
 }
 
 type Types<Id extends OperationId> = OperationTypes[Id];
@@ -137,6 +143,9 @@ function checkOptions(options: ApiClientOptions): URL {
   if (base.protocol !== 'https:' && !(base.protocol === 'http:' && loopback)) {
     throw new TypeError('api-client: baseUrl must be https (http only on loopback)');
   }
+  if (options.credentials !== undefined && !['omit', 'same-origin'].includes(options.credentials)) {
+    throw new TypeError('api-client: credentials must be omit or same-origin');
+  }
   for (const value of [options.client.app, options.client.version, options.client.buildId]) {
     if (!SAFE_HEADER.test(value)) {
       throw new TypeError('api-client: client identity values must be short header-safe tokens');
@@ -204,7 +213,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         headers,
         ...(body === undefined ? {} : { body }),
         signal: controller.signal,
-        credentials: 'omit',
+        credentials: options.credentials ?? 'omit',
         cache: 'no-store',
         redirect: 'error',
       });

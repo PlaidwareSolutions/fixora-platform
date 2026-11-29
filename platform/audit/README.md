@@ -1,9 +1,10 @@
 # @fixora/platform-audit
 
 Append-oriented audit records of privileged and material changes for the Fixora backend
-deployables. Created by **FIX-SEC-003**. Server-only and write-only: one function records one
+deployables. Created by **FIX-SEC-003**. Server-only and append-only: one function records one
 audit event in `platform.audit_events` inside the caller's transaction, so an audited change and
-its audit record commit together or not at all.
+its audit record commit together or not at all. Since **FIX-PLAT-009** one read exists, the staff
+page `listAuditEventPage` (below).
 
 | Item         | Value                                                                                                                                                                                                                                                                         |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -127,10 +128,24 @@ integration suite can check what its operation recorded without naming `platform
 its own SQL (`ARCH_DOMAIN_FOREIGN_SCHEMA_REFERENCE`). It is test-only by contract: the shared lint
 preset refuses a `/testing` import outside test files, and the root entry stays write-only.
 
+## The staff read (FIX-PLAT-009)
+
+`listAuditEventPage(tx, query)` reads one keyset page (`PLATFORM_READ_PAGE_LIMIT`, 50) of
+`platform.audit_events` in the caller's transaction, newest first, optionally narrowed by
+`resource` (`{ type, id }`, the id a uuid), `actorId`, `action`, `occurredFrom` (inclusive) and
+`occurredBefore` (exclusive), after the `after` cursor (an audit id; an unknown id yields an empty
+page). The statement's column list is `AUDIT_READ_COLUMNS`: `reason`, `before_summary` and
+`after_summary` appear only inside `IS NOT NULL`, so their content never leaves the database
+through this read (OD-W8-06 A; OD-PLAT-009-01 open). An identifier is returned only when it is a
+uuid and a code only in the writer's grammar; any other stored value is null and named in
+`withheld`. It neither authorises nor audits nor opens a transaction: `apps/api` authorises the
+route (`audit-event.read`, `platform_admin` only), then reads and records the read's own audit row
+in one transaction (OD-W8-08 A).
+
 ## Boundaries
 
-Not here, deliberately: reading, searching or exporting audit records and `GET
-/api/v1/manage/audit`, and who may read them (no owner named); retention, purge, de-identification
+Not here, deliberately: searching free text or exporting audit records, and who may read them
+(the API route declares it); retention, purge, de-identification
 and legal hold (founder decision FD-14 is open); an outbox event or audit-to-event linkage; mapping
 a principal to its internal User id (Customer & Identity, FIX-ID-002) and adding system actors (each
 requirement that needs one appends its registry entry); policy/version context (FIX-PLAT-006); database roles and grants; deciding

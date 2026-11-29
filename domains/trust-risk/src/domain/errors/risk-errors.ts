@@ -649,6 +649,22 @@ export const COMPLAINT_TRANSITION_INVALID = defineError({
     'details.from is the complaint status and details.operation is triage, investigate, propose-resolution, resolve or close; nothing was written.',
 });
 
+/**
+ * A policy version holding a test value (a value or a list entry beginning `TEST_`) may be approved
+ * in Development and Staging only (founder round 25, 2026-11-28: the TEST lists of OD-W5-14,
+ * OD-W6-15 and OD-W6-16; FIX-RISK-009 plan section 12, R25-6). In Production, and in an unset or
+ * unknown environment, the approval is refused before any write. No value is echoed.
+ */
+export const POLICY_TEST_VALUES_NOT_PERMITTED = defineError({
+  code: 'POLICY_TEST_VALUES_NOT_PERMITTED',
+  category: 'VALIDATION',
+  status: 422,
+  retryable: false,
+  message: 'A policy version with test values may be approved in Development and Staging only.',
+  owner: CLAIM,
+  description: 'Raised with no details; no value is echoed.',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const RISK_ERRORS = Object.freeze([
   POLICY_SCOPE_INVALID,
@@ -701,4 +717,5 @@ export const RISK_ERRORS = Object.freeze([
   CLAIM_DECISION_SEPARATION_REQUIRED,
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
+  POLICY_TEST_VALUES_NOT_PERMITTED,
 ] as const);

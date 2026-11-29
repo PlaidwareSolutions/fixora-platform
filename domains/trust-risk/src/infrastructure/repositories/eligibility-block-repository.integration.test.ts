@@ -178,7 +178,7 @@ describe('FIX-RISK-010 the eligibility block table and repository against a real
       expect(new Set([first.block.id, newCause.block.id, manual.block.id]).size).toBe(3);
     });
 
-    test('FIX-RISK-014 review item 2: a second ACTIVE manual block of a subject is ELIGIBILITY_BLOCK_ALREADY_ACTIVE (0101), not merged', async () => {
+    test('FIX-RISK-014 review item 2: a second ACTIVE manual block of a subject is ELIGIBILITY_BLOCK_ALREADY_ACTIVE (0086), not merged', async () => {
       const subject = { type: 'contractor' as const, id: newId() };
       const make = () =>
         create(

@@ -1530,6 +1530,35 @@
       ]
     },
     {
+      "operationId": "listAuditEvents",
+      "method": "GET",
+      "path": "/api/v1/manage/audit",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "PLATFORM_RECORD_QUERY_INVALID"
+      ]
+    },
+    {
       "operationId": "listClaims",
       "method": "GET",
       "path": "/api/v1/manage/claims",
@@ -3049,6 +3078,35 @@
       ]
     },
     {
+      "operationId": "listJobFailures",
+      "method": "GET",
+      "path": "/api/v1/manage/job-failures",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "PLATFORM_RECORD_QUERY_INVALID"
+      ]
+    },
+    {
       "operationId": "getOverrideHistory",
       "method": "GET",
       "path": "/api/v1/manage/manual-overrides",
@@ -3669,6 +3727,7 @@
         "INTERNAL_UNEXPECTED",
         "POLICY_EFFECTIVE_WINDOW_INVALID",
         "POLICY_SCOPE_CONFLICT",
+        "POLICY_TEST_VALUES_NOT_PERMITTED",
         "POLICY_VERSION_IMMUTABLE",
         "POLICY_VERSION_NOT_FOUND",
         "POLICY_VERSION_TRANSITION_INVALID",
@@ -3716,6 +3775,7 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "POLICY_APPROVAL_SEPARATION_REQUIRED",
+        "POLICY_TEST_VALUES_NOT_PERMITTED",
         "POLICY_VERSION_NOT_FOUND",
         "POLICY_VERSION_TRANSITION_INVALID",
         "RISK_ACTOR_NOT_PERMITTED",

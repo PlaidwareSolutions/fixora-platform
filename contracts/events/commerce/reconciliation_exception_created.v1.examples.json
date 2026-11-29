@@ -1,0 +1,29 @@
+[
+  {
+    "event_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149008",
+    "event_type": "fixora.commerce.reconciliation_exception_created",
+    "event_version": 1,
+    "aggregate_type": "ReconciliationItem",
+    "aggregate_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140701",
+    "occurred_at": "2026-11-27T16:00:01.000Z",
+    "recorded_at": "2026-11-27T16:00:01.040Z",
+    "actor_type": "system",
+    "actor_id": "b2a30da1-30d7-4ba0-bdf2-5978b6237203",
+    "market_id": null,
+    "correlation_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000149108",
+    "causation_id": null,
+    "payload": {
+      "reconciliation_item_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140701",
+      "payment_id": "6c0e5a1d-2b3f-4c4d-8e5f-000000140001",
+      "kind": "PROVIDER_OUTCOME_UNKNOWN",
+      "difference": {
+        "amount_minor": 0,
+        "currency": "USD"
+      }
+    },
+    "metadata": {
+      "producer": "commerce",
+      "schema": "fixora.commerce.reconciliation_exception_created.v1"
+    }
+  }
+]

@@ -109,11 +109,13 @@ import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
+  createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -990,6 +992,8 @@ export async function startIdentityApi(
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
       fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
       technicians: createServiceTechnicianAdapter(serviceSupply),
+      // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
+      propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
         ? {}
         : { objectStore: options.serviceExecution.objectStore }),
@@ -1070,14 +1074,11 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
-            // a test-only transition writer, so the provider guard (review MINOR-3) admits the fake;
-            // FIX-COM-004 composes the outbox writer in the deployables
+            // FIX-COM-004 D-13: the harness's real outbox, as the bootstrap composes it
+            outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : {
-                  providers: options.commerce.providers,
-                  transitions: { record: () => Promise.resolve() },
-                }),
+              : { providers: options.commerce.providers }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),
@@ -1104,6 +1105,8 @@ export async function startIdentityApi(
         serviceExecution,
         ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
+        platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
         contractorJobReport: {
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),

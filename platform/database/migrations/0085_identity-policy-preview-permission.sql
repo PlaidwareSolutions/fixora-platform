@@ -1,4 +1,4 @@
--- 0100_identity-policy-preview-permission.sql (FIX-RISK-014)
+-- 0085_identity-policy-preview-permission.sql (FIX-RISK-014)
 -- owner: customer-identity
 --
 -- The permission Trust & Risk declares for the staff policy preview (FIX-RISK-014 decision D-9;

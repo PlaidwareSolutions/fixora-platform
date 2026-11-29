@@ -228,6 +228,7 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
     );
     await inTx((tx) =>
       risk.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: 'fixture version for the FIX-VS-004 proof',

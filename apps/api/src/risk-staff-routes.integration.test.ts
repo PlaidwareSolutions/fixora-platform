@@ -15,7 +15,7 @@ import { fixturePolicies, walk } from './test-support/risk-api.js';
 
 /**
  * FIX-RISK-014 through the real pipeline, the real Customer & Identity `Authorizer` with the
- * migrated seeds (0035, 0037, 0100), the real Supply subject read and PostgreSQL. The acceptance
+ * migrated seeds (0035, 0037, 0085), the real Supply subject read and PostgreSQL. The acceptance
  * criteria over HTTP: (1) a staff member creates and reads an eligibility block; creation without a
  * recent sign-in or without a reason is refused and writes nothing; (2) the override history and the
  * version list are readable by permitted staff only; (3) the preview answers the evaluation and

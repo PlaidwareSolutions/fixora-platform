@@ -328,7 +328,7 @@ const INDEXES: Readonly<Record<string, string>> = {
   risk_findings_operation_id_key: 'ON risk.risk_findings USING btree (operation_id)',
   eligibility_blocks_active_cause_key:
     "ON risk.eligibility_blocks USING btree (subject_type, subject_id, reason_code, cause_id) WHERE ((status = 'ACTIVE'::text) AND (cause_id IS NOT NULL))",
-  // FIX-RISK-014 review item 2 (0101): one ACTIVE manual staff block per subject
+  // FIX-RISK-014 review item 2 (0086): one ACTIVE manual staff block per subject
   eligibility_blocks_active_manual_key:
     "ON risk.eligibility_blocks USING btree (subject_type, subject_id) WHERE ((status = 'ACTIVE'::text) AND (reason_code = 'MANUAL_STAFF_BLOCK'::text))",
   eligibility_blocks_active_subject_idx:
