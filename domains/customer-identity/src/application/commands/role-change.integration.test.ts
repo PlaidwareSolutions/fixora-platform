@@ -63,7 +63,7 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
       h().app.commands.approveRoleChange(tx, {
         actor: as(actor),
         requestId,
-        body: reason === undefined ? {} : { reason },
+        body: reason === null ? {} : { reason },
       }),
     );
   const decline = (actor: string, requestId: string) =>
@@ -167,10 +167,10 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
       ['identity.role_change.approve', second, 'Confirmed by a second person'],
     ]);
     const events = await readOutboxEvents(db(), {
-      aggregateId: approved.data.role_assignment_id as string,
+      aggregateId: approved.data.role_assignment_id ?? '',
     });
     expect(events.map((event) => [event.event_type, event.actor_id])).toEqual([
-      ['ROLE_ASSIGNED', second],
+      ['fixora.customer_identity.role_assigned', second],
     ]);
     // decided once
     expect(codeOf(await approve(second, requestId))).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
@@ -202,7 +202,7 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
     expect(await activeStaffAssignments(subject)).toBe(0);
     const events = await readOutboxEvents(db(), { aggregateId: assignmentId });
     expect(events.map((event) => [event.event_type, event.actor_id])).toEqual([
-      ['ROLE_REVOKED', second],
+      ['fixora.customer_identity.role_revoked', second],
     ]);
   });
 
@@ -273,8 +273,12 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
       'IDENTITY_REQUEST_INVALID',
     );
     const [ended] = await sql<{ id: string }>(
-      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, revoked_at) SELECT $1, id, 'platform', now() FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
       [subject],
+    );
+    await sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE id = $1 RETURNING id',
+      [ended?.id],
     );
     expect(
       codeOf(
@@ -301,7 +305,7 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
       }),
     ).data.role_change_request_id;
     const second = await administrator();
-    expect(codeOf(await approve(second, open, undefined))).toBe('IDENTITY_REASON_REQUIRED');
+    expect(codeOf(await approve(second, open, null))).toBe('IDENTITY_REASON_REQUIRED');
     expect(codeOf(await approve(second, '00000000-0000-4000-8000-000000000000'))).toBe(
       'IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND',
     );

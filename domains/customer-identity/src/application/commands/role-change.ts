@@ -119,7 +119,7 @@ export function proposeRoleChange(
         };
       } else {
         if (!isUuid(body.role_assignment_id)) throw requestInvalid(['role_assignment_id']);
-        const assignmentId = body.role_assignment_id as string;
+        const assignmentId = body.role_assignment_id;
         const facts = await runtime.store.loadAssignmentFacts(tx, assignmentId);
         const active = await roleChangeRepository.isActiveAssignment(tx, assignmentId);
         // an unknown or ended assignment cannot be revoked (the FIX-ID-003 refusal of RevokeRole)

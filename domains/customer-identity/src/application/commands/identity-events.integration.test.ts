@@ -51,6 +51,9 @@ import { connectTestDatabase } from '../../infrastructure/repositories/identity.
  * the contracts refuse fails the command with nothing written. T1 holds for every transaction.
  */
 
+/** A customer platform role of this suite only (FIX-ID-009: staff roles need a second person). */
+const FIXTURE_ROLE = 'fixture_events_role';
+
 describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () => {
   let database: Database | undefined;
   let admin: DatabaseTestAdmin | undefined;
@@ -113,6 +116,14 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
     recording = recordTransactionWrites(database);
     harness = createHarness(recording);
     operator = (await userAt(harness, 'ACTIVE')).userId;
+    // FIX-ID-009 (OD-W8-04 B): a staff role is changed only through a proposal and a second
+    // person, so the one-person AssignRole and RevokeRole are exercised with a customer role
+    await database.transaction((tx) =>
+      tx.query(
+        "INSERT INTO identity.roles (key, kind, scope_type) VALUES ($1, 'customer', 'platform')",
+        [FIXTURE_ROLE],
+      ),
+    );
   });
 
   afterAll(async () => {
@@ -343,7 +354,7 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
         app.commands.assignRole(tx, {
           actor: as(operator),
           userId: user.userId,
-          body: { role_key: 'platform_admin', scope: { type: 'platform' }, reason: 'On call' },
+          body: { role_key: FIXTURE_ROLE, scope: { type: 'platform' }, reason: 'On call' },
         }),
       ),
     );
@@ -360,7 +371,7 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
     const roleFacts = {
       role_assignment_id: assigned.aggregateId,
       user_id: user.userId,
-      role_key: 'platform_admin',
+      role_key: FIXTURE_ROLE,
       scope_type: 'platform',
       scope_id: null,
     };
@@ -656,7 +667,7 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
             app.commands.assignRole(tx, {
               actor: operatorActor,
               userId: u.userId,
-              body: { role_key: 'platform_admin', scope: { type: 'platform' }, reason: 'On call' },
+              body: { role_key: FIXTURE_ROLE, scope: { type: 'platform' }, reason: 'On call' },
             });
         },
       },
@@ -670,7 +681,7 @@ describe('FIX-ID-004 Customer & Identity events against a real PostgreSQL', () =
                 actor: operatorActor,
                 userId: u.userId,
                 body: {
-                  role_key: 'platform_admin',
+                  role_key: FIXTURE_ROLE,
                   scope: { type: 'platform' },
                   reason: 'On call',
                 },

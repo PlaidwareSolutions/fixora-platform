@@ -44,6 +44,10 @@ const isStaff = (path: string): boolean => path.startsWith(STAFF_PREFIX);
 const POWER_ACTIONS = [
   'activatePolicyVersion',
   'approvePolicyVersion',
+  // FIX-ID-009 D-12: applying a staff role change is assigning or revoking a role (OD-HO-001-04
+  // item 6, founder round 8), now split across two people (OD-W8-04 B); proposing it is the first
+  // half of the same power action (OD-W8-24 A)
+  'approveRoleChange',
   'assignRole',
   // FIX-COM-002 D-14: founder round 18, OD-W6-08 option A: every money action needs two factors and a
   // sign-in within 15 minutes (the founder's decision, not a lead extension of the list)
@@ -69,6 +73,8 @@ const POWER_ACTIONS = [
   'decideClaim',
   'overrideEligibilityBlock',
   'placeRetentionHold',
+  // FIX-ID-009 D-12 (as approveRoleChange)
+  'proposeRoleChange',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'reconcilePayment',
   // FIX-SVC-002 review M5: a sign-off a person records at the homeowner's instruction (OD-W5-09).
@@ -108,7 +114,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 96 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 105 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -123,7 +129,7 @@ describe('the staff-route declaration (AC-01)', () => {
     // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
     // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
     // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
-    expect(staff).toHaveLength(96);
+    expect(staff).toHaveLength(105); // FIX-ID-009: +9
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 

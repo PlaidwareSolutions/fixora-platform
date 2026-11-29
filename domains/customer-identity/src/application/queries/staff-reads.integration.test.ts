@@ -9,6 +9,7 @@ import {
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -92,6 +93,10 @@ describe('FIX-ID-009 staff administration reads', () => {
     return user.userId;
   };
 
+  /** The staff reads run inside a request, whose correlation their audit row carries. */
+  const inRequest = async <T>(read: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: `request-${randomUUID()}` }, read);
+
   beforeAll(async () => {
     database = connectTestDatabase();
     admin = createDatabaseTestAdmin(database, {
@@ -118,7 +123,9 @@ describe('FIX-ID-009 staff administration reads', () => {
     const person = await personWithAddress(address);
     const { app } = h();
 
-    const listed = await app.queries.listUsers({ actor: as(reader), role_key: 'platform_admin' });
+    const listed = await inRequest(() =>
+      app.queries.listUsers({ actor: as(reader), role_key: 'platform_admin' }),
+    );
     expect(listed.users.map((user) => user.user_id)).toContain(reader);
     expect(listed.users.map((user) => user.user_id)).not.toContain(person);
     for (const user of listed.users) {
@@ -128,7 +135,7 @@ describe('FIX-ID-009 staff administration reads', () => {
       );
     }
 
-    const read = await app.queries.getUser({ actor: as(reader), userId: person });
+    const read = await inRequest(() => app.queries.getUser({ actor: as(reader), userId: person }));
     expect(Object.keys(read).sort()).toEqual(USER_KEYS);
     expect(read).toMatchObject({ user_id: person, status: 'ACTIVE', erased: false });
     expect(read.role_assignments.map((assignment) => Object.keys(assignment).sort())).toEqual([
@@ -160,15 +167,19 @@ describe('FIX-ID-009 staff administration reads', () => {
     await userAt(h(), 'ACTIVE');
     await userAt(h(), 'ACTIVE');
     const { app } = h();
-    const first = await app.queries.listUsers({ actor: as(reader), status: 'ACTIVE', limit: '2' });
+    const first = await inRequest(() =>
+      app.queries.listUsers({ actor: as(reader), status: 'ACTIVE', limit: '2' }),
+    );
     expect(first.users).toHaveLength(2);
     expect(first.next_after).toBe(first.users[1]?.user_id);
-    const next = await app.queries.listUsers({
-      actor: as(reader),
-      status: 'ACTIVE',
-      limit: '2',
-      after: first.next_after,
-    });
+    const next = await inRequest(() =>
+      app.queries.listUsers({
+        actor: as(reader),
+        status: 'ACTIVE',
+        limit: '2',
+        after: first.next_after,
+      }),
+    );
     expect(next.users.map((user) => user.user_id)).not.toContain(first.users[0]?.user_id);
     expect(next.users.every((user) => user.user_id > (first.next_after ?? ''))).toBe(true);
     const before = (await auditsOf(reader)).length;
@@ -180,14 +191,20 @@ describe('FIX-ID-009 staff administration reads', () => {
       [{ role_key: 'Not A Key' }, 'role_key'],
       [{ after: 'nope' }, 'after'],
     ] as const) {
-      const refused = await rejection(app.queries.listUsers({ actor: as(reader), ...input }));
+      const refused = await rejection(
+        inRequest(() => app.queries.listUsers({ actor: as(reader), ...input })),
+      );
       expect([refused.code, refused.details]).toEqual([
         'IDENTITY_REQUEST_INVALID',
         { fields: [field] },
       ]);
     }
     expect(
-      (await rejection(app.queries.getUser({ actor: as(reader), userId: randomUUID() }))).code,
+      (
+        await rejection(
+          inRequest(() => app.queries.getUser({ actor: as(reader), userId: randomUUID() })),
+        )
+      ).code,
     ).toBe('IDENTITY_USER_NOT_FOUND');
     expect(
       (
@@ -204,21 +221,29 @@ describe('FIX-ID-009 staff administration reads', () => {
     const address = newAddress();
     const person = await personWithAddress(address);
     const { app } = h();
-    const found = await app.queries.findUsersByEmail({
-      actor: as(reader),
-      body: { email: address },
-    });
+    const found = await inRequest(() =>
+      app.queries.findUsersByEmail({
+        actor: as(reader),
+        body: { email: address },
+      }),
+    );
     expect(found.users.map((user) => user.user_id)).toEqual([person]);
     expect(Object.keys(found.users[0] ?? {}).sort()).toEqual(USER_KEYS);
     expect(JSON.stringify(found)).not.toContain(address);
-    const other = await app.queries.findUsersByEmail({
-      actor: as(reader),
-      body: { email: address.toUpperCase() },
-    });
+    const other = await inRequest(() =>
+      app.queries.findUsersByEmail({
+        actor: as(reader),
+        body: { email: address.toUpperCase() },
+      }),
+    );
     expect(other.users).toEqual([]);
     for (const body of [{}, { email: 'a b@x.test' }, { email: address, extra: 1 }, 'text']) {
       expect(
-        (await rejection(app.queries.findUsersByEmail({ actor: as(reader), body }))).code,
+        (
+          await rejection(
+            inRequest(() => app.queries.findUsersByEmail({ actor: as(reader), body })),
+          )
+        ).code,
       ).toBe('IDENTITY_REQUEST_INVALID');
     }
     const audits = await auditsOf(reader);
@@ -239,10 +264,12 @@ describe('FIX-ID-009 staff administration reads', () => {
     // every audit row the reader wrote, registration included (the whole-table count is the API suite's)
     const auditRows = async () => (await readAuditEvents(db(), { actorId: reader })).length;
     const before = await auditRows();
-    const revealed = await app.queries.revealUserContactDetails({
-      actor: as(reader),
-      userId: person,
-    });
+    const revealed = await inRequest(() =>
+      app.queries.revealUserContactDetails({
+        actor: as(reader),
+        userId: person,
+      }),
+    );
     expect(revealed).toEqual({
       user_id: person,
       contact_addresses: [{ channel: 'email', address, state: 'UNVERIFIED', verified_at: null }],
@@ -261,8 +288,11 @@ describe('FIX-ID-009 staff administration reads', () => {
     // a person without an address answers an empty list
     const bare = (await userAt(h(), 'ACTIVE')).userId;
     expect(
-      (await app.queries.revealUserContactDetails({ actor: as(reader), userId: bare }))
-        .contact_addresses,
+      (
+        await inRequest(() =>
+          app.queries.revealUserContactDetails({ actor: as(reader), userId: bare }),
+        )
+      ).contact_addresses,
     ).toEqual([]);
   });
 
@@ -270,19 +300,27 @@ describe('FIX-ID-009 staff administration reads', () => {
     const reader = await staff();
     const person = (await userAt(h(), 'ACTIVE')).userId;
     await sql(
-      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type, revoked_at) SELECT $1, id, 'platform', now() FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      [person],
+    );
+    await sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND role_id = (SELECT id FROM identity.roles WHERE key = 'ops_agent') RETURNING id",
       [person],
     );
     const { app } = h();
-    const active = await app.queries.listRoleAssignments({ actor: as(reader), user_id: person });
+    const active = await inRequest(() =>
+      app.queries.listRoleAssignments({ actor: as(reader), user_id: person }),
+    );
     expect(active.role_assignments.map((row) => [row.role_key, row.revoked_at])).toEqual([
       ['homeowner', null],
     ]);
-    const all = await app.queries.listRoleAssignments({
-      actor: as(reader),
-      user_id: person,
-      include_revoked: 'true',
-    });
+    const all = await inRequest(() =>
+      app.queries.listRoleAssignments({
+        actor: as(reader),
+        user_id: person,
+        include_revoked: 'true',
+      }),
+    );
     expect(all.role_assignments.map((row) => row.role_key).sort()).toEqual([
       'homeowner',
       'ops_agent',
@@ -304,17 +342,21 @@ describe('FIX-ID-009 staff administration reads', () => {
         }),
       ),
     ).data;
-    const open = await app.queries.listRoleChangeRequests({
-      actor: as(reader),
-      status: 'PROPOSED',
-    });
+    const open = await inRequest(() =>
+      app.queries.listRoleChangeRequests({
+        actor: as(reader),
+        status: 'PROPOSED',
+      }),
+    );
     expect(open.role_change_requests.map((row) => row.role_change_request_id)).toContain(
       proposed.role_change_request_id,
     );
-    const done = await app.queries.listRoleChangeRequests({
-      actor: as(reader),
-      status: 'APPROVED',
-    });
+    const done = await inRequest(() =>
+      app.queries.listRoleChangeRequests({
+        actor: as(reader),
+        status: 'APPROVED',
+      }),
+    );
     expect(done.role_change_requests.map((row) => row.role_change_request_id)).not.toContain(
       proposed.role_change_request_id,
     );

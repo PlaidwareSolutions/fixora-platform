@@ -767,6 +767,9 @@ describe('FIX-ID-003 D6: the identity backstop against a real PostgreSQL', () =>
       'role_assignments_lifecycle_guard',
       'role_assignments_lifecycle_reject_truncate',
       'role_assignments_organization_guard',
+      // FIX-ID-009's identity-role-change-requests migration
+      'role_change_requests_guard_update',
+      'role_change_requests_reject_truncate',
       'terms_acceptances_reject_truncate',
       'terms_acceptances_reject_update_delete',
       'users_status_guard',

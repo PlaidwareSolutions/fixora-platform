@@ -246,6 +246,72 @@ const TABLE: readonly Row[] = [
     false,
     false,
   ],
+  // FIX-ID-009 (plan D-6 to D-12): the staff administration reads and the staff role change
+  ['GET', '/api/v1/manage/users', 'listUsers', 'user.read', false, false, false],
+  ['GET', '/api/v1/manage/users/:userId', 'getUser', 'user.read', false, false, false],
+  [
+    'POST',
+    '/api/v1/manage/user-lookups/email',
+    'findUsersByEmail',
+    'user.find-by-email',
+    false,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/users/:userId/contact-details/reveal',
+    'revealUserContactDetails',
+    'user.contact.reveal',
+    false,
+    false,
+    false,
+  ],
+  [
+    'GET',
+    '/api/v1/manage/role-assignments',
+    'listRoleAssignments',
+    'role-assignment.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'GET',
+    '/api/v1/manage/role-change-requests',
+    'listRoleChangeRequests',
+    'role-assignment.read',
+    false,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/role-change-requests',
+    'proposeRoleChange',
+    'role-change.propose',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/role-change-requests/:requestId/approve',
+    'approveRoleChange',
+    'role-change.decide',
+    true,
+    false,
+    false,
+  ],
+  [
+    'POST',
+    '/api/v1/manage/role-change-requests/:requestId/decline',
+    'declineRoleChange',
+    'role-change.decide',
+    true,
+    false,
+    false,
+  ],
 ];
 
 const USER = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
@@ -312,9 +378,13 @@ describe('the Customer & Identity route table (AC-01)', () => {
     for (const route of ROUTES) {
       expect(route.auth, route.operationId).toBe('authenticated');
       expect(route.access, route.operationId).toBeDefined();
-      // the download link is a POST that must not be idempotent (the stored response would hold the link)
+      // the download link, the email lookup and the reveal are POSTs that must not be idempotent
+      // (the stored response would hold the link or the address; FIX-ID-009 D-7, D-8)
       expect(route.idempotency === 'required', route.operationId).toBe(
-        route.method !== 'GET' && route.operationId !== 'issueExportDownloadLink',
+        route.method !== 'GET' &&
+          !['issueExportDownloadLink', 'findUsersByEmail', 'revealUserContactDetails'].includes(
+            route.operationId,
+          ),
       );
       expect(route.errors.length > 0 || route.method === 'GET', route.operationId).toBe(true);
     }
@@ -342,7 +412,12 @@ describe('the Customer & Identity route table (AC-01)', () => {
       'getHousehold',
       'getPrivacyExportStatus',
       'getPropertyAccess',
+      // FIX-ID-009
+      'getUser',
       'listHouseholdMembers',
+      'listRoleAssignments',
+      'listRoleChangeRequests',
+      'listUsers',
     ]);
     for (const route of reads) {
       expect(
@@ -362,8 +437,8 @@ describe('the Customer & Identity route table (AC-01)', () => {
     expect(
       new Set([...ROUTES, ...ORGANIZATION_ROUTES].map((route) => route.access?.permission.key))
         .size,
-    ).toBe(38);
-    expect(declared.size).toBe(38);
+    ).toBe(44); // FIX-ID-009: + user.read, user.find-by-email, user.contact.reveal, role-assignment.read, role-change.propose, role-change.decide
+    expect(declared.size).toBe(44);
   });
 
   test('self-service routes pass the acting user; an unregistered principal has none', async () => {

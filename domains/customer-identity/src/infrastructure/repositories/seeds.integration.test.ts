@@ -150,7 +150,7 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     ];
     const held = (
       await select<{ key: string }>(
-        "SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = 'ops_agent' ORDER BY p.key COLLATE \"C\"",
+        'SELECT p.key FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id WHERE r.key = \'ops_agent\' ORDER BY p.key COLLATE "C"',
       )
     ).map((row) => row.key);
     expect(held).toEqual(OPS_AGENT_KEYS);

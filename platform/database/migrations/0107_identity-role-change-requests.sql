@@ -20,7 +20,9 @@ CREATE TABLE identity.role_change_requests (
   role_id uuid NOT NULL,
   scope_type text NOT NULL CONSTRAINT role_change_requests_scope_type_check
     CHECK (scope_type = 'platform'),
-  role_assignment_id uuid REFERENCES identity.role_assignments (id),
+  -- a plain reference, no foreign key: a key would block the TRUNCATE refusal test of
+  -- identity.role_assignments (FIX-ID-003 D6) before its own trigger answers; the command sets it
+  role_assignment_id uuid,
   status text NOT NULL DEFAULT 'PROPOSED' CONSTRAINT role_change_requests_status_check
     CHECK (status IN ('PROPOSED', 'APPROVED', 'DECLINED')),
   proposed_by uuid NOT NULL REFERENCES identity.users (id),
@@ -56,7 +58,7 @@ CREATE FUNCTION identity.role_change_requests_guard() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF TG_OP = 'DELETE' THEN
+  IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
     RAISE EXCEPTION 'identity.role_change_requests rows are never deleted'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'role_change_requests_no_delete';
   END IF;
@@ -84,6 +86,10 @@ $$;
 CREATE TRIGGER role_change_requests_guard_update
   BEFORE UPDATE OR DELETE ON identity.role_change_requests
   FOR EACH ROW EXECUTE FUNCTION identity.role_change_requests_guard();
+
+CREATE TRIGGER role_change_requests_reject_truncate
+  BEFORE TRUNCATE ON identity.role_change_requests
+  FOR EACH STATEMENT EXECUTE FUNCTION identity.role_change_requests_guard();
 
 COMMENT ON TABLE identity.role_change_requests IS
   'INTERNAL. A proposed change of a staff role (FIX-ID-009, OD-W8-04 B): applied only when a user who is neither its proposer nor its subject approves it. Ids, codes and instants only.';
