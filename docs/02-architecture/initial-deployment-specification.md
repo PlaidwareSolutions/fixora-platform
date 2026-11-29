@@ -2953,3 +2953,7 @@ Railway project per environment
 ```
 
 The earlier allowance to place Contractor Portal or Management Console inside `operations-web` is superseded for the implementation baseline. They remain code-shared through monorepo packages, but deploy independently.
+
+# Amendment 2026-11-28: the `ecosystem` table list (FIX-ECO-001)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (founder round 24, 2026-11-27; outline G-10). The text above is unchanged and reads together with this note. The `ecosystem` list is built as: `partners`, `partner_organizations`, `integrations`, `integration_credential_refs` (in place of `integration_credentials`: the table holds a reference to a secret, never the credential, OD-W10-06 A), `external_identifiers`, `webhook_endpoints`, `webhook_deliveries`, `partner_entitlements`, `external_catalog_refs`, `sync_checkpoints` (added: the `SyncCheckpoint` entity of the Ecosystem specification section 3) and `aggregate_operations` (the domain's idempotency keys, as in every domain schema). Migration `0088_ecosystem-foundation.sql`, number allotted by the lead at merge.

@@ -268,3 +268,16 @@ Rules for P-a:
   - A duplicate `PROPERTY_CREATED` grants access once, and a grant to a closed household gives no access (P-a).
   - `USER_CLOSED` deletes nothing. A deletion event deletes nothing while a hold is active or while the hold query fails.
   - Joining the waitlist writes nothing when the consent query fails, and `CONSENT_WITHDRAWN` removes the entry.
+
+## Amendment 2026-11-28: the record of a refusal (FIX-SVC-007)
+
+*Amendment, 2026-11-28 (FIX-SVC-007).* **S3 exception: the record of a refusal.** Besides the provider write of S3, an owning domain may commit exactly one record of a refusal of its own command outside the request transaction, when all of the following hold:
+
+- The record is append only and holds identifiers, closed codes and instants only: no personal detail, no free text, no object key.
+- It is written by the owning domain, in its own schema only (T1), in a transaction of its own on the **decision pool** (P1), after the command refused and before the refusal is answered. It is never written in the request transaction, which rolls back.
+- It is idempotent per attempt: its id is derived from the actor, the subject and the attempt key, which is the HTTP idempotency key when the route has one (a retry of the same request records once) or the command's operation id otherwise. The key is never stored. Unlike the provider command of S3, the attempt here is the client's request, because the record describes that request's refusal; it decides nothing.
+- It never changes the answer: the refusal is rethrown unchanged, and a record that cannot be written (no database composed, a pool timeout, a failed statement) is logged at error level for a person and the same refusal is answered. A refusal still refuses.
+- It holds no foreign key into the subject's table. It must commit whatever the request transaction holds and whatever happens to that transaction afterwards, and must never block or be blocked by the request.
+- Its retention class is registered (deferred until a period is named), and its staff read is a declared, audited query.
+
+The first and only use is Service Execution's `service.refused_completions` (FIX-SVC-007 plan D-4 to D-7): a `CompleteWork` refused with `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED`. Any further use needs its own dated note here.

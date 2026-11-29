@@ -119,6 +119,13 @@ Set by the plan, following the FIX-COM-006, FIX-PLAT-008 and FIX-API-005 records
 - [ ] A timeout and a lost answer are reported as ambiguous, never as delivered (tested).
 - [ ] No secret appears in any log or error produced by the tests.
 
+## Hand-off from FIX-ECO-001 (2026-11-28)
+
+Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, sections 6 and 7). They add to the criteria above; nothing above is changed, and the dependencies and scope of this requirement are unchanged.
+
+- [ ] The destination guard and every server-side request forgery rule of this requirement apply to `ecosystem.webhook_endpoints.url`, at registration and at send. FIX-ECO-001 holds only a storage rule (https, a host with no user information, optional `:443`, no query or fragment, at most 2048 characters); it checks no address range, DNS answer or redirect.
+- [ ] Credential rotation overlap (two valid secrets at once) uses the FIX-ECO-001 references: several unretired references of one purpose may exist, each naming its own `INTEGRATION_SECRET_*` variable; the overlap length is this requirement's named setting.
+
 ## Tests
 
 Set by the plan. Each key rule is broken by hand once and the named test must fail.

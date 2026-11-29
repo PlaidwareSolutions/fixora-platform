@@ -91,6 +91,7 @@ import {
 
 import { composeCustomerIdentity } from '../composition/customer-identity.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
@@ -114,6 +115,7 @@ import {
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
+import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
 import {
@@ -450,6 +452,14 @@ export interface IdentityApi {
    * Execution's facade on the decision pool; it counts reads and can be made to fail.
    */
   readonly incidentWorkOrder: {
+    readonly reads: number;
+    fail(error: Error | undefined): void;
+  };
+  /**
+   * FIX-RISK-014 D-4: the block create route's subject read, the real composition over Supply's
+   * facade on the decision pool; it counts reads and can be made to fail.
+   */
+  readonly blockSubject: {
     readonly reads: number;
     fail(error: Error | undefined): void;
   };
@@ -794,6 +804,25 @@ export async function startIdentityApi(
       incidentWorkOrderFailure = error;
     },
   };
+  // FIX-RISK-014 D-4: the real subject read on the decision pool, counted; it can be made to fail
+  const realBlockSubject = createBlockSubjectReader(
+    createMarketplaceSupplyFacade({ database: decision }),
+  );
+  let blockSubjectFailure: Error | undefined;
+  let blockSubjectReads = 0;
+  const blockSubjectReader = (subject: Parameters<typeof realBlockSubject>[0]) => {
+    blockSubjectReads += 1;
+    if (blockSubjectFailure !== undefined) return Promise.reject(blockSubjectFailure);
+    return realBlockSubject(subject);
+  };
+  const blockSubject = {
+    get reads() {
+      return blockSubjectReads;
+    },
+    fail(error: Error | undefined) {
+      blockSubjectFailure = error;
+    },
+  };
   // D3: the real geography query on the decision pool, counted and replaceable
   const homeFacade = createHomeIntelligenceFacade({ database: decision });
   let geographyFailure: Error | undefined;
@@ -958,6 +987,8 @@ export async function startIdentityApi(
   const serviceExecution = {
     application: composeServiceApplication({
       database: faults,
+      // FIX-SVC-007 D-5: refused completions are recorded on the decision pool, as the bootstrap
+      refusalDatabase: decision,
       logger,
       telemetry: riskTelemetry,
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
@@ -1076,6 +1107,8 @@ export async function startIdentityApi(
         serviceExecution,
         ...(commerce === undefined ? {} : { commerce }),
         engagement: { application: engagementApplication },
+        // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
+        platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
         contractorJobReport: {
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
@@ -1147,6 +1180,7 @@ export async function startIdentityApi(
           isSoleActivePlatformHolder,
           overrideScope: scopeReader,
           incidentWorkOrder: incidentWorkOrderReader,
+          blockSubject: blockSubjectReader,
           environment: options.environment ?? 'development',
           telemetry: riskTelemetry,
         },
@@ -1233,6 +1267,7 @@ export async function startIdentityApi(
     soleHolder,
     overrideScope,
     incidentWorkOrder,
+    blockSubject,
     organizations,
     authorizer,
     provider,

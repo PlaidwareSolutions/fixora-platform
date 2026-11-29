@@ -582,6 +582,8 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
         risk().createEligibilityBlock(tx, {
           subject: { type: 'technician', id: technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: { type: 'user', id: staff.userId },
         }),

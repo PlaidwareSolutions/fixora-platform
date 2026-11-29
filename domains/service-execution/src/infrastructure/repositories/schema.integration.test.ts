@@ -38,6 +38,9 @@ const ENTITY_TABLES = Object.freeze({
   // FIX-SVC-006 (migration `_service-scope-price.sql`; OD-W6-04 option A): the price of a scope version and its lines
   ScopeVersionPrice: 'scope_version_prices',
   ScopeVersionPriceLine: 'scope_version_price_lines',
+  // FIX-SVC-007 (migration `_service-exception-records.sql`; OD-W5-02 option B): the records a person must look at
+  NeedsPersonRecord: 'needs_person_records',
+  RefusedCompletion: 'refused_completions',
 } as const);
 
 /** FIX-SVC-006 D-1: the only money columns, and the only tables that hold them (ADR-0018 M-4, M-5). */
@@ -185,7 +188,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
       `SELECT c.relname AS name, obj_description(c.oid) AS comment
        FROM pg_class c WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r'`,
     );
-    expect(comments).toHaveLength(15);
+    // FIX-SVC-007: + needs_person_records, refused_completions (15 -> 17)
+    expect(comments).toHaveLength(17);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -340,6 +344,29 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'completed_at',
         'policy_decision_id',
         'created_at',
+      ],
+      // FIX-SVC-007 (plan D-2, D-4): ids, closed codes and instants only
+      needs_person_records: [
+        'id',
+        'kind',
+        'error_code',
+        'service_request_id',
+        'assignment_id',
+        'work_order_id',
+        'source_event_id',
+        'recorded_at',
+      ],
+      refused_completions: [
+        'id',
+        'work_order_id',
+        'service_request_id',
+        'technician_id',
+        'work_order_version',
+        'refusal_code',
+        'basis',
+        'policy_decision_id',
+        'attempted_at',
+        'recorded_at',
       ],
       rejection_path_choices: [
         'id',

@@ -61,6 +61,7 @@ import {
 } from './composition/fulfillment.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
+import { createPlatformRecordReads } from './composition/platform-records.js';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   COMMERCE_POLICY_DEFINITIONS,
@@ -103,6 +104,7 @@ import {
   createStepGateAdapter,
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
+import { createBlockSubjectReader } from './composition/block-subject.js';
 import { composeOverrideScope } from './composition/override-scope.js';
 import { composeTrustRisk } from './composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from './composition/waitlist-consent.js';
@@ -473,6 +475,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     });
     const serviceExecution = composeServiceApplication({
       database,
+      // FIX-SVC-007 D-5: a completion refused for unconfigured conditions is recorded in its own
+      // transaction on the decision pool while the request transaction is still open (P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox,
@@ -562,12 +567,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
             ),
+            // FIX-RISK-014 D-4 (ADR-0011 S4, P1): whether the subject of a staff block exists, read
+            // from Marketplace Supply's facade on the decision pool before the command runs
+            blockSubject: createBlockSubjectReader(fulfillmentSupply),
             environment: config.runtime.APP_ENV,
             telemetry,
           },
           engagement: { application: engagement },
           // FIX-COM-002: the Commerce payment routes (no provider composed, OD-W6-17)
           commerce: { application: commerce },
+          // FIX-PLAT-009: the staff reads of audit events and job failures, on the request pool
+          // (no cross-domain call, ADR-0011 P1); each read writes its own audit row (OD-W8-08 A)
+          platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-CON-009 (plan D-2; ADR-0011 S2, P1): the job report, three owner reads on the
           // decision pool: Supply's technician rows, Fulfillment's assignment counts (the lookups of
           // the decision-pool instance) and Service Execution's work-order counts

@@ -201,6 +201,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.scope_version_price_lines',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-007 D-10: the records a person must look at, deferred (OD-W8-12)
+      [
+        'service-needs-person-record',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.needs_person_records',
+        'INTERNAL',
+      ],
+      [
+        'service-refused-completion',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.refused_completions',
+        'INTERNAL',
+      ],
       [
         'service-aggregate-operation',
         'active', // FIX-SVC-004 D-12
@@ -501,7 +516,86 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-customer-identity',
         'identity.contact_addresses',
         'CONFIDENTIAL',
-      ], // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
+      ],
+      // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
+      [
+        'ecosystem-partner',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partners',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-organization',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_organizations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integrations',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-integration-credential-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.integration_credential_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-endpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_endpoints',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-webhook-delivery',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.webhook_deliveries',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-partner-entitlement',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.partner_entitlements',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-identifier',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_identifiers',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-external-catalog-ref',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.external_catalog_refs',
+        'CONFIDENTIAL',
+      ],
+      [
+        'ecosystem-sync-checkpoint',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.sync_checkpoints',
+        'INTERNAL',
+      ],
+      [
+        'ecosystem-aggregate-operation',
+        'deferred',
+        '@fixora/domain-ecosystem',
+        'ecosystem.aggregate_operations',
+        'INTERNAL',
+      ],
+      // FIX-OPS-001 D-13: every operations table, deferred to OD-W8-12
       [
         'operations-queue',
         'deferred',
@@ -630,6 +724,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-scope-version-price',
         'service-scope-version-price-line',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
+      // FIX-SVC-007 D-10: the records a person must look at wait for OD-W8-12's period
+      ['service-needs-person-record', expect.stringContaining('OD-W8-12')],
+      ['service-refused-completion', expect.stringContaining('OD-W8-12')],
       // FIX-COM-001 D-14: the financial records wait for OD-W6-14; the key for FIX-COM-004
       ...[
         'commerce-payment',
@@ -689,6 +786,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ]),
       // FIX-ID-008 D-10: the contact address waits for OD-W7-14's period
       ['identity-contact-address', expect.stringContaining('OD-W7-14')],
+      // FIX-ECO-001 D-17: every ecosystem record waits for OD-W10-07; the key for FIX-ECO-002
+      ...[
+        'ecosystem-partner',
+        'ecosystem-partner-organization',
+        'ecosystem-integration',
+        'ecosystem-integration-credential-ref',
+        'ecosystem-webhook-endpoint',
+        'ecosystem-webhook-delivery',
+        'ecosystem-partner-entitlement',
+        'ecosystem-external-identifier',
+        'ecosystem-external-catalog-ref',
+        'ecosystem-sync-checkpoint',
+      ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W10-07') as unknown]),
+      ['ecosystem-aggregate-operation', expect.stringContaining('FIX-ECO-002')],
       // FIX-OPS-001 D-13: every operations table waits for OD-W8-12's period
       ...[
         'operations-queue',
@@ -705,25 +816,29 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       expect(entry.reason, entry.id).toMatch(
         entry.id === 'diagnosis-raw-media'
           ? /FD-14 statement 5/
-          : entry.id === 'commerce-aggregate-operation'
+          : entry.id === 'commerce-aggregate-operation' ||
+              entry.id === 'ecosystem-aggregate-operation'
             ? /FD-14 statement 8/
-            : entry.id.startsWith('service-')
-              ? /OD-W5-11/
-              : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
-                ? /OD-W6-14/
-                : entry.id.startsWith('home-')
-                  ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
-                  : entry.id.startsWith('operations-')
-                    ? /OD-W8-12[\s\S]*never purged automatically/
-                    : entry.id.startsWith('engagement-') || entry.id === 'identity-contact-address'
-                      ? /OD-W7-14[\s\S]*never purged automatically/
-                      : entry.id === 'risk-incident'
-                        ? /OD-RISK-007-01[\s\S]*never purged automatically/
-                        : entry.id.startsWith('risk-complaint')
-                          ? /OD-RISK-008-03[\s\S]*never purged automatically/
-                          : entry.id.startsWith('risk-claim')
-                            ? /OD-W6-14[\s\S]*never purged automatically/
-                            : /redelivery horizon/,
+            : entry.id.startsWith('ecosystem-')
+              ? /OD-W10-07[\s\S]*never purged by a job, deleted only through the ADR-0017 erasure path/
+              : entry.id.startsWith('service-')
+                ? /OD-W5-11/
+                : entry.id.startsWith('commerce-') || entry.id.startsWith('payment-provider-call')
+                  ? /OD-W6-14/
+                  : entry.id.startsWith('home-')
+                    ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
+                    : entry.id.startsWith('operations-')
+                      ? /OD-W8-12[\s\S]*never purged automatically/
+                      : entry.id.startsWith('engagement-') ||
+                          entry.id === 'identity-contact-address'
+                        ? /OD-W7-14[\s\S]*never purged automatically/
+                        : entry.id === 'risk-incident'
+                          ? /OD-RISK-007-01[\s\S]*never purged automatically/
+                          : entry.id.startsWith('risk-complaint')
+                            ? /OD-RISK-008-03[\s\S]*never purged automatically/
+                            : entry.id.startsWith('risk-claim')
+                              ? /OD-W6-14[\s\S]*never purged automatically/
+                              : /redelivery horizon/,
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');

@@ -32,7 +32,7 @@ Nothing stops the work. No ADR is needed: the schema is approved, no technology 
 | invariants | Shaped, not enforced as state logic: 1 by D-2 (references only, no copied state), 3 by D-8 (actor, reason, authorization and result columns, each written once), 5 by D-5 (no permission or role column on an assignment). 2, 4 and 6 are FIX-OPS-002 and 003 |
 | authorization | None: no route |
 | policy | None evaluated; no policy value or threshold stored (D-9, D-14) |
-| persistence owner | `operations`, schema `operations`, migration `0090` |
+| persistence owner | `operations`, schema `operations`, migration `0089` (built as `0090`, D-23) |
 | sync dependencies | None called. Subjects, targets and staff users are bare references (D-2) |
 | published events | None (FIX-OPS-004). `events.ts` stays empty |
 | consumed events | None (FIX-OPS-004) |
@@ -45,7 +45,7 @@ Nothing stops the work. No ADR is needed: the schema is approved, no technology 
 
 | Flow step | Work |
 | --- | --- |
-| 1 migration | `platform/database/migrations/0090_operations-foundation.sql`, `-- owner: operations`: the eight tables of specification section 3 |
+| 1 migration | `platform/database/migrations/0089_operations-foundation.sql` (built as `0090`, D-23), `-- owner: operations`: the eight tables of specification section 3 |
 | 2 references | Subject, target and user columns are bare uuids with a type code where the kind of record varies; no foreign key leaves the schema (D-2) |
 | 3 aggregates and repositories | `domains/operations/src/domain/aggregates/model.ts` (types and repository interfaces) and `src/infrastructure/repositories/`: five repository objects (D-1), each method taking the caller's `Transaction` |
 | 4 retention | Eight deferred classes in `platform/retention/src/registry.ts`, one per table (D-13) |
@@ -80,7 +80,7 @@ Each decision stays inside the delegated boundary. The lead may overturn any of 
 | D-20 | Boundary guard and dependencies | A unit test reads every non-test source under `src/`: no SQL names another schema, every `FROM/INTO/UPDATE/JOIN` table is `operations.*`, no `search_path` change, and the only imports are own modules, `node:crypto`, `platform-database`, `platform-errors` and `shared-types` (the runtime dependencies; `platform-config`, `platform-observability`, `platform-retention` and `test-utils` are dev dependencies). Probe tests show the scanner reports each violation | Convention | A new cross-schema statement fails a test |
 | D-21 | Free text, codes and the engineering literals | Note `body_text` 1 to 4000 code points (FIX-ENG-001 D-21: the largest free-text bound in the repository, the Diagnosis human-review `notes`); `document_path` at most 200 (FIX-SVC-001 D-22's short-identifier bound); codes match `^[A-Z][A-Z0-9_]{0,63}$` (every opaque code since `0041`). Storage bounds, not product rules. Enforced by named CHECKs and the same checks in the repository | Unbounded text | FIX-OPS-002 validates the same bounds at the edge |
 | D-22 | Package preset | Moves from `library.json` and base lint to `node` (FIX-ENG-001 D-22); test scripts and three vitest configs copied from Engagement; one `turbo.json` test entry so the vocabulary test reruns when the specification or the round-23 record changes | | |
-| D-23 | Migration number | `0090`, reserved by the lead (`0082` to `0089` belong to other lanes). Local validation runs with empty stand-ins never committed (section 9). At renumbering: rename the file, its first header line, the two bundled-list comments in `platform/database/src/testing.ts` (both blocks stay above `0082`, newest first), the domain README and this record. The domain sources name the migration by its slug (`operations-foundation`), not its number, so they need no change | | |
+| D-23 | Migration number | Built as `0090` (reserved by the lead; `0082` to `0089` then belonged to other lanes), with local stand-ins never committed (section 9). **Numbered `0089` at the stacking merge (2026-11-28)**, after FIX-ECO-001's branch brought the set contiguous to `0088`: the file name, its first header line, the two bundled-list comments in `platform/database/src/testing.ts` (the `0089` blocks first, newest first) and the domain README changed. The domain sources name the migration by its slug (`operations-foundation`), not its number | Taking another lane's number | |
 | D-24 | Permissions | No permission, role or grant is added; the identity seed census is unchanged (OD-W8-03's permissions are FIX-OPS-002's) | | Authorization is FIX-OPS-002 |
 
 ## 5. Acceptance criteria mapped to tests
@@ -218,4 +218,4 @@ On the branch head, local PostgreSQL 16 (`fixora_test_ops001`), Redis database 6
 
 ## 10. Completion
 
-Built under founder round 23. Review tier HIGH. DONE only by the reconciliation after merge to `main`. **At merge:** renumber `0090_operations-foundation.sql` to the next free number (file name, first header line, the two bundled-list comments in `platform/database/src/testing.ts`, whose blocks stay above `0082`, the domain README and this record; the domain sources name it by slug); migration then applies on Development and Staging before the workers start; the worker logs eight more deferred classes at start-up. No route, Railway variable, permission, event or provider.
+Built under founder round 23. Review tier HIGH. DONE only by the reconciliation after merge to `main`. **Numbered `0089` at the stacking merge onto FIX-ECO-001 (2026-11-28; D-23); if the merge order changes again, the same places move.** Migration `0089` then applies on Development and Staging before the workers start; the domain sources name it by slug); migration then applies on Development and Staging before the workers start; the worker logs eight more deferred classes at start-up. No route, Railway variable, permission, event or provider.

@@ -388,6 +388,34 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "The lines of a scope version's price, one per kind (labor, materials), each an amount and currency (append only).",
   ),
+  // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): the records a person must look at
+  // (OD-W5-02 option B), deferred until counsel and the owner name a period (OD-W8-12)
+  ...(
+    [
+      [
+        'service-needs-person-record',
+        'service.needs_person_records',
+        'Consumer refusals a person must resolve: a work order that could not be created for an assignment, an arrival the live appointment no longer shows (ids, closed codes and instants; append only).',
+      ],
+      [
+        'service-refused-completion',
+        'service.refused_completions',
+        'Completion attempts refused because the completion conditions are not configured, with the closed basis (ids, closed codes and instants; append only).',
+      ],
+    ] as const
+  ).map(([id, table, description]) =>
+    Object.freeze({
+      id,
+      owner: SERVICE_OWNER,
+      table,
+      classification: 'INTERNAL' as const,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'Founder round 23 (OD-W8-12 option A), with founder round 17 (OD-W5-11 option A) for the work-order records they belong to, keeps these records under a deferred retention class until counsel and the owner name a period; nothing is purged by a job and the schema refuses UPDATE, DELETE and TRUNCATE. Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.',
+      blockedBy: 'OD-W8-12 period (counsel with the owner)',
+    }),
+  ),
   Object.freeze({
     id: 'service-aggregate-operation',
     owner: SERVICE_OWNER,
@@ -766,6 +794,96 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     reason:
       'How long a contact address is kept beyond the life of the account is OD-W7-14 (founder with counsel). Removal on account erasure is not a retention period: EraseUserPersonalData deletes it under the ADR-0017 protocol (FIX-ID-008 D-8), the only statement that deletes a row. Until then (OD-W7-14 placeholder) the row is retained under this deferred class, never purged automatically, and nothing is deleted by a retention job. Activated, with a window, by one reviewed registry change.',
     blockedBy: ENGAGEMENT_RECORD_BLOCKER,
+  }),
+  // FIX-ECO-001 (plan D-17): every table of the ecosystem schema, deferred (OD-W10-07 B)
+  ...(
+    [
+      [
+        'ecosystem-partner',
+        'ecosystem.partners',
+        'CONFIDENTIAL',
+        'Outside companies Fixora connects to: a partner key and a display name; no person, contact or agreement (append only).',
+      ],
+      [
+        'ecosystem-partner-organization',
+        'ecosystem.partner_organizations',
+        'CONFIDENTIAL',
+        'Organization units of one partner: a display name; no person or membership (append only).',
+      ],
+      [
+        'ecosystem-integration',
+        'ecosystem.integrations',
+        'CONFIDENTIAL',
+        'Connections to a partner system: the adapter label and the state; no secret.',
+      ],
+      [
+        'ecosystem-integration-credential-ref',
+        'ecosystem.integration_credential_refs',
+        'CONFIDENTIAL',
+        'References to integration secrets: the name of the Railway variable holding each secret (OD-W10-06 A), never the secret, with its purpose and rotation instants.',
+      ],
+      [
+        'ecosystem-webhook-endpoint',
+        'ecosystem.webhook_endpoints',
+        'CONFIDENTIAL',
+        'Partner https addresses Fixora delivers webhooks to (append only; no credential in the address).',
+      ],
+      [
+        'ecosystem-webhook-delivery',
+        'ecosystem.webhook_deliveries',
+        'CONFIDENTIAL',
+        'Outbound deliveries of an entitled Ecosystem event to a partner endpoint: ids, event type and state; no payload.',
+      ],
+      [
+        'ecosystem-partner-entitlement',
+        'ecosystem.partner_entitlements',
+        'CONFIDENTIAL',
+        "Grants to a partner of one of Ecosystem's own events: the key, the staff members who granted and revoked it, reason codes and instants.",
+      ],
+      [
+        'ecosystem-external-identifier',
+        'ecosystem.external_identifiers',
+        'CONFIDENTIAL',
+        "A partner system's ids for Ecosystem's own partner and partner-organization records, with source, version and sync time.",
+      ],
+      [
+        'ecosystem-external-catalog-ref',
+        'ecosystem.external_catalog_refs',
+        'CONFIDENTIAL',
+        'References to partner catalogue entries: source, id, version and sync time only, never content (OD-W10-05 A).',
+      ],
+      [
+        'ecosystem-sync-checkpoint',
+        'ecosystem.sync_checkpoints',
+        'INTERNAL',
+        'How far a sync of one integration feed has read: an opaque partner position and the sync time.',
+      ],
+    ] as const
+  ).map(([id, table, classification, description]) =>
+    Object.freeze({
+      id,
+      owner: '@fixora/domain-ecosystem',
+      table,
+      classification,
+      description,
+      status: 'deferred' as const,
+      reason:
+        'How long partner and integration records are kept, and how erasure reaches them, is the counsel annex OD-W10-07 asks for when a real partner exists (lead-adopted B in founder round 24; FD-14 follow-up F-4). Until then (OD-W10-07 placeholder) every Ecosystem table is a deferred retention class, never purged by a job, deleted only through the ADR-0017 erasure path; the schema refuses DELETE and TRUNCATE. No row names a homeowner or a property (OD-W10-04 A); staff user ids on entitlements are kept anonymous like every audit row (FD-14 statements 2 and 3). Activated, with a window, by one reviewed registry change.',
+      blockedBy: 'OD-W10-07 (counsel annex when a real partner exists; FD-14 follow-up F-4)',
+    }),
+  ),
+  Object.freeze({
+    id: 'ecosystem-aggregate-operation',
+    owner: '@fixora/domain-ecosystem',
+    table: 'ecosystem.aggregate_operations',
+    classification: 'INTERNAL',
+    description:
+      'Stored idempotency keys of the Ecosystem commands (ecosystem.aggregate_operations: aggregate, operation id, command name).',
+    status: 'deferred',
+    reason:
+      'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
+    blockedBy:
+      'FIX-ECO-002 (the expiry operation and its worker binding; FIX-ECO-001 plan section 7)',
   }),
   // FIX-OPS-001 (D-13): every table of the operations schema, deferred (OD-W8-12, founder round 23)
   operationsRecord(

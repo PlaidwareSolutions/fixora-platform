@@ -6,9 +6,10 @@ import { type PermissionDefinition, definePermission } from '@fixora/platform-au
  * `policy-version.read`. Each is declared once here with `definePermission` (owner `trust-risk`);
  * a command or query descriptor names its permission and, through `resource(input)`, the resource
  * the FIX-RISK-005 route authorizes, because domain code never holds the `Authorizer` (ADR-0011
- * S5). The facade operations (`EvaluatePolicy`, `GetRetentionHolds` through the facade) and
- * `previewPolicy` declare none: their caller is another domain whose own route authorized its
- * action.
+ * S5). The facade operations (`EvaluatePolicy`, `GetRetentionHolds` through the facade) declare
+ * none: their caller is another domain whose own route authorized its action. `PreviewPolicy`
+ * declares `policy.preview` for its staff route (FIX-RISK-014 D-9, FIX-RISK-002 H-12); its facade
+ * callers are not authorised on it.
  *
  * `definePermission` keeps only key, owner and description, so the resource type and the intended
  * holder of each key live in `PERMISSION_TABLE`, the table the requirement file's Authorization
@@ -66,6 +67,10 @@ export const POLICY_VERSION_READ = declare(
 export const POLICY_DECISION_READ = declare(
   'policy-decision.read',
   'Read one recorded policy decision (GetPolicyDecision).',
+);
+export const POLICY_PREVIEW = declare(
+  'policy.preview',
+  'Preview the evaluation of a declared policy for a subject, scope and context, without recording a decision (PreviewPolicy).',
 );
 export const RETENTION_HOLD_PLACE = declare(
   'retention-hold.place',
@@ -175,7 +180,7 @@ function row(
   });
 }
 
-/** The twenty-six Trust & Risk permissions, their resource types, holder and operations. */
+/** The twenty-seven Trust & Risk permissions, their resource types, holder and operations. */
 export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_CREATE, null, ['CreatePolicyVersion']),
   row(POLICY_VERSION_VALIDATE, 'policy_version', ['ValidatePolicyVersion']),
@@ -184,6 +189,8 @@ export const PERMISSION_TABLE: readonly PermissionTableRow[] = Object.freeze([
   row(POLICY_VERSION_RETIRE, 'policy_version', ['RetirePolicyVersion']),
   row(POLICY_VERSION_READ, null, ['GetEffectivePolicy', 'ListPolicies', 'ListPolicyVersions']),
   row(POLICY_DECISION_READ, 'policy_decision', ['GetPolicyDecision']),
+  // FIX-RISK-014 D-9
+  row(POLICY_PREVIEW, null, ['PreviewPolicy']),
   row(RETENTION_HOLD_PLACE, null, ['PlaceRetentionHold']),
   row(RETENTION_HOLD_RELEASE, 'retention_hold', ['ReleaseRetentionHold']),
   row(RETENTION_HOLD_READ, null, ['GetRetentionHolds']),

@@ -371,7 +371,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
-### (e) Engineering gaps raised at planning
+### (e) Engineering gaps raised by requirement plans
 
 ### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
 
@@ -432,6 +432,18 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder until decided.** Chromium only.
 
+### G-RISK-014-1 The policy preview cannot simulate a draft version (lead item; raised by the FIX-RISK-014 plan; links OD-W8-21, FIX-MGMT-005)
+
+- **Gap.** `previewPolicy` (OD-W8-21 A, the staff route `previewPolicy` of FIX-RISK-014) evaluates the version in force for a subject path; it never evaluates the values of a DRAFT or VALIDATED version. FIX-MGMT-005's "simulate" therefore shows what the current policy answers, beside `ValidatePolicyVersion`'s check of the draft.
+- **What would close it.** A query that evaluates a named unactivated version's values without persistence: a specification amendment (section 8) and a requirement. Nothing is built for it.
+- **Placeholder.** The preview answers for the version in force only.
+
+### G-SVC-007-1 to G-SVC-007-3 (raised by `docs/implementation/FIX-SVC-007-plan.md` and its review)
+
+- **G-SVC-007-1 (lead; engineering, canonical event registry; raised by `docs/implementation/FIX-SVC-007-plan.md`, D-11).** OD-W8-14 A opens a case for the Service Execution needs-person records "once their owning domains publish an event for them", and FIX-OPS-004 must not read another schema. FIX-SVC-007 builds the records (`service.needs_person_records`, `service.refused_completions`) and their staff lists, but no event for either is in the canonical registry (`docs/05-platform/canonical-event-registry.yaml`, `contracts/events/registry.json`), and a lane may not invent one. **Needed:** the event name(s) and payloads (ids and closed codes only) registered, then Service Execution appends them through the outbox in the transaction that writes each record. **Placeholder:** no event; the records are read through `listNeedsPersonRecords` and `listRefusedCompletions` (the OD-W8-14 placeholder: "until then stays where it is today"). Blocks the FIX-OPS-004 consumers of these two sources only.
+- **G-SVC-007-2 (lead; engineering, abuse; raised by the FIX-SVC-007 review).** `CompleteWork` has no rate limit (no route binds a rate-limit bucket yet, FIX-SEC-002), and while no completion policy version is active every completion is refused and recorded in `service.refused_completions`, one row per new `Idempotency-Key`. **Risk:** the work order's own ACTIVE technician on a live assignment can add rows without bound by sending new keys; the table is append only and never purged (OD-W8-12), and the staff list grows with it. **Needed:** a rate-limit bucket on the technician routes (FIX-SEC-002's mechanism, with a rule the lead sets as a technical setting), or a cap per work order and basis. **Placeholder:** none; the risk stands, bounded by the small number of technicians.
+- **G-SVC-007-3 (lead; engineering, staff read; raised by the FIX-SVC-007 review).** No staff route states a service request's assignment (the Fulfillment `/manage/service-requests/{requestId}/...` routes are candidates and commands; `getServiceRequest` is the household's), and the needs-person list does not answer it (FIX-SVC-002 D-19). **Needed:** a Fulfillment staff read of a request's assignments, for the creation records. **Placeholder:** the named engineer reads `service.needs_person_records.assignment_id` read only (OD-W5-02 option A).
+
 ### G-OPS-001-1 No row owns the Operations account-erasure participant or its privacy-export section (lead; raised by the FIX-OPS-001 plan, 2026-11-28; OD-W8-12 A, OD-W8-07 A)
 
 - **Question.** OD-W8-12 A says Operations joins the ADR-0017 participant contract, and OD-W8-07 leaves whether notes go into a privacy export to counsel. No Wave 8 row builds an Operations consumer of `USER_DELETION_DUE` or an Operations section of the privacy export: FIX-OPS-004 consumes failure signals only. Which row builds them, and how are notes handled, whose free text may name a person that no erasure by user id can find?
@@ -466,3 +478,23 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - Whether campaigns and marketplace analytics were meant to ship before the Growth and Intelligence domains (W8-C9, W8-C10).
 - Whether an AI review is an Operations case or stays a Diagnosis queue (OD-W8-15).
 - Whether the Management console may create markets before an expansion decision (OD-W8-09, deferred).
+
+## 5. Raised at planning: FIX-PLAT-009 (staff reads of audit events and job failures)
+
+Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither changes a decision above.
+
+### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
+
+- **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
+- **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
+- **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
+- **Options.** (A) A per-row reveal route (`audit-event.reveal`, `platform_admin` only, each reveal audited) returning the reason and summaries. (B) Reasons shown in the list, summaries never. (C) Neither, ever, through the staff read.
+- **Engineering recommendation.** A, with counsel's view in the OD-W8-12 annex.
+- **Placeholder until decided (fails closed).** Neither is ever selected by the read; each row states only `reason_recorded`, `before_recorded` and `after_recorded`.
+
+### G-PLAT-009-1 Identifiers that are codes, not uuids (engineering)
+
+- **Gap.** The reads return an identifier only when it is a uuid. The retention expiry job's `job_id` (a registry entry id such as `resolved-job-failure`), queue-assigned job ids and the resource id `risk-findings` of `risk_queue` are therefore returned as null and named in `withheld`.
+- **Remedy.** A closed, tested list of code-shaped identifiers (the retention registry ids, the risk queue ids) that may be shown. No privacy decision is needed for registry codes.
+- **Placeholder.** Withheld.
+

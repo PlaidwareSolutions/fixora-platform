@@ -1,4 +1,4 @@
--- 0090_operations-foundation.sql (FIX-OPS-001)
+-- 0089_operations-foundation.sql (FIX-OPS-001; numbered by the lead at merge, 2026-11-28)
 -- owner: operations
 --
 -- The Operations entities, in the operations schema (Operations Domain Specification sections 3 to
