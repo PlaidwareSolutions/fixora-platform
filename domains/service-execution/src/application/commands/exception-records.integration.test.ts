@@ -417,7 +417,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     ).toEqual([]);
   });
 
-  test('the lists are read only: every service table and the outbox are unchanged by a read; only one audit row per page is written', async () => {
+  test('the lists are read only: every service table and the outbox are unchanged by a read; only one audit row per page, by the viewer, is written', async () => {
     fresh();
     const { party, id } = await inProgress();
     await complete(party, id);
@@ -437,12 +437,11 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
               count(*)::int AS n FROM service.${table} t`)
           ).rows[0];
         }
-        out.outbox = (
-          await tx.query('SELECT count(*)::int AS n FROM platform.outbox_events')
-        ).rows[0];
-        out.audit = (
-          await tx.query('SELECT count(*)::int AS n FROM platform.audit_events')
-        ).rows[0];
+        // the platform tables through their testing readers (a domain names no other schema)
+        out.outbox = (await readOutboxEvents(db(), { aggregateId: id })).length;
+        out.technicianAudit = (
+          await readAuditEvents(db(), { actorId: party.technicianUserId })
+        ).length;
         return out;
       });
     const before = await snapshot();
@@ -450,10 +449,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     await asRequest(() => app.queries.listNeedsPersonRecords(viewer));
     await asRequest(() => app.queries.listRefusedCompletions(viewer));
     const after = await snapshot();
-    const { audit: auditBefore, ...restBefore } = before;
-    const { audit: auditAfter, ...restAfter } = after;
-    expect(restAfter).toEqual(restBefore);
-    expect((auditAfter as { n: number }).n - (auditBefore as { n: number }).n).toBe(2);
+    expect(after).toEqual(before);
     expect((await readAuditEvents(db(), { actorId: viewer })).map((r) => r.action).sort()).toEqual([
       'work-order.needs-person.list',
       'work-order.refused-completion.list',
