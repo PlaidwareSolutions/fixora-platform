@@ -1,0 +1,126 @@
+# DONE in the completing pull request: plan and implementation record
+
+| Record | |
+| --- | --- |
+| Kind | Governance and tooling change (not a catalog requirement) |
+| Branch | `governance/done-in-completing-pr`, from `origin/main` at `1a67c14a` |
+| Decision | The owner, 2026-11-29: "yes to all three, go ahead"; the first of the three: "Let a pull request mark its own requirement DONE, instead of a separate reconciliation after merge. Removes the 'everything fails until reconciled' window and one CI cycle per requirement. Changes your governance rule that DONE is only set after merge". Recorded in `docs/01-business/founder-decisions/owner-decision-2026-11-29-done-in-completing-pr.md` |
+| Merge | Governance change: `needs-owner` label, merged by the owner |
+
+## 1. The problem, as the tooling stands at `1a67c14a`
+
+- `scripts/progress-metrics.mjs` reads the plan (catalog, requirement files, sequences) from the working tree and the evidence (each requirement's status, commit reachability, accepted ADRs, the main SHA) from `origin/main`. DONE needs `**Status:** DONE` on main and an implementation commit reachable from main, so a branch can never be DONE; a tree DONE is only "awaiting merge".
+- The claims block cites `main_sha`, and `--check` fails `PROGRESS_REPORT_STALE` the moment any pull request merges, because the report can never cite the commit that contains it.
+- `MERGED_COMMIT_WITHOUT_DONE_STATUS` and `DONE_WITHOUT_REACHABLE_COMMIT` are evaluated against main. The real-repository test (`scripts/progress-metrics.test.mjs`, run by `pnpm test` in CI on every pull request, documentation-only ones included) asserts that the discrepancy list is empty, so a merged state that main's statuses deny fails every later pull request until a reconciliation repairs it (the FIX-HO-017 merge of #468, status `P...`, on 2026-11-28).
+- The reconciliation is a separate pull request with its own one-hour CI run after every completing merge, and lanes must not push meanwhile.
+- `--check` itself is not run by CI; the lead runs it by hand. Counts in sections 3 and 5 are hand-written; the site (`scripts/progress-site/derive.mjs`) cross-checks the roadmap against the claims block and requires every DONE ledger row to carry exactly one `merged via pull request #N on YYYY-MM-DD`.
+
+## 2. Design
+
+### D1. Evidence of completion before the merge exists
+
+A completing pull request cannot know its merge commit or merge date. The rule:
+
+- The requirement file says `**Status:** DONE` (bare, nothing after it, see D3).
+- The requirement's existing ledger row says `DONE` with the evidence `completed by pull request #N on YYYY-MM-DD`, where N is the pull request's own number and the date is the UTC date the pull request sets DONE. It never names a merge commit and never says "merged via". Facts about the work (migrations, reviews) may follow, as today.
+- The merge commit and the date DONE reached `main` are **derived, never hand-written**: `node scripts/progress-metrics.mjs --json` lists for every DONE requirement the commit on `main`'s first-parent history that set its status to DONE (`completions`: commit, date, pull request number when the commit is a `Merge pull request #N` merge), and the summary prints the newest. On the branch the completion is reported as `pending` (it exists only in this tree), so nothing writes a placeholder SHA.
+- After the merge, `--check` cross-checks the ledger: if the merge that set DONE on the first-parent history names pull request #M and the ledger row says #N with M not N, `PROGRESS_COMPLETION_PR_MISMATCH`. The merge-commit subject is used only as this cross-check, never as evidence of DONE (DONE stays status plus implementation commit, section 24).
+- The site accepts `completed by pull request #N on YYYY-MM-DD` as a dated evidence entry beside the historic `merged via pull request #N on YYYY-MM-DD`; exactly one dated entry per DONE row, as before. Historic rows are not rewritten.
+
+Rejected: writing the expected merge date (a guess that is false whenever the merge slips a day); an automated follow-up commit on `main` (needs a bot with write access, which is unattended automation reserved to the owner, and it would bring back one extra CI cycle).
+
+### D2. Computed claims on a branch and on main
+
+The block becomes a pure function of the commit being checked (its tree and its history), so what CI validates on the pull request is exactly what lands on `main`:
+
+- **Evidence ref = the commit being checked (`HEAD`)**, not `origin/main`. DONE means: the requirement file in the tree is DONE and an implementation commit for it is reachable from `HEAD` (rollbacks and `not_implementation` declarations still excluded). On `main` this is the old rule word for word (tree, `HEAD` and main are one commit). On a pull request it is what the merge will make true; in CI the checked commit is GitHub's merge of the pull request into current `main`. Accepted ADRs for `next` are read from `HEAD` too.
+- **Fully computed fields**, written only by `node scripts/reconcile.mjs --sync` and compared with a fresh computation by `--check` and by a new CI test (D2 test below): `catalog_total`, `wave_totals`, `wave_0_done`, `total_done`, `done`, `in_progress`, `awaiting_merge`, `blocked`, `next`, `last_completed`, and the "N / M" counts of every wave row in section 3 (dashboard) and section 5 (roadmap). Previously `catalog_total`, `wave_totals` and `wave_0_done` and all visible counts but Wave 0 were hand-edited.
+- **`last_completed`** is the DONE requirement whose status most recently became DONE on the first-parent history (ties within one commit: the newest implementation commit), computed as if the branch were merged: the branch's own completions first, then `main`'s first-parent history from the merge base. The old definition (newest implementation commit) changed whenever any later commit carried a DONE requirement's ID.
+- **`main_sha` changes meaning:** the `main` commit the block was last synchronised from (the merge base of the branch and `main` when `--sync` ran). It is no longer compared with the tip of `main`. `--check` requires it to be a real commit that is an ancestor of both `HEAD` and `main` (`PROGRESS_BASE_INVALID`), and the "As of `main` commit" identity row to cite the same SHA (`PROGRESS_AS_OF_MISMATCH`). `--sync` changes it only when it changes some computed value, so a pull request that changes no status does not touch the line.
+- **Two completing pull requests in a row.** A and B both start from `main` M0; both change `done:` and `total_done:`. When A merges, B conflicts on those lines (git refuses), so B cannot merge with a stale block; `node scripts/reconcile.mjs --sync` after `git merge origin/main` resolves conflicts that lie only in computed lines and recomputes (D4). If B's merge happens to be textually clean but the combination is wrong (B changed a sequence that moves `next` only together with A's completion), B's CI on its merge ref fails, so B resyncs; nothing else fails.
+- **Main drift never fails other pull requests.** If `main` itself ever carries a block that disagrees with its own tree (a clean but wrong merge, a hand edit), the push run on `main` fails, and on every pull request a finding that `main`'s own state also produces, with the same code and message, is reported as `inherited from main` and does not fail the run. A pull request that changes any computed value has fresh findings and fails until it syncs. This replaces the old protection (every pull request failed) with: `main` fails, the next `--sync` repairs it, nobody else is blocked. It is not a weakening: the same findings are enforced on `main`, where they belong.
+
+**Finding codes.**
+
+| Code | Before | After |
+| --- | --- | --- |
+| `PROGRESS_REPORT_STALE` | `main_sha` differs from the tip of main; header lacks the SHA | **Removed.** Replaced by `PROGRESS_BASE_INVALID` and `PROGRESS_AS_OF_MISMATCH`; the counts themselves are checked against the tree at every commit, so a stale SHA no longer means stale counts |
+| `PROGRESS_BASE_INVALID` | - | **New.** `main_sha` is not a commit reachable from both `HEAD` and `main` (a fabricated, placeholder or branch-only SHA) |
+| `PROGRESS_AS_OF_MISMATCH` | - | **New.** The "As of `main` commit" row is missing or cites another SHA than `main_sha` |
+| `PROGRESS_COUNT_MISMATCH` | totals vs main evidence; Wave 0 visible count | **Meaning changed** (vs the checked tree) and **extended** to every section 3 and section 5 wave row |
+| `PROGRESS_DONE_MISMATCH`, `PROGRESS_STATUS_MISMATCH`, `PROGRESS_NEXT_MISMATCH` | vs main | **Meaning changed:** vs the checked tree and `HEAD` |
+| `PROGRESS_FALSE_DONE` | claimed DONE, not merged DONE on main | **Meaning changed:** claimed DONE, not DONE with a reachable implementation commit in the checked commit |
+| `PROGRESS_COMPLETION_PR_MISMATCH` | - | **New.** D1 ledger cross-check after the merge |
+| `PROGRESS_CLAIMS_BLOCK_MISSING` | | unchanged |
+| `DONE_WITHOUT_REACHABLE_COMMIT` | DONE on main, no implementation commit reachable from main | **Strengthened:** DONE in the tree, none reachable from `HEAD`; fires on the pull request instead of passing silently as "awaiting merge"; on `main` unchanged |
+| `MERGED_COMMIT_WITHOUT_DONE_STATUS` | commit reachable from main, main status READY (with the closure-in-flight exception) | **Meaning changed:** an implementation commit reachable from `HEAD` while the tree says READY (or anything but DONE, IN_PROGRESS, BLOCKED). It now fails the pull request that adds the commit, before the merge, so it can no longer appear on `main` afterwards; the closure-in-flight exception is no longer needed and is removed |
+| `DONE_WITHOUT_PLAN_RECORD` | - | **New.** A DONE requirement has no `docs/implementation/<ID>-plan.md` in the tree (all 160 DONE today have one) |
+| `DONE_WITHOUT_CODE_COMMIT` | - | **New.** A requirement this change makes DONE has no implementation commit that changes anything outside `docs/` |
+| `DONE_STATUS_QUALIFIED` | - | **New.** A requirement this change makes DONE has text after `**Status:** DONE` |
+| `NOT_IN_CATALOG`, `DUPLICATE_REQUIREMENT_FILE`, `DONE_REQUIREMENT_FILE_MISSING`, `REQUIREMENT_FILE_MISSING` | | unchanged (deletions still checked against main) |
+| `ROLLBACK_INVALID`, `NOT_IMPLEMENTATION_INVALID` | reachable from main | reachable from `HEAD` (identical on main) |
+
+"This change" (`DONE_WITHOUT_CODE_COMMIT`, `DONE_STATUS_QUALIFIED`) means DONE in the tree and not DONE at the comparison point: the merge base with `main` on a branch, the first parent on `main`. Historic DONE rows (FIX-SUP-006's only ID-prefixed commit is documents only; FIX-SEC-004 says `DONE (Parts 1 and 3 ...)`) are not re-judged.
+
+### D3. What still guards against a false DONE
+
+- **A DONE whose diff does not contain the implementation:** DONE needs an implementation commit reachable from the checked commit (`DONE_WITHOUT_REACHABLE_COMMIT`), and a requirement made DONE by this change needs one that touches something outside `docs/` (`DONE_WITHOUT_CODE_COMMIT`), so a documents-only status flip with an ID-prefixed note cannot pass. A documents-only commit can still be declared `not_implementation` and then does not count.
+- **A DONE for a requirement only partly built (Parts):** the new DONE must be bare (`DONE_STATUS_QUALIFIED` refuses `DONE (Part 1 ...)`); a Part pull request keeps `IN PROGRESS`. Whether the scope is complete is the reviewer's judgement against the acceptance criteria, as before; the tooling cannot read scope.
+- **A pull request closed unmerged:** its DONE lives only in its own tree, which never reaches `main`; nothing survives on `main`. On `main`, `DONE_WITHOUT_REACHABLE_COMMIT` stays fully enforced: a DONE there without an implementation commit in `main`'s history fails the push run.
+- **DONE without a plan record:** `DONE_WITHOUT_PLAN_RECORD`.
+- **Deleting evidence:** unchanged; a requirement file deleted in the tree is still checked against main.
+- **Review:** the completing pull request is reviewed and CI-gated as today; DONE is now part of what the reviewer reads.
+
+### D4. Who edits `docs/progress`, and conflicts
+
+Each completing pull request edits the report; no separate reconciliation follows.
+
+| Edit | Per completing pull request |
+| --- | --- |
+| Requirement file `**Status:** DONE` | required |
+| Its ledger row: `DONE`, `completed by pull request #N on YYYY-MM-DD` | required |
+| Claims block, "As of", "Last updated", section 3 and 5 counts | required, by `node scripts/reconcile.mjs --sync` only, never by hand |
+| "Prepared on", "Last completed requirement", "Current requirement", "Next requirement", "Current wave", the dashboard's focus and milestone cells, section 4, section 9 prose, the change log, Appendix E, `next_step`, the lanes table | optional (see the question below) |
+
+- `--sync` writes "Last updated" to the UTC date of the run, never earlier than the value present, and only when another computed value changes; two pull requests synced the same day write the same line.
+- Concurrent completing pull requests still conflict on the computed lines (every one changes `done:`). The one-command repair: `git merge origin/main`, then `node scripts/reconcile.mjs --sync`, which resolves a conflict whose two sides consist only of computed lines (claims keys other than `rollbacks`, `not_implementation` and `next_step`; the "As of" and "Last updated" rows; section 3 and 5 wave rows that differ only in their counts) and recomputes. Any other conflict (two ledger rows side by side, narrative cells) is refused with its line number, for a person to resolve.
+- **Narrative cells (conservative default, owner question Q1).** The narrative stays in the report and is still maintained, but is not required in each completing pull request (requiring it makes every pair of completing pull requests conflict on the same prose lines). The lead refreshes the narrative in a batched documents-only pull request at least once a day while requirements are completing (the manifest form of `scripts/reconcile.mjs`, unchanged). Nothing in CI depends on it, so a pending refresh blocks nobody. Until the owner answers Q1 nothing is dropped.
+
+### D5. Rule text
+
+Dated amendments citing the owner's decision of 2026-11-29: `CLAUDE.md` (Process, "DONE there means ..."), Operating Manual section 24 (lifecycle, Branch rule, Post-merge freshness rule, Published view), the operating model (section 5 last line, section 7 steps 1 to 5, section 9 step 4), Appendix G of the report. The earlier text is kept and marked superseded where the precedent requires a dated amendment rather than a rewrite.
+
+### D6. The progress site
+
+`derive.mjs` accepts `completed by pull request #N on YYYY-MM-DD` as the one dated evidence entry; nothing else in the site changes, and its tests pass. Not changed (owner question Q2): the masthead's "describes `main` at <sha>" and the Live activity's "main is N commits ahead of the report / Reconciliation pending" now read the last synchronisation point, not the freshness of the counts.
+
+## 3. The procedure a completing pull request follows
+
+```text
+# on the requirement branch, after implementation, review fixes and the plan's completion record
+git fetch origin && git merge origin/main            # current main first
+# 1. requirement file: **Status:** DONE (bare)
+# 2. its ledger row: | NN | FIX-XXX-NNN | Title | DONE | completed by pull request #N on YYYY-MM-DD; ... |
+node scripts/reconcile.mjs --sync                    # claims block, As of, Last updated, wave counts
+node scripts/progress-metrics.mjs --check            # 0 = report agrees with this tree
+pnpm progress-site:build                             # the renderer accepts the report
+pnpm format:check
+git commit -am "FIX-XXX-NNN: DONE in the completing pull request" && git push
+# if main moves and the report conflicts: git merge origin/main; node scripts/reconcile.mjs --sync
+```
+
+After the merge nothing follows for the report; `node scripts/progress-metrics.mjs` shows the merge as the completion commit.
+
+## 4. Files
+
+Changed: `scripts/progress-metrics.mjs`, `scripts/progress-metrics.test.mjs`, `scripts/reconcile.mjs`, `scripts/reconcile.test.mjs`, `scripts/progress-site/derive.mjs` and one site test, `scripts/README.md`, `CLAUDE.md`, `docs/00-governance/claude-engineering-operating-manual.md`, `docs/00-governance/claude-led-engineering-operating-model.md`, `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md` (Appendix G only), the decision record, this plan. Not changed: any requirement's status, the totals, the claims block values, the CI workflow (the new test runs inside `pnpm test`, which already runs on every pull request and on `main`).
+
+## 5. Questions for the owner
+
+- **Q1.** Narrative cells per pull request: may "Last completed requirement", "Prepared on", the section 4 list and the change-log entry be refreshed once a day (batched) instead of in every completing pull request? Default until answered: refreshed at least daily, none dropped.
+- **Q2.** The site's masthead and Live activity wording ("describes main at", "Reconciliation pending") describe the old two-step process; change them in a follow-up site pull request?
+- **Q3.** A requirement that is genuinely documents only cannot become DONE under `DONE_WITHOUT_CODE_COMMIT`; none is known. Allow a declared exception key if one appears?
+
+## 6. Implementation record
+
+(Filled in after the build.)
