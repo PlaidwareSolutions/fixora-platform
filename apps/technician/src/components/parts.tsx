@@ -39,6 +39,7 @@ import {
   sendPart,
   settlePart,
 } from '../lib/parts';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -1186,9 +1187,35 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
-    announce({ kind: 'sending' });
     try {
-      const settled = settlePart(await sendPart(api, session, intent));
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          setScreen(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
+      announce({ kind: 'sending' });
+      const settled = settlePart(await sendPart(api, gate.session, intent));
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (!resolvesPart(settled)) {
         announce({

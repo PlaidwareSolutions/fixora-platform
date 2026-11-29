@@ -16,6 +16,7 @@ import {
   type PriceDraft,
   readPriceEntry,
 } from '../lib/price-entry';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, scopePath } from '../lib/routes';
 import { MAX_WORK_DESCRIPTION } from '../lib/scope';
@@ -1200,9 +1201,35 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
-    announce({ kind: 'sending', action: intent.action });
     try {
-      const outcomeOf = await sendScopeChangeIntent(api, session, intent);
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          applyRead(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
+      announce({ kind: 'sending', action: intent.action });
+      const outcomeOf = await sendScopeChangeIntent(api, gate.session, intent);
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       const settled: ScopeChangeSettled =
         intent.action === 'path' ? settlePath(outcomeOf) : settleRequest(outcomeOf);
       if (resolvesChange(settled)) store.resolve(requestId, intent.idempotencyKey);
@@ -1245,7 +1272,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, requestId, store, announce, held, reread]);
+  }, [api, session, reporter, requestId, store, announce, held, reread, applyRead]);
 
   useEffect(() => {
     const token = gate.begin();

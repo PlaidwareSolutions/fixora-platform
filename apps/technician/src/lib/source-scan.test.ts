@@ -55,6 +55,19 @@ const code = (file: string): string =>
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 /** The text of every `name(...)` call in `text`, parentheses balanced. */
+/**
+ * G-OWNER-BIND-2: a job-intent screen's one send refusal (`jobSendRefusal({ ... })` inside `run`)
+ * shows loading or the ordinary error outside the read gate, by design. The read pins count the
+ * screen's other state writes, so the refusal block (exactly one per screen) is taken out first.
+ */
+function withoutRefusal(text: string): string {
+  const block = /const refusal = jobSendRefusal\(\{[\s\S]*?\n {6}\}\);/g;
+  const found = text.match(block) ?? [];
+  if (found.length !== 1)
+    throw new Error(`expected one jobSendRefusal block, found ${String(found.length)}`);
+  return text.replace(block, '');
+}
+
 function callSpans(text: string, name: string): string[] {
   const spans: string[] = [];
   const opener = new RegExp(`\\b${name}\\(`, 'g');
@@ -542,7 +555,7 @@ describe('FIX-TECH-007 findings source scans', () => {
     // every store read is the signed-in person's own (review M1)
     const screen = code(join(SRC, 'components/findings.tsx'));
     // review M3: a read's screen is applied only through the latest-read gate (and the reload)
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -693,7 +706,7 @@ describe('FIX-TECH-008 scope source scans', () => {
       /clearFindingIntentsOnSignOut\(session\);\s*clearScopeIntentsOnSignOut\(session\);/,
     );
     const screen = code(join(SRC, 'components/scope.tsx'));
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -848,7 +861,7 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     // review m1/m2/m8: every read applies through `applyRead` (one setScreen) after its gate check:
     // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
     expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
-    expect(screen.match(/\bapplyRead\(/g)).toHaveLength(2);
+    expect(withoutRefusal(screen).match(/\bapplyRead\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
     );
@@ -939,7 +952,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     expect(save).toMatch(/equipment_id: fitted === null \? null : fitted\.id,/);
     // one read: the list is read inside the load effect after the parts, checked against the gate,
     // and lands in the same single apply (no setScreen of its own)
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen.match(/loadEquipment\(/g)).toHaveLength(1);
     expect(screen).toMatch(
       /\(\) => loadEquipment\(api, requestId, correlationId\),\s*isExpiredAnswer,\s*\);\s*if \(!latest\(\)\) return;/,
@@ -1018,7 +1031,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     );
     expect(context.match(/clearPartIntentsOnSignOut\(session\)/g)).toHaveLength(1);
     const screen = code(join(SRC, 'components/parts.tsx'));
-    expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
+    expect(withoutRefusal(screen).match(/\bsetScreen\(/g)).toHaveLength(2);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
@@ -1610,6 +1623,57 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       expect(between, name).not.toMatch(
         /store\.resolve\(|show\(|report\(|announce\(|setDraft\(|setAttempt\(|onSend|reread\(/,
       );
+    }
+  });
+
+  it('G-OWNER-BIND-2: every job-intent send goes out on gate.session and its answer is used only after gate.stopped()', () => {
+    const sends: Record<string, readonly string[]> = {
+      'components/findings.tsx': ['sendAccept', 'sendFinding'],
+      'components/scope.tsx': ['sendScopeIntent'],
+      'components/scope-change.tsx': ['sendScopeChangeIntent'],
+      'components/parts.tsx': ['sendPart'],
+    };
+    const STOP = 'if (gate.stopped()) return;';
+    for (const [name, helpers] of Object.entries(sends)) {
+      const text = code(join(SRC, name));
+      // one gate per screen, on the stored entry's own owner, with the shared refusal
+      expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
+      expect(text, name).toMatch(
+        /const gate = await ownerAllows\(\s*api,\s*session,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
+      );
+      expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
+      const gate = text.search(/const gate = await ownerAllows\(/);
+      let sendsSeen = 0;
+      for (const helper of helpers) {
+        const at = [...text.matchAll(new RegExp(`\\b${helper}\\(`, 'g'))].map((m) => m.index);
+        const spans = callSpans(text, helper);
+        expect(spans.length, `${name}: ${helper} is called`).toBeGreaterThan(0);
+        expect(spans.length, `${name}: ${helper}`).toBe(at.length);
+        spans.forEach((span, i) => {
+          sendsSeen += 1;
+          // the helper is given the owner-bound session, never the raw one
+          expect(span, `${name}: ${span}`).toMatch(
+            new RegExp(`^${helper}\\(\\s*api,\\s*gate\\.session,`),
+          );
+          const index = at[i] ?? -1;
+          expect(index, `${name}: ${helper} after the gate`).toBeGreaterThan(gate);
+          // the next stop check follows this send, and nothing between them uses the answer
+          const end = index + span.length;
+          const stop = text.indexOf(STOP, end);
+          expect(stop, `${name}: ${helper} is followed by the stop check`).toBeGreaterThan(-1);
+          expect(text.slice(end, stop), `${name}: ${helper}`).not.toMatch(
+            /store\.resolve\(|announce\(|report\(|setDraft\(|setAttempt\(|setChoice\(|setGone\(|reread\(|resolves[A-Z]|if \(|return\b/,
+          );
+        });
+      }
+      // exactly one stop check per send
+      expect(text.split(STOP).length - 1, `${name}: one stop check per send`).toBe(sendsSeen);
+      // no send of a stored key on the raw session anywhere on the screen
+      for (const helper of helpers) {
+        expect(text, `${name}: ${helper} on the raw session`).not.toMatch(
+          new RegExp(`\\b${helper}\\(\\s*api,\\s*session\\b`),
+        );
+      }
     }
   });
 

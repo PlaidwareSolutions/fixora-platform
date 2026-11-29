@@ -2,6 +2,8 @@ import {
   type ApiClient,
   type ApiFailure,
   type ApiResult,
+  type ClientState,
+  classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
@@ -128,6 +130,47 @@ export async function ownerAllows(
       if (stop.kind === 'other') refuse.other(stop.ownerId);
       else refuse.failed(stop.failure);
       return true;
+    },
+  };
+}
+
+/** What a job-intent screen (findings, scope, scope change, parts) does when the gate stops a send. */
+export interface JobSendScreen {
+  /** Drops the outcome shown for the send (the "sending" or "not confirmed" view). */
+  readonly clearOutcome: () => void;
+  /** The screen's loading or ordinary error state. */
+  readonly show: (
+    next:
+      | { readonly phase: 'loading' }
+      | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string },
+  ) => void;
+  /** Runs the screen's own load again. */
+  readonly reload: () => void;
+}
+
+/**
+ * G-OWNER-BIND-2: the one refusal of the four job-intent screens, for `ownerAllows` (before the
+ * send) and `gate.stopped()` (a retry dropped after a renewal). Another person: the outcome is
+ * dropped, the screen shows loading and reads again; the load sees the new person, clears what the
+ * earlier person left on the screen (its own person-change step) and reads the store as the new
+ * person, which deletes the earlier person's entry. Until then the entry stays on the device and is
+ * never shown or sent (every send goes through the gate). No answer: the outcome is dropped and the
+ * screen shows its ordinary error with the failure's reference; the entry is kept for the next press.
+ */
+export function jobSendRefusal(screen: JobSendScreen): OwnerRefusal {
+  return {
+    other: () => {
+      screen.clearOutcome();
+      screen.show({ phase: 'loading' });
+      screen.reload();
+    },
+    failed: (failure) => {
+      screen.clearOutcome();
+      screen.show({
+        phase: 'error',
+        state: classifyFailure(failure),
+        reference: failure.correlationId,
+      });
     },
   };
 }
