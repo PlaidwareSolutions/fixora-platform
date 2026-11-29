@@ -128,7 +128,11 @@ describe('the pending hold', () => {
     expect(w.updates.getSnapshot().pending).toBe(true);
     expect(updateNoticeFor({ ...w.updates.getSnapshot(), status: 'ready' })).toBe('ready_pending');
     // the findings screen takes the words back into its form (a critical page from then on)
-    expect(w.gate.replayer.take(REQUEST, A)?.replay).toBe('CONFLICT');
+    const taken = w.gate.replayer.take(REQUEST, A);
+    expect(taken?.replay).toBe('CONFLICT');
+    // with FIX-TECH-017 the Sync Center's log keeps them too, until the person removes them there
+    const log = w.gate.replayer as unknown as { dismiss?: (operationId: string) => void };
+    if (w.replayer.holdsWords()) log.dismiss?.(taken?.operationId ?? '');
     expect(w.replayer.holdsWords()).toBe(false);
     expect(w.updates.getSnapshot().pending).toBe(false);
   });

@@ -11,7 +11,8 @@ import { MEMORY_MUTATORS, createReplayGate } from './replay-gate';
 function innerReplayer() {
   const calls = { replay: 0, take: 0, clear: 0 };
   let finish: (() => void) | undefined;
-  const replayer: Replayer = {
+  // not annotated as `Replayer`: the interface grows (FIX-TECH-017), and the gate passes the rest through
+  const replayer = {
     replay: () => {
       calls.replay += 1;
       return new Promise<readonly ReplayResult[]>((resolve) => {
@@ -29,7 +30,7 @@ function innerReplayer() {
       calls.clear += 1;
     },
     holdsWords: () => false,
-  };
+  } as unknown as Replayer;
   return { replayer, calls, finish: () => finish?.() };
 }
 

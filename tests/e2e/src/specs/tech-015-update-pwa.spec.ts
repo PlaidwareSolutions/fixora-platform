@@ -427,10 +427,14 @@ test.describe.serial('the worker on a real job', () => {
       other.waitForEvent('load'),
       other.getByRole('button', { name: 'Update now' }).click(),
     ]);
-    // nothing reloads here, and nothing is offered on the critical page
+    // nothing reloads here; on the critical page the stale tab says so WITHOUT a button (review m1)
     await page.waitForTimeout(1_000);
     expect(await marker(page)).toBe('kept');
-    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'updated_elsewhere_held');
+    await expect(page.locator('#pwa-update-status')).toContainText(
+      'This page does not send the changes kept on this device',
+    );
+    await expect(updateNotice(page).getByRole('button')).toHaveCount(0);
 
     // the stale tab's old code queues a finding offline; the device comes back: the stale tab sends
     // nothing, the tab on the new build sends it ONCE with the stored key
@@ -465,6 +469,62 @@ test.describe.serial('the worker on a real job', () => {
     expect(await marker(page)).toBe('kept');
     await checkAccessibility();
     expect(stalePosts).toEqual([]);
+  });
+
+  test('a replay that conflicts leaves the words in this tab only: the new build stays held, with no button (review M1)', async ({
+    page,
+    context,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, '/jobs');
+    await deployNextBuild(page);
+    // a calm tab, signed in, that will do the replay
+    const other = await context.newPage();
+    const otherPosts = findingPosts(other);
+    await signIn(other, j.technician.token);
+    await other.goto('/jobs');
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+
+    // queued offline on the findings page; meanwhile the job moves on at Fixora
+    const words = `Cracked heat exchanger ${String(Date.now())}`;
+    await queueFinding(page, j, words);
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready_pending');
+    const at = data<{ work_order_version: number }>(
+      await api(j.technician, 'GET', `/technician/work-orders/${j.workOrder.id}/findings`),
+      200,
+      'getTechnicianFindings',
+    );
+    const elsewhere = `Recorded elsewhere ${String(Date.now())}`;
+    data(
+      await api(j.technician, 'POST', `/technician/work-orders/${j.workOrder.id}/findings`, {
+        expected_version: at.work_order_version,
+        description: elsewhere,
+        observed_at: new Date().toISOString(),
+        supersedes_finding_id: null,
+      }),
+      200,
+      'recordTechnicianFinding',
+    );
+
+    // the finding tab closes; back online the calm tab replays once and gets the real conflict
+    await page.close();
+    await context.setOffline(false);
+    await expect.poll(() => otherPosts.length).toBe(1);
+    await expect
+      .poll(() => other.evaluate((k) => localStorage.getItem(k), QUEUE_KEY))
+      .toBe(JSON.stringify({ version: 1, operations: [] }));
+    expect(await serverFindings(j)).toEqual([elsewhere]);
+    // the device keeps nothing, but the words are in this tab's memory: no update is offered
+    await other.waitForTimeout(500);
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready_pending');
+    await expect(other.getByRole('button', { name: 'Update now' })).toHaveCount(0);
+    expect(
+      await other.evaluate(
+        async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? 'none',
+      ),
+    ).toBe('installed');
+    expect(otherPosts).toHaveLength(1);
   });
 });
 
