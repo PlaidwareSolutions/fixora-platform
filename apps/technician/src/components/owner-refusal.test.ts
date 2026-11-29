@@ -46,11 +46,15 @@ const outage: ApiResult<unknown> = {
 
 const OUTAGE_STATE = classifyFailure(OUTAGE_FAILURE);
 
+/** Whether the gate let the send through (a gate) or refused it (undefined). */
+const allowsOf = async (...args: Parameters<typeof ownerAllows>): Promise<boolean> =>
+  (await ownerAllows(...args)) !== undefined;
+
 describe('the availability editor at a send', () => {
   it('another person: nothing allowed, the context is read again, the editor shows loading', async () => {
     const shown: Editor[] = [];
     let changed = 0;
-    const allowed = await ownerAllows(
+    const allowed = await allowsOf(
       api(naming(B)),
       session,
       A,
@@ -70,7 +74,7 @@ describe('the availability editor at a send', () => {
   it('no answer: nothing allowed, the ordinary error with its reference, the context is not re-read', async () => {
     const shown: Editor[] = [];
     let changed = 0;
-    const allowed = await ownerAllows(
+    const allowed = await allowsOf(
       api(outage),
       session,
       A,
@@ -90,7 +94,7 @@ describe('the availability editor at a send', () => {
   it('the same person: allowed, nothing shown, nothing re-read', async () => {
     const shown: Editor[] = [];
     let changed = 0;
-    const allowed = await ownerAllows(
+    const allowed = await allowsOf(
       api(naming(A)),
       session,
       A,
@@ -112,7 +116,7 @@ describe('profile onboarding at a send', () => {
   it('another person: nothing allowed and the context is read again', async () => {
     const shown: Flow[] = [];
     let changed = 0;
-    const allowed = await ownerAllows(
+    const allowed = await allowsOf(
       api(naming(B)),
       session,
       A,
@@ -132,7 +136,7 @@ describe('profile onboarding at a send', () => {
 
   it('no answer: nothing allowed, the failed notice with its reference', async () => {
     const shown: Flow[] = [];
-    const allowed = await ownerAllows(
+    const allowed = await allowsOf(
       api(outage),
       session,
       A,

@@ -1,4 +1,9 @@
-import type { ApiClient, ApiFailure, ApiResult } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiFailure,
+  type ApiResult,
+  createCorrelation,
+} from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import { isExpiredAnswer } from './use-load';
@@ -57,10 +62,33 @@ export interface OwnerRefusal {
   readonly failed: (failure: ApiFailure) => void;
 }
 
+/** A send of a stored key that the owner check let through (`ownerAllows`). */
+export interface OwnerGate {
+  /**
+   * The session to send with: its renewal is owner-bound (G-OWNER-BIND-1). When the session
+   * expires during the send and is renewed, the owner is read again BEFORE the retry; on another
+   * person or no answer the retry is dropped (no request) and every later attempt of this send too.
+   */
+  readonly session: Pick<SessionController, 'withRenewal'>;
+  /**
+   * Called right after the send and before its answer is used: `true` when a retry was dropped, in
+   * which case the matching refusal has run (another person: the screen reads again for them, the
+   * entry kept until their read deletes it; no answer: the ordinary error) and the caller returns.
+   */
+  readonly stopped: () => boolean;
+}
+
+/** The answer a dropped retry gives the send helper: not an expiry (so the session is left alone). */
+const DROPPED: ApiResult<never> = Object.freeze({
+  ok: false,
+  failure: Object.freeze({ kind: 'aborted', correlationId: '' }),
+});
+
 /**
- * The gate every send of a stored key goes through: `true` only when the server names the stored
- * entry's owner right now; otherwise the matching refusal runs and `false` is returned, so the
- * caller's only move is to return (nothing is sent).
+ * The gate every send of a stored key goes through: a gate only when the server names the stored
+ * entry's owner right now; otherwise the matching refusal runs and `undefined` is returned, so the
+ * caller's only move is to return (nothing is sent). The gate's session re-checks the owner after
+ * any renewal, before the helper's retry (G-OWNER-BIND-1).
  */
 export async function ownerAllows(
   api: Pick<ApiClient, 'call'>,
@@ -68,10 +96,38 @@ export async function ownerAllows(
   ownerId: string,
   correlationId: string,
   refuse: OwnerRefusal,
-): Promise<boolean> {
+): Promise<OwnerGate | undefined> {
   const who = await checkOwner(api, session, ownerId, correlationId);
-  if (who.kind === 'same') return true;
   if (who.kind === 'other') refuse.other(who.ownerId);
-  else refuse.failed(who.failure);
-  return false;
+  if (who.kind === 'failed') refuse.failed(who.failure);
+  if (who.kind !== 'same') return undefined;
+  let stop: Exclude<OwnerCheck, { kind: 'same' }> | undefined;
+  const bound: Pick<SessionController, 'withRenewal'> = {
+    withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> => {
+      let renewed = false;
+      return session.withRenewal(async () => {
+        if (stop !== undefined) return DROPPED as unknown as T;
+        if (renewed) {
+          // the session was renewed: whoever it now belongs to is read before anything is resent
+          // its own correlation id: the re-check is a separate request from the gate's read
+          const again = await checkOwner(api, session, ownerId, createCorrelation().correlationId);
+          if (again.kind !== 'same') {
+            stop = again;
+            return DROPPED as unknown as T;
+          }
+        }
+        renewed = true;
+        return call();
+      }, isExpired);
+    },
+  };
+  return {
+    session: bound,
+    stopped: () => {
+      if (stop === undefined) return false;
+      if (stop.kind === 'other') refuse.other(stop.ownerId);
+      else refuse.failed(stop.failure);
+      return true;
+    },
+  };
 }

@@ -321,17 +321,19 @@ export function ProfileOnboarding({
       sendingRef.current = true;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
-        const allowed = await ownerAllows(
+        const gate = await ownerAllows(
           api,
           session,
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
         );
-        if (!allowed) return;
+        if (gate === undefined) return;
         onSend?.();
         show({ base, sending: true });
-        const settled = settleStep(await sendStep(api, session, id, intent));
+        const settled = settleStep(await sendStep(api, gate.session, id, intent));
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
         const route = '/home';
         switch (settled.kind) {
@@ -353,7 +355,9 @@ export function ProfileOnboarding({
             return;
           case 'expired':
             // nothing was done: the app's in-place sign-in is shown above, and the next press
-            // after signing in again sends the same stored key
+            // after signing in again sends the same stored key (when the owner re-check after a
+            // renewal is itself refused as expired, G-OWNER-BIND-1, the failed notice is shown
+            // instead; the stored key is kept, so the next press still sends the same key)
             show({ base, sending: false });
             return;
           case 'unconfirmed':

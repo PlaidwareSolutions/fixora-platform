@@ -396,6 +396,32 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(stored?.includes(REQUEST) ?? false).toBe(false);
   });
 
+  test('G-OWNER-BIND-1: the send answers 401 and the renewal lands on another person: exactly one POST', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      schedule: (route) => {
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-form')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+  });
+
   test('FIX-TECH-OWNER-BIND review: the self read FAILS at the send: nothing is sent, the ordinary error, the send is kept', async ({
     page,
     signInAs,

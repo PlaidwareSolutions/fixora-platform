@@ -443,6 +443,61 @@ test.describe('FIX-TECH-OWNER-BIND review: the person is read again right before
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  test('G-OWNER-BIND-1: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.locator('[data-state="en_route"]')).toHaveCount(0);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('G-OWNER-BIND-1: the send answers 401 and the renewal is the SAME person: exactly one retry, with the same key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let calls = 0;
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => {
+        calls += 1;
+        return calls === 1
+          ? answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'))
+          : answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[1]?.key).toBe(posts[0]?.key);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
   test('the self read works at opening but FAILS at the send: nothing is sent, the ordinary error, the tap is kept', async ({
     page,
     signInAs,
