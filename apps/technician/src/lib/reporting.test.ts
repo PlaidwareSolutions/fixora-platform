@@ -48,6 +48,8 @@ describe('the client reporter (FIX-TECH-001 D9)', () => {
       'job_offer_opened',
       'job_offer_accept_confirmed',
       'job_offer_decline_confirmed',
+      'pwa_update_available',
+      'pwa_update_applied',
     ]);
   });
 });

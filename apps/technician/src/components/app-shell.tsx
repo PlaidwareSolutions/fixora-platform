@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { AppInfo, PwaNotices } from './pwa/pwa-notices';
 
 /**
  * The app frame (FIX-TECH-001 D7; Client Standard section 8): a skip link, the header with the
@@ -75,7 +76,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           </ul>
         </nav>
       </header>
-      <main id="main">{children}</main>
+      <main id="main">
+        {/* FIX-TECH-015: the update and local-state notices; the build identity in the footer */}
+        <PwaNotices />
+        {children}
+      </main>
+      <footer className="shell-footer">
+        <AppInfo />
+      </footer>
     </>
   );
 }
