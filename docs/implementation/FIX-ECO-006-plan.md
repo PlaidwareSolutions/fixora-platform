@@ -131,3 +131,6 @@ The Ecosystem records, commands and jobs (FIX-ECO-001 to 005); choosing a partne
 | B13 | secret variable pattern loosened | `secrets.test.ts` (2 tests) |
 | B14 | a redirect treated as delivered | `transport/transport.test.ts` |
 | B15 | seams not required under a test runner | `transport/transport.test.ts` |
+| B16 | the ingress skips `accepting` (a disabled integration's delivery is applied) | `apps/api/src/integrations-webhook.integration.test.ts` ("leaves no receipt marker") |
+
+**Integration note.** The first API integration run answered 500 on every delivery that reached a transaction: the suite wrapped the `Database` in a `Proxy` to count transactions, and the database package keys its internals by the real instance. The proxy was removed; "refused before any statement" is proven by a stub database with a transaction count of zero in `apps/api/src/routes/integrations-webhook.test.ts` (with a control that a correctly signed delivery opens one), and by zero receipt markers and probe rows in the integration suite.
