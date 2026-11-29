@@ -148,3 +148,23 @@ Notes (accepted by the lead, no change):
 
 - The gap between the status check of `GetCredentialEvidence` and the signing is accepted: the rule is "under review at read time"; a decision committed a moment later does not recall a link already issued (it lives at most 300 seconds).
 - The queue's sort (`created_at`, `id` over a status filter) has no index; adequate at pilot volume.
+
+### 8.1 Break-by-hand of the review round (each from the committed state, restored after)
+
+| # | Break | Failed |
+| --- | --- | --- |
+| N1 | `retiredSkillIds` without `FOR SHARE` | both skill race tests |
+| N2 | `retiredTradeIds` without `FOR SHARE` | the zone race test |
+| N3 | evidence link signed without `attachment` | "every link is signed as a download (attachment)" |
+| N4 | `skills_no_delete` trigger removed | "the guard" |
+| N5 | the zone list ignores `held_retired_trades` | `service-zones.test.tsx` "names a retired trade the zone still holds" |
+| N6 | the options route answers no held retired trade | `supply-reviewer-retirement` "a zone the company held before the retirement stays" |
+
+### 8.2 Checks of the review round
+
+Scoped runs at `--concurrency=2`; integration through `with-int-slot.sh` with 0104 and 0105 renamed to 0083 and 0084 for the run only (`main` now ends at 0082).
+
+- Integration: the two Supply suites (17), the whole Supply package (158), api `supply-reviewer-retirement`, `supply-matrix`, `supply-reference-availability` (75): pass.
+- `test`, `test:contract`, `test:architecture` for api (1236, 7), Supply (165, 19) and contractor-web (246): pass. Typecheck and lint of api, Supply, contractor-web and the e2e package: pass. `format:check`, `check-planning-docs` (184 files): pass. Database unit (403) and `db:validate` (84 migrations) with the local renumbering: pass.
+- `contracts:validate` against the merge base `312e3bbe^2`: pass (270 operations, generated artefacts current). Against the local `origin/main` ref (`ddcca4ee`, which moved after the merge) it reports `OAS_BREAKING` for a 422 on `approvePolicyVersion` that `main` added and this branch does not yet have: not this change; it clears on the next merge of `main`.
+- Not run: the browser project (`con-007-service-zones.spec.ts` gained a mocked state; the harness builds and serves every web app, a heavy step outside this round's limits); CI on the exact head runs it.
