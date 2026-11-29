@@ -9,11 +9,16 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 import {
+  GATE_COMMAND,
   MEDIA_TOOLS_COMMAND,
   PREPARE_COMMAND,
   REQUIRED_COMMANDS,
   WORKFLOW_PATH,
+  WORK_JOBS,
   checkWorkflow,
+  jobBlocks,
+  jobNeeds,
+  jobServices,
   main,
   runCommands,
 } from './check-ci-workflow.mjs';
@@ -28,28 +33,173 @@ const WITH_PASSWORD = ['postgres://fixora', 'hunter2@localhost:5432/fixora_test'
 const REDIS_WITH_PASSWORD = ['redis://user', 'secret@localhost:6379/0'].join(':');
 
 describe('the CI workflow', () => {
-  test('satisfies the contract: triggers, read-only token, frozen install, ordered commands, no credential', () => {
+  test('satisfies the contract: triggers, read-only token, frozen installs, ordered commands per job, the gate, no credential', () => {
     assert.deepEqual(checkWorkflow(workflow), []);
+    const jobs = jobBlocks(workflow);
     assert.deepEqual(
-      runCommands(workflow).filter(
-        (command) =>
-          command.startsWith('pnpm ') &&
-          command !== PREPARE_COMMAND &&
-          command !== MEDIA_TOOLS_COMMAND,
-      ),
-      [...REQUIRED_COMMANDS],
+      jobs.map((job) => job.id),
+      ['static', 'integration', 'browser', 'checks'],
     );
+    for (const job of jobs.filter((each) => each.id in WORK_JOBS)) {
+      assert.deepEqual(
+        runCommands(job.text).filter(
+          (command) => command !== PREPARE_COMMAND && command !== MEDIA_TOOLS_COMMAND,
+        ),
+        [...WORK_JOBS[job.id].commands],
+        job.id,
+      );
+      assert.deepEqual(jobServices(job.text), [...WORK_JOBS[job.id].services], job.id);
+    }
+    const gate = jobs.find((job) => job.id === 'checks');
+    assert.deepEqual(jobNeeds(gate.text), ['static', 'integration', 'browser']);
+    assert.deepEqual(runCommands(gate.text), [GATE_COMMAND]);
     assert.equal(main([]), 0);
   });
 
-  test('the required list starts with a frozen install and ends with the integration and browser suites', () => {
-    assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
-    assert.deepEqual(REQUIRED_COMMANDS.slice(-3), [
-      'pnpm test:integration --concurrency=4 && pnpm test:integration:recovery',
-      'pnpm e2e:install',
-      'pnpm test:e2e',
-    ]);
+  test('every root command is required, the install once per work job, the browser suites last', () => {
+    assert.equal(REQUIRED_COMMANDS.filter((c) => c === 'pnpm install --frozen-lockfile').length, 3);
+    assert.deepEqual(REQUIRED_COMMANDS.slice(-2), ['pnpm e2e:install', 'pnpm test:e2e']);
+    assert.ok(
+      REQUIRED_COMMANDS.includes(
+        'pnpm test:integration --concurrency=4 && pnpm test:integration:recovery',
+      ),
+    );
     assert.ok(REQUIRED_COMMANDS.includes('pnpm test:architecture'), 'the architecture gate runs');
+    assert.equal(GATE_COMMAND, 'test "$RESULTS" = "success success success"');
+  });
+});
+
+/** The workflow text with one job's block (from its two-space key to the next job) removed. */
+function withoutJob(text, id) {
+  const start = text.indexOf(`\n  ${id}:\n`);
+  assert.ok(start !== -1, id);
+  const next = text.slice(start + 1).search(/\n {2}[a-z][a-z0-9_-]*:\n|\n#|\n {2}# /);
+  return next === -1
+    ? text.slice(0, start + 1)
+    : text.slice(0, start + 1) + text.slice(start + 2 + next);
+}
+
+describe('the parallel jobs and the gate (owner decision 2026-11-29)', () => {
+  const gateNeeds = '    needs: [static, integration, browser]\n';
+  const gateIf = '    if: always()\n';
+
+  test('a work job removed, or a fifth job added, changes the job set', () => {
+    for (const id of ['static', 'integration', 'browser', 'checks']) {
+      const removed = withoutJob(workflow, id);
+      assert.ok(!removed.includes(`\n  ${id}:\n`), id);
+      assert.ok(codes(removed).includes('CI_JOBS_MISMATCH'), id);
+    }
+    const extra = workflow.replace(
+      '\n  checks:\n',
+      '\n  lint-extra:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - run: pnpm lint\n\n  checks:\n',
+    );
+    assert.ok(codes(extra).includes('CI_JOBS_MISMATCH'));
+  });
+
+  test('the browser job made non-blocking with continue-on-error, at job or step level', () => {
+    const jobLevel = workflow.replace(
+      '  browser:\n    name: browser\n',
+      '  browser:\n    name: browser\n    continue-on-error: true\n',
+    );
+    assert.ok(jobLevel.includes('continue-on-error'));
+    assert.ok(codes(jobLevel).includes('CI_CONTINUE_ON_ERROR'));
+    const stepLevel = workflow.replace(
+      '      - run: pnpm test:e2e\n',
+      '      - run: pnpm test:e2e\n        continue-on-error: true\n',
+    );
+    assert.ok(codes(stepLevel).includes('CI_CONTINUE_ON_ERROR'));
+  });
+
+  test('checks not depending on a work job, not always run, or not failing on a red job', () => {
+    assert.ok(workflow.includes(gateNeeds) && workflow.includes(gateIf));
+    for (const needs of [
+      '    needs: [static, integration]\n',
+      '    needs: [static, browser]\n',
+      '    needs: [static, integration, browser, extra]\n',
+      '',
+    ]) {
+      assert.ok(codes(workflow.replace(gateNeeds, needs)).includes('CI_GATE_WEAKENED'), needs);
+    }
+    // without if: always(), a failed work job leaves checks skipped, and a skipped required check passes
+    for (const condition of ['', '    if: success()\n', "    if: github.event_name == 'push'\n"]) {
+      assert.ok(codes(workflow.replace(gateIf, condition)).includes('CI_GATE_WEAKENED'), condition);
+    }
+    for (const step of ['true', 'test "$RESULTS" != ""', 'echo "$RESULTS"']) {
+      assert.ok(
+        codes(workflow.replace(`- run: ${GATE_COMMAND}\n`, `- run: ${step}\n`)).includes(
+          'CI_GATE_WEAKENED',
+        ),
+        step,
+      );
+    }
+    const otherResults = workflow.replace(
+      "RESULTS: ${{ join(needs.*.result, ' ') }}",
+      'RESULTS: success success success',
+    );
+    assert.ok(codes(otherResults).includes('CI_GATE_WEAKENED'));
+    const renamed = workflow.replace('    name: checks\n', '    name: gate\n');
+    assert.ok(codes(renamed).includes('CI_GATE_WEAKENED'));
+  });
+
+  test('a command dropped from a job, or moved to another job', () => {
+    assert.ok(
+      codes(
+        workflow.replace('      - run: pnpm test:e2e\n', '      - run: pnpm e2e:install\n'),
+      ).includes('CI_COMMANDS_MISMATCH'),
+    );
+    const dropped = workflow.replace(
+      "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+      '',
+    );
+    assert.ok(codes(dropped).includes('CI_COMMANDS_MISMATCH'));
+    const moved = workflow
+      .replace(
+        "      - run: pnpm db:validate\n        if: steps.scope.outputs.docs_only != 'true'\n",
+        '',
+      )
+      .replace(
+        '      - run: pnpm e2e:install\n',
+        "      - run: pnpm db:validate\n        if: steps.scope.outputs.docs_only != 'true'\n      - run: pnpm e2e:install\n",
+      );
+    assert.ok(codes(moved).includes('CI_COMMANDS_MISMATCH'));
+  });
+
+  test('a work job that waits for or can skip itself, lacks a timeout, or has the wrong services', () => {
+    const waits = workflow.replace(
+      '  browser:\n    name: browser\n',
+      '  browser:\n    name: browser\n    needs: [integration]\n',
+    );
+    assert.ok(codes(waits).includes('CI_JOB_NOT_ALWAYS_RUN'));
+    const skips = workflow.replace(
+      '  browser:\n    name: browser\n',
+      "  browser:\n    name: browser\n    if: github.event_name == 'push'\n",
+    );
+    assert.ok(codes(skips).includes('CI_JOB_NOT_ALWAYS_RUN'));
+    const noTimeout = workflow
+      .replace(
+        '    name: browser\n    runs-on: ubuntu-latest\n',
+        '    name: browser\n    runs-on: ubuntu-latest\n    # no cap\n',
+      )
+      .replace(/( {2}browser:[\s\S]*?) {4}timeout-minutes: \d+\n/, '$1');
+    assert.ok(codes(noTimeout).includes('CI_TIMEOUT_MISSING'));
+    const noRedis = workflow.replace(
+      '      redis:\n        image: redis:7\n',
+      '      cache:\n        image: redis:7\n',
+    );
+    assert.ok(codes(noRedis).includes('CI_SERVICES_MISMATCH'));
+    const mediaInBrowser = workflow.replace(
+      '      - run: pnpm e2e:install\n',
+      "      - run: pnpm ci:media-tools\n        if: steps.scope.outputs.media_tools == 'true'\n      - run: pnpm e2e:install\n",
+    );
+    assert.ok(codes(mediaInBrowser).includes('CI_PREPARE_MISPLACED'));
+  });
+
+  test('the concurrency group and cancel-in-progress stay', () => {
+    assert.ok(
+      codes(
+        workflow.replace('  cancel-in-progress: true\n', '  cancel-in-progress: false\n'),
+      ).includes('CI_CONCURRENCY_CHANGED'),
+    );
   });
 });
 
