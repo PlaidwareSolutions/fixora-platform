@@ -22,6 +22,8 @@ import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createHomeIntelligenceApplication } from '../../contracts/application.js';
+import { confirmFact } from '../../domain/state-machines/fact-operations.js';
+import { propertyRepository } from '../repositories/property-repository.js';
 import { connectTestDatabase, newId, rejection } from '../repositories/home.test-support.js';
 import {
   EQUIPMENT_FACT_AUDIT_ACTIONS,
@@ -676,6 +678,91 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
       ['identifier.model', 'EXM-40-T2'],
       ['identifier.serial', 'SN-THIRD-0003'],
     ]);
+  });
+
+  test("review MAJOR-A: another job's technician-confirmed fact found unchanged and then corrected reaches a person and stays current", async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    // job A confirms the serial
+    await deliver(part({ requestId, equipmentId: home.equipmentId }));
+    const confirmedByA = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    // job B: P1 states the same values (found unchanged), P2 corrects P1's serial
+    const workOrderB = newId();
+    const p1 = part({ requestId, workOrderId: workOrderB, equipmentId: home.equipmentId });
+    expect(await deliver(p1)).toBe('skipped');
+    const p2 = part({
+      requestId,
+      workOrderId: workOrderB,
+      equipmentId: home.equipmentId,
+      serial: 'SN-JOB-B-CORRECTED',
+      supersedes: partIdOf(p1),
+    });
+    expect(await deliver(p2)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(p2))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CONFIRMED_FACT_DIFFERS',
+    });
+    const serial = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    expect(serial?.id).toBe(confirmedByA?.id);
+    expect(serial?.identifier).toBe('SN-EXAMPLE-0001');
+  });
+
+  test('review MAJOR-A: a human-reviewed fact found unchanged and then corrected reaches a person and stays current', async () => {
+    const home = await newHome();
+    await homeownerIdentifies(home, 'serial', 'SN-REVIEWED-1');
+    // a person reviews the homeowner's serial (HUMAN_REVIEWED), through the FIX-HOME-003 operation
+    await unitOfWork(async (tx) => {
+      const loaded = await propertyRepository.loadProperty(tx, home.propertyId);
+      if (loaded === undefined) throw new Error('no property');
+      const reported = loaded.facts.find(
+        (f) => f.attribute === 'identifier.serial' && f.status !== 'SUPERSEDED',
+      );
+      if (reported === undefined) throw new Error('no serial');
+      const result = confirmFact(
+        loaded,
+        {
+          factId: reported.id,
+          successorId: newId(),
+          sourceType: 'HUMAN_REVIEWED',
+          observedAt: new Date(INSTALLED_AT),
+        },
+        { type: 'user', id: newId() },
+      );
+      await propertyRepository.saveProperty(tx, result.state);
+    });
+    const reviewed = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    expect(reviewed?.status).toBe('HUMAN_REVIEWED');
+    const requestId = await link(home.propertyId);
+    const workOrderId = newId();
+    const p1 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      serial: 'SN-REVIEWED-1',
+    });
+    await deliver(p1);
+    const p2 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      serial: 'SN-REVIEWED-CORRECTED',
+      supersedes: partIdOf(p1),
+    });
+    expect(await deliver(p2)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(p2))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CONFIRMED_FACT_DIFFERS',
+    });
+    const serial = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    expect([serial?.id, serial?.status]).toEqual([reviewed?.id, 'HUMAN_REVIEWED']);
   });
 
   test('review NIT-2: a predecessor of another work order lends no correction exception', async () => {

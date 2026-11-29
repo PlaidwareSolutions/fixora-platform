@@ -31,6 +31,7 @@ import type {
 } from '../../domain/state-machines/operation-support.js';
 import {
   type AttributeAction,
+  type CorrectionChain,
   type TechnicianAttribute,
   planTechnicianConfirmation,
   technicianIdentifierType,
@@ -273,27 +274,28 @@ async function applyPart(
   // work order; a predecessor of another work order lends its facts to no exception
   const predecessorFacts =
     predecessor?.workOrderId !== delivered.workOrderId ? new Set<string>() : factIdsOf(predecessor);
+  // review MAJOR-A: only facts this work order's chain wrote lend the correction exception
+  const chain: CorrectionChain = {
+    factIds: predecessorFacts,
+    sourceReference: `work_order:${delivered.workOrderId}`,
+    technicianUserId: delivered.technicianUserId,
+  };
   // a correction that moves away from the equipment its predecessor's facts are on (D-10)
   const moved = predecessorFacts.size > 0 && predecessor?.equipmentId !== delivered.equipmentId;
   const none = (reason: EquipmentFactReason): Outcome => ({
     written: [],
     held: new Map(),
-    reason: moved
-      ? 'CORRECTION_EQUIPMENT_CHANGED'
-      : // review MINOR-1: a correction that clears every value its predecessor's facts hold
-        reason === 'NO_IDENTIFIERS' && predecessorFacts.size > 0
-        ? 'CORRECTION_IDENTIFIER_CLEARED'
-        : reason,
+    reason: moved ? 'CORRECTION_EQUIPMENT_CHANGED' : reason,
     propertyId: null,
   });
   if (delivered.equipmentId === null) return none('NO_EQUIPMENT');
-  if (
+  const statesNothing =
     delivered.manufacturer === null &&
     delivered.modelNumber === null &&
-    delivered.serialNumber === null
-  ) {
-    return none('NO_IDENTIFIERS');
-  }
+    delivered.serialNumber === null;
+  // review MAJOR-A: a correction that states nothing is planned like any other, so the cleared-value
+  // check sees which current facts its chain wrote
+  if (statesNothing && predecessorFacts.size === 0) return none('NO_IDENTIFIERS');
   if (delivered.serviceRequestId === null) throw new TypeError(`${NAME}: version 2 has a request`);
   const propertyId = await linkedPropertyOf(tx, delivered.serviceRequestId);
   if (propertyId === undefined) {
@@ -322,7 +324,7 @@ async function applyPart(
       modelNumber: delivered.modelNumber,
       serialNumber: delivered.serialNumber,
     },
-    predecessorFacts,
+    chain,
   );
   const actor = Object.freeze({ type: 'user' as const, id: delivered.technicianUserId });
   const assertion: FactAssertion = Object.freeze({
@@ -363,7 +365,9 @@ async function applyPart(
   return {
     written,
     held,
-    reason: personReason ?? (written.length === 0 ? 'ALREADY_CONFIRMED' : null),
+    reason:
+      personReason ??
+      (written.length > 0 ? null : statesNothing ? 'NO_IDENTIFIERS' : 'ALREADY_CONFIRMED'),
     propertyId,
   };
 }

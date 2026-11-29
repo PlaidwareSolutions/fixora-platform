@@ -4,7 +4,9 @@ import type { PropertyAggregate } from '../aggregates/property.js';
 import { MARKERS, fixture, newId, storedFact, withStored } from './operations.test-support.js';
 import { freezeDeep } from './operation-support.js';
 import {
+  type CorrectionChain,
   MANUFACTURER_ATTRIBUTE,
+  NO_CHAIN,
   TECHNICIAN_ATTRIBUTES,
   planTechnicianConfirmation,
 } from './technician-confirmation.js';
@@ -14,7 +16,25 @@ import {
  * fact, over the FIX-HOME-003 fixture (a tank water heater with a DOCUMENT_EXTRACTED model and a
  * USER_PROVIDED serial, both rank 0, and no make).
  */
-const NONE = new Set<string>();
+const NONE = NO_CHAIN;
+/** The work order and technician of the chain the confirmed fixtures were written by. */
+const WORK_ORDER = newId();
+const TECHNICIAN = newId();
+/** A chain of this work order, by this technician, holding `ids` (review MAJOR-A). */
+const chainOf = (ids: readonly string[], workOrderId = WORK_ORDER): CorrectionChain => ({
+  factIds: new Set(ids),
+  sourceReference: `work_order:${workOrderId}`,
+  technicianUserId: TECHNICIAN,
+});
+/** A technician-confirmed fact as the chain's work order and technician recorded it. */
+const byChain = <F extends { provenance: object }>(fact: F): F => ({
+  ...fact,
+  provenance: {
+    ...fact.provenance,
+    sourceReference: `work_order:${WORK_ORDER}`,
+    createdBy: { type: 'user', id: TECHNICIAN },
+  },
+});
 const stated = (
   fields: Partial<Record<'manufacturer' | 'modelNumber' | 'serialNumber', string | null>>,
 ) => ({
@@ -37,7 +57,8 @@ function withMake(
     sourceType,
     ...(status === undefined ? {} : { status }),
   });
-  return { aggregate: withStored(aggregate, [make]), ids, make };
+  const recorded = sourceType === 'TECHNICIAN_CONFIRMED' ? byChain(make) : make;
+  return { aggregate: withStored(aggregate, [recorded]), ids, make: recorded };
 }
 
 /** The fixture whose current serial is a technician-confirmed one valued `SN-TC-1`. */
@@ -47,13 +68,15 @@ function withConfirmedSerial(): {
   factId: string;
 } {
   const { aggregate, ids } = fixture();
-  const confirmed = storedFact(ids.propertyId, {
-    subject: { type: 'equipment', equipmentId: ids.equipmentId },
-    attribute: 'identifier.serial',
-    value: null,
-    sourceType: 'TECHNICIAN_CONFIRMED',
-    supersedesFactId: ids.serialFactId,
-  });
+  const confirmed = byChain(
+    storedFact(ids.propertyId, {
+      subject: { type: 'equipment', equipmentId: ids.equipmentId },
+      attribute: 'identifier.serial',
+      value: null,
+      sourceType: 'TECHNICIAN_CONFIRMED',
+      supersedesFactId: ids.serialFactId,
+    }),
+  );
   const next = freezeDeep({
     ...aggregate,
     facts: [
@@ -144,7 +167,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
         aggregate,
         ids.equipmentId,
         stated({ manufacturer: 'Acme Corrected' }),
-        new Set([make.id]),
+        chainOf([make.id]),
       ),
     ).toEqual([
       { kind: 'confirm', attribute: 'manufacturer', factId: make.id, value: 'Acme Corrected' },
@@ -166,7 +189,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
         aggregate,
         equipmentId,
         stated({ serialNumber: 'SN-TC-2' }),
-        new Set([factId]),
+        chainOf([factId]),
       ),
     ).toEqual([{ kind: 'confirm', attribute: 'identifier.serial', factId, value: 'SN-TC-2' }]);
   });
@@ -237,7 +260,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
         aggregate,
         equipmentId,
         stated({ manufacturer: 'Acme' }),
-        new Set([factId]),
+        chainOf([factId]),
       ),
     ).toEqual([
       { kind: 'create', attribute: 'manufacturer', value: 'Acme' },
@@ -246,5 +269,37 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
     expect(
       planTechnicianConfirmation(aggregate, equipmentId, stated({ manufacturer: 'Acme' }), NONE),
     ).toEqual([{ kind: 'create', attribute: 'manufacturer', value: 'Acme' }]);
+  });
+
+  // review MAJOR-A: a fact the chain only found unchanged never lends the correction exception
+  test("another job's technician confirmation or a human review held by the chain needs a person", () => {
+    const tc = withMake('TECHNICIAN_CONFIRMED');
+    // the same fact, but the chain is another work order's: it found the fact, it did not write it
+    expect(
+      planTechnicianConfirmation(
+        tc.aggregate,
+        tc.ids.equipmentId,
+        stated({ manufacturer: 'Other' }),
+        chainOf([tc.make.id], newId()),
+      ),
+    ).toEqual([{ kind: 'person', attribute: 'manufacturer', reason: 'CONFIRMED_FACT_DIFFERS' }]);
+    const hr = withMake('HUMAN_REVIEWED');
+    expect(
+      planTechnicianConfirmation(
+        hr.aggregate,
+        hr.ids.equipmentId,
+        stated({ manufacturer: 'Other' }),
+        chainOf([hr.make.id]),
+      ),
+    ).toEqual([{ kind: 'person', attribute: 'manufacturer', reason: 'CONFIRMED_FACT_DIFFERS' }]);
+    // nor does clearing a value the chain only found unchanged reach the cleared-value check
+    expect(
+      planTechnicianConfirmation(
+        hr.aggregate,
+        hr.ids.equipmentId,
+        stated({}),
+        chainOf([hr.make.id]),
+      ),
+    ).toEqual([]);
   });
 });
