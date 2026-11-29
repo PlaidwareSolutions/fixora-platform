@@ -167,7 +167,7 @@ describe('several workers only with Redis isolation', () => {
       const options = { configUrl, database: true, redis: true, workers: 2 } as const;
       vi.stubEnv('DATABASE_URL', 'postgres://fixora@localhost:5432/fixora_test');
       vi.stubEnv('REDIS_URL', 'redis://localhost:6379/0');
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warn = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
       vi.stubEnv('FIXORA_INTEGRATION_REDIS_ISOLATION', '');
       const off = defineFixoraIntegrationConfig(options).test;

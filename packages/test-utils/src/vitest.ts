@@ -76,7 +76,7 @@ export function defineFixoraIntegrationConfig(
   ) as ViteUserConfig;
   const name = packageNameAt(options.configUrl);
   const decided = effectiveWorkers(options.workers ?? 1, options);
-  if (decided.reason !== undefined) console.warn(`${name}: ${decided.reason}`);
+  if (decided.reason !== undefined) process.stderr.write(`${name}: ${decided.reason}\n`);
   const workers = decided.workers;
   const globalSetup = options.database
     ? { globalSetup: [options.globalSetup ?? ISOLATION_GLOBAL_SETUP] }
