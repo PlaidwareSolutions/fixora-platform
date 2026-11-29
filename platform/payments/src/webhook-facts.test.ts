@@ -177,3 +177,29 @@ describe('heldOperationIdOf (FIX-COM-004 Part 2, plan P2-D3)', () => {
     expect(() => heldOperationIdOf({ ask: { kind: 'HELD' } } as never)).toThrow(TypeError);
   });
 });
+
+describe('a webhook amount of zero or below (FIX-COM-004 Part 2 review MINOR-1)', () => {
+  test('is an UNKNOWN fact with no amount, never a refusal the provider would retry forever', async () => {
+    for (const [minor, outcome] of [
+      [0n, 'CONFIRMED'],
+      [-5n, 'CONFIRMED'],
+      [0n, 'DECLINED'],
+    ] as const) {
+      const data = paymentWebhookData({
+        subject: 'CAPTURE',
+        outcome,
+        providerReference: 'ch_zero',
+        amount: money(minor, 'USD'),
+        occurredAt: AT,
+      });
+      const { fact } = await readPaymentWebhook(
+        empty,
+        await verifiedPaymentWebhook(`evt_zero_${String(minor)}_${outcome}`, data),
+        'acme',
+      );
+      expect(fact.outcome).toBe('UNKNOWN');
+      expect(fact.amount).toBeNull();
+      expect(fact.occurredAt).toEqual(AT);
+    }
+  });
+});

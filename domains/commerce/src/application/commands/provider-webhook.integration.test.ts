@@ -36,6 +36,7 @@ import {
   type World,
   STAFF,
   TEST_FEE_BPS,
+  approveChange,
   composeFor,
   followUpOf,
   newWorld,
@@ -570,23 +571,27 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(await eventOf('evt_other')).toBeUndefined();
   });
 
-  test('PC-9: an answer disagreeing with an early webhook already applied reaches a person', async () => {
-    const job = seedJob(world);
-    // a capture that stays in flight until the test releases it
-    let release: (value: unknown) => void = () => undefined;
+  /**
+   * A capture held in flight until the test releases it with `answer`, and its early webhook
+   * (naming the operation id, `ch_event`, the asked amount) applied in the receipt's transaction.
+   */
+  async function earlyWebhookApplied(
+    job: Job,
+    answerOf: () => Record<string, unknown>,
+  ): Promise<{
+    readonly paymentId: string;
+    readonly delivery: PaymentWebhookFact;
+    readonly release: () => Promise<unknown>;
+  }> {
+    let open: (value: unknown) => void = () => undefined;
     const gate = new Promise((resolve) => {
-      release = resolve;
+      open = resolve;
     });
     const gateway = {
       ...fake.gateway,
       capture: async () => {
         await gate;
-        return {
-          status: 'SUCCEEDED',
-          providerReference: 'ch_answer',
-          amount: job.price,
-          occurredAt: ANSWER_TIME,
-        };
+        return answerOf();
       },
     };
     const held = composeFor(
@@ -605,7 +610,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     const { delivery, outcome } = await deliver(
-      'evt_early_1',
+      `evt_early_${randomUUID().slice(0, 8)}`,
       {
         subject: 'CAPTURE',
         outcome: 'CONFIRMED',
@@ -617,12 +622,202 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     );
     expect(delivery.fact.needsConfirmation).toBe(false);
     expect(outcome).toMatchObject({ disposition: 'APPLIED' });
-    expect(await settleCallFromWebhook(db(), delivery)).toBe('SETTLED');
-    release(undefined);
-    expect(await advancing).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await stateOf(paymentId)).toBe('CAPTURED');
+    return {
+      paymentId,
+      delivery,
+      release: () => {
+        open(undefined);
+        return advancing;
+      },
+    };
+  }
+
+  const answerWith =
+    (job: Job, status: 'SUCCEEDED' | 'DECLINED', reference: string | null) => () => ({
+      status,
+      providerReference: reference,
+      amount: status === 'SUCCEEDED' ? job.price : null,
+      occurredAt: ANSWER_TIME,
+    });
+
+  test('PC-9: an answer disagreeing with an early webhook already applied reaches a person', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_answer'));
+    // the settlement lands before the answer: the payments package reports the conflict
+    expect(await settleCallFromWebhook(db(), early.delivery)).toBe('SETTLED');
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+  });
+
+  test('review MAJOR-1: the answer arrives before the after-commit settlement and disagrees: one item', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_answer'));
+    // the answer completes first: the call record was never settled, so no conflict is reported
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    // the settlement then finds the record answered and changes nothing
+    expect(await settleCallFromWebhook(db(), early.delivery)).toBe('NOT_OPEN');
+    expect(await itemsOf(early.paymentId)).toHaveLength(1);
+    expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+  });
+
+  test('review MAJOR-1: the settlement is lost and the answer declines: one item, nothing moves', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'DECLINED', null));
+    const before = appended.length;
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    expect(appended.slice(before).map((e) => e.event_type)).toEqual([
+      'fixora.commerce.reconciliation_exception_created',
+    ]);
+    expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+  });
+
+  test('review MAJOR-1: the answer agrees with the early webhook: nothing more', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, answerWith(job, 'SUCCEEDED', 'ch_event'));
+    const before = appended.length;
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([]);
+    expect(appended.length).toBe(before);
+  });
+
+  /** A raise the provider declined: the intent is APPLIED with nothing written (FIX-COM-003 D-7). */
+  async function declinedRaise(job: Job) {
+    const paymentId = await authorized(job);
+    approveChange(world, job, usd(15_000n));
+    const before = await app.queries.getPaymentAsStaff(paymentId);
+    fake.scripts.adjustAuthorization.script(answer('DECLINED', null, null));
+    const asked = await inTx((tx) =>
+      app.commands.adjustAuthorization(tx, {
+        actor: person(job.payerUserId),
+        paymentId,
+        expectedVersion: before.version,
+      }),
+    );
+    const operationId = followUpOf(asked).operationId;
+    await app.providerCalls.advance(followUpOf(asked));
+    expect(await intentOf(operationId)).toMatchObject({ resolution: 'APPLIED' });
+    return { paymentId, operationId };
+  }
+  const authorizationsOf = (paymentId: string) =>
+    rows('SELECT id FROM commerce.payment_authorizations WHERE payment_id = $1', [paymentId]);
+  const versionOf = async (paymentId: string) =>
+    (
+      await rows<{ version: number }>('SELECT version FROM commerce.payments WHERE id = $1', [
+        paymentId,
+      ])
+    )[0]?.version;
+
+  test('review MAJOR-2: a raise declined by its answer, then confirmed by a webhook: one item, the hold unchanged', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await declinedRaise(job);
+    const holds = (await authorizationsOf(paymentId)).length;
+    const version = await versionOf(paymentId);
+    const before = appended.length;
+    const { outcome } = await deliver('evt_raise_late', {
+      subject: 'AUTHORIZATION_ADJUSTMENT',
+      outcome: 'CONFIRMED',
+      providerReference: 'pi_1',
+      amount: usd(15_000n),
+      operationId,
+    });
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
     expect(await itemsOf(paymentId)).toEqual([
       expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
     ]);
+    expect(await authorizationsOf(paymentId)).toHaveLength(holds);
+    expect(await versionOf(paymentId)).toBe(version);
+    expect(appended.slice(before).map((e) => e.event_type)).toEqual([
+      'fixora.commerce.reconciliation_exception_created',
+    ]);
+  });
+
+  test('review MINOR-2: the same decline twice (answer, then webhook) is already applied, no item', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await declinedRaise(job);
+    const { outcome } = await deliver('evt_raise_declined', {
+      subject: 'AUTHORIZATION_ADJUSTMENT',
+      outcome: 'DECLINED',
+      operationId,
+    });
+    expect(outcome).toMatchObject({ disposition: 'ALREADY_APPLIED' });
+    // a first hold declined by its answer, then by a webhook of its own
+    const other = seedJob(world);
+    const payment = await created(other);
+    fake.scripts.authorize.script(answer('DECLINED', null, null));
+    const asked = await inTx((tx) =>
+      app.commands.authorizePayment(tx, {
+        actor: person(other.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    await app.providerCalls.advance(followUpOf(asked));
+    expect(await stateOf(payment.id)).toBe('AUTH_FAILED');
+    const again = await deliver('evt_auth_declined', {
+      subject: 'AUTHORIZATION',
+      outcome: 'DECLINED',
+      operationId: followUpOf(asked).operationId,
+    });
+    expect(again.outcome).toMatchObject({ disposition: 'ALREADY_APPLIED' });
+    expect(await itemsOf(paymentId)).toEqual([]);
+    expect(await itemsOf(payment.id)).toEqual([]);
+  });
+
+  test('review MINOR-3: a webhook that settles an intent with an open unknown item names that item', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await pendingCapture(job);
+    // the sweep hands the still-pending call to a person (record-only, past the margin)
+    await app.jobs.reconcilePayments({ now: new Date(world.now.getTime() + 60 * 60 * 1000) });
+    const [unknown] = await itemsOf(paymentId);
+    expect(unknown).toMatchObject({ kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'OPEN' });
+    const { outcome } = await deliver('evt_settles_item', {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: job.price,
+      operationId,
+    });
+    expect(outcome).toMatchObject({ disposition: 'APPLIED', reconciliationItemId: unknown?.id });
+    expect(await factOf('evt_settles_item')).toMatchObject({
+      disposition: 'APPLIED',
+      reconciliation_item_id: unknown?.id,
+    });
+    // the item stays OPEN for a person to close (G-COM-004-8): nothing resolves it automatically
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ id: unknown?.id, status: 'OPEN' }),
+    ]);
     expect(await stateOf(paymentId)).toBe('CAPTURED');
+  });
+
+  test('review MINOR-1: a webhook amount of zero is an unknown fact for a person; the receipt commits', async () => {
+    const job = seedJob(world);
+    const { paymentId, operationId } = await pendingCapture(job);
+    const { outcome } = await deliver('evt_zero_amount', {
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: 'ch_1',
+      amount: usd(0n),
+      operationId,
+    });
+    expect(outcome).toMatchObject({ disposition: 'RECONCILIATION' });
+    expect(await factOf('evt_zero_amount')).toMatchObject({
+      outcome: 'UNKNOWN',
+      amount_minor: null,
+    });
+    expect(await itemsOf(paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_OUTCOME_UNKNOWN' }),
+    ]);
+    expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
   });
 });

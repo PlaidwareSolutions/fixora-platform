@@ -162,9 +162,15 @@ export async function readPaymentWebhook(
   READ_EVENTS.add(event);
   const parsed = normalised(event.payload);
   const source = webhookSource('payments', provider);
+  // FIX-COM-004 Part 2 review MINOR-1: an amount of zero or below is no amount a money fact can carry
+  // (every asked amount is positive, ADR-0018 M-6); like a missing amount it makes the fact unclear,
+  // not a refusal the provider would retry forever (ADR-0019 PC-7: a webhook without a usable
+  // provider amount is an unclear fact, which reaches a person)
+  const unusable = parsed.amount !== null && parsed.amount.amountMinor <= 0n;
+  const amount = unusable ? null : parsed.amount;
   // ambiguous: the provider's time and reference are still its statement, kept for the event record
   const outcome =
-    parsed.outcome === 'CONFIRMED' && parsed.amount === null ? 'UNKNOWN' : parsed.outcome;
+    unusable || (parsed.outcome === 'CONFIRMED' && amount === null) ? 'UNKNOWN' : parsed.outcome;
   const joined = await joinAsk(
     tx,
     provider,
@@ -177,7 +183,7 @@ export async function readPaymentWebhook(
     subject: parsed.subject,
     outcome,
     providerReference: parsed.providerReference,
-    amount: parsed.amount,
+    amount,
     ask: joined.ask,
     occurredAt: parsed.occurredAt,
     origin: { kind: 'PROVIDER_EVENT', source, eventId: event.eventId },

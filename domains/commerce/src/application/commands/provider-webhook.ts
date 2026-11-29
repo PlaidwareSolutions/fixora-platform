@@ -17,14 +17,11 @@ import type { FactSource } from '../../domain/state-machines/common.js';
 import {
   type AdvanceRun,
   applyEstablished,
-  applyFact,
-  asksReconciliation,
-  auditAppliedAnswer,
+  compareWithApplied,
   openReconciliation,
-  openUnlinkedItem,
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
-import { type CommerceRuntime, handOver } from './runtime.js';
+import type { CommerceRuntime } from './runtime.js';
 
 /**
  * `ProcessProviderWebhook` (FIX-COM-004 Part 2, plan P2-D2 to P2-D9; ADR-0019 PC-5a, PC-7, PC-9):
@@ -45,8 +42,8 @@ import { type CommerceRuntime, handOver } from './runtime.js';
  * - on an OPEN intent: an unknown fact or one that settles a lost answer opens the intent's item
  *   (the intent stays open; PC-5a B: a person confirms through `ReconcilePayment`); every other fact
  *   is applied as the advance applies a call's answer (`applyEstablished`), source `PROVIDER_EVENT`.
- * - on an APPLIED intent: a confirmation the rules answer as already applied changes nothing;
- *   anything else is a new item naming the event (PC-9: nothing picks one of the two).
+ * - on an APPLIED intent: compared, never applied (review MAJOR-2): the same fact again changes
+ *   nothing; anything else is a new item naming the event (PC-9: nothing picks one of the two).
  *
  * A rule refusal becomes an item; a write conflict or a defect throws, so the receipt rolls back and
  * the provider delivers again (FIX-API-005 D7).
@@ -136,7 +133,10 @@ async function onOpenIntent(
   );
   switch (outcome.kind) {
     case 'APPLIED':
-      return settled('APPLIED');
+      // review MINOR-3: the intent's open item (an unknown outcome the sweep or a call opened) is
+      // named on the kept fact, which records that this event settled it; the item stays OPEN for a
+      // person to close (an item is resolved only by a person, OD-W6-25 A; G-COM-004-8)
+      return settled('APPLIED', intent.reconciliationItemId);
     case 'ALREADY_APPLIED':
       return settled('ALREADY_APPLIED');
     case 'RECONCILIATION':
@@ -146,7 +146,11 @@ async function onOpenIntent(
   }
 }
 
-/** The intent already applied: the same fact again changes nothing; anything else goes to a person. */
+/**
+ * The intent already applied (review MAJOR-2, lead ruling 2026-11-28): the fact is compared, never
+ * applied. The same fact again (a confirmation or a decline) changes nothing; anything else goes to a
+ * person as an item naming the event (PC-9: nothing picks one of the two).
+ */
 async function onAppliedIntent(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -155,33 +159,13 @@ async function onAppliedIntent(
   source: FactSource,
   providerEventId: string,
 ): Promise<Settled> {
-  const item = async (kind: 'PROVIDER_ANSWER_CONFLICT' | 'PROVIDER_OUTCOME_UNKNOWN') =>
-    settled(
-      'RECONCILIATION',
-      await openUnlinkedItem(runtime, tx, intent, kind, {
-        actor: RUN.actor,
-        fact,
-        providerEventId,
-      }),
-    );
-  if (fact.outcome === 'UNKNOWN') return item('PROVIDER_OUTCOME_UNKNOWN');
-  if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) {
-    return item('PROVIDER_ANSWER_CONFLICT');
-  }
-  const before = await runtime.payments.loadPayment(tx, intent.paymentId);
-  if (before === undefined) throw new Error('recordProviderWebhook: the intent names no payment');
-  let applied;
-  try {
-    applied = await applyFact(runtime, tx, intent, fact, { source });
-  } catch (error) {
-    if (asksReconciliation(error)) return item('PROVIDER_ANSWER_CONFLICT');
-    throw error;
-  }
-  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
-  // the rules accepted it as a new step of the same ask: published and audited as any application
-  await handOver(runtime, tx, intent.command, applied.transitions, RUN.actor, applied.facts);
-  await auditAppliedAnswer(runtime, tx, intent, before, RUN.actor);
-  return settled('APPLIED');
+  const compared = await compareWithApplied(runtime, tx, intent, fact, source, {
+    actor: RUN.actor,
+    providerEventId,
+  });
+  return compared === 'ALREADY_APPLIED'
+    ? settled('ALREADY_APPLIED')
+    : settled('RECONCILIATION', compared.itemId);
 }
 
 export async function recordProviderWebhook(
