@@ -1,5 +1,5 @@
 import { type Money, money, subtract } from '@fixora/money';
-import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -979,7 +979,26 @@ async function advanceInContext(
     outcome = recorded;
   }
   if (outcome.kind === 'RECONCILE' && options.read === true && providers !== undefined) {
-    const resolved = await resolvePaymentCall(database, providers, operationId, context);
+    let resolved: Awaited<ReturnType<typeof resolvePaymentCall>>;
+    try {
+      resolved = await resolvePaymentCall(database, providers, operationId, context);
+    } catch (error) {
+      // a bound status read the provider could not answer (unavailable, unclear, an answer that
+      // cannot be read) settles nothing: the call stays unclear and reaches a person through the
+      // intent's item, like a read that found nothing (ADR-0019 PC-5); a defect still throws. Before
+      // this, a READ whose read failed threw out of its after-commit step instead of answering the
+      // item (CI run 46230548152, the READ racing the command's own advance)
+      if (!isProviderFailure(error)) throw error;
+      try {
+        runtime.logger.warn('commerce: a bound status read did not settle the call', {
+          operation: 'ReconcilePayment',
+          error_code: error.code,
+        });
+      } catch {
+        // telemetry never fails the work it observes
+      }
+      resolved = Object.freeze({ kind: 'UNRESOLVED' as const });
+    }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
       outcome = Object.freeze({
         kind: 'RESULT',

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { OPERATIONS_ENTRY_PERMISSION, accessFromResult } from '../lib/access';
-import { type GateOutcome, type ScreenState, gate } from '../lib/gate';
+import { type GateOutcome, type ScreenState, gate } from '@fixora/staff-shell';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../lib/test-services';
-import { GateView } from './access-gate';
+import { GateView } from '@fixora/staff-shell';
 
 const SECRET = 'SECRET-SHELL-CONTENT';
 const noop = (): void => undefined;
