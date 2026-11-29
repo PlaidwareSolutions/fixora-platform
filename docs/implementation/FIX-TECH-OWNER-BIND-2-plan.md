@@ -1,0 +1,59 @@
+# FIX-TECH-OWNER-BIND-2 - Phase 1 Plan and Implementation Record (technician: the job-intent sends gated by the signed-in person, renewal retry included)
+
+**Gap:** G-OWNER-BIND-2, `docs/execution/wave-5/founder-decisions-needed.md` (lead item, engineering; lead ruling, session A, 2026-11-29). No requirement row. It extends FIX-TECH-OWNER-BIND (`docs/implementation/FIX-TECH-OWNER-BIND-plan.md` section 8 MINOR-1, section 9 MINOR-1, section 10) from the five screens to the four job-intent screens. Review tier: **HIGH** (what is sent to the server and under whose session).
+**Branch / worktree:** `fix/tech-owner-bind-2-renewal`, `/Users/nawaz/projects/fixora-wt-ownerbind2`, cut from `be242636` and moved onto `origin/train/2-base` at `49a043a2` (lead instruction).
+**Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. No founder, legal or commercial value is set or needed.
+**Server, contract, migration, permission, event, telemetry name:** none. The owner re-read uses `getOrganizationMemberships`, which every one of the four screens already calls through `findWorkOrder` (`lib/findings.ts`, `loadTechnicianContext`).
+
+Folded in at the lead's request (separate commits): two wording fixes on the parts screen (FIX-SVC-008 Part B review m1, m2; section 7) and the T-TF-5 load timeout (section 8).
+
+## 1. Facts from the code (base `49a043a2`)
+
+| # | Fact | Where |
+| --- | --- | --- |
+| F1 | The five screens call `ownerAllows(api, session, intent.ownerId, correlationId, refusal)` right before every send of a stored key, send on `gate.session`, and call `if (gate.stopped()) return;` right after the send | `lib/owner.ts`; `components/appointment-detail.tsx`, `visit-time.tsx`, `job-offer-detail.tsx`, `availability.tsx`, `profile-onboarding.tsx` |
+| F2 | The four job-intent screens send from one `run` each, on the RAW session, with no owner re-read at all: findings `sendAccept` and `sendFinding`, scope `sendScopeIntent` (confirm and start), scope change `sendScopeChangeIntent` (request and path), parts `sendPart`. The first tap, "Check with Fixora" and "Try again" all go through that `run` | `components/findings.tsx`, `scope.tsx`, `scope-change.tsx`, `parts.tsx` |
+| F3 | Each send helper wraps its one command call in `session.withRenewal(..., sessionExpired)`; on an expiry the real controller renews and the call is made again with the stored key and body | `lib/findings.ts`, `lib/scope.ts`, `lib/scope-change.ts`, `lib/parts.ts` |
+| F4 | The stores are already owner-bound: `JobIntent.ownerId`; `get(subjectId, ownerId)` deletes another person's entry; cleared at sign-out | `lib/job-intents.ts` and the four kind files |
+| F5 | Each screen's load reads the owner from `findWorkOrder` (`userId`), and when it names a different person than `ownerRef` it clears the earlier person's draft and outcome (scope change: also the path choice; parts: also the gone notice) before reading the store as that person | the load effect of each screen |
+| F6 | Each screen has `phase: 'loading'` and `phase: 'error'` with `{ state, reference }` in its `Screen` type, and an `attempt` counter that re-runs the load | as above |
+
+## 2. Decisions
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-1 | Where the gate goes | In each screen's one `run`, after the stored intent is taken and `sendingRef` is set, before the "sending" announcement and before any send: `const gate = await ownerAllows(api, session, intent.ownerId, ...)`; `if (gate === undefined) return;` | A gate inside the send helpers (they are pure send functions shared by the Sync Center; the screens own the refusal) |
+| D-2 | The send and the stop check | Every send helper is given `gate.session`; `if (gate.stopped()) return;` comes right after each send, before the answer is settled into any state, store resolve, report or announcement. Findings has two sends (accept, record) in two branches, so it has two stop checks, one per send | One stop check after a merged send (would reshape the accept branch for no gain) |
+| D-3 | The refusal (shared) | `lib/owner.ts` `jobSendRefusal(screen)` gives all four screens the same refusal. **other:** the outcome is cleared, the screen shows loading and its load runs again (`reload`); `ownerRef` is NOT set here, so the load's own person-change branch (F5) clears the earlier person's draft and screen state, and its `store.get(..., B)` deletes A's entry (the entry is kept until then and never shown or sent: every send goes through the gate again). **failed:** the outcome is cleared and the screen shows its ordinary error state with the failure's reference; the entry is kept for the same person's next press | Setting `ownerRef` to B in the refusal (would skip the load's own clearing of each screen's state); four hand-written refusals (four places to drift) |
+| D-4 | Telemetry | None added. The refusals report nothing, as on the five screens | A new event for a dropped retry (new vocabulary) |
+| D-5 | Wording | None added (FIX-TECH-OWNER-BIND section 9 MINOR-5 applies) | |
+
+## 3. Acceptance criteria and tests
+
+| Criterion | Tests |
+| --- | --- |
+| AC-1 Before each send of a stored key the owner is read again; another person: nothing sent, the screen reads again; no answer: nothing sent, the ordinary error | Unit `lib/owner-job-intents.test.ts` (the refusal through `ownerAllows`: other, failed, same). Mocked browser, each screen: "another person at the tap: zero POSTs" in `tech-007-findings-states`, `tech-008-scope-states`, `tech-009-scope-change-states`, `tech-011-parts-states`; findings also "the self read fails at the send: zero POSTs, the ordinary error, the entry kept" |
+| AC-2 A renewal that signs in another person never retries A's key and body | Unit `lib/owner-job-intents.test.ts`: each real send helper (`sendFinding`, `sendAccept`, `sendScopeIntent`, `sendScopeChangeIntent`, `sendPart`) on the REAL session controller, first call 401: renewal to B gives ONE call, `stopped()` true, the other refusal once; renewal to the same person gives two calls with the same key; an outage after the renewal gives one call and the failed refusal. Mocked browser, each screen: "G-OWNER-BIND-2: the send answers 401 and the renewal lands on another person: ONE POST, no expiry prompt, nothing confirmed, the entry gone after B's read"; findings also "the renewal is the same person: two POSTs, same key" |
+| AC-3 The pattern is pinned in source | `lib/source-scan.test.ts` "G-OWNER-BIND-2: every job-intent send goes out on gate.session and its answer is used only after gate.stopped()": per screen the gate exists with `intent.ownerId`, every send call is given `gate.session`, comes after the gate, and is followed by a stop check with nothing between them that uses the answer |
+| AC-4 Nothing else changes | Existing technician unit suite and the four screens' browser specs pass unchanged |
+
+## 4. Break-by-hand (committed tree first, restored after each)
+
+1. The gate removed from findings `run` (sent on the raw session). 2. The same on scope. 3. On scope change. 4. On parts. Each must fail the scan pin and that screen's browser states.
+5. A `gate.stopped()` check removed (parts). 6. The wrapper in `ownerAllows` retries after a renewal without the owner re-check (unit and every renewal-race state).
+
+## 5. Out of scope
+
+The offline queue replayer (already reads the owner first and sends only the owner's, FIX-TECH-OWNER-BIND section 5); the Sync Center's "Check with Fixora" (sends through the screens); the time-of-check window of FIX-TECH-OWNER-BIND section 10.2 (server-side only); the server, contract and API.
+
+## 6. Implementation record
+
+(Filled in after the build.)
+
+## 7. Parts wording (FIX-SVC-008 Part B review m1, m2)
+
+The single gone notice becomes one of three, by why the choice was cleared: the list was read and no longer offers the item (unchanged words); the list could not be read just now (m1, new words that claim only that); "Correct this part" when the earlier part's item is not offered (m2, new words). Tests C-6, the `correctionOf` unit and mocked T-M-5 pin each; break-by-hand per wording.
+
+## 8. T-TF-5 under load
+
+Recorded in section 6 once measured.
