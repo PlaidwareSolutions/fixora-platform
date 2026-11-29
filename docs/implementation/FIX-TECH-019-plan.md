@@ -137,6 +137,53 @@ Technician unit suite; `tsc`, `eslint`, `prettier` for `technician-web` and `e2e
 
 Numeric SLOs and timings; analytics retention; a telemetry vendor or sink; Part 2 (abandonment); FIX-TECH-016 Parts 3 and 4 and FIX-TECH-018's location and ETA (section 0.1); Wave 4 screens' audit; any server, contract, permission, route or configuration change; the homeowner app (FIX-HO-020).
 
-## 8. Implementation record
+## 8. Implementation record (2026-11-29)
 
-To be completed on this branch.
+**Built as planned (Part 1)**, with three additions found while building: (1) the source scan (T-TS-1) found seven reported names the first draft of the catalog had missed (`invitation_accepted`, `invitation_not_accepted`, `evidence_attached`, `evidence_upload_recovered`, `completion_confirmed`, `completion_refused`, reported through ternaries); they are catalogued and in section 3, and `completion_*` carry the closed completion answer as their state; (2) `code` and `state` are **closed vocabularies** (`lib/telemetry/vocabulary.ts`), not a token grammar: a lower-case word such as `leaking` would pass any grammar, so only the app's own codes and states (each list checked against its source type at compile time) and the shape of a server error code (upper-case words joined by underscores, at least two) pass; (3) A7 was tightened after the break-by-hand (below): the problem message itself must be named by the invalid control, not merely some description.
+
+**New files:** `apps/technician/src/lib/telemetry/` `events.ts` (the catalog), `route-template.ts` (the page templates), `vocabulary.ts` (closed codes and states), `field-telemetry.ts` (`observeApi`, `startFieldTelemetry`), and their tests `route-template.test.ts` (T-RT-0 to 2), `field-telemetry.test.ts` (T-FT-1 to 5), `telemetry-fields.test.ts` (T-TF-0 to 5, the AC-3 scan and fuzzing), `telemetry-scan.test.ts` (T-TS-0 to 4); `tests/e2e/src/specs/tech-019-a11y-baseline.spec.ts` (unmocked, 42 tests with the telemetry spec), `tech-019-field-telemetry.spec.ts` (unmocked).
+**Changed (small, localized):** `src/lib/reporting.ts` (strict fields, catalog, templates, stamp) and its test; `src/lib/app-context.tsx` (the stamped reporter, the observed API client, the field telemetry effect); `src/lib/offline-replay.ts` (the replay reports carry the envelope's correlation id); `src/components/findings.tsx` (three reports carry their correlation id); `src/components/evidence.tsx` (heading levels: "Add a photo" h3 to h2, "The photo on this page" h4 to h3); `src/app/globals.css` (targets and the reduced-motion guard, appended); the requirement status; the register (G-TECH-019-1 to 3); the specification amendment; a dated note in `FIX-TECH-015-plan.md` H-4. No server, contract, generated file, manifest, migration, event, permission or route changed; no dependency added.
+
+### 8.1 What the checks found (first run against the unmodified screens: 15 of 40 failed)
+
+| Finding | Where | Fix |
+| --- | --- | --- |
+| Header navigation links 18 px high (A3) | every signed-in screen at 320 | `header.shell a` 44 px (inline-flex) |
+| Stand-alone links 18 px high: "Back to My jobs", "The scope of this job", "Photos of this job", "Parts used on this job", "Changes to this scope", "Complete the work", "Your findings on this job", "See your credentials", "Open the (full) diagnostic brief", "Go to the scope of work", "Back to the schedule" (A3) | the job screens, credentials, home, appointment | `p > a:only-child` 44 px. **Trade-off, recorded:** CSS cannot tell a link alone in its paragraph from a link that is the only element inside a sentence; a sentence with exactly one link would get a taller line. The A3 check measures every such link and A2 checks reflow, both pass on every Wave 5 screen |
+| "About this app" summary 21 px high (A3) | every page | `summary` 44 px |
+| Heading skips h1 to h3 ("Add a photo") (A4) | evidence | h3 to h2, its child h4 to h3 |
+| No reduced-motion guard (A9) | stylesheet | `@media (prefers-reduced-motion: reduce)` guard (nothing animates today) |
+| After the skip link, the next Tab stop is the footer on screens with no control in `main` (A6) | credentials, home | not a defect: the check was wrong (it required a control inside `main`); it now requires the stop to be past the header |
+
+Passed with no change: axe on every screen at both widths (zero violations), reflow at 320, one `h1`, one `main`, a named `nav`, `html[lang]`, labels on every control, no positive `tabindex`, a visible focus ring on every Tab stop, error association and focus on the invalid control on every form screen, a live region on every screen, media alternatives (vacuous: no Wave 5 screen draws media).
+
+### 8.2 Checks (scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`vitest run` in `apps/technician`) | 85 files, 1403 passed, 1 todo |
+| `tsc --noEmit` and `eslint .` (technician and `tests/e2e`) | exit 0 |
+| `prettier --check` on `apps/technician`, `tests/e2e` and the touched docs | clean |
+| `@fixora/architecture-tests` `test`; `turbo run test:architecture --concurrency=2` | 38 files, 251 passed; 39 of 39 tasks |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `check-planning-docs.mjs` | OK (194 files) |
+| `turbo run build` for technician (rebuilt after every app change), homeowner, contractor and the API with its E2E build | successful |
+| Browser, `technician` project, `--no-deps` (ports 5900 to 5906, `fixora_test_tech019_e2e`): `tech-019` (both specs), `tech-015`, `tech-016`, `tech-017`, `tech-010`, `tech-007` | 114 of 114 passed |
+| Browser, `technician-pwa` project (`tech-015-update-pwa`) | 8 of 8 passed |
+| Browser, the WHOLE `technician` project (the stylesheet change reaches every screen) | 354 of 354 passed (8.4 min), no failure, skip or flake |
+| Not run | whole-repository `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:integration`, `contracts:validate`, `test:contract`, `events:validate`, `db:validate` (no server, contract, event or database change; CI) |
+
+### 8.3 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 the route is a template | the reporter keeps the caller's route | `reporting.test.ts` D-4, `telemetry-fields.test.ts` T-TF-3, T-TF-5 (3) |
+| B2 closed codes | `code` accepts the old open value grammar | `reporting.test.ts` (`code: '29.7604'`), T-TF-3, T-TF-5 (3) |
+| B3 the replay report carries the envelope's id | `correlationId` removed from `offline_operation_committed` | `field-telemetry.test.ts` T-FT-5 |
+| B4 an API failure report carries the id the call sent | `observeApi` reports a fixed id | T-FT-1, T-FT-2 |
+| B5 every reported name is catalogued | the Sync Center reports `sync_sent_now` | `telemetry-scan.test.ts` T-TS-1 |
+| B6 the vocabularies are complete | `failed` removed from the completion answers | `tsc`: "Type 'true' is not assignable to type 'false'" |
+| B7 (browser, app rebuilt) header links are 44 px | `header.shell a` removed from the target rule | `tech-019-a11y-baseline.spec.ts` A1 to A5 at 320 on all 11 screen states (`A3 target a[Sync] 36x18`, ...) |
+| B8 (browser) reduced motion | the guard removed and a button transition added | A9 (`/jobs/[requestId]/findings` moving) |
+| B9 (browser) the queued finding's report carries its id | `correlationId` removed from `offline_operation_queued` | `tech-019-field-telemetry.spec.ts` AC-2, AC-3 (`undefined`) |
+| B10 (browser) error association | the finding's `aria-describedby` no longer names `finding-problem` | **A7 did not fail at first** (it only required some visible description); tightened to require that every visible `*-problem` message is named by an invalid control and that each invalid control names one; then A7 failed on findings ("A7 message finding-problem is not named by an invalid control") |
