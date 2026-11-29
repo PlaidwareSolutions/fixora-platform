@@ -1120,7 +1120,9 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         const won = settled.filter((s) => s.status === 'fulfilled');
         const lost = settled.filter((s) => s.status === 'rejected');
         expect([won.length, lost.length], String(round)).toEqual([1, 1]);
-        const reason = (lost[0] as PromiseRejectedResult).reason as { code?: string };
+        const [loser] = lost;
+        if (loser?.status !== 'rejected') throw new Error('no loser');
+        const reason = loser.reason as { code?: string };
         expect(['VERSION_CONFLICT', CLAIM_TRANSITION_INVALID.code]).toContain(reason.code);
         const read = await inUnitOfWork(() =>
           app().queries.getClaim({ claimId: opened.claim_id, actor: person() }),

@@ -778,7 +778,8 @@ export function createWithdrawClaim(
             stored.actor.id === actor.id
               ? await claims.load(tx, claimId)
               : undefined;
-          if (claim === undefined || claim.outcome !== null) {
+          // no stored claim, or one with an outcome (a decided claim is never withdrawn)
+          if (claim?.outcome !== null) {
             throw rejectedWrite(CLAIM_TRANSITION_OPERATION_ID_CONSTRAINT);
           }
           context.replayed = true;

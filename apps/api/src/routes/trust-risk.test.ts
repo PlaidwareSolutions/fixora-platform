@@ -1345,7 +1345,7 @@ describe('FIX-RISK-009 withdrawal Part B: the withdrawal route', () => {
 
   test('the withdrawal lists the separation refusal among its errors', () => {
     const route = byId(routes({ log: [], inputs: [] }), 'withdrawClaim');
-    expect(route.errors?.map((e) => e.code)).toContain('CLAIM_WITHDRAWAL_SEPARATION_REQUIRED');
+    expect(route.errors.map((e) => e.code)).toContain('CLAIM_WITHDRAWAL_SEPARATION_REQUIRED');
   });
 });
 
