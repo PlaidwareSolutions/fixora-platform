@@ -108,3 +108,4 @@ updateMarket
 updateServiceRegionCoverage
 validatePolicyVersion
 verifyCredential
+withdrawClaim

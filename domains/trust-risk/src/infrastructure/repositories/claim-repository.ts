@@ -6,9 +6,11 @@ import {
   type ClaimAggregate,
   type ClaimEvidence,
   type ClaimTransition,
+  type ClaimWithdrawal,
   type NewClaim,
   type NewClaimEvidence,
   claimAdvance,
+  claimWithdrawal,
   isClaimEvidenceKind,
   isClaimStatus,
   isSameClaimRequest,
@@ -77,6 +79,8 @@ export const SELECT_CLAIM_BY_OPERATION_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.
 export const SELECT_CLAIMS_BY_WORK_ORDER_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE work_order_id = $1 ORDER BY created_at, id LIMIT $2`;
 export const SELECT_CLAIMS_BY_STATUS_SQL = `SELECT ${CLAIM_COLUMNS} FROM risk.claims WHERE status = $1 ORDER BY created_at, id LIMIT $2`;
 export const ADVANCE_CLAIM_SQL = `UPDATE risk.claims SET status = $3, outcome_code = COALESCE($5, outcome_code), outcome_policy_version_id = COALESCE($6, outcome_policy_version_id), version = version + 1, updated_at = now() WHERE id = $1 AND status = $2 AND version = $4 RETURNING ${CLAIM_COLUMNS}`;
+/** The withdrawal of a claim opened in error (migration 0099): to CLOSED, the outcome untouched. */
+export const WITHDRAW_CLAIM_SQL = `UPDATE risk.claims SET status = 'CLOSED', version = version + 1, updated_at = now() WHERE id = $1 AND status = $2 AND version = $3 AND outcome_code IS NULL RETURNING ${CLAIM_COLUMNS}`;
 export const INSERT_TRANSITION_SQL = `INSERT INTO risk.claim_transitions (claim_id, from_status, to_status, actor_type, actor_id, operation_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${TRANSITION_COLUMNS}`;
 export const SELECT_TRANSITION_BY_OPERATION_SQL = `SELECT ${TRANSITION_COLUMNS} FROM risk.claim_transitions WHERE operation_id = $1`;
 export const SELECT_TRANSITIONS_SQL = `SELECT ${TRANSITION_COLUMNS} FROM risk.claim_transitions WHERE claim_id = $1 ORDER BY occurred_at, id`;
@@ -263,6 +267,32 @@ export function createClaimRepository(): ClaimRepository {
           checked.claimId,
           checked.from,
           checked.to,
+          checked.actor.type,
+          checked.actor.id,
+          checked.operationId,
+        ]),
+        operation,
+      );
+      return Object.freeze({ claim: toClaim(updated), transition: toTransition(step) });
+    },
+
+    async withdraw(tx, input: ClaimWithdrawal) {
+      const operation = 'withdraw';
+      assertTransaction(tx, operation);
+      const checked = claimWithdrawal(isRecord(input) ? input : {});
+      const updated = (
+        await write<ClaimRow>(tx, WITHDRAW_CLAIM_SQL, [
+          checked.claimId,
+          checked.from,
+          checked.expectedVersion,
+        ])
+      ).rows[0];
+      if (updated === undefined) return undefined;
+      const step = onlyRow(
+        await write<TransitionRow>(tx, INSERT_TRANSITION_SQL, [
+          checked.claimId,
+          checked.from,
+          'CLOSED',
           checked.actor.type,
           checked.actor.id,
           checked.operationId,

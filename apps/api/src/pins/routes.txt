@@ -282,4 +282,5 @@ updatePropertyAddress
 updateServiceRegionCoverage
 validatePolicyVersion
 verifyCredential
+withdrawClaim
 withdrawConsent

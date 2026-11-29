@@ -1207,7 +1207,7 @@ export type DecideClaimRequest = {
   readonly outcome_code: string;
 };
 
-/** A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision) and instants. No free text, operation or actor. */
+/** A claim (FIX-RISK-009): references to the work order, its service request and an optional incident, the status, the outcome code and the v<n> label of the trust-risk.claim-outcomes version that listed it (both null before the decision, and on a claim withdrawn as opened in error, which is CLOSED with neither) and instants. No free text, operation or actor. */
 export type ClaimResponse = {
   readonly claim_id: string;
   readonly work_order_id: string;
@@ -3446,6 +3446,12 @@ export interface OperationTypes {
     readonly data: ClaimResponse;
   };
   readonly submitClaimForReview: {
+    readonly params: { readonly claimId: string; };
+    readonly query: undefined;
+    readonly body: ClaimStepRequest;
+    readonly data: ClaimResponse;
+  };
+  readonly withdrawClaim: {
     readonly params: { readonly claimId: string; };
     readonly query: undefined;
     readonly body: ClaimStepRequest;

@@ -18,6 +18,7 @@ import {
   isClaimOutcomeCode,
   isSameClaimRequest,
   isSameEvidenceRequest,
+  isWithdrawable,
   newClaim,
   newClaimEvidence,
   nextClaimStatus,
@@ -34,6 +35,7 @@ import {
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   CLAIM_TRANSITION_INVALID,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   RISK_ACTOR_NOT_PERMITTED,
   RISK_INPUT_SOURCE_UNAVAILABLE,
 } from '../../domain/errors/risk-errors.js';
@@ -61,7 +63,12 @@ import {
   inputVersion,
   outboxOf,
 } from './command-support.js';
-import { claimClosedEvent, claimDecidedEvent, claimOpenedEvent } from './claim-events.js';
+import {
+  claimClosedEvent,
+  claimDecidedEvent,
+  claimOpenedEvent,
+  claimWithdrawnEvent,
+} from './claim-events.js';
 import { CLAIM_DECIDE, CLAIM_OPEN, CLAIM_PROGRESS } from './permissions.js';
 
 /**
@@ -75,7 +82,10 @@ import { CLAIM_DECIDE, CLAIM_OPEN, CLAIM_PROGRESS } from './permissions.js';
  * - `DecideClaim` (`REVIEW -> DECISION`, `CLAIM_DECIDED`; an outcome from the approved list, in
  *   Production by a person other than the opener),
  * - `StartClaimRemediation` (`DECISION -> REMEDIATION`),
- * - `CloseClaim` (`REMEDIATION -> CLOSED`, `CLAIM_CLOSED`).
+ * - `CloseClaim` (`REMEDIATION -> CLOSED`, `CLAIM_CLOSED` version 2 `DECIDED`),
+ * - `WithdrawClaim` (`OPEN` or `EVIDENCE_GATHERING -> CLOSED`, `CLAIM_CLOSED` version 2
+ *   `WITHDRAWN_IN_ERROR`; founder round 25, OD-RISK-009-04; in Production by a person other than the
+ *   opener).
  *
  * Every command accepts a person only (`user`): any system actor is `RISK_ACTOR_NOT_PERMITTED`, so
  * nothing opens, moves or decides a claim by itself. Each looks its operation id up first (an
@@ -710,4 +720,109 @@ export function createCloseClaim(
     },
     deps,
   );
+}
+
+// ------------------------------------------------------------------------------------------------
+// WithdrawClaim (founder round 25, OD-RISK-009-04 option A; round 31, OD-RISK-009-05 option A)
+
+export interface WithdrawClaimInput extends ClaimStepInput {
+  /**
+   * The deployment environment from configuration (`APP_ENV`), passed by the route, never by a
+   * client. At run time anything but `development` or `staging`, an absent value included, keeps
+   * the Production rule (the opener may not withdraw).
+   */
+  readonly environment: AppEnvironment;
+}
+
+const WITHDRAW = 'WithdrawClaim';
+
+/**
+ * `WithdrawClaim` (the withdrawal plan W-1 to W-9): a claim opened in error leaves the machine from
+ * `OPEN` or `EVIDENCE_GATHERING` straight to `CLOSED`, with no outcome. In order: (1) a person; (2)
+ * the input; (3) the operation id first: a stored withdrawal step of the same claim and person is a
+ * replay (no audit, no event), the id used for anything else is `RISK_WRITE_REJECTED`; (4) the row
+ * lock, `CLAIM_NOT_FOUND`, the version (`VERSION_CONFLICT`); (5) the state: anything but `OPEN` or
+ * `EVIDENCE_GATHERING` is `CLAIM_TRANSITION_INVALID` (a claim in review or later is never withdrawn);
+ * (6) in Production the person who opened the claim may not withdraw it
+ * (`CLAIM_WITHDRAWAL_SEPARATION_REQUIRED`; `relaxesProductionRules`, fail closed). Then the step, the
+ * audit row `risk.claim.withdraw` with the fixed reason, and `CLAIM_CLOSED` version 2
+ * `WITHDRAWN_IN_ERROR`, on which Commerce releases the claim's payout hold. It records no free text.
+ */
+export function createWithdrawClaim(
+  deps: ClaimCommandDeps,
+): TrustRiskOperation<WithdrawClaimInput, ClaimResult> {
+  const runtime = commandRuntime(deps, WITHDRAW);
+  const outbox = outboxOf(deps, WITHDRAW);
+  const claims = deps.claims ?? createClaimRepository();
+  const labelOf = deps.labelOf ?? outcomeLabelOf;
+
+  return Object.freeze({
+    name: WITHDRAW,
+    permission: CLAIM_PROGRESS,
+    resource: () => undefined,
+    handle(tx: Transaction, input: WithdrawClaimInput): Promise<ClaimResult> {
+      const context: CommandLogContext = {};
+      return runtime.observe(WITHDRAW, context, async () => {
+        const fields = inputRecord(input, WITHDRAW);
+        const actor = person(fields.actor, 'withdraw');
+        const claimId = inputId(fields.claimId, 'claimId', WITHDRAW);
+        const expectedVersion = inputVersion(fields.expectedVersion, WITHDRAW);
+        const operationId = inputId(fields.operationId, 'operationId', WITHDRAW);
+        context.claim_id = claimId;
+        const stored = await claims.findTransitionByOperation(tx, operationId);
+        if (stored !== undefined) {
+          const claim =
+            stored.claimId === claimId &&
+            stored.to === 'CLOSED' &&
+            isWithdrawable(stored.from) &&
+            stored.actor.id === actor.id
+              ? await claims.load(tx, claimId)
+              : undefined;
+          if (claim === undefined || claim.outcome !== null) {
+            throw rejectedWrite(CLAIM_TRANSITION_OPERATION_ID_CONSTRAINT);
+          }
+          context.replayed = true;
+          return Object.freeze({
+            claim: claimDto(claim, await labelOf(tx, claim)),
+            replayed: true,
+          });
+        }
+        const claim = await claims.lock(tx, claimId);
+        if (claim === undefined) throw new AppError(CLAIM_NOT_FOUND);
+        if (claim.version !== expectedVersion) {
+          throw new AppError(VERSION_CONFLICT, { details: { current_version: claim.version } });
+        }
+        const from = claim.status;
+        if (!isWithdrawable(from)) {
+          throw new AppError(CLAIM_TRANSITION_INVALID, {
+            details: { from, operation: 'withdraw' },
+          });
+        }
+        if (claim.openedBy.id === actor.id && !relaxesProductionRules(fields.environment)) {
+          throw new AppError(CLAIM_WITHDRAWAL_SEPARATION_REQUIRED);
+        }
+        const moved = await claims.withdraw(tx, {
+          claimId,
+          from,
+          expectedVersion,
+          actor,
+          operationId,
+        });
+        if (moved === undefined) throw new Error(`${WITHDRAW}: the locked claim did not move`);
+        context.replayed = false;
+        await runtime.audit(tx, {
+          actor,
+          action: 'risk.claim.withdraw',
+          resource: { type: 'claim', id: claimId },
+          before: { status: from },
+          after: { status: moved.claim.status, closedReason: 'WITHDRAWN_IN_ERROR' },
+        });
+        await outbox.append(
+          tx,
+          claimWithdrawnEvent(moved.claim, actor, moved.transition.occurredAt),
+        );
+        return Object.freeze({ claim: claimDto(moved.claim, null), replayed: false });
+      });
+    },
+  });
 }

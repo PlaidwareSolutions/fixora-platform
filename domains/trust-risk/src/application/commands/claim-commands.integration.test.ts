@@ -28,6 +28,7 @@ import {
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   CLAIM_TRANSITION_INVALID,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   RISK_ACTOR_NOT_PERMITTED,
   RISK_WRITE_REJECTED,
 } from '../../domain/errors/risk-errors.js';
@@ -454,10 +455,19 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         policy_version_id: list?.id,
         status: 'DECISION',
       });
-      expect(events[2]?.payload_json).toMatchObject({
-        status: 'CLOSED',
-        policy_version_id: list?.id,
-      });
+      // the withdrawal plan, Part B: every close publishes CLAIM_CLOSED version 2, DECIDED
+      expect([events[2]?.event_version, events[2]?.payload_json]).toEqual([
+        2,
+        {
+          claim_id: opened.claim_id,
+          work_order_id: opened.work_order_id,
+          service_request_id: opened.service_request_id,
+          outcome_code: 'TEST_OUTCOME_A',
+          policy_version_id: list?.id,
+          closed_reason: 'DECIDED',
+          status: 'CLOSED',
+        },
+      ]);
       expect((await auditOf(gatherer.id)).map((row) => row.action)).toEqual([
         'risk.claim.evidence',
         'risk.claim.evidence',
@@ -931,6 +941,204 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       // remediation and close need no list: a decided claim can still be closed after the list ends
       const remediation = await step('startClaimRemediation', decided);
       expect((await step('closeClaim', remediation)).status).toBe('CLOSED');
+    });
+  });
+
+  /*
+   * The withdrawal plan, Part B (founder round 25, OD-RISK-009-04 option A; round 31, OD-RISK-009-05
+   * option A): WithdrawClaim over PostgreSQL. OPEN and EVIDENCE_GATHERING -> CLOSED with no outcome,
+   * one step row, one audit row with the fixed reason, one CLAIM_CLOSED version 2 WITHDRAWN_IN_ERROR;
+   * every refusal writes nothing; the race with the submission for review has one winner.
+   */
+  describe('withdrawing a claim opened in error', () => {
+    const withdraw = (
+      claim: ClaimResponse,
+      change: Record<string, unknown> = {},
+      application = app(),
+    ) =>
+      inTx((tx) =>
+        application.commands.withdrawClaim(tx, {
+          claimId: claim.claim_id,
+          expectedVersion: claim.version,
+          operationId: randomUUID(),
+          actor: person(),
+          environment: 'production' as const,
+          ...change,
+        }),
+      );
+    const stepsOf = (claimId: string) =>
+      count('risk.claim_transitions', 'claim_id = $1', [claimId]);
+    const closedEventsOf = async (claimId: string) =>
+      (await eventsOf(claimId)).filter((e) => e.event_type === 'fixora.trust_risk.claim_closed');
+
+    test.each(['OPEN', 'EVIDENCE_GATHERING'] as const)(
+      'from %s: CLOSED with no outcome, one step, one audit row, one CLAIM_CLOSED v2 WITHDRAWN_IN_ERROR',
+      async (from) => {
+        const opened = await open(openInput());
+        const current = from === 'OPEN' ? opened : (await evidence(opened)).claim;
+        const before = await stepsOf(opened.claim_id);
+        const actor = person();
+        const withdrawn = await withdraw(current, { actor });
+        expect(withdrawn).toMatchObject({
+          status: 'CLOSED',
+          version: current.version + 1,
+          outcome_code: null,
+          outcome_policy_version: null,
+        });
+        expect(await stepsOf(opened.claim_id)).toBe(before + 1);
+        expect(
+          (await auditOf(actor.id)).map((row) => [
+            row.action,
+            row.before_summary,
+            row.after_summary,
+          ]),
+        ).toEqual([
+          [
+            'risk.claim.withdraw',
+            { status: from },
+            { status: 'CLOSED', closedReason: 'WITHDRAWN_IN_ERROR' },
+          ],
+        ]);
+        const closed = await closedEventsOf(opened.claim_id);
+        expect(closed.map((e) => [e.event_version, e.actor_id, e.payload_json])).toEqual([
+          [
+            2,
+            actor.id,
+            {
+              claim_id: opened.claim_id,
+              work_order_id: opened.work_order_id,
+              service_request_id: opened.service_request_id,
+              outcome_code: null,
+              policy_version_id: null,
+              closed_reason: 'WITHDRAWN_IN_ERROR',
+              status: 'CLOSED',
+            },
+          ],
+        ]);
+        const detail = await inUnitOfWork(() =>
+          app().queries.getClaim({ claimId: opened.claim_id, actor: person() }),
+        );
+        expect(detail.steps.at(-1)).toMatchObject({ from, to: 'CLOSED' });
+      },
+    );
+
+    test('a claim in REVIEW is CLAIM_TRANSITION_INVALID and nothing is written', async () => {
+      const review = await inReview();
+      const actor = person();
+      const error = await appRejection(withdraw(review, { actor }));
+      expect([error.code, error.details]).toEqual([
+        CLAIM_TRANSITION_INVALID.code,
+        { from: 'REVIEW', operation: 'withdraw' },
+      ]);
+      await expectUnchanged(review, actor.id);
+      expect(await closedEventsOf(review.claim_id)).toEqual([]);
+    });
+
+    test('in Production (or an unset environment) the opener may not withdraw; nothing is written', async () => {
+      const opener = person();
+      const opened = await open(openInput({ actor: opener }));
+      for (const environment of ['production', undefined]) {
+        const error = await appRejection(withdraw(opened, { actor: opener, environment }));
+        expect(error.code).toBe(CLAIM_WITHDRAWAL_SEPARATION_REQUIRED.code);
+      }
+      expect((await auditOf(opener.id)).map((row) => row.action)).toEqual(['risk.claim.open']);
+      expect(await stepsOf(opened.claim_id)).toBe(0);
+      expect(await closedEventsOf(opened.claim_id)).toEqual([]);
+    });
+
+    test('in Development and Staging the opener may withdraw', async () => {
+      for (const environment of ['development', 'staging'] as const) {
+        const opener = person();
+        const opened = await open(openInput({ actor: opener }));
+        expect((await withdraw(opened, { actor: opener, environment })).status).toBe('CLOSED');
+      }
+    });
+
+    test('a stale version is VERSION_CONFLICT and a system actor RISK_ACTOR_NOT_PERMITTED; nothing is written', async () => {
+      const opened = await open(openInput());
+      const gathered = (await evidence(opened)).claim;
+      expect((await appRejection(withdraw(opened))).code).toBe('VERSION_CONFLICT');
+      const system = {
+        type: 'system',
+        id: systemActorId('trust-risk.safety-escalated', SYSTEM_ACTORS),
+      };
+      expect((await appRejection(withdraw(gathered, { actor: system }))).code).toBe(
+        RISK_ACTOR_NOT_PERMITTED.code,
+      );
+      expect(await closedEventsOf(opened.claim_id)).toEqual([]);
+    });
+
+    test('a replay answers the stored result with no audit row or event; the id reused elsewhere is RISK_WRITE_REJECTED', async () => {
+      const opened = await open(openInput());
+      const actor = person();
+      const input = {
+        claimId: opened.claim_id,
+        expectedVersion: 1,
+        operationId: randomUUID(),
+        actor,
+        environment: 'production' as const,
+      };
+      const first = await inTx((tx) => app().commands.withdrawClaim(tx, input));
+      expect(await inTx((tx) => app().commands.withdrawClaim(tx, input))).toEqual(first);
+      expect((await auditOf(actor.id)).map((row) => row.action)).toEqual(['risk.claim.withdraw']);
+      expect(await closedEventsOf(opened.claim_id)).toHaveLength(1);
+      const other = await open(openInput());
+      expect(
+        (
+          await appRejection(
+            inTx((tx) => app().commands.withdrawClaim(tx, { ...input, claimId: other.claim_id })),
+          )
+        ).code,
+      ).toBe(RISK_WRITE_REJECTED.code);
+    });
+
+    test('after a withdrawal, evidence, submission, decision and a second withdrawal are refused; the claim stays CLOSED', async () => {
+      const opened = await open(openInput());
+      const gathered = (await evidence(opened)).claim;
+      const withdrawn = await withdraw(gathered);
+      const actor = person();
+      expect((await appRejection(evidence(withdrawn, { actor }))).code).toBe(
+        CLAIM_TRANSITION_INVALID.code,
+      );
+      for (const attempt of [
+        step('submitClaimForReview', withdrawn, { actor }),
+        decide(withdrawn, { actor }),
+        withdraw(withdrawn, { actor }),
+      ]) {
+        expect((await appRejection(attempt)).code).toBe(CLAIM_TRANSITION_INVALID.code);
+      }
+      await expectUnchanged(withdrawn, actor.id);
+      expect(await closedEventsOf(opened.claim_id)).toHaveLength(1);
+    });
+
+    test('race: a withdrawal and a submission for review at the same version, on two connections, have exactly one winner', async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const opened = await open(openInput());
+        const gathered = (await evidence(opened)).claim;
+        const attempts = [withdraw(gathered), step('submitClaimForReview', gathered)];
+        const settled = await Promise.allSettled(round % 2 === 0 ? attempts : attempts.reverse());
+        const won = settled.filter((s) => s.status === 'fulfilled');
+        const lost = settled.filter((s) => s.status === 'rejected');
+        expect([won.length, lost.length], String(round)).toEqual([1, 1]);
+        const reason = (lost[0] as PromiseRejectedResult).reason as { code?: string };
+        expect(['VERSION_CONFLICT', CLAIM_TRANSITION_INVALID.code]).toContain(reason.code);
+        const read = await inUnitOfWork(() =>
+          app().queries.getClaim({ claimId: opened.claim_id, actor: person() }),
+        );
+        expect(['CLOSED', 'REVIEW']).toContain(read.claim.status);
+        expect(read.claim.version).toBe(3);
+        expect(await closedEventsOf(opened.claim_id)).toHaveLength(
+          read.claim.status === 'CLOSED' ? 1 : 0,
+        );
+      }
+    });
+
+    test('race: two withdrawals of one claim have exactly one winner and one CLAIM_CLOSED', async () => {
+      const opened = await open(openInput());
+      const settled = await Promise.allSettled([withdraw(opened), withdraw(opened)]);
+      expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+      expect(await closedEventsOf(opened.claim_id)).toHaveLength(1);
+      expect(await stepsOf(opened.claim_id)).toBe(1);
     });
   });
 });

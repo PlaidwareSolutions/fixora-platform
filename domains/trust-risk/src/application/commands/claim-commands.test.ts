@@ -14,6 +14,7 @@ import {
   CLAIM_OUTCOMES_NOT_APPROVED,
   CLAIM_OUTCOME_NOT_LISTED,
   CLAIM_TRANSITION_INVALID,
+  CLAIM_WITHDRAWAL_SEPARATION_REQUIRED,
   RISK_ACTOR_NOT_PERMITTED,
   RISK_INPUT_SOURCE_UNAVAILABLE,
   RISK_WRITE_REJECTED,
@@ -27,6 +28,7 @@ import {
   createRecordClaimEvidence,
   createStartClaimRemediation,
   createSubmitClaimForReview,
+  createWithdrawClaim,
   readOutcomeList,
 } from './claim-commands.js';
 
@@ -732,5 +734,155 @@ describe('FIX-RISK-009 review MINOR-2: the evidence and incident rules over stub
       ),
     ).toBe(CLAIM_INCIDENT_MISMATCH.code);
     expect(calls).not.toContain('appendEvidence');
+  });
+});
+
+/*
+ * The withdrawal plan, Part B (founder round 25, OD-RISK-009-04 option A; round 31, OD-RISK-009-05
+ * option A): WithdrawClaim over stubs. A person only; the operation id first; the version before the
+ * state; only OPEN and EVIDENCE_GATHERING; the opener may not withdraw in Production (an unset or
+ * unknown environment is Production); a replay writes nothing.
+ */
+describe('FIX-RISK-009 withdrawal: WithdrawClaim over stubs', () => {
+  const withdrawInput = (change: Record<string, unknown> = {}) => ({
+    claimId: CLAIM_ID,
+    expectedVersion: 1,
+    operationId: OPERATION,
+    actor: DECIDER,
+    environment: 'production' as const,
+    ...change,
+  });
+  const closedStep = (from: ClaimAggregate['status'], actor = DECIDER): ClaimTransition => ({
+    id: OPERATION,
+    claimId: CLAIM_ID,
+    from,
+    to: 'CLOSED',
+    actor,
+    operationId: OPERATION,
+    occurredAt: AT,
+  });
+  const withdrawable = (status: 'OPEN' | 'EVIDENCE_GATHERING') =>
+    claim({ status, version: status === 'OPEN' ? 1 : 2 });
+
+  function runWithdraw(
+    current: ClaimAggregate,
+    input: Record<string, unknown>,
+    stored?: ClaimTransition,
+  ) {
+    const calls: string[] = [];
+    const withdrawn = claim({ status: 'CLOSED', version: current.version + 1 });
+    const claims = repository(calls, {
+      findTransitionByOperation: () => Promise.resolve(stored),
+      load: () => Promise.resolve(withdrawn),
+      lock: () => Promise.resolve(current),
+      withdraw: () =>
+        Promise.resolve({
+          claim: withdrawn,
+          transition: closedStep(current.status),
+        }),
+    });
+    const run = working(claims);
+    return {
+      calls,
+      run,
+      result: createWithdrawClaim(run.deps)
+        .handle(TX, withdrawInput(input) as never)
+        .catch((error: unknown) => error),
+    };
+  }
+
+  test('a system actor reads nothing', async () => {
+    const { calls, result } = runWithdraw(withdrawable('OPEN'), {
+      actor: { type: 'system', id: OPENER.id },
+    });
+    expect(isAppError(await result) && (await result)).toMatchObject({
+      code: RISK_ACTOR_NOT_PERMITTED.code,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test.each(['OPEN', 'EVIDENCE_GATHERING'] as const)(
+    'from %s: one withdraw call, the audit row and CLAIM_CLOSED, in that order',
+    async (status) => {
+      const current = withdrawable(status);
+      const { calls, run, result } = runWithdraw(current, { expectedVersion: current.version });
+      expect(await result).toMatchObject({ replayed: false, claim: { status: 'CLOSED' } });
+      expect(calls).toEqual(['findTransitionByOperation', 'lock', 'withdraw']);
+      expect(run.audits).toEqual(['risk.claim.withdraw']);
+      expect(run.events).toEqual(['fixora.trust_risk.claim_closed']);
+    },
+  );
+
+  test.each(['REVIEW', 'DECISION', 'REMEDIATION', 'CLOSED'] as const)(
+    'from %s is CLAIM_TRANSITION_INVALID and nothing is written',
+    async (status) => {
+      const { calls, run, result } = runWithdraw(claim({ status, version: 1 }), {});
+      const error = await result;
+      expect(isAppError(error) && [error.code, error.details]).toEqual([
+        CLAIM_TRANSITION_INVALID.code,
+        { from: status, operation: 'withdraw' },
+      ]);
+      expect(calls).not.toContain('withdraw');
+      expect([run.audits, run.events]).toEqual([[], []]);
+    },
+  );
+
+  test('a stale version is VERSION_CONFLICT, checked before the state', async () => {
+    const { calls, result } = runWithdraw(claim({ status: 'REVIEW', version: 3 }), {
+      expectedVersion: 1,
+    });
+    expect(isAppError(await result) && (await result)).toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(calls).not.toContain('withdraw');
+  });
+
+  test.each([['production'], [undefined], [''], ['Production'], ['prod']])(
+    'environment %s: the opener is CLAIM_WITHDRAWAL_SEPARATION_REQUIRED and nothing is written',
+    async (environment) => {
+      const { calls, run, result } = runWithdraw(withdrawable('OPEN'), {
+        actor: OPENER,
+        environment,
+      });
+      expect(isAppError(await result) && (await result)).toMatchObject({
+        code: CLAIM_WITHDRAWAL_SEPARATION_REQUIRED.code,
+      });
+      expect(calls).not.toContain('withdraw');
+      expect([run.audits, run.events]).toEqual([[], []]);
+    },
+  );
+
+  test.each(['development', 'staging'] as const)(
+    'environment %s: the opener may withdraw',
+    async (environment) => {
+      const { run, result } = runWithdraw(withdrawable('OPEN'), { actor: OPENER, environment });
+      expect(await result).toMatchObject({ replayed: false });
+      expect(run.events).toEqual(['fixora.trust_risk.claim_closed']);
+    },
+  );
+
+  test('a stored withdrawal of the same claim and person is a replay: no lock, no audit, no event', async () => {
+    const { calls, run, result } = runWithdraw(
+      withdrawable('OPEN'),
+      {},
+      closedStep('EVIDENCE_GATHERING'),
+    );
+    expect(await result).toMatchObject({ replayed: true, claim: { status: 'CLOSED' } });
+    expect(calls).toEqual(['findTransitionByOperation', 'load']);
+    expect([run.audits, run.events]).toEqual([[], []]);
+  });
+
+  test.each([
+    [
+      'a decision step',
+      { ...closedStep('OPEN'), to: 'DECISION' as const, from: 'REVIEW' as const },
+    ],
+    ['a close after remediation', closedStep('REMEDIATION')],
+    ['another person', closedStep('OPEN', OPENER)],
+    ['another claim', { ...closedStep('OPEN'), claimId: OPERATION }],
+  ])('the operation id stored for %s is RISK_WRITE_REJECTED before any lock', async (_l, step) => {
+    const { calls, result } = runWithdraw(withdrawable('OPEN'), {}, step);
+    expect(isAppError(await result) && (await result)).toMatchObject({
+      code: RISK_WRITE_REJECTED.code,
+    });
+    expect(calls).not.toContain('lock');
   });
 });

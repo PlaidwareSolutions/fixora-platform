@@ -4,7 +4,9 @@ import {
   CLAIM_STATUSES,
   acceptsEvidence,
   claimAdvance,
+  claimWithdrawal,
   hasOutcome,
+  isWithdrawable,
   isClaimOutcomeCode,
   newClaim,
   newClaimEvidence,
@@ -145,5 +147,35 @@ describe('FIX-RISK-009 the claim factories', () => {
     for (const value of ['repaired', 'A B', '1A', 'A'.repeat(65), '', 7]) {
       expect(isClaimOutcomeCode(value), String(value)).toBe(false);
     }
+  });
+});
+
+describe('FIX-RISK-009 withdrawal: the opened-in-error arrows (founder round 25, OD-RISK-009-04)', () => {
+  test('only OPEN and EVIDENCE_GATHERING are withdrawable; the chain is unchanged', () => {
+    expect(CLAIM_STATUSES.filter(isWithdrawable)).toEqual(['OPEN', 'EVIDENCE_GATHERING']);
+    expect(isWithdrawable('open')).toBe(false);
+    expect(isWithdrawable(undefined)).toBe(false);
+    expect(nextClaimStatus('OPEN')).toBe('EVIDENCE_GATHERING');
+  });
+
+  test('claimWithdrawal takes a withdrawable state, a version and a person only', () => {
+    const base = { claimId: ID, expectedVersion: 1, actor: USER, operationId: ID };
+    expect(claimWithdrawal({ ...base, from: 'OPEN' })).toEqual({
+      claimId: ID.toLowerCase(),
+      from: 'OPEN',
+      expectedVersion: 1,
+      actor: USER,
+      operationId: ID.toLowerCase(),
+    });
+    expect(claimWithdrawal({ ...base, from: 'EVIDENCE_GATHERING' }).from).toBe(
+      'EVIDENCE_GATHERING',
+    );
+    for (const from of ['REVIEW', 'DECISION', 'REMEDIATION', 'CLOSED', 'open']) {
+      expect(() => claimWithdrawal({ ...base, from }), from).toThrow(TypeError);
+    }
+    expect(() => claimWithdrawal({ ...base, from: 'OPEN', expectedVersion: 0 })).toThrow(TypeError);
+    expect(() =>
+      claimWithdrawal({ ...base, from: 'OPEN', actor: { type: 'system', id: USER.id } }),
+    ).toThrow(TypeError);
   });
 });
