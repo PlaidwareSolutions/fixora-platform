@@ -699,7 +699,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
-      // (nine tables since FIX-ENG-004's engagement.erasure_intents)
+      // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
+      // engagement.email_send_claims)
       expect(
         await ta().rows<{ tables: string; rows: string }>(
           `SELECT count(*)::text AS tables,
@@ -708,7 +709,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
                    + (SELECT count(*) FROM engagement.reviews))::text AS rows
            FROM information_schema.tables WHERE table_schema = 'engagement'`,
         ),
-      ).toEqual([{ tables: '9', rows: '0' }]);
+      ).toEqual([{ tables: '10', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

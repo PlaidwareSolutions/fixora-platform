@@ -73,6 +73,16 @@ import {
   createTemplateVersionCommand,
 } from '../application/commands/staff-commands.js';
 import type { ContactFactsPort } from '../application/ports/contact-facts.js';
+import type { DeliveryAddressPort, EmailChannel } from '../application/ports/email-channel.js';
+import {
+  type DeliveryFactResult,
+  type EmailDeliveryFactInput,
+  type HandOffResult,
+  handOffEmail,
+  processEmailDeliveryFact,
+} from '../application/commands/email-channel.js';
+import { EMAIL_SWITCH_ON, type EmailSwitchOn } from '../domain/value-objects/email-switch.js';
+import { emailSendClaimRepository } from '../infrastructure/repositories/email-send-claim-repository.js';
 import type { NoticeRecipientsPort } from '../application/ports/recipients.js';
 import {
   NO_QUIET_HOURS_CONFIGURATION,
@@ -162,6 +172,29 @@ export type { NoticeRecipientsPort } from '../application/ports/recipients.js';
 export { LIST_LIMIT, type InboxPage } from '../application/queries/queries.js';
 export { NO_QUIET_HOURS_CONFIGURATION, PENDING_TRANSITION_SINK };
 export {
+  EMAIL_IDEMPOTENCY_PREFIX,
+  emailIdempotencyKey,
+  type DeliveryFactResult,
+  type EmailDeliveryFactInput,
+  type HandOffResult,
+} from '../application/commands/email-channel.js';
+export {
+  EMAIL_SWITCH_ON,
+  switchedOnInstant,
+  type EmailSwitchOn,
+} from '../domain/value-objects/email-switch.js';
+export {
+  EMAIL_CHANNEL_REASONS,
+  type EmailChannelReason,
+} from '../domain/value-objects/email-channel-reasons.js';
+export type {
+  DeliveryAddressPort,
+  DeliveryAddressRequest,
+  EmailChannel,
+  EmailSendLimits,
+  EmailSenderPort,
+} from '../application/ports/email-channel.js';
+export {
   NOTIFICATION_CATALOGUE,
   NOTIFICATION_TOPICS,
   type CatalogueEntry,
@@ -210,6 +243,15 @@ export interface EngagementApplicationDeps {
   readonly transitions?: TransitionSink;
   /** FIX-ENG-004 D-7: who a notice is for (the worker composes it on the decision pool). */
   readonly recipients?: NoticeRecipientsPort;
+  /**
+   * FIX-ENG-006 plan D-4: the email channel; absent (every deployable on main), the channel is off
+   * and an `EMAIL` hand-off records `EMAIL_CHANNEL_OFF` without any call.
+   */
+  readonly emailChannel?: EmailChannel;
+  /** FIX-ENG-006 plan D-10: Customer & Identity's verified address (decision pool). */
+  readonly deliveryAddress?: DeliveryAddressPort;
+  /** Test-only: a switch-on record other than `EMAIL_SWITCH_ON` (`null` on main). */
+  readonly emailSwitchOn?: EmailSwitchOn | null;
   readonly clock?: () => Date;
   readonly newId?: () => string;
   /** Test-only: the system-actor registry; `SYSTEM_ACTORS` by default. */
@@ -262,6 +304,21 @@ export interface EngagementApplication {
       input: Pick<RetryStepInput, 'actor' | 'operationId' | 'notificationId' | 'retryPolicy'>,
     ) => Promise<CommandResult<NotificationCommandData>>;
   };
+  /**
+   * FIX-ENG-006 plan D-5: `SendMessage` in one transaction, then, only if it handed an `EMAIL`
+   * attempt to the channel, the hand-off (address, spend claim, one provider call, the answer).
+   */
+  readonly deliverEmail: (
+    input: Pick<NotificationCommandInput, 'actor' | 'operationId' | 'notificationId'>,
+  ) => Promise<CommandResult<NotificationCommandData> & { readonly handOff?: HandOffResult }>;
+  /**
+   * FIX-ENG-006 plan D-8: `ProcessProviderDeliveryWebhook`, in the caller's (the webhook receipt's)
+   * transaction.
+   */
+  readonly processEmailDeliveryWebhook: (
+    tx: Transaction,
+    input: EmailDeliveryFactInput,
+  ) => Promise<DeliveryFactResult>;
   /** The runtime the worker's consumers and jobs run over (`createEngagementWorker`). */
   readonly runtime: EngagementRuntime;
 }
@@ -306,6 +363,18 @@ export function composeEngagementApplication(
     recipients: deps.recipients,
     contactFacts: deps.contactFacts,
     quietHours: deps.quietHours ?? NO_QUIET_HOURS_CONFIGURATION,
+    emailChannel: deps.emailChannel,
+    deliveryAddress: deps.deliveryAddress,
+    emailSendClaims: emailSendClaimRepository,
+    // FIX-ENG-006 D-12: the one narrowing read of the projection (switch-on-basis.ts)
+    preferenceChangedAt: async (
+      tx: Transaction,
+      request: { readonly userId: string; readonly channel: 'EMAIL'; readonly topic: string },
+    ) =>
+      (await preferenceProjectionRepository.listPreferences(tx, request.userId)).find(
+        (p) => p.channel === request.channel && p.topic === request.topic,
+      )?.sourceOccurredAt ?? null,
+    emailSwitchOn: deps.emailSwitchOn === undefined ? EMAIL_SWITCH_ON : deps.emailSwitchOn,
     transitions: sink,
     logger: deps.logger.child({ domain: 'engagement' }),
     counter: telemetry.counter(ENGAGEMENT_COMMANDS_COUNTER),
@@ -363,10 +432,25 @@ export function composeEngagementApplication(
     resendInApp: async (input) =>
       answerInApp(input, await read((tx) => retryNotificationCommand(runtime, tx, input))),
   });
+  const deliverEmail: EngagementApplication['deliverEmail'] = async (input) => {
+    const sent = await read((tx) => sendMessageCommand(runtime, tx, input));
+    const attemptId = sent.data.delivery_attempt_id;
+    if (sent.outcome !== 'changed' || attemptId === undefined) return sent;
+    if (sent.data.notification.channel !== 'EMAIL' || deps.database === undefined) return sent;
+    const handOff = await handOffEmail(runtime, deps.database, {
+      actor: input.actor,
+      notificationId: sent.aggregateId,
+      deliveryAttemptId: attemptId,
+    });
+    return Object.freeze({ ...sent, handOff });
+  };
   return Object.freeze({
     commands,
     queries,
     deliverInApp,
+    deliverEmail,
+    processEmailDeliveryWebhook: (tx: Transaction, input: EmailDeliveryFactInput) =>
+      processEmailDeliveryFact(runtime, tx, input),
     transitionSink: sink,
     retryDelivery,
     runtime,
@@ -395,6 +479,30 @@ export function createContactFactsAdapter(reader: ContactFactsReader): ContactFa
       const channel = IDENTITY_CHANNEL_KEYS[request.channel];
       const view = await reader.getContactFacts(request.userId, { channel, topic: request.topic });
       return Object.freeze({ consent: view.consent, preference: view.preference });
+    },
+  });
+}
+
+/**
+ * Customer & Identity's `GetDeliveryAddress` in Engagement's vocabulary (FIX-ENG-006 plan D-10;
+ * FIX-ID-008 hand-off H-1): the facade reader is typed structurally. Only `EMAIL` is mapped; the
+ * answer's `address` is passed on as it is and never kept.
+ */
+export interface DeliveryAddressReader {
+  getDeliveryAddress(
+    actor: { readonly type: 'system'; readonly id: string },
+    userId: string,
+    request: { readonly channel: string },
+  ): Promise<{ readonly address: string | null }>;
+}
+
+export function createDeliveryAddressAdapter(reader: DeliveryAddressReader): DeliveryAddressPort {
+  return Object.freeze({
+    async deliveryAddress(request: Parameters<DeliveryAddressPort['deliveryAddress']>[0]) {
+      const view = await reader.getDeliveryAddress(request.actor, request.userId, {
+        channel: IDENTITY_CHANNEL_KEYS[request.channel],
+      });
+      return view.address;
     },
   });
 }
@@ -432,6 +540,7 @@ export function createEngagementWorker(options: EngagementWorkerOptions): Engage
     settings: options.jobs,
     retry: options.retry,
     deliverInApp: application.deliverInApp,
+    deliverEmail: application.deliverEmail,
     resendInApp: application.retryDelivery.resendInApp,
     decideFailed: application.retryDelivery.decideFailed,
   };

@@ -141,6 +141,7 @@ import {
 } from './fulfillment-config.js';
 import { composeFulfillmentPorts } from './fulfillment-composition.js';
 import { composeEngagementWorker } from './engagement-composition.js';
+import { composeEmailChannel, emailProviderSection } from './email-composition.js';
 import { createEligibilityBlockPort } from './supply-blocks.js';
 import { createRequirementsPort } from './supply-requirements.js';
 import { singleFlightSampler, tickRecorder, workflowHealthSampler } from './telemetry.js';
@@ -299,8 +300,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       privacyExportSection,
       privacyExportJobSection,
       fulfillmentMatchingSection,
+      emailProviderSection,
     ],
   });
+  // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
+  const emailChannel = composeEmailChannel(config.emailProvider, config.runtime.APP_ENV);
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
@@ -568,6 +572,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             requestFacts: decisionFulfillment.lookups.requestFacts,
             workOrderFacts: decisionService.lookups.workOrderFacts,
           },
+          ...(emailChannel === undefined ? {} : { emailChannel }),
         });
         // FIX-COM-004 Part 1 (D-7, D-8, D-13): the Commerce consumers and the record-only
         // ReconcilePayments sweep over the worker's outbox; no payment provider is composed
