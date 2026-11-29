@@ -32,6 +32,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let staff: Person;
   let technicianId = '';
   let ownerUserId = '';
+  let owner: Awaited<ReturnType<typeof homeowner>> | undefined;
   let propertyId = '';
   let furnaceId = '';
   let coilId = '';
@@ -90,13 +91,17 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
 
   let seedDay = 0;
   /** A request of the owner's property assigned to `technicianRow`, with an ARRIVED visit. */
-  async function seedAssigned(technicianRow: string = technicianId, caseId: string = randomUUID()) {
+  async function seedAssigned(
+    technicianRow: string = technicianId,
+    caseId: string = randomUUID(),
+    requestPropertyId: string = propertyId,
+  ) {
     const requestId = randomUUID();
     await sql(
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
        VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
-      [requestId, ownerUserId, propertyId, caseId],
+      [requestId, ownerUserId, requestPropertyId, caseId],
     );
     const candidateId = randomUUID();
     await sql(
@@ -150,7 +155,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
         [id, org, who.userId],
       );
     }
-    const owner = await homeowner(a());
+    owner = await homeowner(a());
     ownerUserId = owner.userId;
     const home = await homeWith(owner, ['furnace', 'heat_pump']);
     propertyId = home.propertyId;
@@ -300,6 +305,30 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       ],
       systems: [],
     });
+  });
+
+  test('D-11: an archived property answers the same 403 as an unknown request, with nothing of the property', async () => {
+    if (owner === undefined) throw new Error('no owner');
+    const archived = await homeWith(owner, ['furnace']);
+    // version 1, then the system, the equipment item and its identification: 4
+    const done = await a().call({
+      operationId: 'archiveProperty',
+      method: 'POST',
+      path: `/api/v1/properties/${archived.propertyId}/archive`,
+      principal: owner.principal,
+      key: randomUUID(),
+      body: { expected_version: 4 },
+    });
+    expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    const { requestId } = await seedAssigned(technicianId, furnaceCaseId, archived.propertyId);
+    const got = await equipmentList(requestId, company.tech);
+    const unknown = await equipmentList(randomUUID(), company.tech);
+    expect([got.status, unknown.status]).toEqual([403, 403]);
+    expect((got.body as { error?: { code?: string } }).error?.code).toBe(
+      'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    );
+    expect(refusalBytes(got)).toBe(refusalBytes(unknown));
+    expect(JSON.stringify(got.body)).not.toContain(archived.equipment[0] ?? 'none');
   });
 
   test('D-11: anyone but the live assignee answers the same 403: a colleague, another company, an unknown request, an ended assignment', async () => {

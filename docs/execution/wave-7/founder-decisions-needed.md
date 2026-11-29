@@ -489,7 +489,9 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 
 ### G-SVC-008-1 What the technician's equipment list shows of the other equipment items (founder (privacy), OD-W4-16; raised by the FIX-SVC-008 plan, D-11, 2026-11-28; placeholder made fail-closed by the FIX-SVC-008 review, MAJOR-2)
 
-**Decided 2026-11-29 (founder, round 31): option A** (`docs/01-business/founder-decisions/founder-round-31.md`). `ListEquipmentForTechnician` returns every equipment item's id and category key and the systems' category keys; no model, serial, fact, provenance or actor. Built on `req/FIX-SVC-008-technician-equipment-categories`: the query no longer takes the case's equipment; the route keeps the brief's access rule and still shows the ids only for an unknown or stopped case (review MINOR-A). OD-SVC-008-B1 (registered with FIX-SVC-008 Part B) closes with it: every item now carries a category, so the screen's rule offers every item.
+**Decided 2026-11-29 (founder, round 31): option A** (`docs/01-business/founder-decisions/founder-round-31.md`). `ListEquipmentForTechnician` returns every equipment item's id and category key and the systems' category keys; no model, serial, fact, provenance or actor. Built on `req/FIX-SVC-008-technician-equipment-categories`: the query no longer takes the case's equipment; the route keeps the brief's access rule and still shows the ids only for an unknown or stopped case (review MINOR-A). OD-SVC-008-B1 (registered with FIX-SVC-008 Part B) closes with it: every item now carries a category, so the screen's rule offers every item, except an unknown or STOPPED case (the MINOR-A lead ruling, kept): ids only with null categories, so the screen offers none.
+
+**Lead ruling 2026-11-29 (lead, FIX-SVC-008 G-SVC-008-1 review): the MINOR-A carve-out is kept.** Reason: a stopped or unknown case shows no property context, as the brief. For such a case the list carries the ids only, every `category_key` null and no system. Whether a STOPPED case should still offer equipment for part linking is G-SVC-008-2 (lead question, below).
 
 - **Question.** To name the home equipment an installed part was fitted to (G-HOME-008-1 remedy (a): "the technician screen picks the equipment"), the assigned technician reads the property's equipment list (`listTechnicianPropertyEquipment`, under the diagnostic brief's access rule). Every item carries its id (the record check needs it). OD-W4-16's placeholder names what the brief shows: the case's equipment (category, model, serial) and the categories of the property's systems. May the list also show the category key (for example `furnace`) of the property's other equipment items, or does the founder name it as an added attribute?
 - **Why.** Without a category the technician cannot tell the other items apart, so a pick among them is blind. The categories are of the same kind as the system categories the brief already shows, but OD-W4-16 is a founder privacy decision and names each added attribute.
@@ -497,6 +499,15 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Options.** (A) Every equipment item's id and category key. (B) The founder names equipment categories as an added attribute first, then A. (C) The placeholder kept: ids for every item, a category only for the case's own equipment.
 - **Engineering recommendation.** A, for the reason above; it awaits the owner.
 - **Placeholder until decided (fails closed; built; superseded by the decision above).** C: every equipment id; the category key of the case's own equipment only (as the brief shows it), `null` for every other item; the systems' categories; no model, serial, fact, provenance or actor. Enforced in Home Intelligence's `ListEquipmentForTechnician` (it takes the case's equipment id).
+
+### G-SVC-008-2 Whether a STOPPED case offers equipment for part linking (lead; raised by the FIX-SVC-008 G-SVC-008-1 review, 2026-11-29; for FIX-SVC-008 Part B, session D)
+
+- **Question.** For an unknown or STOPPED case the technician's equipment list carries the ids only, every category null (the MINOR-A lead ruling, kept 2026-11-29), so Part B's "Fitted to" choice offers no equipment. Nothing blocks installing parts on a stopped job today. Should a STOPPED case still offer the property's equipment (by category) for part linking?
+- **Why.** A part fitted on a stopped job can then name no equipment, so its make, model and serial reach no Home fact.
+- **Blocks.** Nothing of Part A. The usefulness of Part B's choice on a stopped job.
+- **Options.** (A) Keep the carve-out: no equipment offered on a stopped or unknown case. (B) Show the categories on a STOPPED case too (the systems stay hidden, as the brief).
+- **Engineering recommendation.** None given; for the lead with session D's Part B.
+- **Placeholder until decided (fails closed; built).** A.
 
 ### G-HO-017-2 Preferences stored for a channel that is not switched on (lead; raised by the FIX-HO-017 Part 2 review, 2026-11-27; OD-W7-03, OD-W7-15)
 
