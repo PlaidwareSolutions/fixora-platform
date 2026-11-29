@@ -88,6 +88,11 @@ const probeClass = (id: string): ActiveRetentionClass =>
 interface ProbeOperation extends RetentionOperation {
   /** When true, the operation deletes its batch and then a statement fails, inside the batch transaction. */
   failing: boolean;
+  /**
+   * A hook awaited at the start of `expire`, while the run holds the job's lease: AC-11 holds the
+   * first run here until the second instance has tried the lease, so the two runs overlap for sure.
+   */
+  beforeExpire?: (() => Promise<void>) | undefined;
 }
 
 /** The expiry operation of a probe class: the D4 statement shape over the probe table. */
@@ -95,6 +100,7 @@ function probeOperation(classId: string): ProbeOperation {
   const operation: ProbeOperation = {
     failing: false,
     async expire(tx: Transaction, input) {
+      await operation.beforeExpire?.();
       if (input.actor.type !== 'system' || input.actor.id !== ACTOR_ID) {
         throw new TypeError('probe: actor must be retention-expiry');
       }
@@ -353,13 +359,39 @@ describe('FIX-DATA-007 retention expiry job against a real PostgreSQL', () => {
   test('AC-11: two instances ticking together run the job once; running again on the same rows deletes nothing more', async () => {
     await rows('probe-a', 15, '31 days');
     const registry = [probeClass('probe-a')];
-    const first = instance(registry, { 'probe-a': probeOperation('probe-a') });
+    // the first run is held inside its lease (in its first batch) until the second instance has
+    // tried to take the lease: the overlap is certain, not left to timing (the CI flake of
+    // 2026-11-28: a quick first run released its lease before the second tried, and both ran)
+    let entered: () => void = () => undefined;
+    const inside = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const held = probeOperation('probe-a');
+    held.beforeExpire = () => {
+      held.beforeExpire = undefined; // one-shot: later batches and ticks go straight through
+      entered();
+      return gate;
+    };
+    const first = instance(registry, { 'probe-a': held });
     if (other === undefined) throw new Error('second handle not initialised');
     const second = instance(registry, { 'probe-a': probeOperation('probe-a') }, {}, other);
-    const reports = await Promise.all([first.tick(), second.tick()]);
-    expect(reports.map((r) => r.status).sort()).toEqual(['ran', 'skipped']);
-    const skipper = reports[0].status === 'skipped' ? first : second;
-    expect(metric(skipper.exporter, 'scheduler.ticks.skipped')).toEqual([
+    const firstRun = first.tick();
+    await Promise.race([
+      inside,
+      firstRun.then((report) => {
+        throw new Error(`the first run ended before it held its lease: ${JSON.stringify(report)}`);
+      }),
+    ]);
+    const secondReport = await second.tick();
+    release();
+    const firstReport = await firstRun;
+    expect([firstReport.status, secondReport.status]).toEqual(['ran', 'skipped']);
+    expect(metric(first.exporter, 'scheduler.ticks.skipped')).toEqual([]);
+    expect(metric(second.exporter, 'scheduler.ticks.skipped')).toEqual([
       expect.objectContaining({ value: 1, labels: { job: 'retention-expiry' } }),
     ]);
     expect(await remaining('probe-a')).toBe(0);
