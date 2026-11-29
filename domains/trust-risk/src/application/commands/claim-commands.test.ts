@@ -885,4 +885,45 @@ describe('FIX-RISK-009 withdrawal: WithdrawClaim over stubs', () => {
     });
     expect(calls).not.toContain('lock');
   });
+
+  test('review B-m2: CloseClaim with the operation id of a withdrawal is RISK_WRITE_REJECTED, never a replay', async () => {
+    for (const from of ['OPEN', 'EVIDENCE_GATHERING'] as const) {
+      const calls: string[] = [];
+      const claims = repository(calls, {
+        findTransitionByOperation: () => Promise.resolve(closedStep(from)),
+        load: () => Promise.resolve(claim({ status: 'CLOSED', version: 2 })),
+      });
+      const error = await createCloseClaim(deps(claims))
+        .handle(TX, {
+          claimId: CLAIM_ID,
+          expectedVersion: 5,
+          operationId: OPERATION,
+          actor: DECIDER,
+        })
+        .catch((caught: unknown) => caught);
+      expect(isAppError(error) && error.code, from).toBe(RISK_WRITE_REJECTED.code);
+      expect(calls, from).toEqual(['findTransitionByOperation']);
+    }
+  });
+
+  test('review B-m2: CloseClaim with its own stored step is still a replay', async () => {
+    const calls: string[] = [];
+    const closed = claim({
+      status: 'CLOSED',
+      version: 6,
+      outcome: { code: 'TEST_OUTCOME_A', policyVersionId: VERSION_ID },
+    });
+    const claims = repository(calls, {
+      findTransitionByOperation: () => Promise.resolve(closedStep('REMEDIATION')),
+      load: () => Promise.resolve(closed),
+    });
+    const result = await createCloseClaim(deps(claims)).handle(TX, {
+      claimId: CLAIM_ID,
+      expectedVersion: 5,
+      operationId: OPERATION,
+      actor: DECIDER,
+    });
+    expect(result).toMatchObject({ replayed: true, claim: { status: 'CLOSED' } });
+    expect(calls).toEqual(['findTransitionByOperation', 'load']);
+  });
 });

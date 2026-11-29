@@ -5,9 +5,24 @@
 ## Deploy order (read before the Part B release)
 
 - The withdrawal shipped in two merges. **Part A** taught Commerce's `commerce.claim-closed` consumer to read `CLAIM_CLOSED` versions 1 and 2. **Part B** makes Trust & Risk publish version 2 for every close and adds the withdrawal.
-- **Part B must not be deployed to an environment before Part A's `fixora-worker` is live there.** A worker that does not list version 2 records each version 2 `CLAIM_CLOSED` as a contract violation (`event-consumer:commerce.claim-closed`, `EVENT_CONTRACT_VIOLATION`), and its redispatch sweep then marks the row settled. No automatic or operator path redelivers a settled row (gap G-RISK-009-3), so that claim's payout hold would stay in place.
-- Check before the Part B release, per environment: the running `fixora-worker` build contains Part A (its commit is an ancestor of the deployed worker commit). If the worker cannot be confirmed, do not release Part B there.
-- If a version 2 `CLAIM_CLOSED` was nevertheless refused by an old worker: do not edit any table. Record the event id and ask engineering; the remedy is G-RISK-009-3's.
+- **Part B must not be deployed to an environment before Part A's `fixora-worker` is live there.** A worker that does not list version 2 records each version 2 `CLAIM_CLOSED` as a contract violation (`event-consumer:commerce.claim-closed`, `EVENT_CONTRACT_VIOLATION`), and its redispatch sweep then marks the row settled. No automatic or operator path redelivers it (gap G-PLAT-EVT-REDELIVER-1; G-RISK-009-3 points to it), so that claim's payout hold would stay in place.
+- **The check, per environment, before the Part B release.** Read the commit of the running `fixora-worker` deployment the way the smoke check does (`scripts/railway/smoke.mjs`, `readDeploymentList` and `activeDeployment`): from the environment's link directory, with the project and environment ids of `deploy/railway/<environment>.json` (`project.id`, `environment.id`),
+
+  ```sh
+  railway deployment list --service fixora-worker --project <project.id> \
+    --environment <environment.id> --limit 20 --json
+  ```
+
+  and take the newest entry in a current state (`SUCCESS`, `SLEEPING` or `CRASHED`, `CURRENT_DEPLOYMENT` at `scripts/railway/smoke.mjs:167`; a `CRASHED` worker is not live, so treat it as a failed check); its commit is `meta.commitHash` (`deploymentEntries`, `smoke.mjs:454-468`). Then, in the repository, with `<part-a>` the commit that merged Part A into the deployed branch:
+
+  ```sh
+  git merge-base --is-ancestor <part-a> <meta.commitHash> && echo "Part A is live"
+  ```
+
+  The check passes only on exit code 0. If the deployment list cannot be read, no entry is current, or the check fails, Part B is not released there.
+- **The lead's train launch refuses Part B until this check has passed in each environment it deploys to** (Development and Staging today; Production when it exists).
+- **Once Part B is live in an environment, never roll `fixora-worker` back past Part A there.** A worker without Part A refuses version 2, and what it refuses is not redelivered (below).
+- If a version 2 `CLAIM_CLOSED` was nevertheless refused (an old worker, or a delivery that exhausted its retries): do not edit any table. Record the event id and ask engineering. Today no supported path redelivers it (G-PLAT-EVT-REDELIVER-1, `docs/execution/wave-8/founder-decisions-needed.md`): that claim's payout hold stays in place until that remedy exists. No payout reads a hold yet.
 
 ## Withdrawing a claim
 

@@ -1115,8 +1115,10 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       for (let round = 0; round < 6; round += 1) {
         const opened = await open(openInput());
         const gathered = (await evidence(opened)).claim;
-        const attempts = [withdraw(gathered), step('submitClaimForReview', gathered)];
-        const settled = await Promise.allSettled(round % 2 === 0 ? attempts : attempts.reverse());
+        // review B-m1: thunks, started in alternating order, so either transaction may take the lock
+        const attempts = [() => withdraw(gathered), () => step('submitClaimForReview', gathered)];
+        const ordered = round % 2 === 0 ? attempts : [...attempts].reverse();
+        const settled = await Promise.allSettled(ordered.map((start) => start()));
         const won = settled.filter((s) => s.status === 'fulfilled');
         const lost = settled.filter((s) => s.status === 'rejected');
         expect([won.length, lost.length], String(round)).toEqual([1, 1]);

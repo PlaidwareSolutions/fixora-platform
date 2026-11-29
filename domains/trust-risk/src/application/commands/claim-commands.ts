@@ -563,7 +563,11 @@ function createStep<I extends ClaimStepInput>(
         const stored = await claims.findTransitionByOperation(tx, operationId);
         if (stored !== undefined) {
           const claim =
-            stored.claimId === claimId && stored.to === to && stored.actor.id === actor.id
+            // review B-m2: the same step, from as well as to (a withdrawal also ends in CLOSED)
+            stored.claimId === claimId &&
+            stored.from === spec.from &&
+            stored.to === to &&
+            stored.actor.id === actor.id
               ? await claims.load(tx, claimId)
               : undefined;
           if (

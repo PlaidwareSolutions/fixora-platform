@@ -5,7 +5,6 @@ import {
   acceptsEvidence,
   claimAdvance,
   claimWithdrawal,
-  hasOutcome,
   isWithdrawable,
   isClaimOutcomeCode,
   newClaim,
@@ -42,9 +41,10 @@ describe('FIX-RISK-009 the claim state machine', () => {
     ]);
   });
 
-  test('evidence only in OPEN and EVIDENCE_GATHERING; an outcome from DECISION on', () => {
+  // review B-m5: `hasOutcome` (used by tests only) is removed; which statuses carry an outcome is the
+  // claims_outcome_check of migrations 0078 and 0099 and its repository tests
+  test('evidence only in OPEN and EVIDENCE_GATHERING', () => {
     expect(CLAIM_STATUSES.filter(acceptsEvidence)).toEqual(['OPEN', 'EVIDENCE_GATHERING']);
-    expect(CLAIM_STATUSES.filter(hasOutcome)).toEqual(['DECISION', 'REMEDIATION', 'CLOSED']);
   });
 
   test('claimAdvance accepts one step only, and an outcome on the decision only', () => {

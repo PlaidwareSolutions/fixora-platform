@@ -40,14 +40,6 @@ export function nextClaimStatus(status: ClaimStatus): ClaimStatus | undefined {
 }
 
 /**
- * The statuses that may carry an outcome: from the decision on. A `CLOSED` claim carries one when it
- * was decided and none when it was withdrawn as opened in error (`isWithdrawable`; migration 0099).
- */
-export function hasOutcome(status: ClaimStatus): boolean {
-  return status === 'DECISION' || status === 'REMEDIATION' || status === 'CLOSED';
-}
-
-/**
  * The statuses a claim opened in error may be withdrawn from, straight to `CLOSED` with no outcome
  * (founder round 25, OD-RISK-009-04 option A; the withdrawal plan W-6). The `claims_transition` guard
  * and the `claim_transitions_step_check` CHECK of migration 0099 restate it.

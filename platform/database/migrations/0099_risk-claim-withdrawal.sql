@@ -14,7 +14,9 @@
 -- 3. risk.guard_claim_update(): the same seven status pairs; the rest of the function is unchanged
 --    (identity fixed, version plus one, the outcome set exactly at the decision and never changed).
 --
--- No column, table, function, trigger or data change; no outcome code is written here. Safe on
+-- No new column, table, function or trigger: two CHECKs are replaced and the body of the existing
+-- risk.guard_claim_update() is replaced (CREATE OR REPLACE, same name and trigger); no data change;
+-- no outcome code is written here. Safe on
 -- existing rows: before this migration a row is OPEN, EVIDENCE_GATHERING or REVIEW without an outcome,
 -- or DECISION, REMEDIATION or CLOSED with one, and its step rows are chain steps; both new CHECKs admit
 -- every such row (they only add combinations), so re-adding them validates. If a row failed, ADD
