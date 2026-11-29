@@ -120,7 +120,7 @@ In memory: the replayer's unseen answers are taken only by their owner and dropp
 
 ## 8. Review fix round (independent HIGH review of `5be16a98`: no blocker or major, three minors)
 
-**MINOR-1 (fixed, fail closed).** `packages/auth-client` `session.ts` treats an unknown provider subject on either side of an in-place re-sign-in as the same person (no cleanup, no remount), so a mounted screen's `ownerRef` could still name person A after the session lapsed and person B signed in again; B's "Check with Fixora" would then send A's stored key and body under B's session. Fixed inside `apps/technician` only (the auth package is untouched): `lib/owner.ts` `checkOwner(api, session, intent.ownerId, correlationId)` reads the owner AGAIN, through `withRenewal`, immediately before EVERY send of a stored key, on every screen that sends one: the appointment detail, the offer detail and the visit time (their one `run`, which the check, the retry and the first tap all go through), the availability editor and profile onboarding. Only `same` lets the send go out. `failed` (no answer, or no person named) shows the screen's ordinary error state (profile onboarding: its failed notice), nothing sent. `other` sends nothing and reads the screen again for the person the server now names (the three screens set the new owner and reload; availability and profile ask their context read to run again), so the stored entry of A is deleted on that read and never shown. Cost: one GET before each send. A source scan pins, per screen, that `checkOwner(api, session, intent.ownerId` comes before the `other` branch and both before the first send call.
+**MINOR-1 (fixed, fail closed).** `packages/auth-client` `session.ts` treats an unknown provider subject on either side of an in-place re-sign-in as the same person (no cleanup, no remount), so a mounted screen's `ownerRef` could still name person A after the session lapsed and person B signed in again; B's "Check with Fixora" would then send A's stored key and body under B's session. Fixed inside `apps/technician` only (the auth package is untouched): `lib/owner.ts` `checkOwner(api, session, intent.ownerId, correlationId)` reads the owner AGAIN, through `withRenewal`, immediately before EVERY send of a stored key, on every screen that sends one: the appointment detail, the offer detail and the visit time (their one `run`, which the check, the retry and the first tap all go through), the availability editor and profile onboarding. Only `same` lets the send go out. `failed` (no answer, or no person named) shows the screen's ordinary error state (profile onboarding: its failed notice), nothing sent. `other` sends nothing and reads the screen again for the person the server now names (the three screens set the new owner and reload; availability and profile ask their context read to run again). A's entry is deleted only when that reload reaches `store.get(..., B)` (the three screens, after their own read succeeds); otherwise (a failed reload, or availability and profile before their editor reads the store) it stays on the device until B's next read of that store or the next sign-out, and in the meantime it is never shown or sent (every read and send is owner-checked). Cost: one GET before each send. A source scan pins, per screen, that `checkOwner(api, session, intent.ownerId` comes before the `other` branch and both before the first send call.
 
 **MINOR-2 (fixed).** `lib/owner.test.ts`: `loadOwner` with `''` (and a missing or non-string `user_id`) is a `malformed` failure carrying the correlation id; a failed read is returned as that failure; `checkOwner` is `same`, `other` with the new id, or `failed` (never `same`) for an outage or an empty id. Mocked browser state (`tech-003-accept-decline.spec.ts`): the self read answers 500: the offer shows the ordinary error state with its support reference, no "not confirmed", no Accept, no check, zero POSTs.
 
@@ -134,7 +134,7 @@ In memory: the replayer's unseen answers are taken only by their owner and dropp
 | --- | --- |
 | Technician unit suite; typecheck, lint, prettier on touched files; `node --test scripts/*.test.mjs`; check-planning-docs | 63 files, 1185 passed, 1 todo; pass; pass; 240 pass, 0 fail; OK |
 | Browser, technician project, `--no-deps`, ports 5990-5996, `fixora_test_techowner_e2e`: `tech-003-accept-decline` (with the two new mocked states), `tech-005`, `tech-016` (three files) | 46 passed |
-| `tech-003-owner-bind --repeat-each=3` | 9 passed |
+| `tech-003-owner-bind --repeat-each=3` | 9 passed on this machine; **withdrawn as evidence by the second review** (section 9): the reviewer saw both sign-out cases fail every time at `6279c101`, because the offline sign-out leaves the tab on the browser's error page where the poll's storage read can never succeed. Fixed and re-run in section 9 |
 
 ### 8.2 Break-by-hand (committed at `8b08d393` first; restored after each)
 
@@ -145,3 +145,39 @@ In memory: the replayer's unseen answers are taken only by their owner and dropp
 | The offer load ignores `!owner.ok` (falls back to a fixed owner) | browser MINOR-2 state (no error state; the stored response is shown) |
 | `loadOwner` accepts an empty `user_id` | 2 unit tests (empty id; `checkOwner` never `same`) |
 | `loadOwner` turns a failed read into an owner | 2 unit tests (failed read; `checkOwner` failed) |
+
+## 9. Second review fix round (review of `6279c101`: product fix correct, one MAJOR in the tests, five minors)
+
+**MAJOR (test).** In `tech-003-owner-bind.spec.ts` the sign-out happened while the device was offline; the app's move to its sign-in screen then fails, the browser shows its own error page (`chrome-error://chromewebdata`), and `localStorage` cannot be read there, so the old poll read "unreadable" and could never pass on a machine where that navigation fails (it passed on mine only because the navigation outcome differs by timing). Fixed without timeouts: `signOutOfflineThenReconnect` waits until the screen is left (the session runs its cleanups before it reports `signed_out`, and the app leaves the screen only after that), reconnects, opens `/health` on the app's origin with nobody signed in, and reads storage there with a strict read (`storedNow`, which throws instead of answering "unreadable"). Every storage read of the spec now uses the strict read.
+
+**MINOR-1.** One gate for every send of a stored key: `lib/owner.ts` `ownerAllows(api, session, ownerId, correlationId, refuse)` returns `true` only for the same person and otherwise runs exactly one refusal (`other` or `failed`) and returns `false`; each of the five screens calls it once and then `if (!allowed) return;`, so a refusal body can no longer fall through to the send (the reviewer's mutation, emptying the appointment `other` body, now still sends nothing by construction). The availability and profile refusals are exported factories (`saveRefusal`, `stepRefusal`) with unit tests through the same gate (`components/owner-refusal.test.ts`: another person runs `onOwnerChanged` once; no answer shows the ordinary error or the failed notice and does not re-read). New mocked browser states: `tech-005-enroute.spec.ts` and `tech-020-visit-time-states.spec.ts`, each with "another person at the FIRST tap" and "another person at Check with Fixora" (zero POSTs, the screen reads again, nothing of A's shown or kept). Removing the gate from the appointment `run` (the reviewer's mutation 2) now fails three behavioural browser states, not only the source scan.
+
+**MINOR-2.** Mocked browser states where the self read works at opening and fails (500) at the send, for the appointment and the visit time: zero POSTs, the ordinary error with its support reference, the stored entry kept. Treating `failed` as `same` in the gate (mutation 4) now fails both browser states as well as three unit tests.
+
+**MINOR-3.** Section 8's wording is corrected above (when A's entry is deleted, and that it is never shown or sent before then).
+
+**MINOR-4 (residual, registered here only as G-OWNER-BIND-1).** A time-of-check window remains: the send helpers (`sendAccept`, `sendProgress`, `sendSchedule`, ...) keep their own `withRenewal`, so if the session expires between the gate's GET and the POST and the renewal signs in person B, the POST is retried under B with A's key and body. Not closed in the client here: a guard would have to return a new "refused for the owner" outcome through each screen's settle table (an aborted answer would read as a failure that names A's action to B, or resolve A's entry), which is not cheap or safe in a fix round. Only a server-side binding of an idempotency key to the actor who first used it closes it fully (the server already scopes replays to the same body; the lead may want the API owner to confirm it also scopes them to the actor). Recorded; no founder decision.
+
+**MINOR-5 (left, recorded).** A first tap that meets `other` reloads the screen with no notice. None of the five screens has a generic "nothing was sent" notice outside the offline refusal (whose words name being offline, which would be untrue here), so none is added and no new wording is invented.
+
+### 9.1 Evidence (head after this round; technician app rebuilt first)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite | 64 files, 1193 passed, 1 todo |
+| Technician typecheck, lint; prettier on touched files; e2e-tests typecheck and lint | pass |
+| `node --test scripts/*.test.mjs`; check-planning-docs | 240 pass, 0 fail; OK (190 files) |
+| Browser, technician project, `--no-deps`, ports 5990-5996, `fixora_test_techowner_e2e`: `tech-003` (both files), `tech-005`, `tech-016` (three files), `tech-020-visit-time-states` | 73 passed |
+| `tech-003-owner-bind --repeat-each=3 --workers=1` | 9 passed (load average about 7) |
+| the same under CPU load (16 `yes` processes on 16 cores, load average about 35) | 9 passed |
+
+### 9.2 Break-by-hand (committed at `fb38b2f1` first; each restored with `git checkout`, the app rebuilt after)
+
+| Break | Failed |
+| --- | --- |
+| Appointment `run` ignores the gate (`if (!allowed) return;` removed) | all three new `tech-005` states |
+| Visit time `run` ignores the gate | all three new `tech-020-visit-time-states` states |
+| The gate treats `failed` as `same` | 3 unit tests; the send-time 500 state of `tech-005` and of `tech-020` |
+| Availability `other` does not re-read the context | 1 unit test |
+| Profile `other` does not re-read the context | 1 unit test |
+| Both sign-out clears unregistered | `tech-003-owner-bind` offer sign-out case (the strict on-origin read finds A's entry) |

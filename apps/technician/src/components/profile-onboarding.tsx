@@ -11,7 +11,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
-import { checkOwner } from '../lib/owner';
+import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import {
   type ProfileAction,
   beginStep,
@@ -239,6 +239,33 @@ export function FlowBody({
 }
 
 /**
+ * FIX-TECH-OWNER-BIND review: what the flow does when the owner check stops a stored step. Another
+ * person: the context is read again (`onOwnerChanged`); no answer: the failed notice. Nothing is sent.
+ */
+export function stepRefusal(
+  base: Base,
+  show: (next: Flow) => void,
+  onOwnerChanged: (() => void) | undefined,
+): OwnerRefusal {
+  return {
+    failed: (failure) => {
+      show({
+        base,
+        sending: false,
+        notice: {
+          kind: 'failed',
+          state: classifyFailure(failure),
+          reference: failure.correlationId,
+        },
+      });
+    },
+    other: () => {
+      onOwnerChanged?.();
+    },
+  };
+}
+
+/**
  * One company's flow. `onRefused` is called when the server refused the step as a conflict (the
  * slot went to someone else, the version moved on): the screen then reads the state again once and
  * says the step could not be done.
@@ -294,28 +321,14 @@ export function ProfileOnboarding({
       sendingRef.current = true;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
-        const who = await checkOwner(
+        const allowed = await ownerAllows(
           api,
           session,
           intent.ownerId,
           createCorrelation().correlationId,
+          stepRefusal(base, show, onOwnerChanged),
         );
-        if (who.kind === 'failed') {
-          show({
-            base,
-            sending: false,
-            notice: {
-              kind: 'failed',
-              state: classifyFailure(who.failure),
-              reference: who.failure.correlationId,
-            },
-          });
-          return;
-        }
-        if (who.kind === 'other') {
-          onOwnerChanged?.();
-          return;
-        }
+        if (!allowed) return;
         onSend?.();
         show({ base, sending: true });
         const settled = settleStep(await sendStep(api, session, id, intent));
