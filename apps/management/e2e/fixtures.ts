@@ -19,7 +19,7 @@ export type {
 
 /**
  * Stubs of the identity provider's backend API and of the API (FIX-OPSW-001 review M2; FIX-SEC-005
- * M9; FIX-MGMT-001 D15; shared with the operations suite since Part 2, `@fixora/test-utils/staff-session-stubs`). With the backend-for-frontend both are called by the operations app's Next.js server, not by
+ * M9; FIX-MGMT-001 D15; shared with the operations suite since Part 2, `@fixora/test-utils/staff-session-stubs`). With the backend-for-frontend both are called by the management app's Next.js server, not by
  * the browser, so the stubs are two HTTP servers on loopback ports inside the Playwright worker
  * process (one worker), which the server under test is configured with (`playwright.config.ts`).
  * Each test's `stub()` gives the servers that test's state. The provider's answers follow the shapes
