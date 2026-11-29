@@ -72,8 +72,12 @@ describe('OD-SVC-003-02: one rule for the staff close and its staff list (lesson
 
   test('the list decides each row with the same two functions', () => {
     const list = code('../queries/ended-assignment.ts');
-    expect(functionBody(list, 'listRejectedWorkOrders')).toMatch(
+    expect(functionBody(list, 'listCloseCandidates')).toMatch(
       /awaiting: rejectionPathAwaitingConfirmation\(\s*candidate\.workOrder,/,
+    );
+    // OD-SVC-003-05 option A: the candidates are read in exactly the states the rule may leave
+    expect(functionBody(list, 'listCloseCandidates')).toMatch(
+      /listCloseCandidates\(\s*tx,\s*LIST_LIMIT \+ 1,\s*STAFF_CLOSABLE_STATES,/,
     );
     expect(functionBody(list, 'withEndedAssignmentStatus')).toMatch(
       /closeAfterAssignmentEnded\(workOrder, \{[\s\S]*awaiting: row\.awaiting,/,

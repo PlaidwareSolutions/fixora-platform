@@ -17,6 +17,8 @@
   "dependencies": {
     "@fixora/api-client": "workspace:*",
     "@fixora/auth-client": "workspace:*",
+    "@fixora/platform-auth": "workspace:*",
+    "@fixora/platform-auth-stytch": "workspace:*",
     "@fixora/platform-config": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",

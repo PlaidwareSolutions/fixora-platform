@@ -72,10 +72,12 @@ import {
   createPaymentPartiesAdapter,
 } from './composition/commerce.js';
 import {
+  PROVISIONAL_CLOSE_REASONS,
   SERVICE_DECIDED_VALUE_POLICIES,
   composeServiceApplication,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
+  createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from './composition/service-execution.js';
 import {
@@ -460,8 +462,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // decision pool. The object store and the work-order evidence limits (OD-SVC-001-01) are composed
     // when the environment sets them; the completion conditions (OD-W5-08) are the declared policy
     // service.completion-evidence (no active version: completion refuses) and the outcome codes
-    // (OD-SVC-002-02) are not supplied. Events: FIX-SVC-004 D-4, the bootstrap's one outbox, so
-    // every command's canonical events are written in the transaction of its state change.
+    // (OD-SVC-002-02) are not supplied; the staff close's reasons are the provisional list
+    // (OD-SVC-003-03 option D) and its household test reads Customer & Identity (OD-SVC-003-04).
+    // Events: FIX-SVC-004 D-4, the bootstrap's one outbox, so every command's canonical events are
+    // written in the transaction of its state change.
     const fulfillmentForService = composeFulfillmentApplication({
       database: decisionDatabase,
       logger,
@@ -475,6 +479,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       outbox,
       fulfillment: createServiceFulfillmentAdapter(fulfillmentForService.lookups),
       technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+      // OD-SVC-003-04 option D: the staff close refuses the request's household (Customer &
+      // Identity's property access, on the decision pool)
+      propertyAccess: createServicePropertyAccessAdapter(identityFacade),
+      // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
+      closeReasons: PROVISIONAL_CLOSE_REASONS,
       // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk
       policy: createServicePolicyAdapter(trustRiskFacade),
       ...(objectStore === undefined ? {} : { objectStore }),
@@ -484,12 +493,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     // read Service Execution's approved scope, Fulfillment's and Supply's payer and payee, Customer &
     // Identity's memberships and Trust & Risk's policies, all on the decision pool. NO payment
     // provider is composed (OD-W6-17, OD-W6-09): every command that would call one refuses with
-    // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. No event is published (FIX-COM-004).
+    // COMMERCE_PROVIDER_NOT_CONFIGURED before any write. FIX-COM-004 D-13: the bootstrap's one outbox,
+    // so every change's canonical events are written in the transaction of the change
     const serviceExecutionFacade = createServiceExecutionFacade({ database: decisionDatabase });
     const commerce = composeCommerceApplication({
       database,
       logger,
       telemetry,
+      outbox,
       approvedScope: createApprovedScopeAdapter(serviceExecutionFacade),
       parties: createPaymentPartiesAdapter({
         requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),

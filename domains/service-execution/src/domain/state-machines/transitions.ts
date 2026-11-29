@@ -16,7 +16,8 @@ import {
  * Gaps the specification leaves open are NOT filled with a guess (plan section 4): `CANCELLED` is
  * entered after a rejected scope change or, since OD-SVC-003-01 option N (FIX-SVC-002 D-3, the
  * specification amendment of 2026-11-24), by supersession before `IN_PROGRESS` once Fulfillment has
- * ended the work order's assignment; there is no general cancel. A pending scope change is never
+ * ended the work order's assignment, or, since OD-SVC-003-05 option A (amendment of 2026-11-28), by
+ * the audited staff close once the assignment has ended; there is no general cancel. A pending scope change is never
  * withdrawn or expired (OD-W5-06 option A), and an evidence object is never deleted (OD-W5-11).
  */
 
@@ -44,6 +45,8 @@ export const WORK_ORDER_OPERATIONS = Object.freeze([
   'resumeAfterRejection',
   'cancelAfterRejection',
   'supersedeWorkOrder',
+  // OD-SVC-003-05 option A (founder round 25; amendment of 2026-11-28): the staff close in work
+  'cancelAfterAssignmentEnded',
 ] as const);
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
 
@@ -71,6 +74,27 @@ export const SUPERSEDABLE_STATES = Object.freeze([
   'SCHEDULED',
   'EN_ROUTE',
   'ARRIVED',
+] as const satisfies readonly WorkOrderState[]);
+
+/**
+ * OD-SVC-003-05 option A (founder round 25, 2026-11-28): the in-work states the staff close leaves
+ * once Fulfillment has ended the assignment; the three arrows of the amendment of 2026-11-28.
+ */
+export const IN_WORK_CLOSABLE_STATES = Object.freeze([
+  'IN_PROGRESS',
+  'SCOPE_CHANGE_PENDING',
+  'CUSTOMER_APPROVED',
+] as const satisfies readonly WorkOrderState[]);
+
+/**
+ * OD-SVC-003-02 and OD-SVC-003-05 option A: every non-terminal state before `COMPLETED`, from which
+ * the audited staff close moves a work order to `CANCELLED` once its assignment has ended. Each has
+ * exactly one table row into `CANCELLED` (one operation per arrow).
+ */
+export const STAFF_CLOSABLE_STATES = Object.freeze([
+  ...SUPERSEDABLE_STATES,
+  ...IN_WORK_CLOSABLE_STATES,
+  'CUSTOMER_REJECTED',
 ] as const satisfies readonly WorkOrderState[]);
 
 const row = <State extends string, Operation extends string>(
@@ -102,6 +126,9 @@ export const WORK_ORDER_TRANSITIONS: readonly Transition<WorkOrderState, WorkOrd
     // supersession on reassignment (OD-SVC-003-01 option N; amendment of 2026-11-24): only before
     // IN_PROGRESS, only once Fulfillment has ended the assignment
     ...SUPERSEDABLE_STATES.map((from) => row(from, 'supersedeWorkOrder', 'CANCELLED')),
+    // the staff close after the assignment ended, during work (OD-SVC-003-05 option A; amendment of
+    // 2026-11-28): only once Fulfillment has ended the assignment, never a general cancel
+    ...IN_WORK_CLOSABLE_STATES.map((from) => row(from, 'cancelAfterAssignmentEnded', 'CANCELLED')),
   ]);
 
 export const SCOPE_CHANGE_TRANSITIONS: readonly Transition<

@@ -31,6 +31,20 @@ describe('GET /health (AC-09)', () => {
     expect(text).toBe('{"status":"misconfigured"}');
   });
 
+  it('answers 503 when the provider lacks its server keys, naming neither key nor value (FIX-SEC-005)', async () => {
+    for (const [key, value] of Object.entries(RUNTIME)) vi.stubEnv(key, value);
+    vi.stubEnv('PUBLIC_AUTH_PROVIDER', 'stytch');
+    vi.stubEnv('PUBLIC_API_BASE_URL', 'http://127.0.0.1:5601');
+    vi.stubEnv('STAFF_APP_ORIGIN', 'http://127.0.0.1:5600');
+    vi.stubEnv('STYTCH_PROJECT_ID', 'fixture-project-0000');
+    vi.stubEnv('STYTCH_ENV', 'test'); // no STYTCH_SECRET
+    const response = GET();
+    expect(response.status).toBe(503);
+    expect(JSON.stringify(await response.json())).toBe('{"status":"misconfigured"}');
+    vi.stubEnv('STYTCH_SECRET', 'fixture-stytch-secret-0000');
+    expect(GET().status).toBe(200);
+  });
+
   it('answers 503 when the runtime keys are missing', () => {
     for (const key of Object.keys(RUNTIME)) vi.stubEnv(key, '');
     expect(GET().status).toBe(503);

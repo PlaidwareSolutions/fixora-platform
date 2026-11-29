@@ -1,0 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+
+/**
+ * FIX-COM-004 plan D-2, D-5: Commerce's actor constants are entries of the system-actor registry
+ * `contracts/schemas/system-actors.json` (ADR-0012 R4, R7), read here as a file because Commerce
+ * takes no dependency on `@fixora/platform-events`; the outbox refuses an unregistered id anyway.
+ */
+const registryPath = fileURLToPath(
+  new URL('../../../../../contracts/schemas/system-actors.json', import.meta.url),
+);
+const registry = JSON.parse(readFileSync(registryPath, 'utf8')) as {
+  readonly entries: readonly { key: string; actor_id: string; kind: string; owner: string }[];
+};
+
+describe('FIX-COM-004 D-5: the Commerce system actors', () => {
+  test('each constant is the registry entry of its key, owned by FIX-COM-004, of its kind', () => {
+    const kinds: Record<string, string> = {
+      'commerce.provider-answer': 'automation',
+      'commerce.reconcile-payments': 'job',
+      'commerce.claim-opened': 'consumer',
+      'commerce.claim-closed': 'consumer',
+    };
+    expect(Object.keys(COMMERCE_SYSTEM_ACTORS).sort()).toEqual(Object.keys(kinds).sort());
+    for (const [key, id] of Object.entries(COMMERCE_SYSTEM_ACTORS)) {
+      const entry = registry.entries.find((e) => e.key === key);
+      expect(entry, key).toMatchObject({ actor_id: id, kind: kinds[key], owner: 'FIX-COM-004' });
+    }
+  });
+
+  test('no other registry entry names a commerce key', () => {
+    const commerce = registry.entries
+      .filter((e) => e.key.startsWith('commerce.'))
+      .map((e) => e.key);
+    expect(commerce.sort()).toEqual(Object.keys(COMMERCE_SYSTEM_ACTORS).sort());
+  });
+});

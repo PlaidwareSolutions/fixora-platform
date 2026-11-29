@@ -287,7 +287,9 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           authorized_at: world.now.toISOString(),
         }),
       ]);
+      // FIX-COM-004 D-3: the creation hands over its PAYMENT_CREATED fact with no record
       expect(world.recorded.map((r) => r.records.map((t) => `${t.from}->${t.to}`))).toEqual([
+        [],
         ['CREATED->AUTHORIZATION_PENDING'],
         ['AUTHORIZATION_PENDING->AUTHORIZED'],
       ]);
@@ -771,6 +773,358 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
       expect(now.state).toBe('AUTHORIZATION_PENDING');
       expect(now.reconciliation_items).toHaveLength(1);
       expect(now.requests).toEqual([expect.objectContaining({ status: 'WAITING' })]);
+    });
+  });
+  describe('FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)', () => {
+    const cancel = (job: Job, state = 'CANCELLED'): void => {
+      const view = world.scopes.get(job.workOrderId);
+      if (view === undefined) throw new Error('no scope');
+      world.scopes.set(job.workOrderId, { ...view, workOrderState: state });
+    };
+
+    const itemsOf = (paymentId: string) =>
+      rows<{ kind: string }>(
+        'SELECT kind FROM commerce.reconciliation_items WHERE payment_id = $1',
+        [paymentId],
+      );
+    const intentOf = (operationId: string) =>
+      rows<{ resolution: string | null }>(
+        'SELECT resolution FROM commerce.provider_call_intents WHERE operation_id = $1',
+        [operationId],
+      );
+
+    test('re-review N-1: a capture the provider did not take is not re-sent by a staff READ once the work order is cancelled', async () => {
+      const job = seedJob(world);
+      const paymentId = await authorized(job);
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const before = await paymentOf(paymentId);
+      fake.scripts.capture.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'capture'));
+      const asked = await inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          expectedVersion: before.version,
+        }),
+      );
+      await app.providerCalls.advance(followUpOf(asked));
+      expect(fake.scripts.capture.callCount).toBe(1);
+      cancel(job);
+      const operationId = followUpOf(asked).operationId;
+      const version = (await paymentOf(paymentId)).version;
+      const read = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId,
+          operationId,
+          action: 'READ',
+          reason: 'send the capture again',
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+      const outcome = await app.providerCalls.advance(followUpOf(read), { resolverUserId: STAFF });
+      expect(outcome).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+      });
+      expect(fake.scripts.capture.callCount).toBe(1);
+      expect(await itemsOf(paymentId)).toHaveLength(1);
+      expect(await intentOf(operationId)).toEqual([{ resolution: 'RECONCILIATION' }]);
+      expect((await paymentOf(paymentId)).state).toBe('CAPTURE_PENDING');
+    });
+
+    test('re-review N-1: a replayed authorization after the cancellation sends nothing', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      cancel(job);
+      fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', job.price.amountMinor));
+      const outcome = await app.providerCalls.advance(followUpOf(asked), { noResend: true });
+      expect(outcome).toMatchObject({
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+        resolved: true,
+      });
+      expect(fake.scripts.authorize.callCount).toBe(0);
+      expect((await paymentOf(payment.id)).state).toBe('AUTHORIZATION_PENDING');
+    });
+
+    test('re-review N-1: an unknown state withholds the call but leaves the intent open for a person', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      cancel(job, 'SOMETHING_NEW');
+      const outcome = await app.providerCalls.advance(followUpOf(asked));
+      expect(outcome).toMatchObject({
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+        resolved: false,
+      });
+      expect(fake.scripts.authorize.callCount).toBe(0);
+    });
+
+    test('re-review N-1: an answer to a call sent before the cancellation is still applied', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_1', job.price.amountMinor));
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      const operationId = followUpOf(asked).operationId;
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'authorize',
+          input: {
+            operationId,
+            customerReference: `cus_${job.payerUserId.slice(0, 8)}`,
+            paymentMethodReference: 'pm_test_1',
+            amount: job.price,
+          },
+        },
+        { correlationId: 'test', cancellation: NEVER_CANCELLED },
+      );
+      cancel(job);
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({ kind: 'APPLIED' });
+      expect(fake.scripts.authorize.callCount).toBe(1);
+      expect((await paymentOf(payment.id)).state).toBe('AUTHORIZED');
+    });
+
+    test('CreatePayment is refused for a cancelled work order, and nothing is written', async () => {
+      const job = seedJob(world);
+      cancel(job);
+      await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.createPayment(tx, {
+            actor: person(job.payerUserId),
+            workOrderId: job.workOrderId,
+          }),
+        ),
+      );
+      expect(error.code).toBe('COMMERCE_APPROVED_PRICE_UNAVAILABLE');
+      expect(error.details).toEqual({ reason: 'WORK_ORDER_CANCELLED' });
+      expect(
+        await rows('SELECT id FROM commerce.payments WHERE work_order_id = $1', [job.workOrderId]),
+      ).toEqual([]);
+    });
+
+    test('AuthorizePayment is refused once the work order is cancelled: no intent, no call', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      cancel(job);
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.authorizePayment(tx, {
+            actor: person(job.payerUserId),
+            paymentId: payment.id,
+            expectedVersion: payment.version,
+            paymentMethodReference: 'pm_test_1',
+          }),
+        ),
+      );
+      expect(error.details).toEqual({ reason: 'WORK_ORDER_CANCELLED' });
+      expect(fake.scripts.authorize.callCount).toBe(0);
+      expect((await paymentOf(payment.id)).state).toBe('CREATED');
+      expect(
+        await rows('SELECT 1 FROM commerce.provider_call_intents WHERE payment_id = $1', [
+          payment.id,
+        ]),
+      ).toEqual([]);
+    });
+
+    test('AdjustAuthorization and CapturePayment are refused for a cancelled work order', async () => {
+      const job = seedJob(world);
+      const paymentId = await authorized(job);
+      approveChange(world, job, usd(15_000n));
+      cancel(job);
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const before = await paymentOf(paymentId);
+      for (const ask of [
+        (tx: Transaction) =>
+          app.commands.adjustAuthorization(tx, {
+            actor: person(job.payerUserId),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+        (tx: Transaction) =>
+          app.commands.capturePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+      ]) {
+        const error = await appRejection(inTx(ask));
+        expect(error.details).toEqual({ reason: 'WORK_ORDER_CANCELLED' });
+      }
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(0);
+      expect(fake.scripts.capture.callCount).toBe(0);
+      const after = await paymentOf(paymentId);
+      expect(after.state).toBe('AUTHORIZED');
+      expect(after.version).toBe(before.version);
+    });
+
+    test('a state Commerce does not know refuses; COMPLETED and CUSTOMER_REVIEW still allow the capture (OD-W6-03)', async () => {
+      const job = seedJob(world);
+      cancel(job, 'SOMETHING_NEW');
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.createPayment(tx, {
+            actor: person(job.payerUserId),
+            workOrderId: job.workOrderId,
+          }),
+        ),
+      );
+      expect(error.details).toEqual({ reason: 'WORK_ORDER_STATE_UNKNOWN' });
+      for (const state of ['COMPLETED', 'CUSTOMER_REVIEW']) {
+        const done = seedJob(world);
+        const paymentId = await authorized(done);
+        cancel(done, state);
+        world.policies.set('commerce.platform-fee', {
+          version: 1,
+          values: { feeRateBps: TEST_FEE_BPS },
+        });
+        const before = await paymentOf(paymentId);
+        const asked = await inTx((tx) =>
+          app.commands.capturePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+        );
+        expect(asked.data.payment.state).toBe('CAPTURE_PENDING');
+      }
+    });
+
+    test('OD-COM-004-01 (owner 2026-11-28): a CLOSED work order refuses create, authorize, raise and capture', async () => {
+      const fresh = seedJob(world);
+      cancel(fresh, 'CLOSED');
+      await inTx((tx) => seedProfile(tx, fresh.payerUserId, fake.providers.provider));
+      const notCreated = await appRejection(
+        inTx((tx) =>
+          app.commands.createPayment(tx, {
+            actor: person(fresh.payerUserId),
+            workOrderId: fresh.workOrderId,
+          }),
+        ),
+      );
+      expect(notCreated.details).toEqual({ reason: 'WORK_ORDER_CLOSED' });
+      const pending = seedJob(world);
+      const { payment } = await created(pending);
+      cancel(pending, 'CLOSED');
+      const notHeld = await appRejection(
+        inTx((tx) =>
+          app.commands.authorizePayment(tx, {
+            actor: person(pending.payerUserId),
+            paymentId: payment.id,
+            expectedVersion: payment.version,
+            paymentMethodReference: 'pm_test_1',
+          }),
+        ),
+      );
+      expect(notHeld.details).toEqual({ reason: 'WORK_ORDER_CLOSED' });
+      const held = seedJob(world);
+      const paymentId = await authorized(held);
+      approveChange(world, held, usd(15_000n));
+      cancel(held, 'CLOSED');
+      world.policies.set('commerce.platform-fee', {
+        version: 1,
+        values: { feeRateBps: TEST_FEE_BPS },
+      });
+      const before = await paymentOf(paymentId);
+      for (const ask of [
+        (tx: Transaction) =>
+          app.commands.adjustAuthorization(tx, {
+            actor: person(held.payerUserId),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+        (tx: Transaction) =>
+          app.commands.capturePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            expectedVersion: before.version,
+          }),
+      ]) {
+        expect((await appRejection(inTx(ask))).details).toEqual({ reason: 'WORK_ORDER_CLOSED' });
+      }
+      expect(fake.scripts.adjustAuthorization.callCount).toBe(0);
+      expect(fake.scripts.capture.callCount).toBe(0);
+    });
+
+    test('OD-COM-004-01: a call not yet sent is withheld once the work order is CLOSED; an answer sent before the close is applied', async () => {
+      const job = seedJob(world);
+      const { payment } = await created(job);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(job.payerUserId),
+          paymentId: payment.id,
+          expectedVersion: payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      cancel(job, 'CLOSED');
+      const withheld = await app.providerCalls.advance(followUpOf(asked), { noResend: true });
+      expect(withheld).toMatchObject({
+        reconciliationKind: 'WORK_ORDER_NOT_CHARGEABLE',
+        resolved: true,
+      });
+      expect(fake.scripts.authorize.callCount).toBe(0);
+      const sent = seedJob(world);
+      const created2 = await created(sent);
+      fake.scripts.authorize.script(answer('SUCCEEDED', 'pi_2', sent.price.amountMinor));
+      const asked2 = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: person(sent.payerUserId),
+          paymentId: created2.payment.id,
+          expectedVersion: created2.payment.version,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      const operationId = followUpOf(asked2).operationId;
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'authorize',
+          input: {
+            operationId,
+            customerReference: `cus_${sent.payerUserId.slice(0, 8)}`,
+            paymentMethodReference: 'pm_test_1',
+            amount: sent.price,
+          },
+        },
+        { correlationId: 'test', cancellation: NEVER_CANCELLED },
+      );
+      cancel(sent, 'CLOSED');
+      expect(await app.providerCalls.advance(followUpOf(asked2))).toMatchObject({
+        kind: 'APPLIED',
+      });
+      expect((await paymentOf(created2.payment.id)).state).toBe('AUTHORIZED');
     });
   });
 });
