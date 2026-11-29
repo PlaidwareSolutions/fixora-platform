@@ -126,6 +126,7 @@ const TECHNICIAN_RESOURCE = new Set([
 // (the live assignment AND an ACTIVE Supply row) first, the same way
 const ASSIGNMENT_PROVEN_FIRST = new Set([
   'getTechnicianDiagnosticBrief',
+  'listTechnicianPropertyEquipment', // FIX-SVC-008: proves the live assignment first, as the brief
   'getTechnicianAppointment',
   'scheduleAppointment',
   'rescheduleAppointmentAsTechnician',
@@ -137,7 +138,7 @@ const WINDOW = { starts_at: '2030-01-01T10:00:00Z', ends_at: '2030-01-01T12:00:0
 const SELF: readonly Kind[] = ['tech', 'colleague', 'otherTech'];
 
 // the grid has had 13 actor kinds since FIX-FUL-005 (the old title said 12); FIX-TECH-006 added a row, not a kind
-describe('FIX-FUL-005 the Fulfillment authorization matrix (32 routes x 13 actor kinds)', () => {
+describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -587,6 +588,15 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (32 routes x 13 actor
       allow: { who: ['tech'], status: 200 },
     },
     {
+      operationId: 'listTechnicianPropertyEquipment',
+      permission: 'technician.diagnostic-brief.read',
+      staff: false,
+      method: 'GET',
+      seed: { state: 'ASSIGNED', assignment: true, brief: true },
+      path: (s) => `/technician/service-requests/${s.requestId}/equipment`,
+      allow: { who: ['tech'], status: 200 },
+    },
+    {
       operationId: 'scheduleAppointment',
       permission: 'technician.appointment.schedule',
       staff: false,
@@ -673,7 +683,7 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (32 routes x 13 actor
       ...(row.method === 'POST' ? { key: randomUUID(), body: row.body?.(seeded) ?? {} } : {}),
     });
 
-  test('the matrix covers exactly the 32 Fulfillment routes, each with the permission the route declares', () => {
+  test('the matrix covers exactly the 33 Fulfillment routes, each with the permission the route declares', () => {
     const routes = fulfillmentRoutes(stubFulfillmentRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -682,7 +692,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (32 routes x 13 actor
       ]),
     );
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
-    expect(ROWS).toHaveLength(32);
+    // FIX-SVC-008: +1 (listTechnicianPropertyEquipment)
+    expect(ROWS).toHaveLength(33);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {
