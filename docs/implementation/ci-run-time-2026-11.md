@@ -398,8 +398,25 @@ the real-binary suites run in both unit and integration. `browser` does not have
   `turbo-Linux-<job>-` and then from the old shared prefix). One key per commit could be saved by only
   one of the three jobs, and the other two would lose what they built.
 - **Builds.** The integration and browser jobs do not run `pnpm build`. Their Turborepo tasks build
-  exactly the packages they depend on (`^build`, and the app and E2E builds for `test:e2e`), usually
-  from the cache.
+  what turbo.json declares for them: `^build` (the packages a task's package depends on) and, for
+  `test:e2e`, the API's E2E build and the four app builds. In the one-job layout, `pnpm build` ran
+  before these steps and hid every built artefact that a suite uses without declaring it. The
+  review of PR #515 found one such artefact, and the search below found one more:
+
+  | Suite or script | Reads | How it is now satisfied |
+  | --- | --- | --- |
+  | `@fixora/api` integration: `vertical-slice`, `diagnosis-journey`, `vs-004-book-match-dispatch`, `fulfillment-automatic-matching` (via `src/test-support/worker-process.ts`) | `apps/worker/dist/main.js`; no package depends on `@fixora/worker` | `@fixora/api#test:integration` depends on `@fixora/worker#build` (turbo.json) |
+  | The restore drill rehearsal (`pnpm test:integration:recovery`, after the suites in the same step) | `platform/database/dist/cli.js` (`DATABASE_CLI`) | `@fixora/platform-database#test:integration` depends on its own `build` (turbo.json). Until now it was satisfied only because most integration packages depend on the database package |
+  | The browser harness (`tests/e2e/src/harness/servers.ts`, `contractor.ts`) | `apps/api/dist/e2e/…`, the `.next` builds of homeowner, technician and contractor | already declared: `test:e2e` depends on `@fixora/api#build:e2e` and the app builds, including operations |
+
+  Searched for `dist/`, `main.js`, `spawn`, `fork`, `execFile` and `spawnSync` in test-support, the
+  integration tests, the E2E harness and `scripts/recovery`. The other matches start system tools
+  (`git`, `psql`, `ffmpeg`, `sh`, `docker`, `railway`) or fake a `dist/` in a temporary directory
+  (`restore-drill.test.mjs`). The `static` job keeps its old order, with `pnpm build` after
+  `pnpm test`, so the unit tests see exactly what they saw before. Evidence: with `apps/worker/dist`
+  moved aside, `turbo run test:integration --filter=@fixora/api --dry=json` lists
+  `@fixora/worker#build` among the API task's dependencies. On the previous turbo.json the same dry
+  run has no `@fixora/worker#build` in the graph.
 - **Documentation-only pull requests.** The scope rule is unchanged per job. Integration and browser
   skip their suites and finish after setup.
 - **Concurrency.** The group (`ci-<ref>`) and `cancel-in-progress` are as before.
