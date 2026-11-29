@@ -270,18 +270,30 @@ async function applyPart(
       );
     }
   }
-  // review NIT-2 (defence in depth): Service Execution lets a part correct only a part of its own
-  // work order; a predecessor of another work order lends its facts to no exception
-  const predecessorFacts =
-    predecessor?.workOrderId !== delivered.workOrderId ? new Set<string>() : factIdsOf(predecessor);
+  // review MINOR-2 of the third pass: the whole chain up `supersedes_installed_part_id`, so a part
+  // in the middle that wrote nothing (a person's) does not cut it. Review NIT-2 (defence in depth):
+  // Service Execution lets a part correct only a part of its own work order; the walk stops at a
+  // part of another work order, which lends its facts to no exception
+  const ancestors: EquipmentFactRecord[] = [];
+  const seen = new Set<string>([delivered.installedPartId]);
+  let at = predecessor;
+  while (at?.workOrderId === delivered.workOrderId && !seen.has(at.installedPartId)) {
+    seen.add(at.installedPartId);
+    ancestors.push(at);
+    const next = at.supersedesInstalledPartId;
+    at = next === null ? undefined : await equipmentFactRecords.load(tx, next);
+  }
+  const predecessorFacts = new Set<string>(ancestors.flatMap((row) => [...factIdsOf(row)]));
   // review MAJOR-A: only facts this work order's chain wrote lend the correction exception
   const chain: CorrectionChain = {
     factIds: predecessorFacts,
     sourceReference: `work_order:${delivered.workOrderId}`,
     technicianUserId: delivered.technicianUserId,
   };
-  // a correction that moves away from the equipment its predecessor's facts are on (D-10)
-  const moved = predecessorFacts.size > 0 && predecessor?.equipmentId !== delivered.equipmentId;
+  // a correction that moves away from an equipment item the chain's facts are on (D-10)
+  const moved = ancestors.some(
+    (row) => factIdsOf(row).size > 0 && row.equipmentId !== delivered.equipmentId,
+  );
   const none = (reason: EquipmentFactReason): Outcome => ({
     written: [],
     held: new Map(),

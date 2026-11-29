@@ -302,4 +302,47 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
       ),
     ).toEqual([]);
   });
+
+  // lead ruling, third review pass (MINOR-1): fail closed on a disputed fact
+  test("a disputed fact the chain wrote is never corrected without a person; the chain's undisputed fact is", () => {
+    const disputed = withMake('TECHNICIAN_CONFIRMED', 'DISPUTED');
+    expect(
+      planTechnicianConfirmation(
+        disputed.aggregate,
+        disputed.ids.equipmentId,
+        stated({ manufacturer: 'Acme Corrected' }),
+        chainOf([disputed.make.id]),
+      ),
+    ).toEqual([{ kind: 'person', attribute: 'manufacturer', reason: 'CONFIRMED_FACT_DIFFERS' }]);
+    const undisputed = withMake('TECHNICIAN_CONFIRMED');
+    expect(
+      planTechnicianConfirmation(
+        undisputed.aggregate,
+        undisputed.ids.equipmentId,
+        stated({ manufacturer: 'Acme Corrected' }),
+        chainOf([undisputed.make.id]),
+      ),
+    ).toEqual([
+      {
+        kind: 'confirm',
+        attribute: 'manufacturer',
+        factId: undisputed.make.id,
+        value: 'Acme Corrected',
+      },
+    ]);
+  });
+
+  // third review pass NIT-1: the technician check
+  test('a fact of this work order created by another user does not lend the exception', () => {
+    const { aggregate, ids, make } = withMake('TECHNICIAN_CONFIRMED');
+    const otherTechnician: CorrectionChain = { ...chainOf([make.id]), technicianUserId: newId() };
+    expect(
+      planTechnicianConfirmation(
+        aggregate,
+        ids.equipmentId,
+        stated({ manufacturer: 'Acme Corrected' }),
+        otherTechnician,
+      ),
+    ).toEqual([{ kind: 'person', attribute: 'manufacturer', reason: 'CONFIRMED_FACT_DIFFERS' }]);
+  });
 });

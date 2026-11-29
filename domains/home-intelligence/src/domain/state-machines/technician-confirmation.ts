@@ -177,7 +177,9 @@ export function planTechnicianConfirmation(
         : aggregate.identifiers.find((item) => item.factId === current.id)?.value;
     if (currentValue === value) {
       actions.push({ kind: 'unchanged', attribute, factId: current.id });
-    } else if (chainWrote(chain, current)) {
+    } else if (chainWrote(chain, current) && current.status !== 'DISPUTED') {
+      // lead ruling, third review pass (MINOR-1, fail closed): a fact someone disputed is never
+      // corrected without a person, even the chain's own
       actions.push({ kind: 'confirm', attribute, factId: current.id, value });
     } else {
       actions.push({ kind: 'person', attribute, reason: 'CONFIRMED_FACT_DIFFERS' });

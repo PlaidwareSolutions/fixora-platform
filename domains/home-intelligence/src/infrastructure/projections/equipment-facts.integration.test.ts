@@ -765,6 +765,103 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     expect([serial?.id, serial?.status]).toEqual([reviewed?.id, 'HUMAN_REVIEWED']);
   });
 
+  test('lead ruling, third review pass (MINOR-1): a disputed fact the chain wrote is not corrected without a person', async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    const workOrderId = newId();
+    const p1 = part({ requestId, workOrderId, equipmentId: home.equipmentId });
+    await deliver(p1);
+    const serial = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    if (serial === undefined) throw new Error('no serial');
+    // the homeowner disputes the technician's serial
+    const [{ version } = { version: 0 }] = await rows<{ version: number }>(
+      'SELECT version FROM home.properties WHERE id = $1',
+      [home.propertyId],
+    );
+    await unitOfWork((tx) =>
+      app().commands.disputePropertyFact(tx, {
+        actor: asHomeowner,
+        propertyId: home.propertyId,
+        factId: serial.id,
+        body: { expected_version: version },
+      }),
+    );
+    const p2 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      serial: 'SN-AFTER-DISPUTE',
+      supersedes: partIdOf(p1),
+    });
+    expect(await deliver(p2)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(p2))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CONFIRMED_FACT_DIFFERS',
+    });
+    const after = (await current(home.equipmentId)).find(
+      (f) => f.attribute === 'identifier.serial',
+    );
+    expect([after?.id, after?.status]).toEqual([serial.id, 'DISPUTED']);
+  });
+
+  test('third review pass MINOR-2: a part in the middle that wrote nothing does not cut the chain', async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    const workOrderId = newId();
+    const p1 = part({ requestId, workOrderId, equipmentId: home.equipmentId });
+    await deliver(p1);
+    // P2 corrects P1 stating nothing: a person's, and it holds no fact itself
+    const p2 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      manufacturer: null,
+      model: null,
+      serial: null,
+      supersedes: partIdOf(p1),
+    });
+    expect(await deliver(p2)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(p2))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CORRECTION_IDENTIFIER_CLEARED',
+      manufacturer_fact_id: null,
+      model_fact_id: null,
+      serial_fact_id: null,
+    });
+    // P3 corrects P2 with a new serial: judged against P1's facts, which the chain wrote, so the
+    // correction applies exactly as it would without P2 (make and model unchanged, serial superseded)
+    const p3 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      serial: 'SN-AFTER-P2',
+      supersedes: partIdOf(p2),
+    });
+    expect(await deliver(p3)).toBe('applied');
+    expect(await ledgerOf(partIdOf(p3))).toMatchObject({ outcome: 'APPLIED', reason_code: null });
+    expect(
+      (await current(home.equipmentId)).map((f) => [f.attribute, f.value ?? f.identifier]),
+    ).toEqual([
+      ['manufacturer', 'Example Heating Co'],
+      ['identifier.model', 'EXM-40-T'],
+      ['identifier.serial', 'SN-AFTER-P2'],
+    ]);
+    // another P3 that corrects P2 but names another equipment item reaches a person
+    const moved = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.otherEquipmentId,
+      supersedes: partIdOf(p2),
+    });
+    expect(await deliver(moved)).toBe('applied');
+    expect(await ledgerOf(partIdOf(moved))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CORRECTION_EQUIPMENT_CHANGED',
+    });
+  });
+
   test('review NIT-2: a predecessor of another work order lends no correction exception', async () => {
     const home = await newHome();
     const requestId = await link(home.propertyId);
