@@ -9,7 +9,7 @@ import type { SessionController } from '@fixora/auth-client';
 
 import { MULTI_FACTOR_CODE, RECENT_SIGN_IN_CODE, SESSION_TOO_OLD_CODE } from './access';
 import { isExpiredAnswer } from './load-access';
-import type { NoticeStore } from './notices';
+import type { NoticeStore } from '@fixora/staff-shell';
 
 /**
  * The recent sign-in a power action needs (FIX-MGMT-001 D10; ADR-0014 decision 2; the homeowner

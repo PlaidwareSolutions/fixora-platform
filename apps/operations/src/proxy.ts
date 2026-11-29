@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { NO_ORIGINS } from '@fixora/auth-client';
 
-import { securityHeaders } from './lib/security-headers';
+import { securityHeaders } from '@fixora/staff-shell';
 import { loadClientSettings } from './lib/server-settings';
 
 /**

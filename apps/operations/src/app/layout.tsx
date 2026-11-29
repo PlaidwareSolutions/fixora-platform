@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 
-import { AccessGate } from '../components/access-gate';
+import { AccessGate } from '@fixora/staff-shell';
 import { AppProviders } from '../lib/app-context';
 import { loadClientSettings } from '../lib/server-settings';
 import './globals.css';

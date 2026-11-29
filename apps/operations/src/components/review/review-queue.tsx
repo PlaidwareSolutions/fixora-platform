@@ -9,7 +9,7 @@ import { routeHeldCase } from '../../lib/review/review-api';
 import { useAction } from '../../lib/review/use-action';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { StateView } from '../state-view';
+import { StateView } from '@fixora/staff-shell';
 import { ConfirmButton } from './confirm-button';
 import { holdLabels, shortRef, startedBy, when } from './labels';
 import { NotForRealData } from './not-for-real-data';

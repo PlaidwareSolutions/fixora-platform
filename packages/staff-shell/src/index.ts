@@ -1,0 +1,44 @@
+/**
+ * @fixora/staff-shell (FIX-SEC-005 Part 2b; OD-W8-28 A): the shared client shell of the two staff
+ * web applications. Browser-safe; names no vendor; holds no configuration. Each application passes
+ * its profile (`StaffShellProfile`) and its own sign-in provider composition.
+ */
+export {
+  KEPT_DENIALS,
+  MULTI_FACTOR_CODE,
+  RECENT_SIGN_IN_CODE,
+  SESSION_TOO_OLD_CODE,
+  accessFromResult,
+  decideContext,
+  navigationFor,
+  nextAccess,
+} from './access.js';
+export type { AccessState, DenialState, KeptDenial, NavEntry } from './access.js';
+export { gate } from './gate.js';
+export type { GateOutcome, RetryKind, ScreenState } from './gate.js';
+export { createDraftStore } from './drafts.js';
+export type { DraftStore } from './drafts.js';
+export { createNoticeStore } from './notices.js';
+export type { NoticeName, NoticeStore } from './notices.js';
+export { consoleSink, createReporter, silentSink } from './reporting.js';
+export type { ClientReport, ClientReporter, ReportKind, ReportSink } from './reporting.js';
+export { guardDrafts } from './person-guard.js';
+export { guardSessionLimit } from './session-limit.js';
+export { contentSecurityPolicy, securityHeaders } from './security-headers.js';
+export type { SecurityHeaderOptions } from './security-headers.js';
+export type { StaffShellProfile } from './profile.js';
+export {
+  AppContext,
+  StaffServicesProvider,
+  buildStaffServices,
+  useNotice,
+  useServices,
+  useSessionState,
+} from './services.js';
+export type { AppServices, BuildStaffServicesInput, StaffClientSettings } from './services.js';
+export { afterAccessAnswer, useAccess } from './use-access.js';
+export { AccessGate, GateView } from './access-gate.js';
+export { SecondFactor } from './second-factor.js';
+export { SignInForm } from './sign-in-form.js';
+export { SignOutButton } from './sign-out-button.js';
+export { StateView } from './state-view.js';
