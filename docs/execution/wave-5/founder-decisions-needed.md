@@ -184,7 +184,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
 - **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Marketplace Supply participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
-- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2, OD-SUP-RET-01 (Wave 3 register).
+- **Found 2026-11-29 (lead's rulings with session A the same day).** 21 Supply tables shipped since Wave 3 (migrations 0029, 0031, 0033 and 0038) with no retention class; only `supply.aggregate_operations` had one. Each is now a deferred class in the retention registry, owner `@fixora/domain-marketplace-supply`: the licence, insurance and background-check records blocked by OD-W3-09, every other record by the new OD-SUP-RET-01 (founder with counsel, `docs/execution/wave-3/founder-decisions-needed.md` section 2). No period is named and nothing is purged by a retention job. A per-domain test requires a class for every `supply` table.
 
 ### G-ECO-DEL-1 Ecosystem has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
 
