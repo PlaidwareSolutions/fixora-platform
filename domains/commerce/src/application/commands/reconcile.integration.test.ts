@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { PROVIDER_OUTCOME_UNKNOWN, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_UNAVAILABLE,
+  providerFailure,
+} from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentCall } from '@fixora/platform-payments';
+import { readPaymentCall, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -306,20 +310,115 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     return { paymentId: payment.id, followUp: followUpOf(asked) };
   }
 
-  test('review M2: the advance racing a staff READ opens exactly one reconciliation item', async () => {
-    for (let round = 0; round < 5; round += 1) {
+  /**
+   * The command's own advance and a staff READ in each of the three orders a race can produce, made
+   * deterministic (CI run 46230548152 flaked on the order "the READ after the call's unclear
+   * answer"): the call is held in flight by a gate until the test releases it.
+   */
+  async function askedUnknownHeld(job: Job) {
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const gateway = {
+      ...fake.gateway,
+      authorize: async () => {
+        await gate;
+        throw providerFailure(PROVIDER_OUTCOME_UNKNOWN, {
+          provider: fake.providers.provider,
+          operation: 'authorize',
+        });
+      },
+    };
+    const held = composeFor(
+      handle.db(),
+      world,
+      registerPaymentProviders({ gateway: gateway, payouts: fake.payouts }),
+    );
+    await inTx((tx) => seedProfile(tx, job.payerUserId, fake.providers.provider));
+    const createdPayment = await inTx((tx) =>
+      held.commands.createPayment(tx, {
+        actor: person(job.payerUserId),
+        workOrderId: job.workOrderId,
+      }),
+    );
+    const payment = createdPayment.data.payment;
+    const asked = await inTx((tx) =>
+      held.commands.authorizePayment(tx, {
+        actor: person(job.payerUserId),
+        paymentId: payment.id,
+        expectedVersion: payment.version,
+        paymentMethodReference: 'pm_test_1',
+      }),
+    );
+    return {
+      held,
+      paymentId: payment.id,
+      followUp: followUpOf(asked),
+      release: () => {
+        open();
+      },
+    };
+  }
+
+  const exactlyOneItem = async (paymentId: string) => {
+    const view = await staffView(paymentId);
+    expect(view.reconciliation_items).toHaveLength(1);
+    expect(view.intents[0]?.reconciliation_item_id).toBe(view.reconciliation_items[0]?.id);
+  };
+
+  test('review M2, order 1: the READ after the call answered unclear, its status read failing: one item, no throw', async () => {
+    for (const read_ of ['not scripted', 'unavailable'] as const) {
       const job = seedJob(world);
-      const { paymentId, followUp } = await askedUnknown(job);
+      const { held, paymentId, followUp, release } = await askedUnknownHeld(job);
       const readAsk = await read(paymentId, followUp.operationId);
-      const outcomes = await Promise.all([
-        app.providerCalls.advance(followUp),
-        app.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF }),
-      ]);
-      expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
-      const view = await staffView(paymentId);
-      expect(view.reconciliation_items, `round ${String(round)}`).toHaveLength(1);
-      expect(view.intents[0]?.reconciliation_item_id).toBe(view.reconciliation_items[0]?.id);
+      release();
+      expect(await held.providerCalls.advance(followUp)).toMatchObject({ kind: 'RECONCILIATION' });
+      // the bound read the READ asks for cannot be answered: it settles nothing (ADR-0019 PC-5)
+      if (read_ === 'unavailable') {
+        fake.scripts.getPaymentStatus.script(
+          scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+        );
+      }
+      const outcome = await held.providerCalls.advance(followUpOf(readAsk), {
+        resolverUserId: STAFF,
+      });
+      expect(outcome, read_).toMatchObject({
+        kind: 'RECONCILIATION',
+        reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN',
+        resolved: false,
+      });
+      await exactlyOneItem(paymentId);
     }
+  });
+
+  test('review M2, order 2: the READ while the call is in flight: one item, nothing applied', async () => {
+    const job = seedJob(world);
+    const { held, paymentId, followUp, release } = await askedUnknownHeld(job);
+    const readAsk = await read(paymentId, followUp.operationId);
+    const advancing = held.providerCalls.advance(followUp);
+    for (let i = 0; i < 100; i += 1) {
+      if ((await inTx((tx) => readPaymentCall(tx, followUp.operationId))) !== undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const duringCall = await held.providerCalls.advance(followUpOf(readAsk), {
+      resolverUserId: STAFF,
+    });
+    release();
+    const outcomes = [duringCall, await advancing];
+    expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
+    await exactlyOneItem(paymentId);
+  });
+
+  test('review M2, order 3: the READ before the call is claimed, then the call: one item, nothing applied', async () => {
+    const job = seedJob(world);
+    const { held, paymentId, followUp, release } = await askedUnknownHeld(job);
+    const readAsk = await read(paymentId, followUp.operationId);
+    const before = await held.providerCalls.advance(followUpOf(readAsk), { resolverUserId: STAFF });
+    release();
+    const outcomes = [before, await held.providerCalls.advance(followUp)];
+    expect(outcomes.map((o) => o.kind)).not.toContain('APPLIED');
+    await exactlyOneItem(paymentId);
   });
 
   test('review M2: two staff READs at once open exactly one item; once resolved, a further advance adds none', async () => {
