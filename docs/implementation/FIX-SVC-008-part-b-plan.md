@@ -37,6 +37,8 @@ G-SVC-008-1 (founder, privacy, OD-W4-16) is open. Its placeholder is option C: e
 
 **Decision line, 2026-11-29 (founder round 31):** G-SVC-008-1 is DECIDED option A: the server will return every equipment item's id and category key (session B makes that server change). OD-SVC-008-B1 closes with it. The screen rule below stays as planned and will offer every item once that change is in; the pure-narrowing filter and its tests stay, and an item with a null category is still not offered.
 
+**Empty picker, G-SVC-008-2 (session A ruling, 2026-11-29):** when the request's diagnostic case is unknown or STOPPED, the equipment route still answers 200 with ids only and null categories. The filter then offers nothing and the part is recorded without an equipment link (test C-8 covers this state). Part B is built on a base that includes session B's server change (`origin/req/FIX-SVC-008-technician-equipment-categories` at b5091579, train 2), so T-U-2 sees real categories for every item.
+
 **OD-SVC-008-B1 (a fail-closed placeholder, not a decision):** the choice offers only the items whose `category_key` is not null, so no pick is blind. The filter is a **pure narrowing** of the server's list:
 - it never adds an item;
 - it never relabels one: an item's number N is its position in the server's whole list, so the same item has the same label in the picker, the stored reference and the pending and unsaved views;
