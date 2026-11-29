@@ -480,6 +480,27 @@ describe('the approve and retire handlers (D4, D9)', () => {
     });
   });
 
+  test.each(['development', 'staging', 'production'] as const)(
+    'founder round 25 (review of #494): activate passes the configured environment (%s), never a client one',
+    async (environment) => {
+      const calls: Calls = { log: [], inputs: [] };
+      const activate = byId(routes(calls, { environment }), 'activatePolicyVersion');
+      await activate.handle(
+        request({ body: { expected_version: 3, reason: 'ok' }, header: () => 'development' }),
+      );
+      expect(calls.inputs[0]).toMatchObject({ versionId: VERSION_ID, environment });
+      const refused: Calls = { log: [], inputs: [] };
+      expect(
+        await codeOf(
+          byId(routes(refused, { environment }), 'activatePolicyVersion').handle(
+            request({ body: { expected_version: 3, reason: 'ok', environment: 'development' } }),
+          ),
+        ),
+      ).toBe('RISK_REQUEST_INVALID');
+      expect(refused.log).toEqual([]);
+    },
+  );
+
   test('a rejecting or non-boolean sole-holder read fails closed before the command', async () => {
     for (const query of [
       () => Promise.reject(new Error('identity down')),
