@@ -308,6 +308,21 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.provider_call_intents',
         'CONFIDENTIAL',
       ],
+      // FIX-COM-004 Part 1 (migration 0082)
+      [
+        'commerce-payout-claim-hold',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.payout_claim_holds',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-work-order-service-fact',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.work_order_service_facts',
+        'INTERNAL',
+      ],
       [
         'commerce-aggregate-operation',
         'deferred',
@@ -631,6 +646,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-event',
         'commerce-customer-payment-profile-reference',
         'commerce-provider-call-intent',
+        'commerce-payout-claim-hold',
+        'commerce-work-order-service-fact',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)

@@ -487,6 +487,19 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a Commerce command asked the payment provider for, recorded before the call under its operation id, and its resolution (no row deleted).',
   ),
+  // FIX-COM-004 Part 1 (plan D-9, D-10, D-14; migration 0082): Commerce's records of consumed facts
+  commerceRecord(
+    'commerce-payout-claim-hold',
+    'commerce.payout_claim_holds',
+    'CONFIDENTIAL',
+    'The payout hold an open Trust & Risk claim places on its work order, from CLAIM_OPENED and CLAIM_CLOSED: references and instants only (no row deleted).',
+  ),
+  commerceRecord(
+    'commerce-work-order-service-fact',
+    'commerce.work_order_service_facts',
+    'INTERNAL',
+    'Completion and sign-off facts of Service Execution events, the inputs of payout eligibility: references and instants only (append only).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -498,7 +511,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     reason:
       'FD-14 statement 8 decides the window (a domain operation key is a stored idempotency key: 30 days after recorded_at, as FIX-SUP-004 D-12 and FIX-FUL-004 D-16 read it), but the class stays dark because no expiry operation exists yet: it is activated with { days: 30 }, its operation exported by the domain and bound in apps/worker/src/retention.ts, by one reviewed registry change.',
     blockedBy:
-      'FIX-COM-004 (the expiry operation and its worker binding; FIX-COM-001 plan section 7)',
+      'FIX-COM-004 Part 2 (the expiry operation and its worker binding; FIX-COM-001 plan section 7, FIX-COM-004 plan D-1)',
   }),
   // FIX-ENG-001 (D-13): every table of the engagement schema, deferred
   engagementRecord(

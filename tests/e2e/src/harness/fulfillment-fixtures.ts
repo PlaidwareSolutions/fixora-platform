@@ -53,14 +53,20 @@ export async function seedOffers(
     readonly propertyId?: string;
     /** FIX-TECH-020: the request carries the fixture zone's service region (call `ensureFixtureZone` first). */
     readonly withRegion?: boolean;
+    /** FIX-CON-009: the technicians join this existing company instead of a new one. */
+    readonly contractorId?: string;
   } = {},
 ): Promise<SeededRequest> {
-  const staff = await mintPlatformAdmin();
-  const created = data<{ id: string }>(
-    await api(staff, 'POST', '/manage/contractors', { legal_name: 'Fixture Plumbing LLC' }),
-    201,
-    'createContractor',
-  );
+  const created =
+    options.contractorId === undefined
+      ? data<{ id: string }>(
+          await api(await mintPlatformAdmin(), 'POST', '/manage/contractors', {
+            legal_name: 'Fixture Plumbing LLC',
+          }),
+          201,
+          'createContractor',
+        )
+      : { id: options.contractorId };
   const technicians: TestPrincipal[] = [];
   for (let i = 0; i < count; i += 1) {
     const technician = await mintPrincipal('homeowner');
@@ -154,6 +160,8 @@ export async function seedVisit(
     readonly propertyId?: string;
     /** FIX-FUL-006 review m7: the request carries the fixture ZIP's service region (and so its zone). */
     readonly withRegion?: boolean;
+    /** FIX-CON-009: the visit's technician joins this existing company instead of a new one. */
+    readonly contractorId?: string;
   } = {},
 ): Promise<SeededVisit> {
   const world = await seedOffers(1, options);

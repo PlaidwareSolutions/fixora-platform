@@ -62,6 +62,29 @@ describe('createApiClient', () => {
     expect(seen[0]?.init.credentials).toBe('omit');
   });
 
+  it('sends cookies only when asked, to its own origin, and still no bearer it was not given (FIX-SEC-005)', async () => {
+    const { fetch, seen } = scripted([json(200, { data: { registered: false }, meta: META })]);
+    const client = createApiClient({
+      baseUrl: 'https://ops.example.test',
+      client: IDENTITY,
+      credential: () => undefined,
+      credentials: 'same-origin',
+      fetch,
+    });
+    await client.call('getCurrentUserContext', { correlationId: CORRELATION });
+    expect(seen[0]?.url).toBe('https://ops.example.test/api/v1/me');
+    expect(seen[0]?.init.credentials).toBe('same-origin');
+    expect((seen[0]?.init.headers as Record<string, string>).authorization).toBeUndefined();
+    expect(() =>
+      createApiClient({
+        baseUrl: 'https://ops.example.test',
+        client: IDENTITY,
+        credential: () => undefined,
+        credentials: 'include' as 'omit',
+      }),
+    ).toThrow(TypeError);
+  });
+
   it('generates a fresh correlation id when none is given and a new request id per call', async () => {
     const { fetch, seen } = scripted([
       json(200, { data: { registered: false }, meta: META }),

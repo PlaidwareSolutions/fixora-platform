@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
 import type {
+  CloseCandidate,
   PendingScopeChange,
-  RejectedWorkOrderCandidate,
   RejectionPathChoice,
   ScopeChange,
   ScopeChangeRepository,
@@ -21,6 +21,8 @@ import {
 } from '../../domain/value-objects/checks.js';
 import {
   type ScopeChangeStatus,
+  WORK_ORDER_STATES,
+  type WorkOrderState,
   isScopeChangeDecision,
 } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, insertOne, saveVersioned } from './sql.js';
@@ -87,7 +89,10 @@ const SELECT_VERSION_SQL = 'SELECT version FROM service.scope_changes WHERE id =
 // FIX-SVC-005 F-4: only PENDING rows are read (at most one per work order, the partial unique index)
 // (the status is a bind parameter: no source outside the state machines spells a state literal)
 // review m4: a keyset page after the change `$3` names (none: from the start; an unknown id: empty)
+// OD-SVC-003-05 option A (plan D-R6): a change of a work order in a state of `$4` (the terminal
+// states, a bind parameter) awaits nobody and is not read; it stays PENDING in the table
 const SELECT_PENDING_SQL = `SELECT ${COLUMNS} FROM service.scope_changes WHERE status = $2
+  AND work_order_id NOT IN (SELECT w.id FROM service.work_orders w WHERE w.state = ANY($4::text[]))
   AND ($3::uuid IS NULL OR (requested_at, id) >
     (SELECT c.requested_at, c.id FROM service.scope_changes c WHERE c.id = $3::uuid))
   ORDER BY requested_at, id LIMIT $1`;
@@ -110,19 +115,25 @@ const SELECT_UNCONFIRMED_SQL = `SELECT ${CHOICE_COLUMNS} FROM service.rejection_
 const SELECT_CHANGES_OF_SQL = `SELECT ${COLUMNS} FROM service.scope_changes
   WHERE work_order_id = ANY($1::uuid[]) ORDER BY requested_at, id`;
 
-// OD-SVC-003-02 D-8 (review MINOR-2): the work orders in the state `$2` (a bind parameter, as above),
-// oldest entry into it first, keyset on (state_changed_at, id) after the work order `$3` (served by
-// work_orders_state_changed_idx). A row entering the state after a walk began sorts last, so the
-// same walk still reaches it. A cursor row that has LEFT the state since (closed) has a new
-// state_changed_at, so the pages after it may end the walk early: each poll starts from the first
-// page (runbook)
-const SELECT_REJECTED_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
-  WHERE state = $2
+// OD-SVC-003-02 D-8 (review MINOR-2), widened by OD-SVC-003-05 option A (plan D-R5): the work
+// orders in one of the states `$2` (a bind parameter, as above), oldest entry into their current
+// state first, keyset on (state_changed_at, id) after the work order `$3` (work_orders_state_changed_idx
+// serves each state). A row changing state after a walk began sorts last, so the same walk still
+// reaches it. A cursor row that has changed state since (closed) has a new state_changed_at, so the
+// pages after it may end the walk early: each poll starts from the first page (runbook)
+const SELECT_CLOSE_CANDIDATES_SQL = `SELECT ${WORK_ORDER_COLUMNS} FROM service.work_orders
+  WHERE state = ANY($2::text[])
   AND ($3::uuid IS NULL OR (state_changed_at, id) >
     (SELECT k.state_changed_at, k.id FROM service.work_orders k WHERE k.id = $3::uuid))
   ORDER BY state_changed_at, id LIMIT $1`;
 const SELECT_CHOICES_OF_SQL = `SELECT ${REJECTION_PATH_COLUMNS} FROM service.rejection_path_choices
   WHERE work_order_id = ANY($1::uuid[]) ORDER BY chosen_at, scope_change_id`;
+
+/** A non-empty list of known work-order states (the bind parameter of a state set). */
+const isStateList = (value: unknown): value is readonly WorkOrderState[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((v) => (WORK_ORDER_STATES as readonly unknown[]).includes(v));
 
 export function createScopeChangeRepository(): ScopeChangeRepository {
   return Object.freeze<ScopeChangeRepository>({
@@ -211,13 +222,19 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
       return toScopeChange(row);
     },
 
-    async listPendingScopeChanges(tx: Transaction, limit, after) {
+    async listPendingScopeChanges(tx: Transaction, limit, closed, after) {
       const operation = 'listPendingScopeChanges';
       assertTransaction(tx, operation);
       assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(isStateList(closed), operation, 'closed', 'a list of work-order states');
       assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
       const changes = (
-        await tx.query<ScopeChangeRow>(SELECT_PENDING_SQL, [limit, 'PENDING', after ?? null])
+        await tx.query<ScopeChangeRow>(SELECT_PENDING_SQL, [
+          limit,
+          'PENDING',
+          after ?? null,
+          [...closed],
+        ])
       ).rows.map(toScopeChange);
       if (changes.length === 0) return Object.freeze([]);
       const workOrders = new Map(
@@ -280,15 +297,16 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
       );
     },
 
-    async listRejectedWorkOrders(tx: Transaction, limit, after) {
-      const operation = 'listRejectedWorkOrders';
+    async listCloseCandidates(tx: Transaction, limit, states, after) {
+      const operation = 'listCloseCandidates';
       assertTransaction(tx, operation);
       assertThat(isPositiveInteger(limit), operation, 'limit', 'a positive integer');
+      assertThat(isStateList(states), operation, 'states', 'a list of work-order states');
       assertThat(after === undefined || isUuid(after), operation, 'after', 'a lowercase uuid');
       const workOrders = (
-        await tx.query<WorkOrderRow>(SELECT_REJECTED_SQL, [
+        await tx.query<WorkOrderRow>(SELECT_CLOSE_CANDIDATES_SQL, [
           limit,
-          'CUSTOMER_REJECTED',
+          [...states],
           after ?? null,
         ])
       ).rows.map(toWorkOrder);
@@ -309,7 +327,7 @@ export function createScopeChangeRepository(): ScopeChangeRepository {
         choices.set(choice.workOrderId, list);
       }
       return Object.freeze(
-        workOrders.map((workOrder): RejectedWorkOrderCandidate =>
+        workOrders.map((workOrder): CloseCandidate =>
           Object.freeze({
             workOrder,
             changes: Object.freeze([...(changes.get(workOrder.id) ?? [])]),

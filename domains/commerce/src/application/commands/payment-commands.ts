@@ -40,6 +40,7 @@ import {
   auditPayment,
   claimOperation,
   handOver,
+  personActor,
   loadPayment,
   notParticipant,
   observed,
@@ -174,6 +175,10 @@ export async function createPaymentCommand(
       existing,
     );
     const payment = await runtime.payments.createPayment(tx, prepared);
+    // FIX-COM-004 D-3: PAYMENT_CREATED in the transaction of the creation
+    await handOver(runtime, tx, name, [], personActor(actor), [
+      { kind: 'PAYMENT_CREATED', paymentId: payment.id },
+    ]);
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.create',
@@ -244,7 +249,7 @@ export async function authorizePaymentCommand(
       scopeVersionId: asked.hold.scopeVersionId,
       askedByUserId: actor.userId,
     });
-    await handOver(runtime, tx, name, asked.transitions);
+    await handOver(runtime, tx, name, asked.transitions, personActor(actor));
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.authorize',
@@ -413,7 +418,7 @@ export async function capturePaymentCommand(
       feePolicy: fee,
       askedByUserId: actor.userId,
     });
-    await handOver(runtime, tx, name, asked.transitions);
+    await handOver(runtime, tx, name, asked.transitions, personActor(actor));
     await auditPayment(runtime, tx, {
       actor,
       action: 'payment.capture',
@@ -505,6 +510,10 @@ export async function refundPaymentCommand(
       refundId: refund.id,
       askedByUserId: actor.userId,
     });
+    // FIX-COM-004 D-3: REFUND_REQUESTED in the transaction of the request
+    await handOver(runtime, tx, name, [], personActor(actor), [
+      { kind: 'REFUND_REQUESTED', paymentId, refundId: refund.id },
+    ]);
     const after = await loadPayment(runtime, tx, paymentId);
     await auditPayment(runtime, tx, {
       actor,
