@@ -121,4 +121,53 @@ Nothing is invented.
 
 ## 8. Completion record
 
-To be filled at the end of Part A.
+Built on `req/FIX-SVC-008-equipment-facts` from `8350113b`, not pushed. **Split:** this branch is **Part A** (server); **Part B** (the technician parts screen, section 0) is not built and `apps/technician` is untouched. Review tier **HIGH**; the reviewer reads D-3 (`service_request_id` added to version 2 beyond the requirement's list), D-6 (the fact consumer under `projections/` reading the request link as a refuse-only cross-check), D-8 (the producer's own correction may supersede a technician-confirmed fact) and D-11 with G-SVC-008-1.
+
+### What changed
+
+- **Migrations (provisional numbers, renumbered by the lead at merge).** `0087_service-installed-part-equipment.sql` (one nullable column on `service.installed_parts`); `0089_home-equipment-fact-records.sql` (the ledger table, append only, and the widened `fact_provenance_source_reference_check`). `platform/database/src/testing.ts` drop list. `pnpm db:validate` reports `MIGRATION_VERSION_GAP` until the lead renumbers; every database suite and `db:validate` were run with a temporary local rename to 0082 and 0083 (never committed).
+- **Service Execution.** `InstalledPart.equipmentId` (model, rows, repository, `prepareInstalledPart`, DTO); `RecordInstalledPart` input `equipmentId` and `propertyEquipmentIds` with the D-2 check; audit `equipment_id`; `PART_INSTALLED` at version 2 (`contracts/events.ts`, `RETIRED_SERVICE_EVENTS`), `partInstalledEvent(context, part, workOrder)` and the sink reading the work order; README; tests (`installed-part-equipment.integration.test.ts`; pins in `service-events.contract.test.ts`, `public.contract.test.ts`, `dto.test.ts`, `schema.integration.test.ts`, `service-events.integration.test.ts`).
+- **Home Intelligence.** `technician-confirmation.ts` (D-8) and its unit test; `equipment-fact-consumer.ts` (D-6, D-7, D-9, D-10); `equipment-fact-record-repository.ts`; `linkedPropertyOf` on the projection; `propertyFactConfirmedEvent`; `PROPERTY_FACT_CONFIRMED` identity; `SOURCE_REFERENCE_KINDS` + `work_order`; the part projection consumer at `[1, 2]`; query `ListEquipmentForTechnician`; manifest query; README; tests (`equipment-facts.integration.test.ts`, `home-events.test.ts`, pins in `home-events.contract.test.ts`, `commands.test.ts`, `provenance.test.ts`, `service-history.integration.test.ts`, `schema.integration.test.ts`).
+- **Events and platform.** `part_installed.v2` and `property_fact_confirmed.v1` schemas and examples; `contracts/events/registry.json`, `docs/05-platform/canonical-event-registry.yaml`, catalog note, `contracts/events/README.md`; `@fixora/event-types` (`PartInstalledPayloadV2`, `PropertyFactConfirmedPayloadV1`); system actors version 25 (`home-intelligence.part-installed-equipment-facts`, actor id `b0d8aef3-93b4-4787-adae-950dac79bb4a`; the number is re-derived at merge after #479); retention class `home-part-equipment-fact-record` (deferred) and pins.
+- **API.** `recordInstalledPart` accepts `equipment_id` (route reads the property's equipment through `equipmentIdsOf`, S4); new `GET /api/v1/technician/service-requests/{requestId}/equipment` (`listTechnicianPropertyEquipment`) in the Fulfillment routes beside the brief; `composeTechnicianBrief` gains the `equipment` reader; OpenAPI and the generated files; `svc-008-equipment.integration.test.ts`; route, query and operation-count pins.
+- **Worker.** Composes `createEquipmentFactConsumer`; `event-versions.test.ts` (D-5); `home-equipment-facts.integration.test.ts`; bootstrap pins.
+- **Docs.** Dated amendments of the Service Execution and Home Intelligence specifications and the catalog (2026-11-28); G-SVC-008-1 registered and a built note on G-HOME-008-1 in the Wave 7 register; FIX-HOME-008 amendment A-1 status line; requirement IN PROGRESS; this record.
+
+### Deviations from the plan
+
+- D-2: the equipment check runs after the command's actor checks with its other input checks, before the state rule (the existing order of input validation), not after the state rule.
+- The Home amendment bullets for sections 9 and 10 and the Service Execution bullets for sections 3, 7 and 9 are worded "(section N), no row added", so the manifest transcription test reads no new catalog name from them.
+
+### Validation (local PostgreSQL 16 `fixora_test_svc008`, Redis database 3; integration through `with-int-slot.sh`)
+
+| Check | Result |
+| --- | --- |
+| build, typecheck, lint (turbo, filtered to the ten touched packages, `--concurrency=2`) | 37, 45, 45 tasks successful |
+| unit `test` (filtered, `--continue`, without platform-database) | 43 of 43 tasks |
+| platform-database unit (renamed) | 403 passed |
+| `test:contract` (filtered) | 35 of 35 tasks; `apps/api` contract suite 7 passed alone (two 5 s timeouts under load in the batched run: the known `api.contract.test.ts` flake) |
+| `pnpm workspace:test`, `workspace:validate` | 1449 pass, 0 fail; OK |
+| `pnpm format:check`, `pnpm test:architecture` (34), `pnpm events:validate`, `pnpm contracts:validate` (267 operations), planning docs (180 files) | pass |
+| `pnpm db:validate` | `MIGRATION_VERSION_GAP` as committed (provisional numbers); OK with the rename |
+| Integration: Home Intelligence (16 files) | 266 passed |
+| Integration: Service Execution (21 files) | 260 passed; one afterAll teardown hook timed out under load in the batched run, `work-order-repository` and `schema` suites then 35 passed alone |
+| Integration: platform-database (6 files) | 57 passed |
+| Integration: `apps/worker` `home-equipment-facts`, `home-service-history`, `bootstrap`, `service-delivery` | 10 passed |
+| Integration: `apps/api` `svc-008-equipment`, `tech-006-brief`, `service-routes`, `service-matrix`, `home-queries` | 84 passed |
+| Whole-repository `pnpm test:integration`, `pnpm build`, `pnpm test` | not run (lead rule 2026-11-28: CI is the full gate) |
+
+### Break-by-hand (each committed first, broken, the named suite run, restored with `git checkout`)
+
+| # | Rule broken | Suite and test that failed |
+| ---: | --- | --- |
+| 1 | A version 1 event goes through the fact path | Home `equipment-facts`: "AC-5: version 1, no equipment and no identifiers" |
+| 2 | Another property's equipment accepted (equipment check removed) | "AC-5: another property's equipment, an unknown equipment and an archived property" |
+| 3 | The ledger is not read (duplicate) | "AC-6: the same event twice, without its marker and concurrently" |
+| 4 | A confirmed current fact treated as rank 0 (supersession rule) | unit `technician-confirmation.test.ts`: 4 failed |
+| 5 | The serial in the needs-person audit summary | "AC-8: no make, model or serial number reaches a log line, an audit row or the ledger" |
+| 6 | Home's part consumer lists `[1]` only | worker `event-versions.test.ts`: both tests failed |
+| 7 | `RecordInstalledPart` without the equipment check | SE `installed-part-equipment`: "D-2: an equipment that is not one of the property's" |
+| 8 | The serial in the SE part audit row | SE: "AC-1, AC-2: the part holds the equipment it names" |
+| 9 | `PROPERTY_FACT_CONFIRMED` not appended | Home: AC-4 (both), OD-W7-22 A, AC-6 and one more (5 failed) |
+
+9 of 9 caught. DONE only by the reconciliation after merge to `main`.
