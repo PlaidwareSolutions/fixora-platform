@@ -504,7 +504,11 @@ Not a founder decision. The route alone cannot tell a finished visit from an aba
 
 ### G-TECH-019-3 The browser harness cannot read the API's request log line for a 2xx or 4xx (lead item, server test support; raised by the FIX-TECH-019 plan, F5)
 
-Not a founder decision. The E2E API composition logs at `warn`, so the request log line (which carries `correlation_id` and `request_id`) reaches `api.log` only for a 5xx. FIX-TECH-019 proves the server half of AC-2 in the browser by the API's `x-correlation-id` answer header and relies on `apps/api/src/http/server.test.ts` for the log line. **Remedy, if wanted:** an E2E log level of `info`, a server test-support change outside a client row. **Owner:** the lead.
+Not a founder decision. The E2E API composition logs at `warn`, so the request log line (which carries `correlation_id` and `request_id`) reaches `api.log` only for a 5xx. FIX-TECH-019 proves the server half of AC-2 in the browser by the API's `x-correlation-id` answer header and relies on `apps/api/src/http/server.test.ts` for the log line. **Remedy (lead's answer, 2026-11-29):** raise the E2E API log level to `info`, a server test-support change outside a client row; no code in FIX-TECH-019. **Owner:** the lead, as an item for session A.
+
+### G-TECH-019-4 Audit states the unmocked browser cannot reach (lead item, verification; raised by the FIX-TECH-019 review fix round, M-2)
+
+Not a founder decision. The FIX-TECH-019 baseline renders every state it claims against the real server and asserts a marker of each. Three states could not be reached without a mocked server: the Sync Center with a finding still waiting (the sign-in replay sends it at once, and the page cannot be loaded while the device is offline because the technician project blocks the service worker); the credential-expired alert (the real server cannot be driven to an expired credential on demand); and read failures other than an ended session (no control forces a failed read). **Now:** their mocked states specs (`tech-017-sync-center-states.spec.ts`, `tech-014-credentials-states.spec.ts`) scan them with axe at 1280 px only; the baseline's other checks (320 px, targets, keyboard and focus, reduced motion) are not run on them. **Remedy:** add the baseline checks to those mocked specs, or a control that holds a replay. **Owner:** the lead.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
