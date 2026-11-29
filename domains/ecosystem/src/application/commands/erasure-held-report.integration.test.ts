@@ -298,6 +298,28 @@ describe('G-ECO-DEL-1: the Ecosystem held report against PostgreSQL', () => {
     expect(await reportsFor(userId)).toHaveLength(1);
   });
 
+  test('an injected system-actor registry reaches both the consumer and the audit writer', async () => {
+    if (ACTOR === undefined) throw new Error('the system actor is not registered');
+    // the same key under an actor id the platform registry does not hold: only an injected registry
+    // that reaches recordAuditEvent lets the row be written under it
+    const injected = { ...ACTOR, actor_id: newId() };
+    const registry = {
+      version: SYSTEM_ACTORS.version,
+      entries: [...SYSTEM_ACTORS.entries.filter((e) => e.key !== ACTOR.key), injected],
+    };
+    const [withRegistry] = createEcosystemWorker({ systemActors: registry }).consumers;
+    const userId = newId();
+    expect(await deliver(request(newId(), userId), withRegistry)).toEqual({
+      outcome: 'applied',
+      result: 'applied',
+    });
+    const rows = (await readAuditEvents(db(), { actorId: injected.actor_id })).filter(
+      (row) => row.resource_id === userId,
+    );
+    expect(rows).toHaveLength(1);
+    expect(await reportsFor(userId)).toEqual([]);
+  });
+
   test('the DELETE guards of every ecosystem entity table still refuse after a report', async () => {
     const userId = newId();
     await seedRowsOf(userId);

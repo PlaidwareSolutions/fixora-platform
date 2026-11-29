@@ -60,14 +60,22 @@ const isApplicationSource = (file: string): boolean =>
   file.replaceAll('\\', '/') === 'contracts/application.ts';
 
 /**
+ * A static (`from '...'`), side-effect (`import '...'`) or dynamic (`import('...')`) import, with a
+ * single-quoted, double-quoted or template-literal specifier (a template with a substitution is
+ * not a fixed specifier and is not matched). The keyword may not follow a dot or an identifier
+ * character, and only `import` takes a parenthesis, so `Array.from('x')` or `x.import('y')` is
+ * never read as an import.
+ */
+const IMPORT_SPECIFIER = /(?<![\w$.])(?:from\s*|import\s*(?:\(\s*)?)(['"`])([^'"`\n$]+)\1/g;
+
+/**
  * Import specifiers of one source file (`file` relative to `src/`) that are not an own module,
  * node:crypto or a platform package allowed for that file.
  */
 export function importFindings(source: string, file = ''): string[] {
   const application = isApplicationSource(file);
-  // static (`from '...'`), side-effect (`import '...'`) and dynamic (`import('...')`) imports
-  return [...stripComments(source).matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)]
-    .map((m) => m[1] ?? '')
+  return [...stripComments(source).matchAll(IMPORT_SPECIFIER)]
+    .map((m) => m[2] ?? '')
     .filter(
       (s) =>
         !(

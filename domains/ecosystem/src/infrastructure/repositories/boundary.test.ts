@@ -72,5 +72,24 @@ describe('FIX-ECO-001 D-20: the source touches only the ecosystem schema', () =>
       '@fixora/domain-operations',
     ]);
     expect(importFindings("const m = await import('pg');")).toEqual(['pg']);
+    // template-literal and double-quoted specifiers are seen too
+    expect(importFindings('const m = await import(`pg`);')).toEqual(['pg']);
+    expect(importFindings('import x from "pg";')).toEqual(['pg']);
+    expect(importFindings('import "@fixora/domain-operations";')).toEqual([
+      '@fixora/domain-operations',
+    ]);
+    expect(importFindings('const m = await import("@fixora/platform-audit");')).toEqual([
+      '@fixora/platform-audit',
+    ]);
+    expect(
+      importFindings('import x from "@fixora/platform-audit";', 'contracts/application.ts'),
+    ).toEqual([]);
+    // no over-match: a method named from or import, a word in a string, a computed specifier
+    expect(importFindings("const a = Array.from('abc'); const b = loader.import('pg');")).toEqual(
+      [],
+    );
+    expect(importFindings("const reimport = 1; const s = 'imported';")).toEqual([]);
+    expect(importFindings('const m = await import(`${name}`);')).toEqual([]);
+    expect(importFindings("import { a } from './own.js';")).toEqual([]);
   });
 });

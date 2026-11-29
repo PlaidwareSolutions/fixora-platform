@@ -213,4 +213,24 @@ describe('G-ECO-DEL-1: the consumer definition', () => {
     ]);
     expect(Object.keys(writes[0] ?? {}).sort()).toEqual(['action', 'actor', 'after', 'resource']);
   });
+
+  test('an upper-case user id is written lower-case as the audit resource id', async () => {
+    writes.length = 0;
+    const tx = {
+      query: () => Promise.resolve({ rows: [], rowCount: 1 }),
+    } as unknown as Transaction;
+    const [consumer] = consumers;
+    if (consumer === undefined) throw new Error('no consumer');
+    await consumer.handle(tx, {
+      payload: {
+        intent_id: intentId.toUpperCase(),
+        generation: 1,
+        user_id: userId.toUpperCase(),
+        trigger: 'ACCOUNT_DELETION',
+        requested_at: '2026-11-29T12:00:00.000Z',
+      },
+    } as unknown as EventEnvelope);
+    expect(writes.map((w) => w.resource)).toEqual([{ type: 'user', id: userId }]);
+    expect((writes[0]?.after as { intent_id?: string } | undefined)?.intent_id).toBe(intentId);
+  });
 });
