@@ -1,7 +1,7 @@
 import type { ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { checkOwner, loadOwner } from './owner';
+import { checkOwner, loadOwner, ownerAllows } from './owner';
 
 const A = '44444444-4444-4444-8444-444444444444';
 const B = '45555555-4444-4444-8444-444444444444';
@@ -80,5 +80,33 @@ describe('FIX-TECH-OWNER-BIND review MINOR-1: checkOwner right before a stored k
   it('no answer or no person: failed (fail closed), never same', async () => {
     expect((await checkOwner(scripted(outage).api, session, A, 'c')).kind).toBe('failed');
     expect((await checkOwner(scripted(named('')).api, session, A, 'c')).kind).toBe('failed');
+  });
+});
+
+describe('ownerAllows: the gate every send of a stored key goes through', () => {
+  const refusals = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      refuse: {
+        other: (id: string) => calls.push(`other:${id}`),
+        failed: (f: { correlationId: string }) => calls.push(`failed:${f.correlationId}`),
+      },
+    };
+  };
+  it('true only for the same person; nothing refused', async () => {
+    const r = refusals();
+    expect(await ownerAllows(scripted(named(A)).api, session, A, 'c', r.refuse)).toBe(true);
+    expect(r.calls).toEqual([]);
+  });
+  it('another person: false, and only the other refusal runs', async () => {
+    const r = refusals();
+    expect(await ownerAllows(scripted(named(B)).api, session, A, 'c', r.refuse)).toBe(false);
+    expect(r.calls).toEqual([`other:${B}`]);
+  });
+  it('no answer: false, and only the failed refusal runs', async () => {
+    const r = refusals();
+    expect(await ownerAllows(scripted(outage).api, session, A, 'c', r.refuse)).toBe(false);
+    expect(r.calls).toEqual(['failed:ref-500']);
   });
 });

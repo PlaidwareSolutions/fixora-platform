@@ -59,15 +59,31 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
   return seen;
 }
 
-/** The stored entries of a key, or `null` when nothing is stored (UNREADABLE between documents). */
-const UNREADABLE = 'unreadable';
-async function stored(page: Page, key: string): Promise<unknown[] | null | typeof UNREADABLE> {
-  try {
-    const raw = await page.evaluate((k) => localStorage.getItem(k), key);
-    return raw === null || raw === '' ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
-  } catch {
-    return UNREADABLE;
-  }
+/** The stored entries of a key, read strictly (a document of the app's origin must be open). */
+async function storedNow(page: Page, key: string): Promise<unknown[] | null> {
+  const raw = await page.evaluate((k) => localStorage.getItem(k), key);
+  return raw === null || raw === '' ? null : (JSON.parse(raw) as { intents: unknown[] }).intents;
+}
+
+/**
+ * A signs out while the device is offline. The session runs its cleanups BEFORE it reports
+ * `signed_out`, and only then does the app leave the screen (offline that navigation fails and the
+ * tab shows the browser's error page, where no storage of the app can be read). So: wait until the
+ * screen is left, reconnect, open a page of the app's origin with nobody signed in, and read there.
+ */
+async function signOutOfflineThenReconnect(
+  context: BrowserContext,
+  page: Page,
+  screen: string,
+): Promise<void> {
+  await goOffline(context, page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect.poll(() => page.url()).not.toContain(screen);
+  await context.setOffline(false);
+  await expect(async () => {
+    await page.goto('/health');
+    await page.evaluate(() => sessionStorage.length);
+  }).toPass({ timeout: 15_000 });
 }
 
 /** The person as the server names them (`user_id`), the owner the device binds a send to. */
@@ -142,7 +158,7 @@ test.describe
     await page.goto(`/offers/${mine.offerId}`);
     await page.getByTestId('accept').click();
     await expect(page.locator('[data-state="unconfirmed"]')).toContainText('not final');
-    const kept = (await stored(page, OFFER_INTENTS_KEY)) as {
+    const kept = (await storedNow(page, OFFER_INTENTS_KEY)) as {
       ownerId: string;
       idempotencyKey: string;
     }[];
@@ -153,12 +169,10 @@ test.describe
     const before = sent.length;
 
     // the phone goes offline, A signs out: the device keeps nothing of the acceptance
-    await goOffline(context, page);
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect.poll(() => stored(page, OFFER_INTENTS_KEY), { timeout: 15_000 }).toBeNull();
+    await signOutOfflineThenReconnect(context, page, `/offers/${mine.offerId}`);
+    expect(await storedNow(page, OFFER_INTENTS_KEY)).toBeNull();
 
     // reconnected, B signs in on the same device and opens A's offer, then B's own
-    await context.setOffline(false);
     await signIn(page, theirs.technician.token);
     await page.goto(`/offers/${mine.offerId}`);
     await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
@@ -168,7 +182,7 @@ test.describe
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
     await page.waitForTimeout(1_500); // a send on reconnecting or on opening would have gone out by now
     expect(sent.slice(before)).toEqual([]);
-    expect(await stored(page, OFFER_INTENTS_KEY)).toBeNull();
+    expect(await storedNow(page, OFFER_INTENTS_KEY)).toBeNull();
     // the real server holds nothing of A's acceptance
     const rows = await fulfillmentRows(world.requestId);
     expect(rows.assignments).toBe(0);
@@ -198,7 +212,7 @@ test.describe
     await page.waitForTimeout(1_000);
     expect(sent).toEqual([]);
     // A's entry is gone from the device
-    expect(await stored(page, OFFER_INTENTS_KEY)).toEqual([]);
+    expect(await storedNow(page, OFFER_INTENTS_KEY)).toEqual([]);
     // B's own acceptance is ONE request with a NEW key, never A's
     await page.getByTestId('accept').click();
     await expect(page.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
@@ -222,17 +236,15 @@ test.describe
     await page.goto(`/schedule/${visitA.appointmentId}`);
     await page.getByTestId('en-route').click();
     await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
-    const kept = (await stored(page, ACTION_INTENTS_KEY)) as { ownerId: string }[];
+    const kept = (await storedNow(page, ACTION_INTENTS_KEY)) as { ownerId: string }[];
     expect(kept).toHaveLength(1);
     const personA = await userIdOf(visitA.technician);
     expect(kept[0]?.ownerId).toBe(personA);
     await page.unroute(enRouteOf(visitA.appointmentId));
     const before = sent.length;
 
-    await goOffline(context, page);
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect.poll(() => stored(page, ACTION_INTENTS_KEY), { timeout: 15_000 }).toBeNull();
-    await context.setOffline(false);
+    await signOutOfflineThenReconnect(context, page, `/schedule/${visitA.appointmentId}`);
+    expect(await storedNow(page, ACTION_INTENTS_KEY)).toBeNull();
 
     // B signs in; an en-route tap of A's is on the device for B's appointment (left without a sign-out)
     await signIn(page, visitB.technician.token);
@@ -248,7 +260,7 @@ test.describe
     await expect(page.getByRole('button', { name: 'Check with Fixora' })).toHaveCount(0);
     await page.waitForTimeout(1_500);
     expect(sent.slice(before)).toEqual([]);
-    expect(await stored(page, ACTION_INTENTS_KEY)).toEqual([]);
+    expect(await storedNow(page, ACTION_INTENTS_KEY)).toEqual([]);
     const stateOf = async (principal: TestPrincipal, id: string): Promise<string> =>
       data<{ state: string }>(
         await api(principal, 'GET', `/technician/appointments/${id}`),

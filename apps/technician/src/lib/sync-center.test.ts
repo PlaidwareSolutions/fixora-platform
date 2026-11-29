@@ -12,6 +12,8 @@ import {
   UNCONFIRMED_LABELS,
   arrivalOf,
   arrivalText,
+  createLatestReads,
+  createReturnGate,
   hrefOf,
   labelOf,
   lastTryWords,
@@ -389,5 +391,82 @@ describe('MINOR-5: consecutive arrivals are announced again', () => {
     expect(arrivalText(fresh, 1)).not.toBe(arrivalText(fresh, 2));
     expect(arrivalText(fresh, 1).trim()).toBe(arrivalText(fresh, 2).trim());
     expect(arrivalText([], 1)).toBe('');
+  });
+});
+
+describe('second review MINOR-1, MINOR-2: another sign-in’s work and the order of the reads', () => {
+  /** A store that deletes other people's entries when the owner's list is read (as `get` does). */
+  const deleting = (entries: JobIntent<string, unknown>[]) => {
+    let held = [...entries];
+    return {
+      list: (owner: string) => {
+        held = held.filter((e) => e.ownerId === owner);
+        return held;
+      },
+      hasAny: () => held.length > 0,
+    };
+  };
+
+  it('others is decided from what was held before the owner’s list is read', () => {
+    const s = stores(deviceLike(), { part: deleting([intent('record', B)]) });
+    expect(unconfirmedOf(s, A)).toMatchObject({ items: [], others: true, hidden: false });
+  });
+
+  it('a real job intent store keeps another person’s entry when the Sync Center lists (read only)', () => {
+    const storage = deviceLike();
+    createFindingIntentStore(storage, { now: () => 4000, generateId: ids() }).begin(
+      REQUEST,
+      B,
+      WORK_ORDER,
+      'record',
+      BODY,
+    );
+    const s = stores(storage);
+    expect(unconfirmedOf(s, A)).toMatchObject({ items: [], others: true });
+    // the next refresh still finds it: the line stays true
+    expect(unconfirmedOf(s, A)).toMatchObject({ items: [], others: true });
+    expect(unconfirmedOf(s, B).items.map((i) => i.label)).toEqual(['A finding']);
+  });
+
+  it('with no owner known no store is listed at all, even one that ignores the owner', () => {
+    const ignoring = { list: () => [intent('record', A)], hasAny: () => true };
+    expect(unconfirmedOf(stores(deviceLike(), { part: ignoring }), undefined)).toEqual({
+      items: [],
+      hidden: true,
+      others: false,
+    });
+  });
+});
+
+describe('second review MINOR-3: only the newest read applies; one re-read per return', () => {
+  it('an older answer landing after a newer one is not applied', () => {
+    const reads = createLatestReads();
+    const first = reads.begin('op');
+    const second = reads.begin('op');
+    expect(reads.isLatest('op', second)).toBe(true);
+    expect(reads.isLatest('op', first)).toBe(false);
+  });
+
+  it('a read started before Check again (reset) is not applied after it', () => {
+    const reads = createLatestReads();
+    const before = reads.begin('op');
+    reads.reset();
+    expect(reads.has('op')).toBe(false);
+    expect(reads.isLatest('op', before)).toBe(false);
+    const after = reads.begin('op');
+    expect(reads.isLatest('op', after)).toBe(true);
+    // tokens never repeat across a reset
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it('focus and visibilitychange on the same return re-read once; nothing without being away', () => {
+    const gate = createReturnGate();
+    expect(gate.back()).toBe(false);
+    gate.away();
+    expect(gate.back()).toBe(true);
+    expect(gate.back()).toBe(false);
+    gate.away();
+    gate.away();
+    expect(gate.back()).toBe(true);
   });
 });

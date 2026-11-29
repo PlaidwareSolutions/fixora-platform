@@ -84,6 +84,7 @@ interface Mocks {
   readonly jobs?: Handler;
   readonly availability?: Handler;
   readonly schedule?: Handler;
+  readonly memberships?: Handler;
 }
 
 /** One dispatcher over the API origin: the self reads, the job list, the availability, the schedule. */
@@ -96,6 +97,8 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     seen.push(`${method} ${path}`);
     if (path === '/me/organization-memberships') {
+      // FIX-TECH-OWNER-BIND: a state may name another person, or fail, at a later read
+      if (mocks.memberships !== undefined) return mocks.memberships(route);
       return answer(route, 200, {
         data: {
           user_id: '44444444-4444-4444-8444-444444444444',
@@ -152,6 +155,30 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
   });
   return seen;
 }
+
+/** FIX-TECH-OWNER-BIND: the self read naming `user`, or failing with 500 when `user` is null. */
+const membershipsOf =
+  (who: () => string | null): Handler =>
+  (route) => {
+    const user = who();
+    return user === null
+      ? answer(route, 500, error('INTERNAL_UNEXPECTED'))
+      : answer(route, 200, {
+          data: {
+            user_id: user,
+            memberships: [
+              {
+                organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                organization_id: CONTRACTOR,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              },
+            ],
+          },
+        });
+  };
+const PERSON_A = '44444444-4444-4444-8444-444444444444';
+const PERSON_B = '45555555-4444-4444-8444-444444444444';
 
 interface Posted {
   readonly key: string | undefined;
@@ -323,6 +350,68 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(new Set(posts.map((p) => p.body))).toEqual(new Set([SENT_BODY]));
     const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);
+  });
+
+  test('FIX-TECH-OWNER-BIND review: another person at the FIRST send: nothing is sent and the screen reads again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndFill(page);
+    person = PERSON_B;
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-form')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.locator('[data-state="visit_scheduled"]')).toHaveCount(0);
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  test('FIX-TECH-OWNER-BIND review: another person at "Check with Fixora": the stored send is not sent and not shown again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      schedule: (route) => route.abort('connectionreset'),
+    });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
+    const before = posts.length;
+    person = PERSON_B;
+    await page.getByTestId('visit-check').click();
+    await expect(page.getByTestId('visit-form')).toBeVisible();
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts.slice(before)).toEqual([]);
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored?.includes(REQUEST) ?? false).toBe(false);
+  });
+
+  test('FIX-TECH-OWNER-BIND review: the self read FAILS at the send: nothing is sent, the ordinary error, the send is kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndFill(page);
+    person = null;
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
+    expect(stored).toContain(REQUEST);
   });
 
   test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({

@@ -2,7 +2,7 @@ import { type ActionKind, deviceActionIntentStore } from './action-intents';
 import type { FindingSettled, FindingsAnswer } from './findings';
 import { deviceFindingIntentStore } from './finding-intents';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
-import type { LoggedAnswer } from './offline-replay';
+import type { LoggedAnswer, ReplayResult } from './offline-replay';
 import { devicePartIntentStore } from './part-intents';
 import { type OfferAction, deviceIntentStore } from './pending-intents';
 import {
@@ -176,7 +176,7 @@ export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): 
   let hidden = false;
   let others = false;
   for (const [store, kept] of owned) {
-    // read before the owner's list: a job intent store deletes others' entries when read
+    // read before the owner's list (defensive: every list is read only since second review MINOR-1)
     const held = kept.hasAny();
     if (ownerId === undefined) {
       if (held) hidden = true;
@@ -331,5 +331,71 @@ export function lastTryWords(settled: FindingSettled | undefined): string | unde
     : 'Fixora could not take it on the last try. It was not saved.';
 }
 
+/**
+ * Second review MINOR-3: the newest read per key wins. Each read takes a token; an answer is applied
+ * only while its token is still the newest for its key, so an older answer landing after a newer
+ * one, or a read started before "Check again" (which resets every key), is dropped.
+ */
+export function createLatestReads(): {
+  begin(key: string): number;
+  isLatest(key: string, token: number): boolean;
+  has(key: string): boolean;
+  reset(): void;
+} {
+  let next = 0;
+  const latest = new Map<string, number>();
+  return {
+    begin(key) {
+      next += 1;
+      latest.set(key, next);
+      return next;
+    },
+    isLatest(key, token) {
+      return latest.get(key) === token;
+    },
+    has(key) {
+      return latest.has(key);
+    },
+    reset() {
+      latest.clear();
+    },
+  };
+}
+
+/**
+ * Second review MINOR-3: one re-read per return to the page. `focus` and `visibilitychange` both
+ * fire when the person comes back; only the first after being away (`blur` or hidden) re-reads.
+ */
+export function createReturnGate(): { away(): void; back(): boolean } {
+  let wasAway = false;
+  return {
+    away() {
+      wasAway = true;
+    },
+    back() {
+      if (!wasAway) return false;
+      wasAway = false;
+      return true;
+    },
+  };
+}
+
 /** The human path (Technician App Specification section 14; the wording of FIX-TECH-014 D-8). */
 export const SUPPORT_PATH = 'Ask your company or Fixora support';
+
+/** What a Send now round reports (review MINOR-3, second review MINOR-4). */
+export type SyncSendOutcome = 'done' | 'no_answer' | 'nothing_left' | 'not_sent';
+
+/**
+ * Send now's result from the round's answers and what still waits: nothing answered while something
+ * waits (the owner could not be read, or the sign-in changed); nothing left to send; only retryable
+ * tries (nothing confirmed); or at least one definite answer.
+ */
+export function sentOutcome(
+  results: readonly Pick<ReplayResult, 'replay'>[],
+  stillWaiting: number,
+): SyncSendOutcome {
+  if (results.length === 0) return stillWaiting === 0 ? 'nothing_left' : 'not_sent';
+  // second review MINOR-4: a round of retryable tries only confirmed nothing
+  return results.every((r) => r.replay === 'RETRYABLE_FAILURE') ? 'no_answer' : 'done';
+}

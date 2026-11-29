@@ -48,3 +48,30 @@ export async function checkOwner(
   if (!answer.ok) return { kind: 'failed', failure: answer.failure };
   return answer.data === ownerId ? { kind: 'same' } : { kind: 'other', ownerId: answer.data };
 }
+
+/** What a screen does when the owner check stops a send (review: neither branch can fall through to it). */
+export interface OwnerRefusal {
+  /** The server names someone else: read the screen again for them. */
+  readonly other: (ownerId: string) => void;
+  /** The server did not say who is signed in: the screen's ordinary error. */
+  readonly failed: (failure: ApiFailure) => void;
+}
+
+/**
+ * The gate every send of a stored key goes through: `true` only when the server names the stored
+ * entry's owner right now; otherwise the matching refusal runs and `false` is returned, so the
+ * caller's only move is to return (nothing is sent).
+ */
+export async function ownerAllows(
+  api: Pick<ApiClient, 'call'>,
+  session: Pick<SessionController, 'withRenewal'>,
+  ownerId: string,
+  correlationId: string,
+  refuse: OwnerRefusal,
+): Promise<boolean> {
+  const who = await checkOwner(api, session, ownerId, correlationId);
+  if (who.kind === 'same') return true;
+  if (who.kind === 'other') refuse.other(who.ownerId);
+  else refuse.failed(who.failure);
+  return false;
+}

@@ -20,7 +20,7 @@ import {
   settleSave,
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
-import { checkOwner } from '../lib/owner';
+import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import { toUtcInput, whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -292,6 +292,25 @@ export function EditorBody(props: {
   );
 }
 
+/**
+ * FIX-TECH-OWNER-BIND review: what the editor does when the owner check stops a stored save. Another
+ * person: the context is read again (`onOwnerChanged`); no answer: the ordinary error. Nothing is sent.
+ */
+export function saveRefusal(
+  show: (next: Editor) => void,
+  onOwnerChanged: () => void,
+): OwnerRefusal {
+  return {
+    failed: (failure) => {
+      show({ phase: 'error', state: classifyFailure(failure), reference: failure.correlationId });
+    },
+    other: () => {
+      show({ phase: 'loading' });
+      onOwnerChanged();
+    },
+  };
+}
+
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
   technicianId,
@@ -333,20 +352,14 @@ export function AvailabilityEditor({
     sendingRef.current = true;
     try {
       // review MINOR-1: the person signed in is read again right before the stored key goes out
-      const who = await checkOwner(api, session, intent.ownerId, createCorrelation().correlationId);
-      if (who.kind === 'failed') {
-        show({
-          phase: 'error',
-          state: classifyFailure(who.failure),
-          reference: who.failure.correlationId,
-        });
-        return;
-      }
-      if (who.kind === 'other') {
-        show({ phase: 'loading' });
-        onOwnerChanged();
-        return;
-      }
+      const allowed = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        saveRefusal(show, onOwnerChanged),
+      );
+      if (!allowed) return;
       show({ phase: 'sending' });
       const settled: SaveSettled = settleSave(
         await sendAvailability(api, session, technicianId, intent),

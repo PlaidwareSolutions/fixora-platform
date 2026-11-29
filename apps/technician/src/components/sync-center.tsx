@@ -19,6 +19,9 @@ import {
   type WaitingList,
   SUPPORT_PATH,
   arrivalText,
+  createLatestReads,
+  createReturnGate,
+  sentOutcome,
   deviceSyncStores,
   lastTryWords,
   reviewOf,
@@ -64,7 +67,15 @@ export interface SyncSnapshot {
  * The result of the person's last action on this page. `not_sent`: Send now ran but sent nothing (no
  * owner could be read, or the session changed), review MINOR-3. `removed`: an answer was removed.
  */
-export type SendState = 'offline' | 'sending' | 'done' | 'not_sent' | 'removed' | undefined;
+export type SendState =
+  | 'offline'
+  | 'sending'
+  | 'done'
+  | 'no_answer'
+  | 'nothing_left'
+  | 'not_sent'
+  | 'removed'
+  | undefined;
 
 export interface SyncHandlers {
   readonly sendNow: () => void;
@@ -472,7 +483,8 @@ export function SyncCenterView(props: SyncViewProps) {
 export function toldText(told: SendState): string {
   if (told === 'sending') return 'Sending what was waiting. It is not confirmed yet.';
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
-  if (told === 'not_sent') return resultText('not_sent');
+  if (told === 'not_sent' || told === 'no_answer' || told === 'nothing_left')
+    return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
   if (told === 'removed') return resultText('removed');
   return '';
@@ -481,15 +493,14 @@ export function toldText(told: SendState): string {
 /** The visible result line after an action (focused, review MINOR-5); empty while none. */
 export function resultText(told: SendState): string {
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
+  if (told === 'no_answer')
+    return 'Fixora gave no definite answer, so nothing new was confirmed. What was waiting is still kept on this device; its last try is shown below.';
+  if (told === 'nothing_left')
+    return 'Nothing was waiting any more, so nothing was sent. It may have been sent from another tab; any answer it got is shown on this page.';
   if (told === 'not_sent')
     return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
   if (told === 'removed') return 'Removed from this list.';
   return '';
-}
-
-/** What Send now reports once the replay round is over (review MINOR-3): nothing sent is said so. */
-export function sentOutcome(results: readonly unknown[]): SendState {
-  return results.length === 0 ? 'not_sent' : 'done';
 }
 
 export interface OpenSyncDeps {
@@ -569,7 +580,9 @@ export function SyncCenterScreen() {
   const resultRef = useRef<HTMLParagraphElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
-  const asked = useRef(new Set<string>());
+  /** Second review MINOR-3: one token per read of each answer's record; only the newest applies. */
+  const reads = useRef(createLatestReads());
+  const returned = useRef(createReturnGate());
   /** The owner the lists are drawn for: undefined while unknown, `null` while still loading. */
   const ownerRef = useRef<string | undefined | null>(null);
 
@@ -615,17 +628,28 @@ export function SyncCenterScreen() {
     const stopLog = offline.replayer.onChange(refresh);
     window.addEventListener('storage', refresh);
     // review MINOR-4: Fixora's record is read again when the page comes back into view
+    // second review MINOR-3: focus and visibilitychange both fire on return; one re-read
+    const leave = (): void => {
+      returned.current.away();
+    };
     const reread = (): void => {
-      if (!mounted.current || document.visibilityState === 'hidden') return;
-      asked.current.clear();
+      if (!mounted.current) return;
+      if (document.visibilityState === 'hidden') {
+        returned.current.away();
+        return;
+      }
+      if (!returned.current.back()) return;
+      reads.current.reset();
       setReadTick((t) => t + 1);
     };
+    window.addEventListener('blur', leave);
     window.addEventListener('focus', reread);
     document.addEventListener('visibilitychange', reread);
     return () => {
       stopQueue();
       stopLog();
       window.removeEventListener('storage', refresh);
+      window.removeEventListener('blur', leave);
       window.removeEventListener('focus', reread);
       document.removeEventListener('visibilitychange', reread);
     };
@@ -642,15 +666,16 @@ export function SyncCenterScreen() {
   // S-7: Fixora's record of each job under review, read fresh (never compared or merged)
   useEffect(() => {
     for (const answer of snapshot.answers) {
-      if (answer.replay === 'COMMITTED' || asked.current.has(answer.operationId)) continue;
-      asked.current.add(answer.operationId);
+      if (answer.replay === 'COMMITTED' || reads.current.has(answer.operationId)) continue;
+      const token = reads.current.begin(answer.operationId);
       const { correlationId } = createCorrelation();
       void (async () => {
         const read = await session.withRenewal(
           () => loadFindings(api, answer.entityId, correlationId),
           isExpiredAnswer,
         );
-        if (!mounted.current) return;
+        // an older read, or one started before Check again, is never applied over a newer one
+        if (!mounted.current || !reads.current.isLatest(answer.operationId, token)) return;
         setCurrent((was) => ({
           ...was,
           [answer.operationId]: read.ok
@@ -677,7 +702,9 @@ export function SyncCenterScreen() {
       setTold('sending');
       void offline.replayer.replay().then((results) => {
         if (!mounted.current) return;
-        setTold(sentOutcome(results));
+        const ownerId = ownerRef.current;
+        const waiting = typeof ownerId === 'string' ? offline.queue.list(ownerId).length : 0;
+        setTold(sentOutcome(results, waiting));
         setActed((n) => n + 1);
       });
     },
@@ -701,7 +728,7 @@ export function SyncCenterScreen() {
       setActed((n) => n + 1);
     },
     checkAgain: () => {
-      asked.current.clear();
+      reads.current.reset();
       setCurrent({});
       setTold(undefined);
       setAttempt((a) => a + 1);
