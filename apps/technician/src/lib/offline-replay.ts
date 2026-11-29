@@ -257,7 +257,13 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       const route = '/jobs/[requestId]/findings';
       if (replay === 'COMMITTED') {
         queue.remove(operation.operation_id);
-        reporter?.report({ kind: 'funnel', name: 'offline_operation_committed', route });
+        // FIX-TECH-019 D-10: the correlation id the replayed request sent (the envelope's own)
+        reporter?.report({
+          kind: 'funnel',
+          name: 'offline_operation_committed',
+          route,
+          correlationId: operation.correlation_id,
+        });
       } else if (replay === 'CONFLICT' || replay === 'REJECTED') {
         // review MAJOR-1: nothing refused or conflicted stays on the device
         queue.remove(operation.operation_id);
@@ -265,6 +271,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
           kind: 'funnel',
           name: replay === 'CONFLICT' ? 'offline_operation_conflict' : 'offline_operation_rejected',
           route,
+          correlationId: operation.correlation_id,
         });
       }
       const result: ReplayResult = Object.freeze({

@@ -109,7 +109,7 @@ None of D1 to D16 is a Constitution section 31 trigger: a client-side worker and
 - **H-1 (any requirement that changes a stored format).** A new format of any `fixora.technician.*` store, or a new operation type of the queue, is written under a **new key** (`.v2`), with a migration from `.v1` in the same build or a registry entry here that rejects it visibly. Reason: builds up to this one drop an entry they cannot read when they rewrite their store (F5, F6), so a format added inside a `.v1` key would be lost by an old tab.
 - **H-2 (FIX-TECH-016 Parts 3 and 4).** A new device store (the photo store of Part 3, any IndexedDB) joins the local-state registry and the `pending` hold in the same pull request; until then this build removes it as unknown (section 0).
 - **H-3 (FIX-TECH-017, the Sync Center; corrected by the review fix round).** See section 9, B1: two lines at the merge with pull request #523, both verified on a local test merge.
-- **H-4 (FIX-TECH-019).** The update and local-state reports join the field observability baseline; the notices join the accessibility audit.
+- **H-4 (FIX-TECH-019).** The update and local-state reports join the field observability baseline; the notices join the accessibility audit. **Taken up 2026-11-29 by FIX-TECH-019 Part 1** (`docs/implementation/FIX-TECH-019-plan.md`): every name and code of D12 is in the event catalog and its closed vocabulary; the reports now also carry the build id, the app and the network state (FIX-TECH-019 D-6 amends D12's "never a version, build id" for that stamp only: OD-W5-16 option A names the build), and their route is the page template, no longer the address bar (FIX-TECH-019 F2); the notices and "About this app" are checked on every Wave 5 screen.
 
 ## 7. Out of scope
 
