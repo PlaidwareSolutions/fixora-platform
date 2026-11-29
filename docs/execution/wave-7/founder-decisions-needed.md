@@ -517,6 +517,8 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 
 ### G-HO-014-1 No command records the homeowner's "report a problem" (lead; raised by the FIX-HO-014 plan, 2026-11-28; OD-W7-07 option A)
 
+**Lead-adopted 2026-11-28 (engineering lead, after the FIX-HO-014 Part 1 review; product mechanics under the owner's standing delegation; not a founder decision): option A.** G-HO-014-1 and G-HO-014-2 share one identity migration and are built as FIX-HO-014 Parts 3 and 2 after Part 1 merges, under the conditions in `docs/implementation/FIX-HO-014-plan.md` section 4.
+
 - **Question.** OD-W7-07 option A (founder, round 19) says "report a problem" records the homeowner's statement on the work order and reaches a person. No source names a command that lets the homeowner record it: the Service Execution command list (specification section 7) has no homeowner statement; `OpenComplaint` (FIX-RISK-008) accepts only a staff actor under the OD-W6-15 placeholder and refuses every open until a categories policy version is approved; the OD-W7-19 and OD-W5-02 paths are an engineer calling existing commands. Which command records the statement?
 - **Why.** A client control with no server record (a support message, a mail link) is not OD-W7-07 A's "records the homeowner's statement", and the lane may not invent a command.
 - **Blocks.** FIX-HO-014 Part 3 ("report a problem"). Not Part 1.
@@ -525,6 +527,8 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Placeholder until decided (fails closed).** No "report a problem" control; the completion page links support; the work order stays `COMPLETED` for a person (OD-W7-07 A: no automatic close).
 
 ### G-HO-014-2 The homeowner sign-off route needs a permission seeded by a migration (lead; raised by the FIX-HO-014 plan, 2026-11-28; OD-W7-07 option A, OD-W5-05)
+
+**Lead-adopted 2026-11-28 (engineering lead, after the FIX-HO-014 Part 1 review; product mechanics under the owner's standing delegation; not a founder decision): option A.** G-HO-014-1 and G-HO-014-2 share one identity migration and are built as FIX-HO-014 Parts 3 and 2 after Part 1 merges, under the conditions in `docs/implementation/FIX-HO-014-plan.md` section 4.
 
 - **Question.** `RecordCustomerSignoff` is reachable only as the staff person path of OD-W5-09 (`work-order.homeowner-instruction`). The homeowner's own sign-off (API specification section 13, `POST /api/v1/work-orders/{id}/signoff`, never built) needs a property-typed permission key held by the household owner role, which only an identity migration can seed (the household roles hold only `work-order.read` and `scope-change.decide`, migration `0056`). Reusing `scope-change.decide` would widen a key whose meaning is the scope decision. No migration number is reserved for the FIX-HO-014 lane.
 - **Why.** The lane brief says to stop where a migration is needed.

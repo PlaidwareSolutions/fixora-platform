@@ -26219,7 +26219,7 @@
       "get": {
         "operationId": "getTechnicianFindingsAsHomeowner",
         "summary": "Get the technician findings of completed work (homeowner)",
-        "description": "GetTechnicianFindings for the household: the technician's findings of the work order, superseded ones included. Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
+        "description": "GetTechnicianFindings for the household: the technician's current findings of the work order (a finding another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
         "security": [
           {
             "bearerAuth": []
@@ -26385,7 +26385,7 @@
       "get": {
         "operationId": "getInstalledPartsAsHomeowner",
         "summary": "Get the installed parts of completed work (homeowner)",
-        "description": "GetInstalledParts for the household: the parts installed on the work order, superseded ones included. Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
+        "description": "GetInstalledParts for the household: the current parts installed on the work order (a part another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read.",
         "security": [
           {
             "bearerAuth": []

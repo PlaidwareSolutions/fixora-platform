@@ -326,8 +326,24 @@ function requireCompletedForHousehold(viewer: WorkOrderViewer, workOrder: WorkOr
 }
 
 /**
+ * FIX-HO-014 review MINOR-1: the rows a household viewer reads, the ones no other row supersedes
+ * (a correction replaces what it names, invariant 6; the `GetServiceOutcome` rule), so the server,
+ * not the client, decides what the homeowner sees as the record. Other viewers read every row.
+ */
+function currentForHousehold<T extends { readonly id: string }>(
+  viewer: WorkOrderViewer,
+  rows: readonly T[],
+  supersedes: (row: T) => string | null,
+): readonly T[] {
+  if (viewer.kind !== 'HOMEOWNER') return rows;
+  const superseded = new Set(rows.map(supersedes));
+  return rows.filter((row) => !superseded.has(row.id));
+}
+
+/**
  * `GetTechnicianFindings`: the technician's own record (invariant 1); superseded rows included.
- * FIX-HO-014 D-2: a household viewer of completed work, completed by `forRequestCreator`.
+ * FIX-HO-014 D-2: a household viewer of completed work, completed by `forRequestCreator`; review
+ * MINOR-1: a household viewer reads only the current findings.
  */
 export async function getTechnicianFindings(
   runtime: ServiceRuntime,
@@ -345,7 +361,11 @@ export async function getTechnicianFindings(
       : { canRecord: false, correctableIds: [] };
   const dto: TechnicianFindingsDto = Object.freeze({
     work_order_id: workOrder.id,
-    findings: Object.freeze(findings.map(toTechnicianFindingDto)),
+    findings: Object.freeze(
+      currentForHousehold(viewer, findings, (f) => f.supersedesFindingId).map(
+        toTechnicianFindingDto,
+      ),
+    ),
     work_order_version: workOrder.version,
     can_record_finding: options.canRecord,
     correctable_finding_ids: Object.freeze([...options.correctableIds]),
@@ -383,7 +403,12 @@ export async function getInstalledParts(
       : { canRecord: false, correctableIds: [] };
   const dto: InstalledPartsDto = Object.freeze({
     work_order_id: workOrder.id,
-    parts: Object.freeze(parts.map(toInstalledPartDto)),
+    // FIX-HO-014 review MINOR-1: a household viewer reads only the current parts
+    parts: Object.freeze(
+      currentForHousehold(viewer, parts, (p) => p.supersedesInstalledPartId).map(
+        toInstalledPartDto,
+      ),
+    ),
     work_order_version: workOrder.version,
     can_record_part: options.canRecord,
     correctable_part_ids: Object.freeze([...options.correctableIds]),

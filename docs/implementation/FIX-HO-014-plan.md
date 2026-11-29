@@ -74,17 +74,22 @@ None of D-1 to D-10 is a Constitution section 31 trigger: no permission, policy,
 - **OD-W7-09 (open):** placeholder C built (D-2). When decided, the household's reach widens in `forRequestCreator` and the evidence read follows.
 - **OD-ENG-001-01 (open):** Part 4.
 - **OD-W7-13 (open):** no interim wording in Part 1.
+- **Lead rulings (2026-11-28, after the Part 1 review):** G-HO-014-1 option A and G-HO-014-2 option A are adopted. Both share one identity migration (the two property-typed keys) and are built as Parts 2 and 3 after Part 1 merges.
+- **Conditions on Part 2 (sign-off), from the Part 1 review.** The homeowner sign-off command keeps, in the command's order: the creator (OD-W5-05, read through Fulfillment at the command, so a creator later removed from the household or demoted to member can no longer sign off: the route's key is the owner role's and the command reads the creator, so either failing refuses, fail closed; today a membership ends only when its account closes and the only role transition is member to owner (migration 0012 guards), so the demotion is not reachable yet and the Part 2 tests state the rule through a closed account and a member who is not the creator); independence from the work order's technician (`requireIndependentOf`, OD-SVC-005-01); the live-assignment check where the command requires it (`requireLiveAssignment`, as the decision commands; whether a completed work order's ended assignment refuses is stated in the Part 2 plan from Fulfillment's `WORK_COMPLETED` consumer, never assumed); the ADR-0014 recent sign-in on the route; `expected_version` and one idempotency key; the Service Execution specification amendment of the trigger bullet (`COMPLETED -> CUSTOMER_REVIEW` also inside the homeowner's sign-off); and the OD-W7-13 production refusal: a production composition neither states `can_sign_off` true nor accepts the command while the statement wording is interim.
+- **Conditions on Part 3 (report a problem), from the Part 1 review.** The statement must reach a person: a staff read listing the work orders with an open homeowner statement, keyset paged (the `listUnconfirmedRejectionPaths` precedent, G-TECH-009-1), for the OD-W5-02 person path. It is kept apart from complaints: FIX-RISK-008 owns complaints, and the Service Execution specification amendment says so (a statement is not a complaint and opens none). No new event: the event catalog has no concern event, and none is added. The free text gets a retention-registry entry in the existing decided pattern of every Service Execution table (a `serviceRecord` class, deferred, as FIX-SVC-001 D-14 and each later service table); no new class is invented, and if that pattern does not fit the review of Part 3 registers a gap.
 
 ## 5. Out of scope
 
 Sign-off, report a problem and the review request (Parts 2 to 4); evidence photos (OD-W7-09); payment status and every price (FIX-HO-013); service history (FIX-HO-015); complaints and claims.
 
+Work tasks (review MINOR-4): the requirement's Primary Flow names "tasks", but no household read of work tasks exists and OD-W7-09 (and its placeholder C) names findings, parts and outcome only, so tasks are not shown; adding them needs OD-W7-09's answer or a register entry, not this requirement.
+
 ## 6. Hand-offs
 
 | ID | Hand-off | To |
 | --- | --- | --- |
-| H-1 | Part 2 (G-HO-014-2): reserve one identity migration number; the build list is the register entry | the lead |
-| H-2 | Part 3 (G-HO-014-1): a decision on the command that records the homeowner's statement | the lead, the founder if a complaint is chosen (OD-W6-15 option B) |
+| H-1 | Part 2 (G-HO-014-2, option A adopted): reserve one identity migration number for both keys; the build list is the register entry and section 4's conditions | the lead |
+| H-2 | Part 3 (G-HO-014-1, option A adopted): built after Part 1 merges, under section 4's conditions | this lane |
 | H-3 | FIX-HO-015 (service history) can reuse `forRequestCreator` and `COMPLETED_WORK_STATES` for the same placeholder | FIX-HO-015 |
 | H-4 | FIX-VS-008 can drive the page with `service-work-complete-link`, `completion-findings`, `completion-finding`, `completion-finding-text`, `completion-parts`, `completion-part`, `completion-part-text`, `completion-outcome`, `completion-outcome-text`, `completion-no-outcome`, `completion-separate`, `completion-signoff`, `completion-not-complete` | FIX-VS-008 |
 | H-5 | **No amount on this page, the creator included.** FIX-TECH-021 H-5: no priced approval counts as consent to a charge until the price is shown to the creator at the decision (FIX-HO-013, Wave 6). This page reads no scope or payment route, and the source scan bans every price field the Service Execution reads return (`price`, `base_price`, `proposed_price`, `price_change`, `amount_minor`, `currency`, `total`, `lines`, `amount`) and every payment read in the lane's files; FIX-HO-013 owns where a price is shown | FIX-HO-013 |
@@ -92,6 +97,7 @@ Sign-off, report a problem and the review request (Parts 2 to 4); evidence photo
 ## 7. Contradictions with higher-authority sources
 
 - **C-1.** The requirement says "Data Changes: None (client only)" and review tier STANDARD; OD-W7-09 placeholder C needs the creator to read findings and parts, which no household route served. Resolved as the lane brief allows: two additive read routes and the outcome narrowing (no migration), tier HIGH, a dated note on the requirement.
+- **C-3 (review MINOR-2, left as is).** `outcome_code` stays in the household's `getServiceOutcome` answer although no governed wording exists for it (OD-SVC-002-02) and the page never shows it. `ServiceOutcomeViewResponse` lists it as a required property, and removing it (or making it nullable) is an `OAS_BREAKING` change under the contract pipeline's rules (`platform/api-contract/src/baseline.ts`: "property removed", "type changed"). The household learns only a governed engineering code that a person chose; the page's allowlist (`completion.ts`) and scan keep it off the screen. A versioned household outcome read can drop it when OD-SVC-002-02 is decided.
 - **C-2.** The requirement's acceptance criterion 2 (sign-off and "report a problem" confirmed by the server) cannot be met without a migration (G-HO-014-2) and a command no source names (G-HO-014-1); the lane brief says to stop on both. Part 1 meets AC-1, AC-3 and AC-4; AC-2 is Parts 2 and 3.
 
 ## 8. Completion record (Part 1)

@@ -65,6 +65,22 @@ describe('FIX-HO-011 source scans', () => {
     for (const f of files) expect(fields.test(code(f)), f).toBe(false);
   });
 
+  it('FIX-HO-014 review NIT-1: no price field is reached by destructuring, a computed key or optional chaining', () => {
+    const key =
+      '(price|base_price|proposed_price|price_change|amount_minor|currency|total|lines|amount)';
+    const destructured = new RegExp(`\\{[^{}]*\\b${key}\\b[^{}]*\\}\\s*=`);
+    const computed = new RegExp(`\\[\\s*['"\`]${key}['"\`]\\s*\\]`);
+    const chained = new RegExp(`\\?\\.\\s*${key}\\b`);
+    const parameter = new RegExp(`\\(\\s*\\{[^{}]*\\b${key}\\b[^{}]*\\}\\s*[:)]`);
+    for (const f of files) {
+      const t = code(f);
+      expect(destructured.test(t), `${f}: destructured`).toBe(false);
+      expect(parameter.test(t), `${f}: destructured parameter`).toBe(false);
+      expect(computed.test(t), `${f}: computed key`).toBe(false);
+      expect(chained.test(t), `${f}: optional chain`).toBe(false);
+    }
+  });
+
   it('FIX-HO-014 D-4: the completion page reads no scope, approval or evidence route; the completed-work reads only from the loader; the record only through the completion allowlist', () => {
     const all = [...files, resolve(SRC, 'components/tracking/tracking-screens.tsx')];
     for (const f of all) {
