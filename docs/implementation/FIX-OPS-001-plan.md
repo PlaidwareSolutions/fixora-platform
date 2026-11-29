@@ -130,12 +130,80 @@ Nothing is invented.
 
 ## 8. Break-by-hand record
 
-Filled in after implementation.
+Each rule was broken once by hand (a scripted one-edit mutation of the named file), the named suite was run on local PostgreSQL 16 against `fixora_test_ops001` (integration runs through the shared slot script), it failed, and the file was restored (the tree matched the committed content afterwards). **42 of 42 caught.** The first round reported 40: rows 38 and 39 were missed because the domain test reads `@fixora/platform-retention` from its build, so the runner now rebuilds that package before each unit run; and rows 7, 19 and 20 were discarded and redone, because their first mutation (a row trigger made `BEFORE TRUNCATE`) broke the migration itself rather than the rule. Each catch was checked to be an assertion failure, not a set-up error. Row 23 is refused one gate earlier, by `db:validate` (the owner rule), as FIX-ENG-001 row 33 was.
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| 1 | Current-assignment unique index made non-unique | `ops-case-repository.integration` |
+| 2 | Case guard no longer fixes subject_id | `ops-case-repository.integration` |
+| 3 | Assignment end rewritable (ended_fixed guard removed) | `ops-case-repository.integration` |
+| 4 | Internal notes UPDATE allowed (append-only on DELETE only) | `ops-case-repository.integration` |
+| 5 | Note bound widened to 5000 | `ops-case-repository.integration` |
+| 6 | Whitespace-only note allowed (no ~ \S) | `ops-case-repository.integration` |
+| 7 | Escalations UPDATE allowed (append-only on DELETE only) | `ops-case-repository.integration` |
+| 8 | Execution without authorization allowed | `manual-action-repository.integration` |
+| 9 | AUTHORIZED without an authorization allowed | `manual-action-repository.integration` |
+| 10 | Authorizer rewritable (steps guard misses authorized_by_user_id) | `manual-action-repository.integration` |
+| 11 | Finished action state changeable | `manual-action-repository.integration` |
+| 12 | Execution operation id not unique | `manual-action-repository.integration` |
+| 13 | Manual-action reason code rewritable | `manual-action-repository.integration` |
+| 14 | Outcome without a finish allowed | `manual-action-repository.integration` |
+| 15 | REOPENED added to the case states | `schema.integration` |
+| 16 | SLA rows allowed (undecided CHECK removed) | `queue-runbook-sla.integration` |
+| 17 | Runbook path may be any link | `queue-runbook-sla.integration` |
+| 18 | Queue UPDATE allowed | `queue-runbook-sla.integration` |
+| 19 | Manual action DELETE allowed (row trigger removed) | `manual-action-repository.integration` |
+| 20 | Case DELETE allowed (row trigger removed) | `ops-case-repository.integration` |
+| 21 | Note text indexed | `schema.integration` |
+| 22 | A version column on queues | `schema.integration` |
+| 23 | A foreign key into service.work_orders | `db:validate` |
+| 24 | Notes classified CONFIDENTIAL | `schema.integration` |
+| 25 | An email column on cases | `schema.integration` |
+| 26 | Runbook key rewritable | `queue-runbook-sla.integration` |
+| 27 | Case TRUNCATE allowed | `schema.integration` |
+| 28 | Note added without the case compare-and-set | `ops-case-repository.integration` |
+| 29 | Second assignment no longer refused before a statement | `ops-case-repository.integration` |
+| 30 | End no longer checks the assignment is the current one | `ops-case-repository.integration` |
+| 31 | Case save ignores the version | `ops-case-repository.integration` |
+| 32 | Manual-action save ignores the version | `manual-action-repository.integration` |
+| 33 | Typed assignment conflict mapping removed | `sql` |
+| 34 | REOPENED added to OPS_CASE_STATES | `vocabulary` |
+| 35 | A repository exported from public.ts | `public.contract` |
+| 36 | Transaction check dropped from listNotes | `transaction-required` |
+| 37 | A repository statement reads another schema | `boundary` |
+| 38 | Retention class of notes lowered to CONFIDENTIAL | `retention` |
+| 39 | Operations classes blocked by another decision | `retention` |
+| 40 | Whitespace-only note allowed by isNoteText | `checks` |
+| 41 | Reassign does not bump the case version | `ops-case-repository.integration` |
+| 42 | Escalation recorded without the case compare-and-set | `ops-case-repository.integration` |
+
+Not broken by hand: the log-needle test (it passes only while no repository logs note text, which it asserts).
 
 ## 9. Validation (real numbers)
 
-Filled in after implementation.
+On the branch head, local PostgreSQL 16 (`fixora_test_ops001`), Redis database 6. **Numbering stand-ins:** `0082` to `0089` are other lanes' numbers and do not exist on this branch, and `db:validate` refuses a gap, so every check that reads the migration set ran with eight local, uncommitted stand-ins (`008N_local-stand-in.sql`, owner `home-intelligence`, each re-stating the `home.warranties` table comment word for word: a no-op), deleted afterwards. On the branch alone `db:validate` refuses the gap until the lead renumbers `0090`.
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile --offline` | lockfile up to date (the domain importer edited by hand, mirroring Engagement's) |
+| `pnpm build` (run before the owner's no-whole-repo rule) | 55 of 55 tasks successful |
+| `pnpm typecheck` | 91 of 91 tasks successful |
+| `pnpm lint` | 93 of 93 tasks successful; one pre-existing warning in `homeowner-web`, untouched |
+| `pnpm format:check` | all files pass |
+| `pnpm test:architecture` | 34 tests passed |
+| `pnpm test` | workspace 1449 of 1449; turbo 82 of 83 tasks, the one failure a 5-second timeout in `domain-marketplace-fulfillment`'s property test under machine load (untouched package); that package rerun alone: 333 of 333 |
+| `pnpm test:contract` | 50 of 50 tasks successful |
+| `pnpm run db:validate` | OK, 90 migrations (0001..0090), with the stand-ins |
+| `pnpm run contracts:validate` | OK, 266 operations, unchanged |
+| `pnpm run events:validate` | OK, 182 catalogued event types, 119 registered contracts, unchanged |
+| `check-planning-docs.mjs` | OK (180 files) |
+| Domain unit / contract | 9 files, 59 tests passed |
+| Domain integration (real PostgreSQL) | 4 files, 40 tests passed |
+| `platform/retention` unit / contract | 7 files, 61 tests / 1 file, 4 tests passed |
+| `platform/database` `migrations-gate.integration` | 10 tests passed (bundled lists equal the catalogue) |
+| `apps/worker` `bootstrap.integration` | 7 tests passed (the deferred-class pin) |
+| Not run | the repository-wide `pnpm test:integration` (CI is the full gate, by the lead's rule); PostgreSQL 18 (CI) |
 
 ## 10. Completion
 
-Filled in after implementation.
+Built under founder round 23. Review tier HIGH. DONE only by the reconciliation after merge to `main`. **At merge:** renumber `0090_operations-foundation.sql` to the next free number (file name, first header line, the bundled-list comment in `platform/database/src/testing.ts`, the README and this record); migration then applies on Development and Staging before the workers start; the worker logs eight more deferred classes at start-up. No route, Railway variable, permission, event or provider.
