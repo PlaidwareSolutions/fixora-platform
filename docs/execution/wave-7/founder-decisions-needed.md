@@ -577,6 +577,7 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Options.** (A) Full text by default, with an audit row per page naming each concern id shown (built). (B) Masked by default (for example the first characters only) with an audited reveal per concern. (C) Full text only for staff holding a named permission.
 - **Engineering recommendation.** A: full text with per-concern audit (each page's audit row names the concern ids it showed, review m1).
 - **Placeholder until decided.** A as built; no real customer is served before the counsel tracker items are answered.
+- **Decided 2026-11-29 (founder, round 31): decided, full text, each read audited**, as built (`docs/01-business/founder-decisions/founder-round-31.md`). The counsel tracker items still apply before real customers.
 
 ### OD-HO-014-02 The concerns table is never deleted, so it cannot honour an account-deletion request (owner with counsel; raised by the FIX-HO-014 Part 3 review, 2026-11-29)
 
@@ -596,6 +597,7 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Options.** (A) Accept for the pilot: a person reads the statement and decides. (B) An open statement refuses the close until a person records that it was handled (a new command, a requirement row). (C) An open statement also holds the payout (Commerce's release rule, with OD-W6-16).
 - **Engineering recommendation.** A for the pilot (a person is on every job); revisit with complaints (OD-W6-15) in Wave 8.
 - **Placeholder until decided.** A as built.
+- **Adopted by the lead, 2026-11-29** (an open statement blocks neither the close nor the sign-off), under the owner's product-mechanics rule; not put to the owner (`docs/01-business/founder-decisions/founder-round-31.md` does not decide it).
 
 ### G-HO-014-2 The homeowner sign-off route needs a permission seeded by a migration (lead; raised by the FIX-HO-014 plan, 2026-11-28; OD-W7-07 option A, OD-W5-05)
 
