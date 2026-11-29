@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
+import { runWithContext } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -157,8 +158,11 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     return slot.data.evidence_id;
   }
 
+  /** A read inside a unit-of-work context, as the API's request pipeline gives every handler. */
   const readEvidence = (credentialId: string, app = r().app) =>
-    app.queries.getCredentialEvidence({ credentialId, actor: user(reviewer) });
+    runWithContext({ correlation_id: newId(), request_id: newId() }, () =>
+      app.queries.getCredentialEvidence({ credentialId, actor: user(reviewer) }),
+    );
 
   test('a reviewer is given one short-lived link per confirmed document, never a key, and the read is audited first', async () => {
     const { technician } = await submittedTechnician();

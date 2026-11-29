@@ -156,8 +156,9 @@ describe('FIX-SUP-007: trade and skill retirement', () => {
     const trade = await createTrade();
     // no reason, a malformed reason and an unknown field: refused before anything is read
     for (const body of [
-      undefined,
+      null,
       {},
+      { reason_code: '' },
       { reason_code: 'lower case' },
       { reason_code: 'OK', x: 1 },
     ]) {
