@@ -76,11 +76,22 @@ function posts(page: Page): { path: string; key: string | undefined }[] {
   return seen;
 }
 
+/**
+ * The stored queue, or UNREADABLE while the page is between documents: right after a sign-out the
+ * browser can be on a document whose storage is not readable yet (a SecurityError), and a caller
+ * polling for "nothing stored" must keep polling, never read that moment as an answer.
+ */
+const UNREADABLE = '\u0000unreadable';
 async function stored(page: Page, key = QUEUE_KEY): Promise<string | null> {
-  return page.evaluate((k) => localStorage.getItem(k), key);
+  try {
+    return await page.evaluate((k) => localStorage.getItem(k), key);
+  } catch {
+    return UNREADABLE;
+  }
 }
 async function queued(page: Page): Promise<Stored['operations']> {
   const raw = await stored(page);
+  if (raw === UNREADABLE) throw new Error('the stored queue could not be read on this document');
   return raw === null || raw === '' ? [] : (JSON.parse(raw) as Stored).operations;
 }
 
