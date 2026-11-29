@@ -126,6 +126,15 @@ requirements:
   deps: 'FIX-SEC-003, FIX-EVT-003, FIX-ID-005'
   priority: P1
   status: PLANNED
+- id: FIX-PLAT-010
+  title: 'Feature flag store and governed write path (W9-C4)'
+  category: Platform
+  wave: 9
+  owner: platform
+  clients: '-'
+  deps: 'FIX-PLAT-007, FIX-DATA-002, FIX-DATA-003, FIX-SEC-003, FIX-ID-005, FIX-API-003, FIX-API-004'
+  priority: P1
+  status: PLANNED
 - id: FIX-DATA-001
   title: Provision PostgreSQL and logical schemas
   category: Data
@@ -384,7 +393,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-001, FIX-DEP-002, FIX-DEP-004, FIX-DEP-005, FIX-DEP-007, FIX-SEC-001, FIX-SEC-002, FIX-DATA-006'
   priority: P0
   status: PLANNED
 - id: FIX-DEP-004
@@ -429,7 +438,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-007, FIX-DATA-002, FIX-OBS-001'
   priority: P0
   status: PLANNED
 - id: FIX-ID-001
@@ -683,6 +692,15 @@ requirements:
   clients: '-'
   deps: 'FIX-DIAG-005, FIX-DIAG-007, FIX-SUP-006'
   priority: P0
+  status: PLANNED
+- id: FIX-DIAG-011
+  title: 'Diagnosis & AI: version registration and AI rollout record (W9-C5)'
+  category: Domain
+  wave: 9
+  owner: diagnosis-ai
+  clients: '-'
+  deps: 'FIX-DIAG-002, FIX-DIAG-005, FIX-DIAG-007, FIX-ID-005, FIX-SEC-003'
+  priority: P1
   status: PLANNED
 - id: FIX-SUP-001
   title: 'Marketplace Supply: schema, aggregate and repository foundation'
@@ -1133,13 +1151,31 @@ requirements:
   deps: 'FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-PLAT-008, FIX-API-005, FIX-SEC-001, FIX-ID-008'
   priority: P1
   status: PLANNED
+- id: FIX-ENG-007
+  title: 'Engagement: promotional delivery from Growth (W9-C6)'
+  category: Domain
+  wave: 9
+  owner: engagement
+  clients: '-'
+  deps: 'FIX-ENG-002, FIX-ENG-004, FIX-ENG-005, FIX-ENG-006, FIX-ID-002, FIX-ID-008, FIX-HO-017, FIX-GROW-004'
+  priority: P0
+  status: PLANNED
+- id: FIX-ENG-008
+  title: 'Engagement: referrals (W9-C7)'
+  category: Domain
+  wave: 9
+  owner: engagement
+  clients: '-'
+  deps: 'FIX-ENG-002, FIX-ENG-003, FIX-ENG-004, FIX-ID-005, FIX-GROW-004'
+  priority: P1
+  status: PLANNED
 - id: FIX-GROW-001
   title: 'Growth & Demand Orchestration: schema, aggregate and repository foundation'
   category: Domain
   wave: 9
   owner: growth
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001'
   priority: P0
   status: PLANNED
 - id: FIX-GROW-002
@@ -1148,7 +1184,7 @@ requirements:
   wave: 9
   owner: growth
   clients: '-'
-  deps: FIX-GROW-001
+  deps: 'FIX-GROW-001, FIX-GROW-003, FIX-ID-002, FIX-ID-005, FIX-HOME-002, FIX-HOME-006, FIX-RISK-002, FIX-PLAT-006, FIX-API-003, FIX-API-004, FIX-PLAT-008'
   priority: P0
   status: PLANNED
 - id: FIX-GROW-003
@@ -1157,7 +1193,7 @@ requirements:
   wave: 9
   owner: growth
   clients: '-'
-  deps: FIX-GROW-001
+  deps: 'FIX-GROW-001'
   priority: P0
   status: PLANNED
 - id: FIX-GROW-004
@@ -1166,7 +1202,7 @@ requirements:
   wave: 9
   owner: growth
   clients: '-'
-  deps: FIX-GROW-002,FIX-EVT-002
+  deps: 'FIX-GROW-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-SVC-004, FIX-ENG-004'
   priority: P0
   status: PLANNED
 - id: FIX-GROW-005
@@ -1176,7 +1212,7 @@ requirements:
   wave: 9
   owner: growth
   clients: '-'
-  deps: FIX-GROW-002
+  deps: 'FIX-GROW-002, FIX-GROW-004, FIX-ID-005, FIX-RISK-002, FIX-SEC-003'
   priority: P0
   status: PLANNED
 - id: FIX-OPS-001
@@ -1230,7 +1266,7 @@ requirements:
   wave: 9
   owner: intelligence
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-003, FIX-ID-001'
   priority: P0
   status: PLANNED
 - id: FIX-INT-002
@@ -1239,7 +1275,7 @@ requirements:
   wave: 9
   owner: intelligence
   clients: '-'
-  deps: FIX-INT-001
+  deps: 'FIX-INT-001, FIX-INT-003, FIX-ID-005, FIX-RISK-002, FIX-API-003, FIX-API-004'
   priority: P0
   status: PLANNED
 - id: FIX-INT-003
@@ -1248,7 +1284,7 @@ requirements:
   wave: 9
   owner: intelligence
   clients: '-'
-  deps: FIX-INT-001
+  deps: 'FIX-INT-001'
   priority: P0
   status: PLANNED
 - id: FIX-INT-004
@@ -1257,7 +1293,7 @@ requirements:
   wave: 9
   owner: intelligence
   clients: '-'
-  deps: FIX-INT-002,FIX-EVT-002
+  deps: 'FIX-INT-002, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004, FIX-ID-002, FIX-ID-004, FIX-DIAG-004, FIX-SUP-004, FIX-FUL-004, FIX-SVC-004, FIX-ENG-004, FIX-GROW-004'
   priority: P0
   status: PLANNED
 - id: FIX-INT-005
@@ -1266,7 +1302,7 @@ requirements:
   wave: 9
   owner: intelligence
   clients: '-'
-  deps: FIX-INT-002
+  deps: 'FIX-INT-002, FIX-INT-004, FIX-ID-005, FIX-RISK-002'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-001
@@ -1275,7 +1311,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-002, FIX-DATA-003, FIX-DATA-007, FIX-SEC-001, FIX-SEC-003, ADR-0011, ADR-0017'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-002
@@ -1284,7 +1320,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-001
+  deps: 'FIX-ECO-001, FIX-ECO-003, FIX-ECO-006, FIX-PLAT-005, FIX-PLAT-006, FIX-ID-005, FIX-API-003, FIX-API-004, ADR-0010, ADR-0011, ADR-0012, ADR-0014'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-003
@@ -1302,7 +1338,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-002,FIX-EVT-002
+  deps: 'FIX-ECO-002, FIX-ECO-006, FIX-EVT-001, FIX-EVT-002, FIX-EVT-003, FIX-EVT-003B, FIX-EVT-004'
   priority: P0
   status: PLANNED
 - id: FIX-ECO-005
@@ -1311,7 +1347,16 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: '-'
-  deps: FIX-ECO-002
+  deps: 'FIX-ECO-002, FIX-ECO-004, FIX-ECO-006, FIX-ID-005, FIX-RISK-002'
+  priority: P0
+  status: PLANNED
+- id: FIX-ECO-006
+  title: 'Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport (W10-C3)'
+  category: Platform
+  wave: 10
+  owner: platform
+  clients: '-'
+  deps: 'FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007, FIX-SEC-001'
   priority: P0
   status: PLANNED
 - id: FIX-VS-001
@@ -1410,7 +1455,7 @@ requirements:
   wave: 9
   owner: growth
   clients: Homeowner/Management
-  deps: FIX-GROW-001,FIX-ENG-005
+  deps: 'FIX-GROW-001, FIX-GROW-002, FIX-GROW-003, FIX-GROW-004, FIX-GROW-005, FIX-ENG-005, FIX-ENG-006, FIX-ENG-007, FIX-ID-008, FIX-HO-017, FIX-MGMT-010'
   priority: P0
   status: PLANNED
 - id: FIX-VS-012
@@ -1419,7 +1464,7 @@ requirements:
   wave: 10
   owner: ecosystem
   clients: Management
-  deps: FIX-ECO-001
+  deps: 'FIX-ECO-001, FIX-ECO-002, FIX-ECO-003, FIX-ECO-004, FIX-ECO-005, FIX-ECO-006, FIX-MGMT-009, FIX-VS-004'
   priority: P0
   status: PLANNED
 - id: FIX-HO-001
@@ -2094,7 +2139,7 @@ requirements:
   wave: 9
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-MGMT-013, FIX-MGMT-014, FIX-SEC-005, FIX-PLAT-007, FIX-PLAT-010'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-007
@@ -2103,7 +2148,7 @@ requirements:
   wave: 9
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-MGMT-014, FIX-SEC-005, FIX-DIAG-007, FIX-DIAG-011, FIX-INT-002, FIX-INT-004'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-008
@@ -2112,16 +2157,16 @@ requirements:
   wave: 9
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-MGMT-001, FIX-MGMT-004, FIX-MGMT-005, FIX-MGMT-014, FIX-SEC-005'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-009
   title: Partner/integration administration
   category: Client
-  wave: 9
+  wave: 10
   owner: platform
   clients: Management
-  deps: '-'
+  deps: 'FIX-ECO-002, FIX-ECO-005, FIX-MGMT-001, FIX-SEC-004, ADR-0014, ADR-0015'
   priority: P1
   status: PLANNED
 - id: FIX-MGMT-010
@@ -2184,7 +2229,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-003, FIX-DEP-008, FIX-DATA-006'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-002
@@ -2193,7 +2238,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-003
@@ -2202,7 +2247,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-OBS-002, FIX-DEP-002, FIX-VS-002, FIX-VS-004, FIX-VS-005, FIX-VS-006, FIX-VS-007, FIX-VS-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-004
@@ -2211,7 +2256,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-PROD-006, FIX-PROD-001, FIX-DATA-006, FIX-EVT-003B, FIX-DEP-005, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-005
@@ -2220,7 +2265,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-ID-006, FIX-DIAG-008, FIX-HOME-005, FIX-ENG-004, FIX-PROD-001'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-006
@@ -2229,7 +2274,7 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DATA-006, FIX-OBS-002, FIX-OBS-003, FIX-EVT-003B, FIX-HO-001, FIX-DIAG-007, FIX-COM-006, FIX-ENG-006, FIX-DEP-008'
   priority: P0
   status: PLANNED
 - id: FIX-PROD-007
@@ -2238,6 +2283,15 @@ requirements:
   wave: 11
   owner: platform
   clients: '-'
-  deps: '-'
+  deps: 'FIX-DEP-003, FIX-DEP-008, FIX-PROD-001, FIX-PROD-002, FIX-PROD-003, FIX-PROD-004, FIX-PROD-005, FIX-PROD-006, FIX-PROD-008, FIX-VS-007, FIX-VS-008, FIX-VS-010, FIX-SEC-005, FIX-OPSW-006, FIX-OPSW-007, FIX-OPSW-011, FIX-SVC-007, FIX-OPSW-008'
+  priority: P0
+  status: PLANNED
+- id: FIX-PROD-008
+  title: 'Production activation: release gates, live providers and approved content, one switch at a time (W11-C5)'
+  category: Production Hardening
+  wave: 11
+  owner: platform
+  clients: '-'
+  deps: 'FIX-SEC-001, FIX-SEC-002, FIX-SEC-003, FIX-SEC-004, FIX-PROD-002'
   priority: P0
   status: PLANNED
