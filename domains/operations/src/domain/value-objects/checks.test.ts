@@ -39,8 +39,10 @@ describe('the input checks (FIX-OPS-001 D-21)', () => {
 
   test('note text: 1 to 4000 code points, a non-whitespace character, tab and line breaks only', () => {
     expect(isNoteText('Called the homeowner.\nNo answer.\tRetry tomorrow.\r\n')).toBe(true);
-    expect(isNoteText('é'.repeat(MAX_NOTE_LENGTH))).toBe(true);
-    expect(isNoteText('é'.repeat(MAX_NOTE_LENGTH + 1))).toBe(false);
+    // the bound is pinned to its literal, the CHECK of the migration (FIX-OPS-001 D-21)
+    expect(MAX_NOTE_LENGTH).toBe(4000);
+    expect(isNoteText('é'.repeat(4000))).toBe(true);
+    expect(isNoteText('é'.repeat(4001))).toBe(false);
     expect(isNoteText('   \n\t ')).toBe(false);
     expect(isNoteText('')).toBe(false);
     expect(isNoteText('bell\u0007')).toBe(false);

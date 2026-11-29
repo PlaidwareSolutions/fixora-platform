@@ -45,7 +45,8 @@ export function boundaryFindings(source: string): string[] {
 /** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
 export function importFindings(source: string): string[] {
   const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
-  return [...stripComments(source).matchAll(/from '([^']+)'/g)]
+  // static (`from '...'`), side-effect (`import '...'`) and dynamic (`import('...')`) imports
+  return [...stripComments(source).matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));
 }

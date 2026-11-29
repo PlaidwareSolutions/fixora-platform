@@ -172,6 +172,32 @@ describe('FIX-OPS-001 AC-2: the ManualAction repository', () => {
         state,
       ).toBe('manual_actions_state_steps_check');
     }
+    // a finish on a state that has none yet: PROPOSED, AUTHORIZED and EXECUTING are unfinished
+    expect((await attempt({ finishedAt: later(3) })).constraint).toBe(
+      'manual_actions_state_steps_check',
+    );
+    expect(
+      (
+        await attempt({
+          state: 'AUTHORIZED',
+          authorizedByUserId: newId(),
+          authorizedAt: later(1),
+          finishedAt: later(3),
+        })
+      ).constraint,
+    ).toBe('manual_actions_state_steps_check');
+    expect(
+      (
+        await attempt({
+          state: 'EXECUTING',
+          authorizedByUserId: newId(),
+          authorizedAt: later(1),
+          executionOperationId: newId(),
+          executionStartedAt: later(2),
+          finishedAt: later(3),
+        })
+      ).constraint,
+    ).toBe('manual_actions_state_steps_check');
     // an unknown state is refused by the repository before any statement, and by the state CHECK
     await expect(
       inTx((tx) => repo.saveAction(tx, { ...unchanged(proposed), state: 'CANCELLED' as never })),

@@ -4,7 +4,7 @@ import { isRecord } from '@fixora/shared-types';
  * Input checks shared by the repositories (the FIX-ENG-001 D-21 pattern; FIX-OPS-001 decision D-21).
  * A malformed value is the caller's `TypeError` before any statement; the message names the
  * operation and the field, never the value, so an identifier or a note's text cannot reach an error
- * or a log. The same bounds are named CHECKs of migration `0090`.
+ * or a log. The same bounds are named CHECKs of the `operations-foundation` migration.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -38,7 +38,7 @@ export const isDate = (value: unknown): value is Date =>
 
 /**
  * Note text of 1 to `MAX_NOTE_LENGTH` code points with at least one non-whitespace character and no
- * control character but tab, line feed and carriage return (the `~ '\S'` rule of migration 0090).
+ * control character but tab, line feed and carriage return (the `~ '\S'` rule of the operations-foundation migration).
  */
 export function isNoteText(value: unknown): value is string {
   if (typeof value !== 'string' || FORBIDDEN_CONTROL.test(value) || !/\S/u.test(value))

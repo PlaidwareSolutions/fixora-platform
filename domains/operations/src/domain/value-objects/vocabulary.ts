@@ -1,6 +1,6 @@
 /**
  * The closed vocabularies of the `operations` schema (FIX-OPS-001 decision D-3). Each list is held
- * equal to its named CHECK constraint of migration `0090` by the schema suite, and to the machine of
+ * equal to its named CHECK constraint of the `operations-foundation` migration by the schema suite, and to the machine of
  * Operations specification section 5 by `vocabulary.test.ts`. The moves between states are
  * FIX-OPS-003's. A value no source defines is not here: case kinds, subject and target types,
  * manual-action kinds, queue keys, reason and outcome codes stay opaque (OD-W8-14, OD-W8-15 and

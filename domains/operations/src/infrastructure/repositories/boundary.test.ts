@@ -55,5 +55,11 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     ).toEqual([]);
     expect(importFindings("import x from 'pg';")).toEqual(['pg']);
     expect(importFindings("import x from '@fixora/domain-fulfillment';")).not.toEqual([]);
+    expect(importFindings("import '@fixora/domain-fulfillment';")).toEqual([
+      '@fixora/domain-fulfillment',
+    ]);
+    expect(importFindings("const m = await import('@fixora/domain-fulfillment');")).toEqual([
+      '@fixora/domain-fulfillment',
+    ]);
   });
 });

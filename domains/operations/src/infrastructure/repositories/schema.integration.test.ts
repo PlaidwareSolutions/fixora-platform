@@ -5,7 +5,7 @@ import { MANUAL_ACTION_STATES, OPS_CASE_STATES } from '../../domain/value-object
 import { refusal, useTestDatabase } from './operations.test-support.js';
 
 /**
- * AC-1 and AC-2 of FIX-OPS-001 against a real PostgreSQL: migration `0090` creates the eight tables
+ * AC-1 and AC-2 of FIX-OPS-001 against a real PostgreSQL: the `operations-foundation` migration creates the eight tables
  * of specification section 3 and nothing else, no foreign key crosses a schema, no column stores
  * what the founder's decisions and the open decisions forbid, every vocabulary equals its named
  * CHECK, the note text is RESTRICTED and unindexed, and every table refuses TRUNCATE.
