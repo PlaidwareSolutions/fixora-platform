@@ -1,6 +1,6 @@
 # G-SUP-DEL-1 plan: the Marketplace Supply held report in the ADR-0017 account-deletion run
 
-Status: Phase 1 plan, **stopped before implementation (2026-11-29)**. The precondition of the shared shape does not hold: the retention registry does not give every `supply` table a class, so a held report built from the registry by owner would name one table of twenty-two. Nothing beyond this plan is built on this branch.
+Status: Phase 1 plan, 2026-11-29. The first pass stopped before implementation because the retention registry gave one `supply` table of twenty-two a class (section 1, a finding of its own). The lead's rulings (session A, 2026-11-29) are in section 2: the registry is completed first, in its own commit, and the held report is built on top in later commits; one HIGH review covers both.
 
 Scope asked: the reporting half of G-SUP-DEL-1 on the shape of `docs/implementation/G-SVC-DEL-1-plan.md` section 2, as built for Service Execution (G-SVC-DEL-1) and Operations (G-OPS-001-1). The erasure half stays open and blocks real customers.
 
@@ -39,11 +39,22 @@ Twenty-one tables have no class. The only retention statement for them is OD-W3-
 
 Consequence for the shared shape: the report lists tables "from the retention registry by owner" and must equal the schema. Built now, it would either name one table (a report that is silent on technician, credential, background-check and evidence records, which is the gap itself) or need a hand-written list or invented class values, which the shape and the task forbid.
 
-## 2. What unblocks it (not done here)
+## 2. Rulings (lead, session A, 2026-11-29) and commit 1: the registry completed
 
-A registry change, in its own reviewed requirement, that registers one class per missing `supply` table. On the precedent of Service Execution (`serviceRecord`, OD-W5-11) and Commerce (`commerceRecord`, OD-W6-14), each would be `deferred` with a `reason` and a `blockedBy` naming the open decision (OD-W3-09 as the candidate; the wording of `blockedBy` is a lead or owner call, not invented here), plus a schema test that the `supply` tables equal the registry's Marketplace Supply tables. That change touches the registry and its contract pins (`platform/retention/src/registry.contract.test.ts`), not the Supply domain. No retention period is named by it.
+Finding, recorded with the date found (2026-11-29): 21 Supply tables shipped since Wave 3 (migrations 0029, 0031, 0033 and 0038) with no retention class.
 
-## 3. The held report, once the registry is complete (as agreed, unchanged)
+Rulings: register every uncovered table first under a deferred class owned by `@fixora/domain-marketplace-supply`, with a reason and a `blockedBy`, no period named and nothing invented, on the `serviceRecord` and `commerceRecord` pattern; cite OD-W3-09 where it truly covers the records and register a new open decision OD-SUP-RET-01 for the rest; state exactly what the schema does; add a per-domain test that every `supply` table has a registry class; actor version 30 stays reserved for the held report.
+
+What OD-W3-09 covers (read 2026-11-29 in `docs/execution/wave-2/founder-decisions-needed.md` section 4, the Wave 3 register, FIX-SUP-001 and counsel annex A-4): "How long are licence, insurance and background-check documents kept, and what happens when a technician leaves?" It covers the credential documents and their records only: `supply.credentials`, `supply.licenses`, `supply.insurance_policies`, `supply.background_checks` and `supply.evidence_objects`. It does not cover technician or contractor records, profiles, skills, zones, availability, training records, confirmations, eligibility records, agreement acceptances or the reference codes, so OD-SUP-RET-01 is registered for them in `docs/execution/wave-3/founder-decisions-needed.md` section 2 (where the tables were built). The Supply README's older sentence that the eligibility tables are "kept until OD-W3-09 is decided" is corrected to OD-SUP-RET-01.
+
+Commit 1 (registry only, no migration, nothing in the Supply runtime):
+
+- `platform/retention/src/registry.ts`: a `supplyRecord` builder and 21 deferred classes (`supply-` plus the singular table name), appended after the Operations classes. `blockedBy` is `OD-W3-09 periods (founder with counsel; counsel annex A-4; FD-14 follow-up F-4)` for the five document tables and `OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; OD-W3-09 covers the documents only)` for the other sixteen. Each reason states what is true of its table: DELETE and TRUNCATE refused only on `supply.trades`, `supply.skills` (migration 0090) and `supply.contractor_agreement_acceptances` (0038); UPDATE refused on `background_checks`, `training_records`, `manual_confirmations` and `eligibility_decisions`; guarded updates on `credentials` and `evidence_objects`; the domain's own replace commands delete the previous set of `technician_skills`, `equipment_expertise`, `job_preferences`, `minimum_tickets`, `availability` and `service_zones`; no command deletes any other row. Every reason ends with the shared placeholder: never purged by a retention job, an account erasure erases nothing in the table (G-SUP-DEL-1).
+- Classification: the table's own comment where it has one (RESTRICTED for credentials, background checks, training records and evidence objects; CONFIDENTIAL for manual confirmations, eligibility decisions and agreement acceptances; INTERNAL for recalculation requests); FIX-SUP-001 D-19 for the rest (licences and insurance RESTRICTED; trades and skills INTERNAL; tables with a user id CONFIDENTIAL); CONFIDENTIAL for the technician's own profile tables (skills, equipment, preferences, minimum tickets, availability, service zones), which describe one person. The lead may lower any of these; the classification is documentation and drives nothing.
+- Pins: `platform/retention/src/registry.contract.test.ts` (the full ordered list, the deferred blockers, the reason pattern), `apps/worker/src/bootstrap.integration.test.ts` (the start-up list of deferred classes), `platform/retention/README.md` (a Supply paragraph), `domains/marketplace-supply/README.md`.
+- New tests: `domains/marketplace-supply/src/infrastructure/repositories/retention.test.ts` (unit: the Supply migrations create 22 tables, each has exactly one class, the record classes are deferred on the right blocker and name no period) and a test in `domains/marketplace-supply/src/infrastructure/repositories/schema.integration.test.ts` (the live `supply` tables equal the registry's Marketplace Supply tables). A cross-domain version of this check is being weighed by the Fulfillment builder; per-domain until the lead says otherwise.
+
+## 3. Commits 2 and later: the held report (as agreed, unchanged)
 
 - Consumer `marketplace-supply.erasure-held-report` on `ACCOUNT_ERASURE_REQUESTED` v1, composed beside the existing Supply consumers in `fixora-worker`; manifest `consumes` and spec section 10 gain the event; spec amendment dated, G-SUP-DEL-1.
 - One `platform.audit_events` row per intent and generation: action `account-erasure.held`, report `account-erasure-held.v1`, domain `marketplace-supply`, `erased` 0, tables in registry order with `HELD` plus `blocked_by` or `EXPIRES` plus `window`, copied verbatim.
@@ -54,7 +65,8 @@ A registry change, in its own reviewed requirement, that registers one class per
 
 ## 4. Risks
 
-- Building the report on the current registry would make the coverage test pass for Supply while the run stays silent on 21 tables: a false completeness signal for FIX-PROD-005.
-- Registry version 30 for the actor is reserved for this change; if another lane takes it meanwhile, the number moves.
+- Before commit 1, a report built on the registry would have made the coverage test pass for Supply while the run stayed silent on 21 tables: a false completeness signal for FIX-PROD-005. The per-domain tests now prevent a new `supply` table without a class.
+- Registry version 30 for the actor is reserved for the held report (lead ruling).
+- The replace commands delete a technician's previous profile sets; that is domain behaviour, not retention, and is stated in each reason so nobody reads "never purged" as "never deleted".
 
 Proposed review tier: HIGH.

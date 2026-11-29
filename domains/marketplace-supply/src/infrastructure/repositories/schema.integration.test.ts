@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
+import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -85,6 +86,19 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
         'contractor_agreement_acceptances',
       ].sort(),
     );
+  });
+
+  test('G-SUP-DEL-1: every supply table has a registry class, and every Supply class names a supply table', async () => {
+    const tables = (
+      await rows<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'supply'`,
+      )
+    ).map((r) => `supply.${r.table_name}`);
+    const classes = RETENTION_CLASSES.filter(
+      (entry) => entry.owner === '@fixora/domain-marketplace-supply',
+    ).map((entry) => entry.table);
+    expect(new Set(classes).size).toBe(classes.length);
+    expect([...classes].sort()).toEqual(tables.sort());
   });
 
   test('no foreign key leaves the supply schema, and no other schema points into it', async () => {

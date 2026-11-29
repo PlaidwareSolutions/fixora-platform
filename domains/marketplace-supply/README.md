@@ -116,8 +116,14 @@ payload), the two expiration scans (`supply-credential-expiration-scan`,
 actor) and `supply-eligibility-recalculation` (a change-only decision record). `CLAIM_OPENED` is not
 consumed (no producer before Wave 6). `TechnicianActivationReviewProjection` and
 `BackgroundCheckStatusSync` are not built (no reader; OD-W3-04). The warning window before expiry is
-OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code): while unset, nothing is marked early. `supply.eligibility_decisions` and `supply.eligibility_recalculation_requests` are kept until OD-W3-09 is decided. `supply.aggregate_operations`
-is retention class `supply-aggregate-operation` (30 days, FD-14 statement 8).
+OD-SUP-004-01 (decided 2026-11-08: 30 days, set per environment, never in code): while unset, nothing is marked early. `supply.aggregate_operations`
+is retention class `supply-aggregate-operation` (30 days, FD-14 statement 8). Since G-SUP-DEL-1
+(found 2026-11-29) every other `supply` table has its own deferred class in the retention registry:
+the licence, insurance and background-check records (`credentials`, `licenses`,
+`insurance_policies`, `background_checks`, `evidence_objects`) are blocked by OD-W3-09, every other
+record (the eligibility decisions and recalculation requests included) by OD-SUP-RET-01 (Wave 3
+register). No retention job purges them and an account erasure erases nothing in them;
+`src/infrastructure/repositories/retention.test.ts` and the schema suite require one class per table.
 
 ## What is deliberately absent
 
