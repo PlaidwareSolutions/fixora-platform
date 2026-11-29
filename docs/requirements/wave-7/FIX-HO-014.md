@@ -1,6 +1,6 @@
 # FIX-HO-014 - Completion/signoff
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
 **Sequence:** 10 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). The review prompt, if reviews are in, is a second part after FIX-ENG-005.
 **Priority:** P1
@@ -11,6 +11,8 @@
 **Required reading:** Homeowner App Specification (sections 5, 7 journey 6, 10, 11, 14, 16, 17); Service Execution Domain Specification sections 5 to 8; API and Contract Specification section 13 (`POST /api/v1/work-orders/{id}/signoff`); Client Experience Standard; FIX-HO-011 and FIX-HO-012 drafts or records (Wave 5); ADR-0012, ADR-0013, ADR-0014; Wave 5 founder decisions OD-W5-05, OD-W5-09, OD-W5-10 (`docs/execution/wave-5/founder-decisions-needed.md`); `docs/execution/wave-7/outline.md`; `docs/execution/wave-7/founder-decisions-needed.md`
 
 > Early draft from the Wave 7 outline (`docs/execution/wave-7/outline.md`). **READY for planning: the owner approved the sequence and OD-W7-01 in founder round 19 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-19.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. Dependencies are the real ones (outline section 2), not the catalog's column (corrections W7-C1 to W7-C4, applied 2026-11-23). No founder, legal or commercial value is invented here: every unknown is an `OD-W7-nn` stub in `docs/execution/wave-7/founder-decisions-needed.md` with a fail-closed placeholder.
+
+> **Plan note 2026-11-28 (`docs/implementation/FIX-HO-014-plan.md`, D-1).** Built in parts. Part 1 (this branch): the read-only completion page over the request creator's reads of completed work (OD-W7-09 placeholder C), which is the OD-W7-07 placeholder screen. Part 2, the homeowner's sign-off, waits for a reserved identity migration number (G-HO-014-2). Part 3, "report a problem", waits for a decision on the command that records the statement (G-HO-014-1). Part 4, the review request, waits for OD-ENG-001-01. Acceptance criterion 2 is Parts 2 and 3. "Data Changes: None" holds (no migration); the server gains two household read routes and the outcome read is narrowed to the creator, so the review tier is HIGH, not STANDARD.
 
 ## Business Objective
 

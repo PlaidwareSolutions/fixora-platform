@@ -63,6 +63,8 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-012: the pending scope change of a request's current work order, and the decision on it. */
   serviceScopeChange: (requestId: string) =>
     `/service/${encodeURIComponent(requestId)}/scope-change`,
+  /** FIX-HO-014: the technician's record of the completed work of a request's current work order. */
+  serviceComplete: (requestId: string) => `/service/${encodeURIComponent(requestId)}/complete`,
   /** FIX-HO-017: the caller's in-app notices, with marking read. */
   notifications: '/notifications',
   /** FIX-HO-017 Part 2: the notification choices the server states, each change confirmed in place. */
