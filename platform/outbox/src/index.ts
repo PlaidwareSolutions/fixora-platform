@@ -49,6 +49,14 @@ export {
   resolveJobFailure,
 } from './failures.js';
 export type { JobFailureInput, JobFailureRecord } from './failures.js';
+// FIX-PLAT-009: the staff read of job failures (identifiers, codes, counts and times only)
+export { JOB_FAILURE_PAGE_LIMIT, listJobFailurePage } from './failures-read.js';
+export type {
+  JobFailureField,
+  JobFailurePage,
+  JobFailureQuery,
+  JobFailureView,
+} from './failures-read.js';
 export { readOpenJobFailureKeys, readWatchedEvents, settleRedispatch } from './redispatch.js';
 export type { WatchedEvent, WatchedEventsPosition } from './redispatch.js';
 export { createOutbox } from './outbox.js';

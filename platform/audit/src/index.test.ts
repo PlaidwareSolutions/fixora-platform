@@ -16,20 +16,29 @@ const readJson = (file: string): Record<string, unknown> => {
 };
 
 describe('the package contract', () => {
-  test('the root entry exposes exactly the write function, its statement and the bounds', () => {
+  test('the root entry exposes exactly the write function, its statement, the bounds and the one staff read (FIX-PLAT-009)', () => {
     expect(Object.keys(entry).sort()).toEqual([
+      'AUDIT_READ_COLUMNS',
       'INSERT_AUDIT_EVENT_SQL',
       'MAX_AUDIT_ACTION_LENGTH',
       'MAX_AUDIT_IDENTIFIER_LENGTH',
       'MAX_AUDIT_REASON_LENGTH',
       'MAX_AUDIT_SUMMARY_BYTES',
       'MAX_AUDIT_TYPE_LENGTH',
+      'PLATFORM_READ_PAGE_LIMIT',
+      'listAuditEventPage',
       'recordAuditEvent',
     ]);
   });
 
-  test('is write-only: no read, update or delete function and no transaction management', () => {
-    const names = Object.keys(entry).join(' ').toLowerCase();
+  test('is append-only: no update or delete function and no transaction management; the one read is the staff page (FIX-PLAT-009)', () => {
+    const names = Object.keys(entry)
+      .filter(
+        (name) =>
+          !['listAuditEventPage', 'AUDIT_READ_COLUMNS', 'PLATFORM_READ_PAGE_LIMIT'].includes(name),
+      )
+      .join(' ')
+      .toLowerCase();
     for (const word of [
       'read',
       'get',
