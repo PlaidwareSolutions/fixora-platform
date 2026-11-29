@@ -878,7 +878,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     try {
       // review MINOR-1: the person signed in is read again right before the stored key goes out;
       // anyone else (or no answer) and nothing is sent
-      const allowed = await ownerAllows(
+      const gate = await ownerAllows(
         api,
         session,
         intent.ownerId,
@@ -898,9 +898,11 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
           },
         },
       );
-      if (!allowed) return;
+      if (gate === undefined) return;
       show({ phase: 'sending', zone, sent });
-      const settled = settleSchedule(await sendSchedule(api, session, requestId, intent));
+      const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
+      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       if (resolvesSchedule(settled)) store.resolve(requestId, ownerRef.current);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         show({

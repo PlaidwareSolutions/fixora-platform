@@ -153,8 +153,8 @@ describe('FIX-TECH-018 the taps send no coordinates', () => {
     payload: Record<string, unknown>,
   ): ActionIntent => ({
     subjectId: 'a1',
-    // the signed-in person the intent is bound to (FIX-TECH-OWNER-BIND; train 2026-12-01)
-    ownerId: '33333333-3333-4333-8333-333333333333',
+    // owner-bind (merged with FIX-TECH-018 on the final tip): every action intent names its owner
+    ownerId: '44444444-4444-4444-8444-444444444444',
     action,
     idempotencyKey: '11111111-1111-4111-8111-111111111111',
     correlationId: '22222222-2222-4222-8222-222222222222',

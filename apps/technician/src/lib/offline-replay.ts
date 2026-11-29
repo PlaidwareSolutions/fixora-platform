@@ -214,7 +214,8 @@ export function createReplayer(options: ReplayerOptions): Replayer {
 
   async function run(): Promise<readonly ReplayResult[]> {
     const start = session.getState();
-    if (start.status !== 'signed_in' || !queue.hasAny()) return [];
+    // final-tip review MINOR-1: no round (not even the owner read) for entries this build cannot send
+    if (start.status !== 'signed_in' || !queue.hasReadable()) return [];
     /** The session the round started in, still signed in (review MINOR-3). */
     const same = (): boolean => {
       const now = session.getState();

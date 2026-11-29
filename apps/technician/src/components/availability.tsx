@@ -352,18 +352,20 @@ export function AvailabilityEditor({
     sendingRef.current = true;
     try {
       // review MINOR-1: the person signed in is read again right before the stored key goes out
-      const allowed = await ownerAllows(
+      const gate = await ownerAllows(
         api,
         session,
         intent.ownerId,
         createCorrelation().correlationId,
         saveRefusal(show, onOwnerChanged),
       );
-      if (!allowed) return;
+      if (gate === undefined) return;
       show({ phase: 'sending' });
       const settled: SaveSettled = settleSave(
-        await sendAvailability(api, session, technicianId, intent),
+        await sendAvailability(api, gate.session, technicianId, intent),
       );
+      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });

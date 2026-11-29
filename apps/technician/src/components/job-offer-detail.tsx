@@ -563,7 +563,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
-        const allowed = await ownerAllows(
+        const gate = await ownerAllows(
           api,
           session,
           intent.ownerId,
@@ -583,12 +583,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
             },
           },
         );
-        if (!allowed) return;
+        if (gate === undefined) return;
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
-            ? settleAccept(await sendAccept(api, session, offer.id, intent))
-            : settleDecline(await sendDecline(api, session, offer.id, intent));
+            ? settleAccept(await sendAccept(api, gate.session, offer.id, intent))
+            : settleDecline(await sendDecline(api, gate.session, offer.id, intent));
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         if (settled.kind === 'reread') {
           // a conflict: the server's state of the offer decides what is said, never a guess
           const again = await loadOffer(api, offer.id, createCorrelation().correlationId);

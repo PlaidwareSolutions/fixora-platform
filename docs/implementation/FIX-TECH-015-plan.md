@@ -102,6 +102,7 @@ None of D1 to D16 is a Constitution section 31 trigger: a client-side worker and
 - **G-TECH-015-2 (lead, server and client):** `CLIENT_VERSION_UNSUPPORTED` has no server minimum; as FIX-HO-018 H-4, the client does not react to it until a server requirement sets a minimum and the client can tell a newer build is deployed.
 - **G-TECH-015-3 (lead, product and privacy):** the specification's section 11 cache list (current assigned-job context, safe property context) is not built: no read is approved for the device, the brief is excluded by the 2026-11-15 amendment, and the device retention window is the founder's (FD-14 F-4). Offline, a navigation shows the offline page; a page already open keeps working with the queue.
 - **G-TECH-015-4 (lead or owner, Staging):** after the first deploy, confirm `/sw.js` answers `cache-control: no-store, max-age=0` with no `cf-cache-status: HIT`, and `/version` names the deployed build.
+- **G-TECH-015-5 (lead, verification; lead ruling 2026-11-29):** real-device installs on iOS and Android are not verified (Safari Add to Home Screen, Chrome's Android prompt, standalone launch, the maskable icon, an update reaching an installed app); owed in the first Staging session.
 
 ## 6. Hand-offs
 
@@ -231,3 +232,40 @@ The final review of FIX-TECH-017 (`26994dc0`: no blocker or major) left minors; 
 | 4 the round's owner read at the tap was unpinned (mutation M9) | Extracted into `roundOfSendNow` (`lib/sync-center.ts`): the owner is read before the replay starts and what still waits is counted for that person; the screen calls it | `sync-center-rounds.test.ts` T-SC-4 (the owner read after the answer: failed) |
 
 **Evidence of section 9.6 (`fa13c13b`):** technician unit suite 77 files, 1347 passed, 1 todo; technician `tsc` and `eslint` clean; `prettier --check` clean on every file changed since `e8ef0ddb`; `node --test scripts/*.test.mjs` 240 pass, 0 fail; `check-planning-docs.mjs` OK. Browser (technician app rebuilt; `technician` and `technician-pwa`, `--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 101 of 101 passed (tech-015 10, tech-017 14, tech-003 27, tech-005 14, tech-016 11, tech-020 25).
+
+### 9.7a Lead rulings (session A, 2026-11-29)
+
+- **The update hold covers ANY queue entry by construction.** `OfflineQueue.hasAny()` was kind-filtered: it counted only entries this build's parser reads, so an entry of a new operation type (for example a FIX-TECH-016 Part 3 evidence envelope written by a newer build in another tab) was invisible to the hold for the life of the page. It now counts every stored entry, and a record that does not parse, without reading or sending any of it. Proved by `pending-hold.test.ts` **T-PH-8** ("the hold covers ANY queued entry by construction, a kind this build cannot read included": a made-up `service.add_completion_evidence_metadata` entry written through the queue's storage holds the update, `ready_pending`, and `apply` refuses). FIX-TECH-016's `offline-queue.test.ts` assertion that such an entry reads as "nothing pending" is updated to the ruling (it is still never returned or sent). The replayer then reads the owner and sends nothing, as before.
+- **G-TECH-015-5** registered (real-device installs, section 5).
+- **FIX-TECH-017** requirement Status and a Parts section, and its plan's "Status of this row", set as the lead ruled. FIX-TECH-015's Status stays IN PROGRESS.
+
+
+### 9.7 The final technician tip (lead ruling, 2026-11-29)
+
+Two merges on top of `9aad1bf0` (the lead rulings, section 9.7a), then one commit that settles their interactions:
+
+| Merge | Conflicts | How each file was resolved |
+| --- | --- | --- |
+| `aa289ca7`: the owner renewal-race fix `4fe46f3d` (on owner-bind `e3a5a49a`, already contained) | **None textual.** Sixteen files changed; `apps/technician/src/lib/source-scan.test.ts` auto-merged (its renewal-race pins and the FIX-TECH-015 and FIX-TECH-017 scans side by side) | Checked both sides are present after the merge: `gate.session` around every stored-key send and `stopped()` right after it in `appointment-detail`, `job-offer-detail`, `visit-time`, `availability` and `profile-onboarding`; `holdsWords`, the update hold, `roundOfSendNow` and `restartRecords` untouched (the renewal-race branch does not touch them) |
+| `c4036840`: FIX-TECH-018 `fb483def` | **None textual.** Seven files | Two semantic interactions, settled in `f4e1e20f` (below) |
+
+**Interactions settled in `f4e1e20f`:**
+
+1. `lib/location-eta.test.ts` built an `ActionIntent` without `ownerId`, which owner-bind made required (technician typecheck failed): the fixture now names an owner.
+2. FIX-TECH-018's scan "review m1: no identifier ... names a position, an arrival estimate or an ETA" refused `arrivalText` in the Sync Center. That identifier is the navigation's live-region announcement of answers that have arrived, not an arrival estimate, so it is renamed (`announcementText`, `announcementOf`, and the counter `announced`) rather than allow-listed; the scan's pattern is unchanged. Proof that it still bites: an `etaMinutes` identifier put into `components/sync-center.tsx` by hand made the scan fail (restored). FIX-TECH-018's control scan (form controls under `src/components` and `src/app`) passes with the Sync Center and PWA files, with no new allowlist entry.
+3. The served headers are pinned on real responses: `lib/pwa/served-headers.test.ts` T-SH-1 calls the `/sw.js` route handler (the worker CSP exactly, `no-store, max-age=0`, `text/javascript`, `nosniff`, no page nonce) and T-SH-2 calls the proxy for `/`, `/jobs`, `/version` and the manifest (the page CSP with its nonce and `worker-src`/`manifest-src`, `no-store`, `nosniff`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()`, FIX-TECH-018's pin). Broken by hand: the worker made cacheable, T-SH-1 failed; `geolocation=()` dropped, T-SH-2 failed.
+
+**The hold by construction:** `pending-hold.test.ts` T-PH-8 (section 9.7a).
+
+**Evidence on the final tip** (rebuilt: 41 of 41 turbo tasks and the API E2E build): technician unit suite 80 files, 1368 passed, 1 todo; `tsc` and `eslint` clean for `technician-web` and `e2e-tests`; `prettier --check` clean on `apps/technician`, `tests/e2e` and the touched docs; `node --test scripts/*.test.mjs` 240 of 240; `check-planning-docs.mjs` OK (193 files); `@fixora/architecture-tests` `test` 38 files, 251 passed, and `turbo run test:architecture` 39 of 39 tasks (36 architecture tests). Browser, the WHOLE `technician` and `technician-pwa` projects (`--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 320 of 320 passed (`technician` 312, tech-018's 3 among them; `technician-pwa` 8), no failure, skip or flake.
+
+### 9.8 Narrow review of the final tip `a47a874b` (merge integrity confirmed; two minors)
+
+| Item | Change | Test that fails when the fix is removed (broken by hand, restored) |
+| --- | --- | --- |
+| MINOR-1 the kind-agnostic `hasAny` also fed the Sync Center and the replayer | `hasAny` stays for the update hold ONLY. A new `OfflineQueue.hasReadable()` (built on the queue's own parser) says whether any entry this build reads and sends is stored; the Sync Center's `waitingOf` and the replayer's round gate use it. So an entry this build cannot read (another build's kind, a corrupt record) holds the update and nothing else: the Sync Center shows its empty state, not "This device also holds work kept under another sign-in", and the replayer runs no round (no owner read) | `components/pwa/unreadable-queue.test.tsx` T-UQ-1 (`waitingOf` on `hasAny`: failed) and T-UQ-2 (the replayer gate on `hasAny`: failed); the hold itself stays `pending-hold.test.ts` T-PH-8, unchanged |
+| MINOR-2 a refused rewrite left the record and held the update on every reload | `checkStoredQueue` tries the rewrite first; if the device refuses it: when no entry of the record is readable, the whole record is removed (nothing sendable is lost; the hold is freed); when some are readable, nothing is removed (`rewrite_refused`, reported `local_state_rejected` with `storage_refused`, and no "removed" notice), because deleting sendable work is worse than a held update | T-UQ-3 (the fallback removal missing: failed) and T-UQ-4 (removing even with sendable work: failed), with a storage whose `setItem` throws |
+
+**Limit G-TECH-015-6 (plan only, lead item):** while the device refuses writes (a full storage) and the queue's record holds both readable and unreadable entries, the unreadable ones stay at rest (never read or sent) and keep the update held at `ready_pending`, with no button, until a write succeeds or the readable work is sent or forgotten (each of which rewrites the record) or the person signs out (which clears it). Consequence: a delayed update, never lost or wrongly sent work.
+
+**Evidence of section 9.8 on the final tip** (rebuilt: 41 of 41 turbo tasks and the API E2E build): technician unit suite 81 files, 1372 passed, 1 todo; `tsc` and `eslint` clean for `technician-web` and `e2e-tests`; `prettier --check` clean; `node --test scripts/*.test.mjs` 240 of 240; `check-planning-docs.mjs` OK (193 files); `@fixora/architecture-tests` 38 files, 251 passed; `turbo run test:architecture` 39 of 39 tasks (36 tests). Browser, the WHOLE `technician` and `technician-pwa` projects (`--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 320 of 320 passed (`technician` 312, `technician-pwa` 8).

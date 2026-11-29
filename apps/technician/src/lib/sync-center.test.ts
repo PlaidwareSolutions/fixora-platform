@@ -10,8 +10,8 @@ import {
   type CurrentState,
   type SyncStores,
   UNCONFIRMED_LABELS,
-  arrivalOf,
-  arrivalText,
+  announcementOf,
+  announcementText,
   createLatestReads,
   createReturnGate,
   hrefOf,
@@ -375,11 +375,11 @@ describe('S-6: answers on any screen', () => {
     expect(
       toReview([{ replay: 'COMMITTED' }, { replay: 'CONFLICT' }, { replay: 'REJECTED' }]),
     ).toBe(2);
-    expect(arrivalOf([])).toBe('');
-    expect(arrivalOf([{ replay: 'COMMITTED' }])).toBe(
+    expect(announcementOf([])).toBe('');
+    expect(announcementOf([{ replay: 'COMMITTED' }])).toBe(
       'Fixora confirmed a finding you kept offline.',
     );
-    expect(arrivalOf([{ replay: 'COMMITTED' }, { replay: 'REJECTED' }])).toContain(
+    expect(announcementOf([{ replay: 'COMMITTED' }, { replay: 'REJECTED' }])).toContain(
       'Open Sync to review it',
     );
   });
@@ -388,9 +388,9 @@ describe('S-6: answers on any screen', () => {
 describe('MINOR-5: consecutive arrivals are announced again', () => {
   it('the text alternates a trailing no-break space, so two identical arrivals differ', () => {
     const fresh = [{ replay: 'CONFLICT' as const }];
-    expect(arrivalText(fresh, 1)).not.toBe(arrivalText(fresh, 2));
-    expect(arrivalText(fresh, 1).trim()).toBe(arrivalText(fresh, 2).trim());
-    expect(arrivalText([], 1)).toBe('');
+    expect(announcementText(fresh, 1)).not.toBe(announcementText(fresh, 2));
+    expect(announcementText(fresh, 1).trim()).toBe(announcementText(fresh, 2).trim());
+    expect(announcementText([], 1)).toBe('');
   });
 });
 

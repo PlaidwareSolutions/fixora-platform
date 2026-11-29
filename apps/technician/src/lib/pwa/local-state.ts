@@ -51,7 +51,7 @@ export const KNOWN_DEVICE_KEYS: Readonly<Record<string, 'intents' | 'operations'
 export const READABLE_VERSION = 1;
 
 export type LocalStateRejection =
-  'unknown_version' | 'malformed' | 'unreadable_operation' | 'unknown_key';
+  'unknown_version' | 'malformed' | 'unreadable_operation' | 'unknown_key' | 'storage_refused';
 
 export interface LocalStateOutcome {
   /** Whole records removed (an unreadable known record, or an unknown key). */
@@ -146,6 +146,9 @@ export function checkLocalState(
       } else if (queue.kind === 'entries_rejected') {
         changesRemoved += queue.removed;
         tell('unreadable_operation');
+      } else if (queue.kind === 'rewrite_refused') {
+        // final-tip review MINOR-2: nothing was removed, so nothing is announced as removed
+        tell('storage_refused');
       }
       continue;
     }

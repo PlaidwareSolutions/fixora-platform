@@ -33,6 +33,7 @@ const offline = {
     enqueue: () => ({ kind: 'refused' }),
     remove: () => undefined,
     hasAny: () => false,
+    hasReadable: () => false,
     subscribe: () => () => undefined,
   },
   replayer: {

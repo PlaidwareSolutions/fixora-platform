@@ -6,6 +6,10 @@
 **Server, contract, migration, permission, event, manifest:** none. The screen reads two operations the app already calls (`getOrganizationMemberships`, `getTechnicianFindings`) and sends only what FIX-TECH-016 Part 1 already sends (the replay of a queued finding, on the person's "Send now").
 **Split:** none. The requirement is built whole for what exists; what is left to FIX-TECH-016 Parts 3 and 4 is stated in section 0 and fails closed.
 
+## Status of this row (lead ruling, session A, 2026-11-29)
+
+IN PROGRESS. **Part 1 is this build:** every operation the app can hold today appears in the Sync Center. Acceptance criteria 2 and 3 are met; criterion 1 is met for everything the app can hold today and waits on FIX-TECH-016 Parts 3 and 4 for the rest: evidence metadata with photos (OD-TECH-016-01), non-authoritative notes (G-TECH-016-1) and completion-checklist progress (G-TECH-016-2). Nothing in this plan marks the row DONE; the lead decides at reconciliation.
+
 ## 0. What is left to FIX-TECH-016 Parts 3 and 4 (lead ruling, session A, 2026-11-29)
 
 FIX-TECH-016 Parts 3 and 4 are not built and FIX-TECH-016 stays IN PROGRESS. The Sync Center lists **only what actually exists on the device or in this tab's memory**:

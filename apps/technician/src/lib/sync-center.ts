@@ -213,12 +213,14 @@ export interface WaitingList {
 }
 
 export function waitingOf(
-  queue: Pick<OfflineQueue, 'list' | 'hasAny'>,
+  queue: Pick<OfflineQueue, 'list' | 'hasReadable'>,
   ownerId: string | undefined,
 ): WaitingList {
-  if (ownerId === undefined) return { operations: [], hidden: queue.hasAny(), others: false };
+  // final-tip review MINOR-1: only entries this build reads count here; an unreadable one (another
+  // build's kind, a corrupt record) is no one's work this page can show (it only holds the update)
+  if (ownerId === undefined) return { operations: [], hidden: queue.hasReadable(), others: false };
   const operations = queue.list(ownerId);
-  return { operations, hidden: false, others: operations.length === 0 && queue.hasAny() };
+  return { operations, hidden: false, others: operations.length === 0 && queue.hasReadable() };
 }
 
 /** Fixora's record of the job now, read fresh for a conflict or a refusal (S-7). */
@@ -302,7 +304,7 @@ export function reviewOf(answer: Pick<LoggedAnswer, 'settled'>, current: Current
 }
 
 /** What the navigation's live region says when answers arrive on any screen (S-6). */
-export function arrivalOf(fresh: readonly Pick<LoggedAnswer, 'replay'>[]): string {
+export function announcementOf(fresh: readonly Pick<LoggedAnswer, 'replay'>[]): string {
   if (fresh.length === 0) return '';
   return fresh.some((a) => a.replay !== 'COMMITTED')
     ? 'Fixora did not save a finding you kept offline. Open Sync to review it.'
@@ -310,11 +312,14 @@ export function arrivalOf(fresh: readonly Pick<LoggedAnswer, 'replay'>[]): strin
 }
 
 /**
- * Review MINOR-5: the navigation's live region text for the n-th arrival. Consecutive arrivals with
+ * Review MINOR-5: the navigation's live region text for the n-th announcement of arriving answers. Consecutive announcements with
  * the same words alternate a trailing no-break space, so the text changes and is announced again.
  */
-export function arrivalText(fresh: readonly Pick<LoggedAnswer, 'replay'>[], n: number): string {
-  const words = arrivalOf(fresh);
+export function announcementText(
+  fresh: readonly Pick<LoggedAnswer, 'replay'>[],
+  n: number,
+): string {
+  const words = announcementOf(fresh);
   return words === '' || n % 2 === 0 ? words : `${words}\u00a0`;
 }
 

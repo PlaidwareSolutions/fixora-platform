@@ -253,6 +253,45 @@ describe('the pending hold', () => {
     expect(w.gate.replayer.take(REQUEST, A)?.operationId).toBe(newer?.operationId);
   });
 
+  it('the hold covers ANY queued entry by construction, a kind this build cannot read included (T-PH-8, lead ruling)', () => {
+    // a newer build (FIX-TECH-016 Part 3) stores an evidence-metadata envelope in the same queue
+    let stored: string | null = null;
+    const storage = {
+      getItem: () => stored,
+      setItem: (_key: string, value: string) => {
+        stored = value;
+      },
+      removeItem: () => {
+        stored = null;
+      },
+    };
+    const queue = createOfflineQueue(storage);
+    const updates = createUpdateController({ report: () => undefined });
+    const gate = createReplayGate({
+      replayer: { holdsWords: () => false } as never,
+      isStale: () => false,
+      report: () => undefined,
+    });
+    connectPendingHold(updates, queue, gate);
+    expect(updates.getSnapshot().pending).toBe(false);
+    stored = JSON.stringify({
+      version: 1,
+      operations: [{ operation_type: 'service.add_completion_evidence_metadata', owner_id: A }],
+    });
+    // this build cannot read it (never listed, never sent), but it is pending work on the device
+    expect(queue.list(A)).toEqual([]);
+    expect(queue.hasAny()).toBe(true);
+    (queue as unknown as { notify: () => void }).notify();
+    expect(updates.getSnapshot().pending).toBe(true);
+    expect(updateNoticeFor({ ...updates.getSnapshot(), status: 'ready' })).toBe('ready_pending');
+    expect(updates.apply()).toBe(false);
+    // an unparsable record counts too; an empty queue does not
+    stored = '{not json';
+    expect(queue.hasAny()).toBe(true);
+    stored = JSON.stringify({ version: 1, operations: [] });
+    expect(queue.hasAny()).toBe(false);
+  });
+
   it('a commit leaves no words: nothing is held after it (T-PH-3)', async () => {
     const w = world([saved]);
     w.enqueue();

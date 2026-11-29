@@ -887,7 +887,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
-        const allowed = await ownerAllows(
+        const gate = await ownerAllows(
           api,
           session,
           intent.ownerId,
@@ -907,17 +907,21 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             },
           },
         );
-        if (!allowed) return;
+        if (gate === undefined) return;
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
         if (action === 'reschedule') {
-          settled = settleReschedule(await sendReschedule(api, session, appointment.id, intent));
+          settled = settleReschedule(
+            await sendReschedule(api, gate.session, appointment.id, intent),
+          );
         } else if (action === 'cancel') {
-          settled = settleCancel(await sendCancel(api, session, appointment.id, intent));
+          settled = settleCancel(await sendCancel(api, gate.session, appointment.id, intent));
         } else {
-          const outcome = await sendProgress(api, session, appointment.id, intent);
+          const outcome = await sendProgress(api, gate.session, appointment.id, intent);
           settled = action === 'en_route' ? settleEnRoute(outcome) : settleArrived(outcome);
         }
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
         let current: AppointmentView | undefined = appointment;
         if (settled.kind === 'reread' || isProgressRefusal(settled)) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
