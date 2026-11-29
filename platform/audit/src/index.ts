@@ -3,9 +3,11 @@
  *
  * Append-oriented audit records of privileged and material changes, written in the caller's
  * transaction to `platform.audit_events` (migration `0002` of `@fixora/platform-database`).
- * Server-only. Write-only: there is no read, update or delete function, and the database rejects
- * every mutation of a recorded row. Nothing here decides what is audited, reads audit records,
- * expires them, publishes an event, authorises, or opens a transaction.
+ * Server-only. Append-only: there is no update or delete function, and the database rejects every
+ * mutation of a recorded row. Since FIX-PLAT-009 one read exists, `listAuditEventPage`: the staff
+ * read of identifiers, actions and times, which never selects a reason or a summary (OD-W8-06 A).
+ * Nothing here decides what is audited or who may read, expires records, publishes an event,
+ * authorises, or opens a transaction.
  */
 export {
   INSERT_AUDIT_EVENT_SQL,
@@ -23,3 +25,5 @@ export type {
   RecordAuditEventOptions,
   RecordedAuditEvent,
 } from './record.js';
+export { AUDIT_READ_COLUMNS, PLATFORM_READ_PAGE_LIMIT, listAuditEventPage } from './read.js';
+export type { AuditEventField, AuditEventPage, AuditEventQuery, AuditEventView } from './read.js';

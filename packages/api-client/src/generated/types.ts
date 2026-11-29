@@ -7,6 +7,47 @@ export type ResponseMeta = {
   readonly correlation_id: string;
 };
 
+/** One page of platform audit events, newest first (FIX-PLAT-009). Identifiers, actions, resource types and times only; never a reason or a summary. */
+export type AuditEventListResponse = {
+  readonly audit_events: ReadonlyArray<{
+    readonly audit_id: string;
+    readonly actor_type: "user" | "system" | "anonymous" | null;
+    readonly actor_id: string | null;
+    readonly action: string | null;
+    readonly resource_type: string | null;
+    readonly resource_id: string | null;
+    readonly request_id: string | null;
+    readonly correlation_id: string | null;
+    readonly occurred_at: string;
+    readonly reason_recorded: boolean;
+    readonly before_recorded: boolean;
+    readonly after_recorded: boolean;
+    readonly withheld: ReadonlyArray<"actor_type" | "actor_id" | "action" | "resource_type" | "resource_id" | "request_id" | "correlation_id">;
+  }>;
+  readonly next_after: string | null;
+};
+
+/** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
+export type JobFailureListResponse = {
+  readonly job_failures: ReadonlyArray<{
+    readonly job_failure_id: string;
+    readonly job_type: string | null;
+    readonly job_id: string | null;
+    readonly entity_type: string | null;
+    readonly entity_id: string | null;
+    readonly last_error_code: string | null;
+    readonly attempt_count: number;
+    readonly first_failed_at: string;
+    readonly last_failed_at: string;
+    readonly status: "open" | "resolved";
+    readonly resolved_at: string | null;
+    readonly correlation_id: string | null;
+    readonly ops_case_id: string | null;
+    readonly withheld: ReadonlyArray<"job_type" | "job_id" | "entity_type" | "entity_id" | "last_error_code" | "correlation_id" | "ops_case_id">;
+  }>;
+  readonly next_after: string | null;
+};
+
 /** The error block of the standard envelope (section 6; `@fixora/platform-errors`). */
 export type ErrorBody = {
   readonly code: string;
@@ -3254,6 +3295,12 @@ export interface OperationTypes {
     readonly body: InviteHouseholdMemberRequest;
     readonly data: HouseholdInvitationResponse;
   };
+  readonly listAuditEvents: {
+    readonly params: undefined;
+    readonly query: { readonly resource_type?: string; readonly resource_id?: string; readonly actor_id?: string; readonly action?: string; readonly occurred_from?: string; readonly occurred_before?: string; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: AuditEventListResponse;
+  };
   readonly listClaims: {
     readonly params: undefined;
     readonly query: { readonly work_order_id?: string; readonly status?: "OPEN" | "EVIDENCE_GATHERING" | "REVIEW" | "DECISION" | "REMEDIATION" | "CLOSED"; };
@@ -3469,6 +3516,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: IncidentResponse;
+  };
+  readonly listJobFailures: {
+    readonly params: undefined;
+    readonly query: { readonly status?: "open" | "resolved"; readonly job_type?: string; readonly entity_type?: string; readonly entity_id?: string; readonly failed_from?: string; readonly failed_before?: string; readonly after?: string; };
+    readonly body: undefined;
+    readonly data: JobFailureListResponse;
   };
   readonly listMarkets: {
     readonly params: undefined;

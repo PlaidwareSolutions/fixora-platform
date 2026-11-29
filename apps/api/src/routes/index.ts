@@ -20,6 +20,7 @@ import { type OrganizationRoutesOptions, organizationRoutes } from './organizati
 import { type CommerceRoutesOptions, commerceRoutes } from './commerce.js';
 import { type PaymentWebhookComposition, paymentWebhookRoutes } from './payments-webhook.js';
 import { type TrustRiskRoutesOptions, trustRiskRoutes } from './trust-risk.js';
+import { type PlatformRecordRoutesOptions, platformRecordRoutes } from './platform-records.js';
 
 /**
  * The domain modules the API composes routes for, each through its composition-root entry
@@ -62,6 +63,11 @@ export interface ApiDomains {
    * no payment route exists.
    */
   readonly commerce?: CommerceRoutesOptions;
+  /**
+   * FIX-PLAT-009: the staff reads of platform records (audit events and job failures), over the
+   * platform packages, not a domain; each read writes its own audit row (OD-W8-08 A).
+   */
+  readonly platformRecords: PlatformRecordRoutesOptions;
 }
 
 /**
@@ -90,5 +96,6 @@ export function apiRoutes(
     ...engagementRoutes(domains.engagement),
     ...contractorJobReportRoutes(domains.contractorJobReport),
     ...commerceRoutes(domains.commerce),
+    ...platformRecordRoutes(domains.platformRecords),
   ];
 }

@@ -102,8 +102,8 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     );
     // FIX-ID-008's 0073_identity-contact-addresses adds contact-address.read and .set (homeowner)
     // FIX-ID-009 adds user.read, user.find-by-email, user.contact.reveal, role-assignment.read,
-    // role-change.propose and role-change.decide (platform_admin only): 160 -> 166
-    expect(keys).toHaveLength(166); // FIX-TECH-014's identity-technician-credential-status-permission (0080) adds technician.self.credentials.read (technician only); 129 plus the four claim keys of FIX-RISK-009 (0079, platform_admin only), OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
+    // role-change.propose and role-change.decide (platform_admin only): 162 -> 168
+    expect(keys).toHaveLength(168); // FIX-PLAT-009's identity-platform-record-read-permissions adds audit-event.read and job-failure.read (platform_admin only); FIX-TECH-014's identity-technician-credential-status-permission (0080) adds technician.self.credentials.read (technician only); 129 plus the four claim keys of FIX-RISK-009 (0079, platform_admin only), OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
     // FIX-RISK-008's 0076_identity-complaint-permissions adds the three complaint keys (platform_admin only)
     expect(keys.map((row) => row.key)).toContain('account.close');
     const linked = await select<{ role: string; links: number }>(
@@ -115,9 +115,9 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       // FIX-ID-009: the seven dispatch and credential-review keys (plan D-2)
       { role: 'ops_agent', links: 7 },
       // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (92 -> 93); FIX-RISK-009 (0079): + the
-      // four claim keys (93 -> 97)
-      // FIX-ID-009: + the six staff administration keys (97 -> 103)
-      { role: 'platform_admin', links: 103 },
+      // four claim keys (93 -> 97); FIX-PLAT-009: + audit-event.read, job-failure.read (97 -> 99)
+      // FIX-ID-009: + the six staff administration keys (99 -> 105)
+      { role: 'platform_admin', links: 105 },
       // FIX-TECH-014 (0080): + technician.self.credentials.read (19 -> 20)
       { role: 'technician', links: 20 },
     ]);

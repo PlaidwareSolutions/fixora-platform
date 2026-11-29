@@ -112,7 +112,7 @@ const TECHNICIAN_SELF_ROUTES = [
 describe('the staff-route declaration (AC-01)', () => {
   const staff = ROUTES.filter((route) => isStaff(route.path));
 
-  test('the staff routes are the 105 routes under /manage, every one authenticated', () => {
+  test('the staff routes are the 107 routes under /manage, every one authenticated', () => {
     // FIX-SVC-002 adds six: createWorkOrder, getWorkOrderAsStaff, listWorkOrdersForServiceRequestAsStaff,
     // recordCustomerSignoff, getRejectionPath, confirmRejectionPath (the review round replaced the
     // outcome and close routes, review M5)
@@ -127,7 +127,8 @@ describe('the staff-route declaration (AC-01)', () => {
     // FIX-RISK-008 adds eight: openComplaint, the five steps, getComplaint, listComplaints (78 -> 86)
     // OD-SVC-003-02 adds two: listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded (86 -> 88)
     // FIX-RISK-009 adds eight: the six claim commands, getClaim, listClaims (88 -> 96)
-    expect(staff).toHaveLength(105); // FIX-ID-009: +9
+    // FIX-PLAT-009 adds two (96 -> 98); FIX-ID-009 adds nine (98 -> 107); none of FIX-PLAT-009's is a power action
+    expect(staff).toHaveLength(107);
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
 
