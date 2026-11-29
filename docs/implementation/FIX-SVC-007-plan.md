@@ -92,3 +92,21 @@ Routes 266 -> 268 (`bootstrap.integration.test.ts`); published operations 263 ->
 ### Tests added
 
 `refused-completion.test.ts` (unit, 5); `exception-records.integration.test.ts` (PostgreSQL, 11: each basis leaves one record and nothing else, attempt keys, what is not recorded, a failing record database, append only, both lists with paging, cursor and audit rows); `consumers.integration.test.ts` (the records beside the audit rows, none on a redelivery or a nothing-to-do refusal); `service-completion-policy.integration.test.ts` (HTTP: the record of a `NO_ACTIVE_VERSION` refusal, one more for a retried `Idempotency-Key`, a technician and a homeowner refused 403, nothing more after the shortfall and the completion); `service-matrix.integration.test.ts` (two matrix rows, the stale staff session passes both lists); `routes/service-execution.test.ts` (route shape, cursor validation, the attempt key).
+
+### Break-by-hand (2026-11-28; each committed before, restored with `git checkout` after)
+
+| # | Rule broken | Named test | Result |
+| --- | --- | --- | --- |
+| B1 | The refusal is not recorded | `refused-completion.test.ts` | 4 of 5 failed |
+| B2 | `POLICY_UNRESOLVED` recorded with the wrong basis | `exception-records.integration.test.ts`, "no active version" | failed |
+| B3 | The attempt key is dropped from the record id | `refused-completion.test.ts`, the id test | failed |
+| B4 | A shortfall (`CONDITIONS_NOT_MET`) is recorded | `refused-completion.test.ts`, "not recorded" | failed |
+| B5 | The list page writes no audit row | `exception-records.integration.test.ts`, `ListRefusedCompletions` | failed |
+| B6 | A technician permission on the refused-completion list | `routes/service-execution.test.ts`, `staff-routes.test.ts` | 2 failed |
+| B7 | The consumer writes no visit-not-reached record | `consumers.integration.test.ts`, `VISIT_NOT_REACHED` | failed |
+| B8 | The retention classes are active | `registry.contract.test.ts` (6 failed), service `retention.test.ts` (1 failed) | failed |
+| B9 | The refusal is swallowed (the completion would let through) | `refused-completion.test.ts` | 5 of 5 failed |
+| B10 | The record is written in the request transaction (lost on its rollback) | `exception-records.integration.test.ts`, "no active version" | failed |
+| B11 | The lists answer the technician row (found by, and held by, the matrix leak scan; fixed as D-14) | `service-matrix.integration.test.ts`, leak scan | failed before D-14, passes after |
+
+B1, B3, B4, B6, B8 and B9 ran before the D-14 change, which touched only what the lists answer and the needs-person record's request column; none of those code paths changed.
