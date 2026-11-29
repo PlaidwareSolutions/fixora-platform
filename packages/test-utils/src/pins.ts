@@ -14,17 +14,19 @@ const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 
 /** The names of a pin file. Throws when the file is unsorted, has duplicates or blank names. */
 export function readPins(file: URL | string): string[] {
+  const where = String(file);
   const names = readFileSync(file, 'utf8').split('\n');
   if (names.at(-1) === '') names.pop();
+  let previous: string | undefined;
   for (const [index, name] of names.entries()) {
+    const line = String(index + 1);
     if (name.trim() !== name || name === '')
+      throw new Error(`${where}:${line}: a pin line is one name without spaces around it`);
+    if (previous !== undefined && byCodePoint(previous, name) >= 0)
       throw new Error(
-        `${String(file)}:${index + 1}: a pin line is one name without spaces around it`,
+        `${where}:${line}: pins must be sorted by code point and unique ("${previous}" then "${name}")`,
       );
-    if (index > 0 && byCodePoint(names[index - 1] as string, name) >= 0)
-      throw new Error(
-        `${String(file)}:${index + 1}: pins must be sorted by code point and unique ("${names[index - 1]}" then "${name}")`,
-      );
+    previous = name;
   }
   return names;
 }

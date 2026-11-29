@@ -27,4 +27,38 @@ Add a fake route, key or table: the test fails naming it; add it to the pin file
 
 ## 4. Implementation record
 
-(Filled in after the build.)
+Built on `chore/derived-count-pins` (2026-11-29) from `origin/main` at `681d1505`.
+
+- `@fixora/test-utils/pins` (`packages/test-utils/src/pins.ts`, with its own tests): `readPins`, `sortedNames`, `pinnedNames`. A pin file must be sorted by code point, unique and padded with nothing.
+- Pin files: `apps/api/src/pins/routes.txt` (270), `unpublished-operations.txt` (3: `getApiRoot`, `getHealthLive`, `getHealthReady`; published 267 = 270 - 3, as the literal said), `staff-routes.txt` (98); `domains/customer-identity/src/pins/permission-keys.txt` (162) and `role-permission-links.txt` (163 pairs: contractor_admin 19, homeowner 25, platform_admin 99, technician 20, as the literals said). Each was generated with `FIXORA_UPDATE_PINS=1` and then checked in compare mode.
+- `platform/database/src/testing.ts`: both bundled lists sorted (164 tables, 94 functions; the same names as before), `dropOrder` exported and used by `tearDown`; the migration gate checks the derived order against the real foreign keys and the full teardown of the bundled set passes.
+- The hot-line comments are dropped (the api contract's 30-line history, the staff count's, the seeds' paragraph and per-role notes, the bootstrap line's); git history keeps them.
+- A merge of two branches that each add one route name to `routes.txt` at different sorted positions merges cleanly (checked with git in a scratch repository).
+
+**Updating a pin** (the one command, run with the test that holds it; refused under `CI`):
+
+```text
+cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts
+cd domains/customer-identity && FIXORA_UPDATE_PINS=1 DATABASE_URL=<own test database> ./node_modules/.bin/vitest run --config vitest.integration.config.ts src/infrastructure/repositories/seeds.integration.test.ts
+```
+
+The bundled table and function lists are edited by hand (insert the name at its sorted place); the migration gate fails until they equal the catalogue.
+
+**Break by hand.** Each pin broken, the test run, the file restored, the test run again (integration suites on the local database `fixora_test_donepr` through the integration slot script).
+
+| Break | File | Broken | Restored |
+| --- | --- | --- | --- |
+| routes: a route the list does not name (line removed) | `apps/api/src/pins/routes.txt` | FAIL | pass |
+| routes: a listed route that no longer exists (fake line) | `apps/api/src/pins/routes.txt` | FAIL | pass |
+| routes: bootstrap start line vs the list (fake line) | `apps/api/src/pins/routes.txt` | FAIL | pass |
+| unpublished operations (fake line) | `apps/api/src/pins/unpublished-operations.txt` | FAIL | pass |
+| staff routes (line removed) | `apps/api/src/pins/staff-routes.txt` | FAIL | pass |
+| permission keys (fake key) | `domains/customer-identity/src/pins/permission-keys.txt` | FAIL | pass |
+| role links (line removed) | `domains/customer-identity/src/pins/role-permission-links.txt` | FAIL | pass |
+| pin file unsorted (two lines swapped) | `apps/api/src/pins/staff-routes.txt` | FAIL | pass |
+| bundled tables: a table the list does not name (entry removed) | `platform/database/src/testing.ts` | FAIL | pass |
+| bundled tables: a listed table no migration creates (fake entry) | `platform/database/src/testing.ts` | FAIL | pass |
+
+**Checks.** `packages/test-utils`: typecheck, build, 22 tests pass. `apps/api`: typecheck; unit suite 60 files, 1274 tests pass; integration `bootstrap` and `authorization-matrix` 10 pass. `domains/customer-identity`: typecheck; integration `seeds` 5 pass. `platform/database`: typecheck; unit suite 407 pass; integration `migrations-gate` and `testing` 13 pass. eslint clean on every changed file; prettier clean.
+
+**Not changed:** `scripts/validate-workspace.packages.test.mjs` (already a sorted one-per-line list with no total); the authorization matrices (already one key per line per role). Not run: the other packages' integration suites that also tear down with `BUNDLED_MIGRATION_TABLES`; CI runs them, and the gate's full-set teardown is the same code path.

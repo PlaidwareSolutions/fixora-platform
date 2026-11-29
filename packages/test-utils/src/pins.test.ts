@@ -8,7 +8,9 @@ import { pinnedNames, readPins, sortedNames } from './pins.js';
 
 describe('name pins', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fixora-pins-'));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
   const file = join(dir, 'names.txt');
 
   test('a sorted, unique file is read one name per line', () => {
