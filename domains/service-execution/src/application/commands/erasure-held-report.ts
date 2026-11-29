@@ -21,7 +21,7 @@ import { type ServiceRuntime, auditActorOf, systemActorOf } from './runtime.js';
  *
  * On `ACCOUNT_ERASURE_REQUESTED` (the account's own intent, one event per intent and generation) it
  * writes exactly one audit row, `account-erasure.held`, on the user, whose summary lists every table
- * the retention registry gives to this package, each with its class: `HELD` with the registry's
+ * the retention registry gives to this package, each held under its class: `HELD` with the registry's
  * `blocked_by` for a deferred class, `EXPIRES` with the registry's window for an active one. The
  * values are copied from the registry and never named here, so no period is decided by this code.
  * It erases nothing, reads and writes no `service` row and publishes no event. The report lists
@@ -83,7 +83,7 @@ const tableOf = (entry: RetentionClass): HeldReportTable =>
       });
 
 /**
- * Every Service Execution table of `registry`, in registry order, with its class. Pure. The list is
+ * Every Service Execution table of `registry`, in registry order, held under its class. Pure. The list is
  * the registry's, never a literal: a table gets a class before it ships, so it is reported from then.
  */
 export function serviceHeldTables(
@@ -168,7 +168,7 @@ export async function onAccountErasureRequested(
   );
   const outcome = claimed.outcome === 'applied' ? 'applied' : 'skipped';
   try {
-    runtime.logger.info('service consumer', {
+    runtime.logger.info('service tables held under their retention classes', {
       consumer: ERASURE_HELD_REPORT_CONSUMER,
       outcome,
       held: tables.filter((t) => t.disposition === 'HELD').length,

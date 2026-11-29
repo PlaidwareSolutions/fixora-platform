@@ -705,7 +705,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'service-execution',
       since: 28,
       description:
-        'The Service Execution participant in the account-deletion run (G-SVC-DEL-1, founder round 31; ADR-0017): on ACCOUNT_ERASURE_REQUESTED writes one audit row account-erasure.held that reports every Service Execution table as held or expiring under its retention class from the registry; erases nothing, writes and reads no service row, publishes no event.',
+        'The Service Execution participant in the account-deletion run (G-SVC-DEL-1, founder round 31; ADR-0017): on ACCOUNT_ERASURE_REQUESTED writes one audit row account-erasure.held that reports every Service Execution table held under its retention class from the registry (or expiring under an active one); erases nothing, writes and reads no service row, publishes no event.',
     }),
   ]),
 });

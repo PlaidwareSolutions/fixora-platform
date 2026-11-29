@@ -53,7 +53,7 @@ section 16 runs in Wave 5 (`deferred.ts`). The operation keys expire after 30 da
 **G-SVC-DEL-1: the held report** (plan `docs/implementation/G-SVC-DEL-1-plan.md`; founder round
 31). A third consumer, `service-execution.erasure-held-report` on `ACCOUNT_ERASURE_REQUESTED`,
 writes one audit row `account-erasure.held` per intent and generation listing every table of the
-retention registry this package owns with its class (`erasure-held-report.ts`). It erases nothing
+retention registry this package owns, held under its class (`erasure-held-report.ts`). It erases nothing
 and reads and writes no `service` row; the erasure half stays open.
 
 **FIX-SVC-006: the price on the technician-confirmed scope version** (implementation record
