@@ -8,36 +8,87 @@
 | Specification   | `docs/03-apps/management-app-specification.md`                     |
 | Local dev port  | 3005 (`pnpm --filter @fixora/management-web dev`)                  |
 
-Created by **FIX-REPO-002** as a buildable Next.js skeleton: one root layout and one static
-placeholder page, a Next.js configuration with `reactStrictMode` and `poweredByHeader: false`, the
-shared `@fixora/tsconfig/next.json` preset and the shared `@fixora/eslint-config/next` lint preset.
+Created by **FIX-REPO-002** as a buildable Next.js skeleton; **FIX-MGMT-001** gives it its front door:
+an access gate that admits only a signed-in staff account the server approves, with two factors and
+the 8-hour staff session, and the shell every later Management screen sits inside. Record:
+`docs/implementation/FIX-MGMT-001-plan.md`.
+
+> **Rule R-1: no administrator may use real data in this application, and its public sign-in
+> variables must not be set on any deployed service, until FIX-SEC-005 (the staff-session
+> backend-for-frontend and edge access) is merged and its live proof (AC-14) is recorded, and the
+> owner actions of OD-W8-13 (hostname, Cloudflare Access, allow-lists) are done.** The shell is built
+> and proven on stubs only. Until then the session transport is the provider's script-readable
+> cookies (ADR-0013 option A).
+
+## The shell is a copy of the Operations shell (OD-W8-28)
+
+The gate, the second-factor screens, the settings, the draft store and the headers are copied from
+`apps/operations` (FIX-OPSW-001, FIX-SEC-004 Part 3). OD-W8-28 A (adopted) puts them in one shared
+staff-shell package; this copy is the interim state under A until FIX-SEC-005 does the extraction for both
+applications (its primary flow step 2). The copy differs only where the plan's section 3.2 says: the
+entry permission, the second admission read, the one navigation entry, the online-only notice and
+`actionsAllowed`, the recent sign-in helper, and no evidence origin.
+
+## The access gate
+
+Every page, including a path that does not exist, is inside one gate in the root layout
+(`src/components/access-gate.tsx`). Nothing of the application renders until the server has said yes.
+The decision is `gate()` in `src/lib/gate.ts`, a pure function of whether sign-in is configured, the
+session state and the server's answer. The screens (`data-state`) are those of the Operations shell:
+`not_available`, `sign_in_required`, `signed_out`, `session_expired`, `provider_unavailable`,
+`forbidden`, `not_registered`, `account_restricted`, `second_factor_required`, `unavailable`, `offline`,
+`timeout`, `rate_limited`, `unexpected`, and the shell. The address never changes while signing in, so a
+deep link is kept.
+
+**Admission is two reads** (`src/lib/load-access.ts`): `GET /api/v1/me` (`getCurrentUserContext`:
+registered, `ACTIVE`, the entry permission in the server's list), then `GET /api/v1/manage/policies`
+(`listPolicies`, data discarded): `/me` declares no staff rule, and the staff-grant rule of
+`platform/auth` applies the second factor and the 8-hour session to every `/manage` read. Its
+`AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; `AUTH_SESSION_TOO_OLD` (from any call,
+`src/lib/session-limit.ts`) signs the person out and says why. `GET /me/permissions` is not read: its
+permission is a homeowner key (plan D3).
+
+**The entry permission** (`src/lib/access.ts`) is `policy-version.read`: no Management key exists, and
+the gate admits `platform_admin` only (OD-0012-3 answered "not now", founder round 23). That key is
+held by `platform_admin` alone, by no household role, and is not among the operations agent's powers
+(OD-W8-03 B). `src/lib/seed.contract.test.ts` ties all three to the seed. The app holds no role name;
+the navigation follows the server's permission list (ADR-0012 R19).
+
+## Drafts, connectivity and the recent sign-in
+
+- What an administrator types belongs in the in-memory draft store above the gate (`src/lib/drafts.ts`;
+  Operations amendment A-43): cleared on sign-out, when a different or unknown person signs in after
+  an ended session, and when access is refused for the person. A failure of the server or network
+  keeps the last grant with a notice.
+- Online-only for authoritative actions (specification section 11): while offline or degraded,
+  `useShell().actionsAllowed` is false and a notice says changes are switched off; on reconnect the
+  gate asks the server again, and screens refetch before enabling edits.
+- `src/lib/recent-sign-in.ts` asks `confirmRecentSignIn` before a power action's confirmation; a
+  refused recent sign-in shows the sign-in form in place with "sign in again to confirm it is you",
+  keeping what was typed. The server enforces the 15 minutes on every power route itself. No screen
+  uses it yet.
+
+## Configuration
+
+Runtime keys as for every web client (`.env.example`). Three public keys are optional because no
+Railway service carries them yet (OD-W8-13): `PUBLIC_API_BASE_URL`, `PUBLIC_AUTH_PROVIDER` (`none`,
+`fixture` in development only, or the identity provider) and `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN`. They
+are documented in comments of `.env.example` until the owner sets them and the manifest carries them.
+Without them the app shows `not_available` and calls nothing; `/health` still answers (503
+`misconfigured` only when the configuration does not load, as in Operations).
+
+## Pages hold no data
+
+Every component file under `src/app/` except the root layout is a client component, not async, with
+no data import (`src/lib/source-scan.test.ts`). Fixora code writes nothing to browser storage, a
+cookie, a URL, a log or a report; the provider's own SDK entries are the provider's until FIX-SEC-005.
 
 ## What is deliberately not here
 
-Everything below is owned by later requirements and must not be added ahead of them:
-
-- Routes, screens, navigation, forms and every product journey (the client requirements for this
-  application).
-- Authentication, session handling and authorization UI (FIX-PLAT-005, client requirements).
-  Browser authentication integration is not delivered by FIX-PLAT-004, which provides only the
-  server-side authentication abstraction (`@fixora/platform-auth`); it remains deferred and no
-  owner is assigned here.
-- API integration through `@fixora/api-client`. The contract it is generated from exists since
-  FIX-API-002 (`contracts/api/openapi.yaml`); the typed client generator is chosen by the first
-  web-app requirement that calls the API (owner decision of 2026-10-31).
+- Every Management screen (FIX-MGMT-002 onward), each with its own navigation entry and permission.
+- The backend-for-frontend and edge access (FIX-SEC-005); hostnames (OD-W8-13).
+- Analytics beyond the redacting reporter (specification section 15 names no event for the shell).
 - Design tokens and UI components (`@fixora/design-system`, `@fixora/ui`, client requirements).
-- The startup call that loads this client's configuration and its delivery to the browser. Typed
-  configuration exists (`@fixora/platform-config`, FIX-PLAT-001): `.env.example` names the server
-  runtime variables of the Next.js process and the `PUBLIC_*` values a browser may receive; both
-  arrive with the client requirement that first consumes a value. Browser-bundle guardrails exist
-  (FIX-SEC-001): the architecture suite rejects a browser-bound module that imports server
-  configuration, Node-only code or `process.env`, or that names a `NEXT_PUBLIC_` key, and
-  `pnpm bundles:check` inspects the built output after `pnpm build`.
-- Health check path, deployment output mode, headers and edge configuration (FIX-OBS-001,
-  FIX-DEP-001, FIX-DEP-004). FIX-SEC-002 declares this client's edge controls in
-  `platform/security/edge/baseline.json` (applied at Cloudflare by FIX-DEP-004) and lets the API
-  answer this client's browser calls only once its origin is listed in the API's
-  `API_CORS_ALLOWED_ORIGINS`; the origin itself is an owner decision per environment.
 
 ## Boundaries
 
@@ -46,5 +97,11 @@ Everything below is owned by later requirements and must not be added ahead of t
 - This application is a deployable, not a library: `exports` is closed and no workspace package
   may depend on it (`scripts/validate-workspace.mjs`).
 - Only public, non-secret configuration may reach the browser bundle.
-- Dependencies are declared only when the skeleton actually imports them; shared packages are
-  added by the requirements that use them.
+
+## Tests
+
+`pnpm --filter @fixora/management-web test` runs the unit, component and contract tests.
+`pnpm --filter @fixora/management-web test:e2e` runs `e2e/` (Playwright over `next start` of the built
+app on port 5850, provider and API stubbed with `route()`, axe on the screens; build first). The stubs
+prove this app, not the provider or the API; `apps/api/src/mgmt-admission.integration.test.ts` sends
+the same reads to the real pipeline and the real `Authorizer`.
