@@ -44,6 +44,18 @@ export interface BriefPropertyContext {
 }
 
 /**
+ * FIX-SVC-008 D-11 (review MAJOR-2): the property's equipment items a technician may name: every
+ * id, the category of the case's own equipment only (`null` for the others), the systems' categories.
+ */
+export interface BriefEquipmentList {
+  readonly equipment: readonly {
+    readonly equipment_id: string;
+    readonly category_key: string | null;
+  }[];
+  readonly systems: readonly { readonly category_key: string }[];
+}
+
+/**
  * The three owner-domain reads behind `getTechnicianDiagnosticBrief` (FIX-TECH-006 D1: composed in the
  * API layer, ADR-0011 R1/S4, each on its own connection). `errors` are the Diagnosis definitions the
  * route declares (`DIAGNOSIS_RESULT_NOT_READY`, `DIAGNOSIS_STORAGE_UNAVAILABLE`), passed in so this
@@ -63,4 +75,12 @@ export interface TechnicianBriefReaders {
     propertyId: string,
     equipmentId: string | null,
   ) => Promise<BriefPropertyContext | undefined>;
+  /**
+   * FIX-SVC-008 D-11: the property's equipment list for `listTechnicianPropertyEquipment`, under the
+   * brief's access rule; `undefined` when the property is unknown or archived.
+   */
+  readonly equipment: (
+    propertyId: string,
+    caseEquipmentId: string | null,
+  ) => Promise<BriefEquipmentList | undefined>;
 }

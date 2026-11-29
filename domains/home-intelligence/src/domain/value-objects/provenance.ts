@@ -210,10 +210,15 @@ export function isConfidence(value: unknown): value is number | null {
 
 /**
  * The internal record kinds a source reference may name (D11): a document a fact was extracted
- * from and a builder template it was derived from. The set is closed; a later requirement adds a
+ * from, a builder template it was derived from, and (FIX-SVC-008 D-12; OD-W7-22 option A) the
+ * Service Execution work order a technician-confirmed fact was recorded on. The set is closed; a later requirement adds a
  * kind, with its own record, by a migration that widens `fact_provenance_source_reference_check`.
  */
-export const SOURCE_REFERENCE_KINDS = Object.freeze(['document', 'template'] as const);
+export const SOURCE_REFERENCE_KINDS = Object.freeze([
+  'document',
+  'template',
+  'work_order',
+] as const);
 
 export type SourceReferenceKind = (typeof SOURCE_REFERENCE_KINDS)[number];
 

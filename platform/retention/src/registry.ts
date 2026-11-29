@@ -560,6 +560,14 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     "Tombstones of a user's account erasure as Engagement follows it (ADR-0017; FIX-ENG-004 D-12): the user reference, the account intent followed, the phase and its instants.",
     `A tombstone is the record that the user's engagement records were erased; it is kept, like Customer & Identity's deletion intents, and how long is OD-W7-14 (founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
   ),
+  // FIX-ENG-006 (plan D-9): the email spend guard's claims; no personal data, deferred
+  engagementRecord(
+    'engagement-email-send-claim',
+    'engagement.email_send_claims',
+    'INTERNAL',
+    'One row per email send claimed against the configured daily and monthly limits (ADR-0020 spend guard): the idempotency key and the claim instant only; no user, address or provider reference.',
+    `The claims hold no personal data, and the guard needs at least the current UTC month of them; how long they are kept beyond that is OD-W7-14 with the other engagement records (founder with counsel). ${OD_W7_14_PLACEHOLDER}`,
+  ),
   Object.freeze({
     id: 'engagement-aggregate-operation',
     owner: ENGAGEMENT_OWNER,
@@ -700,6 +708,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'home-service-history-outcome',
         'home.service_history_outcomes',
         'The outcome of a work order, projected from SERVICE_OUTCOME_RECORDED: the closed code and its instant, never the summary (append only).',
+      ],
+      // FIX-SVC-008 (plan D-15): the equipment-fact consumer's ledger, with the same reason
+      [
+        'home-part-equipment-fact-record',
+        'home.part_equipment_fact_records',
+        'The record of what the equipment-fact consumer did with one installed part (FIX-SVC-008): ids, the outcome and its closed reason, never a make, model or serial number (append only).',
       ],
     ] as const
   ).map(([id, table, description]) =>

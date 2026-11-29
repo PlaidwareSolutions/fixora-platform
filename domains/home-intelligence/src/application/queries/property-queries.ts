@@ -23,6 +23,7 @@ import type {
   PropertyResponse,
   PropertyTwinResponse,
   ProvenanceHistoryResponse,
+  TechnicianEquipmentListResponse,
   TechnicianPropertyContextResponse,
 } from './dto.js';
 import {
@@ -192,6 +193,38 @@ export async function getTechnicianPropertyContext(
             status: fact.status,
           }),
         ),
+    ),
+  });
+}
+
+/**
+ * `ListEquipmentForTechnician` (FIX-SVC-008 D-11; specification section 8 by amendment): the
+ * property's equipment items for the technician who names the item a part was fitted to and for
+ * the route that checks that name (D-2). Every item's id; a category key only for `caseEquipmentId`
+ * (the case's own equipment, which the brief already shows) and `null` for every other item; the
+ * systems' category keys. This is OD-W4-16's placeholder, failing closed until G-SVC-008-1 is ruled
+ * (review MAJOR-2). The route has proved the assignment; an unknown or archived property answers
+ * `HOME_PROPERTY_NOT_FOUND`, as `GetPropertyContextForTechnician` does.
+ */
+export async function listEquipmentForTechnician(
+  runtime: QueryRuntime,
+  propertyId: string,
+  caseEquipmentId: string | null,
+): Promise<TechnicianEquipmentListResponse> {
+  const { aggregate } = await loaded(runtime, propertyId);
+  if (aggregate.property.status === 'ARCHIVED') throw new AppError(HOME_PROPERTY_NOT_FOUND);
+  return Object.freeze({
+    equipment: Object.freeze(
+      aggregate.equipment.map((item) =>
+        Object.freeze({
+          equipment_id: item.id,
+          category_key:
+            caseEquipmentId !== null && item.id === caseEquipmentId ? item.categoryKey : null,
+        }),
+      ),
+    ),
+    systems: Object.freeze(
+      aggregate.systems.map((system) => Object.freeze({ category_key: system.categoryKey })),
     ),
   });
 }

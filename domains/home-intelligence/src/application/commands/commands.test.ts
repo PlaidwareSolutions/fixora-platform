@@ -771,6 +771,7 @@ describe('FIX-HOME-002 D1, D2: the application entry and the permissions', () =>
       'getProvenanceHistory',
       'getWaitlistDemand',
       'listEquipment',
+      'listEquipmentForTechnician', // FIX-SVC-008 D-11
       'listMaintenanceRecords', // FIX-HOME-009 D-13
       'listMarkets',
       'listMyWaitlistEntries',

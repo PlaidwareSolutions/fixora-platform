@@ -108,6 +108,19 @@ export interface PartInstalledPayloadV1 {
   readonly supersedes_installed_part_id: string | null;
 }
 
+/**
+ * FIX-SVC-008 (G-HOME-008-1 remedy (a)): version 1 plus the work order's request, the Home
+ * Intelligence equipment item the part was fitted to and the part's make, model and serial number
+ * as recorded, each nullable. `CONFIDENTIAL` (serial numbers): never logged by a consumer.
+ */
+export interface PartInstalledPayloadV2 extends PartInstalledPayloadV1 {
+  readonly service_request_id: string;
+  readonly equipment_id: string | null;
+  readonly manufacturer: string | null;
+  readonly model_number: string | null;
+  readonly serial_number: string | null;
+}
+
 export interface CompletionEvidenceAttachedPayloadV1 {
   readonly evidence_id: string;
   readonly work_order_id: string;

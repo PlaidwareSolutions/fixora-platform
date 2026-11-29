@@ -150,6 +150,12 @@ export interface EngagementJobDeps {
     readonly operationId: unknown;
     readonly notificationId: unknown;
   }) => Promise<CommandResult<NotificationCommandData>>;
+  /** FIX-ENG-006 plan D-5: the first send of an `EMAIL` notice, then its hand-off. */
+  readonly deliverEmail: (input: {
+    readonly actor: unknown;
+    readonly operationId: unknown;
+    readonly notificationId: unknown;
+  }) => Promise<CommandResult<NotificationCommandData>>;
   /** The resend, then the channel's answer (the same two-transaction shape). */
   readonly resendInApp: (input: {
     readonly actor: unknown;
@@ -195,6 +201,19 @@ const list = (deps: EngagementJobDeps, state: Notification['state']) =>
     deps.runtime.notifications.listNotificationsInState(tx, state, deps.settings.pageSize),
   );
 
+/**
+ * FIX-ENG-006 plan D-7 (acceptance note 2026-11-25): the in-app engineering settings are never an
+ * email contact cadence and no email retry setting exists, so an `EMAIL` failure is decided with no
+ * policy: the rule ends it `FAILED_FINAL` (`RETRY_POLICY_UNCONFIGURED` or `FAILURE_PERMANENT`),
+ * escalated, and nothing is re-sent.
+ */
+export function retryPolicyOf(
+  notification: Notification,
+  retry: DeliveryRetrySettings,
+): DeliveryRetrySettings['retryPolicy'] | null {
+  return notification.channel === 'EMAIL' ? null : retry.retryPolicy;
+}
+
 export function createSendNotificationJob(deps: EngagementJobDeps): ScheduledJob {
   const { runtime } = deps;
   const actor = { type: 'system' as const, id: actorIdOf(runtime, SEND_NOTIFICATION_JOB) };
@@ -218,7 +237,8 @@ export function createSendNotificationJob(deps: EngagementJobDeps): ScheduledJob
         if (stopped(context)) return result(counts, true);
         counts.scanned = (counts.scanned ?? 0) + 1;
         try {
-          const done = await deps.deliverInApp({
+          const deliver = n.channel === 'EMAIL' ? deps.deliverEmail : deps.deliverInApp;
+          const done = await deliver({
             actor,
             operationId: derivedOperationId(SEND_NOTIFICATION_JOB, n.id),
             notificationId: n.id,
@@ -300,7 +320,7 @@ export function createRetryDeliveryJob(deps: EngagementJobDeps): ScheduledJob {
               String(attempts.length),
             ),
             notificationId: n.id,
-            retryPolicy: retry.retryPolicy,
+            retryPolicy: retryPolicyOf(n, retry),
           });
           counts.decided = (counts.decided ?? 0) + 1;
         } catch (error) {
@@ -329,7 +349,7 @@ export function createRetryDeliveryJob(deps: EngagementJobDeps): ScheduledJob {
               String(attempts.length),
             ),
             notificationId: n.id,
-            retryPolicy: retry.retryPolicy,
+            retryPolicy: retryPolicyOf(n, retry),
           });
           const key = done.data.notification.state === abandoned ? 'abandoned' : 'resent';
           counts[key] = (counts[key] ?? 0) + 1;

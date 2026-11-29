@@ -66,10 +66,26 @@ export const ENGAGEMENT_TEMPLATE_NOT_CONFIGURED = defineError({
   owner: OWNER,
 });
 
+/**
+ * FIX-ENG-006 plan D-8: a verified email delivery fact names a provider message id no attempt holds
+ * yet (the webhook overtook the hand-off's record of it, or the message is not Fixora's). Nothing
+ * was recorded and the receipt rolled back, so the provider delivers it again; never acknowledged
+ * as applied, so a delivery fact is not lost.
+ */
+export const ENGAGEMENT_DELIVERY_FACT_UNMATCHED = defineError({
+  code: 'ENGAGEMENT_DELIVERY_FACT_UNMATCHED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: true,
+  message: 'The delivery fact names no known message yet.',
+  owner: 'FIX-ENG-006',
+});
+
 export const ENGAGEMENT_APPLICATION_ERRORS = Object.freeze([
   ENGAGEMENT_REQUEST_INVALID,
   ENGAGEMENT_IDEMPOTENCY_MISMATCH,
   ENGAGEMENT_PORT_UNAVAILABLE,
   ENGAGEMENT_ACTOR_NOT_PERMITTED,
   ENGAGEMENT_TEMPLATE_NOT_CONFIGURED,
+  ENGAGEMENT_DELIVERY_FACT_UNMATCHED,
 ]);

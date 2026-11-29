@@ -106,6 +106,20 @@ export interface PropertyFactSupersededPayloadV1 extends PropertyEventPayloadV1 
   readonly attribute: string;
 }
 
+/**
+ * `fixora.home_intelligence.property_fact_confirmed` v1 (FIX-SVC-008 D-13): a new confirmed fact
+ * (`HUMAN_REVIEWED` or `TECHNICIAN_CONFIRMED`), with the current fact it superseded, if any.
+ */
+export interface PropertyFactConfirmedPayloadV1 extends PropertyEventPayloadV1 {
+  readonly fact_id: string;
+  readonly fact_status: 'HUMAN_REVIEWED' | 'TECHNICIAN_CONFIRMED';
+  readonly source_type: 'HUMAN_REVIEWED' | 'TECHNICIAN_CONFIRMED';
+  readonly subject: FactSubjectV1;
+  readonly attribute: string;
+  readonly superseded_fact_id: string | null;
+  readonly previous_status: FactStatusV1 | null;
+}
+
 /** Why a user's waitlist entries are to be erased (FIX-HOME-007, ADR-0017). */
 export type WaitlistDeletionReasonV1 = 'CONSENT_WITHDRAWN' | 'ACCOUNT_DELETION';
 

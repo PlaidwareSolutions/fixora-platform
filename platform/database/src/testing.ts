@@ -45,6 +45,10 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.reconciliation_item_operations',
   'commerce.provider_event_fact_amounts',
   'commerce.provider_event_facts',
+  // 0089_engagement-delivery-channels.sql (FIX-ENG-006)
+  'engagement.email_send_claims',
+  // 0088_home-equipment-fact-records.sql (FIX-SVC-008)
+  'home.part_equipment_fact_records',
   // 0082_commerce-consumed-facts.sql (FIX-COM-004)
   'commerce.work_order_service_facts',
   'commerce.payout_claim_holds',

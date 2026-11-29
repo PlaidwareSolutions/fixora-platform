@@ -448,11 +448,21 @@ export interface InstalledPartInput extends WorkOrderCommandInput {
   readonly modelNumber?: unknown;
   readonly serialNumber?: unknown;
   readonly supersedesInstalledPartId?: unknown;
+  /** FIX-SVC-008 D-1: the Home equipment item the part was fitted to; absent or `null` for none. */
+  readonly equipmentId?: unknown;
+  /**
+   * FIX-SVC-008 D-2 (ADR-0011 S4, P1): the equipment ids of the work order's property, read by the
+   * route on the decision pool when `equipmentId` is given; `undefined` when not read. An
+   * `equipmentId` outside it is `SERVICE_REQUEST_INVALID`, checked after the actor checks with the
+   * other input checks, before the state rule (review NIT-1).
+   */
+  readonly propertyEquipmentIds?: readonly string[];
 }
 
 /**
  * `RecordInstalledPart` (invariants 3 and 6): a named task must be one performed under the current
- * authorised version; a task is optional (D-10); a correction supersedes an existing part.
+ * authorised version; a task is optional (D-10); a correction supersedes an existing part. A named
+ * equipment must be one of the work order's property (FIX-SVC-008 D-2).
  */
 export const recordInstalledPartCommand = (
   runtime: ServiceRuntime,
@@ -471,6 +481,19 @@ export const recordInstalledPartCommand = (
     const manufacturer = optionalText(input.manufacturer, 'manufacturer', MAX_IDENTIFIER_LENGTH);
     const modelNumber = optionalText(input.modelNumber, 'model_number', MAX_IDENTIFIER_LENGTH);
     const serialNumber = optionalText(input.serialNumber, 'serial_number', MAX_IDENTIFIER_LENGTH);
+    const equipmentId = optionalId(input.equipmentId, 'equipment_id');
+    // FIX-SVC-008 D-2: only an equipment item of the work order's own property, as the route read
+    // it from the owner (S4); no list read, an unknown or archived property, or another
+    // property's item is the same refusal, naming the field only
+    if (
+      equipmentId !== null &&
+      !(
+        Array.isArray(input.propertyEquipmentIds) &&
+        input.propertyEquipmentIds.includes(equipmentId)
+      )
+    ) {
+      throw requestInvalid(['equipment_id']);
+    }
     const tasks = await runtime.workOrders.listWorkTasks(tx, c.workOrder.id);
     if (workTaskId !== null && !tasks.some((t) => t.id === workTaskId)) {
       throw requestInvalid(['work_task_id']);
@@ -484,6 +507,7 @@ export const recordInstalledPartCommand = (
       manufacturer,
       modelNumber,
       serialNumber,
+      equipmentId,
       supersedesInstalledPartId: supersedes,
       parts: await runtime.workOrders.listInstalledParts(tx, c.workOrder.id),
       tasks,
@@ -508,7 +532,8 @@ export const recordInstalledPartCommand = (
       action: 'work-order.part.record',
       before: c.workOrder,
       after,
-      extra: { installed_part_id: installedPart.id },
+      // FIX-SVC-008 D-14: the equipment reference, never a make, model or serial number
+      extra: { installed_part_id: installedPart.id, equipment_id: installedPart.equipmentId },
     });
     return result('changed', after, { installed_part: toInstalledPartDto(installedPart) });
   });

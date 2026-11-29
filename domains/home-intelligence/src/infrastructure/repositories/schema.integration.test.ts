@@ -62,6 +62,8 @@ const GEOGRAPHY_TABLES: ReadonlySet<string> = new Set([
   'service_history_findings',
   'installed_part_projections',
   'service_history_outcomes',
+  // FIX-SVC-008's migration (covered by `projections/equipment-facts.integration.test.ts`)
+  'part_equipment_fact_records',
   // FIX-HOME-009's migration (covered by `commands/warranty-maintenance.integration.test.ts`)
   'warranties',
   'maintenance_records',
