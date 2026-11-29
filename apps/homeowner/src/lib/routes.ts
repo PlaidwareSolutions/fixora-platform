@@ -69,4 +69,7 @@ export const ROUTES = Object.freeze({
   notifications: '/notifications',
   /** FIX-HO-017 Part 2: the notification choices the server states, each change confirmed in place. */
   accountPreferences: '/account/preferences',
+  /** FIX-HO-016: the maintenance and warranty records of a home (the picker when the household has several). */
+  maintenance: '/maintenance',
+  maintenanceFor: (propertyId: string) => `/maintenance?property=${encodeURIComponent(propertyId)}`,
 });

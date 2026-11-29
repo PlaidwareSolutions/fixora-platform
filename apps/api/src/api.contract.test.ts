@@ -208,8 +208,10 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-RISK-009: +8 (the six claim commands, getClaim, listClaims)
     // FIX-TECH-021 D-2: +2 (confirmScopeV2, requestScopeChangeV2)
     // FIX-TECH-014: +1 (getMyCredentialStatus)
+    // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
+    // recordMaintenanceCompletion, correctMaintenanceRecord)
     // FIX-HO-014 D-2: +2 (getTechnicianFindingsAsHomeowner, getInstalledPartsAsHomeowner)
-    expect(published).toBe(259);
+    expect(published).toBe(265);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
@@ -265,7 +267,8 @@ describe('the Home Intelligence negative responses in the contract', () => {
   };
 
   test('every Home operation publishes the authorization failures; property routes the hidden 404; commands the 409s; the waitlist its own', () => {
-    expect(HOME).toHaveLength(27);
+    // FIX-HOME-009 adds six (plan D-14)
+    expect(HOME).toHaveLength(33);
     for (const route of HOME) {
       const path = route.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
       expectPublished(route.operationId, path, route.method, [
@@ -279,13 +282,29 @@ describe('the Home Intelligence negative responses in the contract', () => {
         ]);
         if (route.method === 'POST') {
           expectPublished(route.operationId, path, route.method, [
-            ['409', 'VERSION_CONFLICT'],
             ['409', 'HOME_PROPERTY_ARCHIVED'],
           ]);
+          // FIX-HOME-009 D-1: the record commands carry no expected version
+          if (route.concurrency === 'expected-version') {
+            expectPublished(route.operationId, path, route.method, [['409', 'VERSION_CONFLICT']]);
+          }
         }
       }
     }
-    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(13);
+    expect(HOME.filter((route) => route.path.includes(':propertyId'))).toHaveLength(19);
+    // FIX-HOME-009 D-5: a correction publishes its predecessor's refusals
+    for (const [operationId, path] of [
+      ['correctWarranty', '/api/v1/properties/{propertyId}/warranties/{warrantyId}/correction'],
+      [
+        'correctMaintenanceRecord',
+        '/api/v1/properties/{propertyId}/maintenance-records/{maintenanceRecordId}/correction',
+      ],
+    ] as const) {
+      expectPublished(operationId, path, 'POST', [
+        ['404', 'HOME_RECORD_NOT_FOUND'],
+        ['409', 'HOME_RECORD_SUPERSEDED'],
+      ]);
+    }
     expectPublished('leaveWaitlist', '/api/v1/waitlist-entries/{entryId}/leave', 'POST', [
       ['404', 'HOME_WAITLIST_ENTRY_NOT_FOUND'],
     ]);

@@ -1,8 +1,8 @@
 # FIX-HO-016 - Maintenance and warranty center
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 15 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Gated by FD-13; blocks no other row.
+**Sequence:** 16 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Gated by FD-13; blocks no other row.
 **Priority:** P1
 **Owner:** platform
 **Participating domains:** Home Intelligence through the API

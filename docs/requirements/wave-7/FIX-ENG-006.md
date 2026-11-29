@@ -2,7 +2,7 @@
 
 **Status:** READY
 **Wave:** 7 - Completion / Digital Twin Learning / Engagement
-**Sequence:** 07 of 18 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C7 in founder round 19. Email only; may merge switched off.
+**Sequence:** 07 of 19 (approved 2026-11-23; see `docs/execution/wave-7/execution-sequence.md`). Added by correction W7-C7 in founder round 19. Email only; may merge switched off.
 **Priority:** P1
 **Owner:** engagement
 **Participating domains:** Engagement, Customer & Identity (contact-address port)

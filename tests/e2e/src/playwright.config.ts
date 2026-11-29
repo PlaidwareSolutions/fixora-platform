@@ -30,10 +30,12 @@ export default defineConfig({
       // FIX-HO-018: the service worker specs run in their own project (below)
       // (FIX-HO-011, FIX-HO-012: and the homeowner's unmocked scope journeys, whose visits need
       // those fixtures)
+      // (FIX-CON-009: and the contractor job report's unmocked journey, whose visit needs them too)
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-018-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
+        /con-009-.*-live\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -60,7 +62,12 @@ export default defineConfig({
       // chromium project's fail-closed specs need ABSENT, so it runs here, after chromium
       // FIX-HO-011, FIX-HO-012: the homeowner's unmocked scope journeys run here too (they need
       // `seedVisit`'s fixtures) and open the homeowner app at its own origin
-      testMatch: [/(tech|ful)-\d+-.*\.spec\.ts$/, /ho-01[124]-.*-live\.spec\.ts$/],
+      // FIX-CON-009: the job report's unmocked journey (it opens the contractor app at its own origin)
+      testMatch: [
+        /(tech|ful)-\d+-.*\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
+        /con-009-.*-live\.spec\.ts$/,
+      ],
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed
       // no-policy assertion needs to be ABSENT: chromium (vs-003) always runs first
       dependencies: ['chromium'],
