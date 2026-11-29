@@ -144,7 +144,8 @@ async function goOffline(context: BrowserContext, page: Page): Promise<void> {
 function expectClean(reports: readonly Report[], secrets: readonly string[]): void {
   expect(reports.length).toBeGreaterThan(0);
   for (const report of reports) {
-    for (const field of Object.keys(report)) expect(ALLOWED, JSON.stringify(report)).toContain(field);
+    for (const field of Object.keys(report))
+      expect(ALLOWED, JSON.stringify(report)).toContain(field);
     const text = JSON.stringify(report);
     for (const secret of secrets) expect(text, `${secret} leaked in ${text}`).not.toContain(secret);
     for (const digits of ['297604', '953698']) {
@@ -182,7 +183,10 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     const words = `Water stain behind the heater, Mrs Alvarez ${String(Date.now())}`;
     await page.getByTestId('finding-input').fill(words);
     await page.getByTestId('save-finding').click();
-    await expect(page.getByTestId('finding-result')).toHaveAttribute('data-finding-state', 'queued');
+    await expect(page.getByTestId('finding-result')).toHaveAttribute(
+      'data-finding-state',
+      'queued',
+    );
 
     const queued = await expect
       .poll(() => reports.find((r) => r.name === 'offline_operation_queued')?.correlationId)
@@ -207,7 +211,8 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
       'Finding saved. Fixora confirmed it.',
     );
     const replay = seen.find(
-      (e) => e.method === 'POST' && e.path === `/technician/work-orders/${job.workOrder.id}/findings`,
+      (e) =>
+        e.method === 'POST' && e.path === `/technician/work-orders/${job.workOrder.id}/findings`,
     );
     // the replayed request SENT the id, and the real server ANSWERED with it
     expect(replay).toMatchObject({ sent: id, answered: id, status: 200 });
@@ -231,7 +236,13 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     // the browser was never asked for the position (FIX-TECH-018), and nothing carried it
     // (the values are scanned above; a random build id may hold any letters, so only keys here)
     const keys = reports.flatMap((r) => Object.keys(r));
-    expect(keys.filter((k) => /^(lat|lng|lon|latitude|longitude|coords?|coordinates|position|location|eta|accuracy)$/i.test(k))).toEqual([]);
+    expect(
+      keys.filter((k) =>
+        /^(lat|lng|lon|latitude|longitude|coords?|coordinates|position|location|eta|accuracy)$/i.test(
+          k,
+        ),
+      ),
+    ).toEqual([]);
   });
 
   test('AC-2: a real refused read reports api_failed and load_failed with the id its request sent and the server answered', async ({
@@ -255,9 +266,7 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
     const failed = reports.find((r) => r.name === 'api_failed' && r.correlationId === id);
     expect(failed?.operation).toMatch(/^[a-z][A-Za-z]+$/);
     expect(failed?.code).toMatch(/^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/);
-    await expect
-      .poll(() => reports.find((r) => r.name === 'load_failed')?.correlationId)
-      .toBe(id);
+    await expect.poll(() => reports.find((r) => r.name === 'load_failed')?.correlationId).toBe(id);
     expectClean(reports, [stranger, job.requestId, job.technician.token]);
   });
 });
