@@ -75,8 +75,9 @@ export interface JobIntentStore<Action extends string, Body> {
   /** Removes the job's intent only if its key is `idempotencyKey` (the one answered or forgotten). */
   resolve(subjectId: string, idempotencyKey: string): void;
   /**
-   * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first, read exactly as `get`
-   * reads one (the same owner rule: anything else of the storage is deleted, never returned).
+   * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first. Read only (second
+   * review MINOR-1): unlike `get`, it writes nothing, so another person's entry is not returned and is
+   * not deleted by it either (it goes at sign-out, or when that person's screens read it).
    */
   list(ownerId: string): readonly JobIntent<Action, Body>[];
   /** FIX-TECH-017 S-5: whether the storage holds any well-formed entry, whoever's (nothing returned). */
@@ -234,7 +235,11 @@ export function createJobIntentStore<Action extends string, Body>(
       }
     },
     list(ownerId: string) {
-      return Object.freeze([...ownEntries(ownerId)].sort((a, b) => a.createdAt - b.createdAt));
+      return Object.freeze(
+        readAll<Action, Body>(kind, storage, now())
+          .filter((i) => i.ownerId === ownerId)
+          .sort((a, b) => a.createdAt - b.createdAt),
+      );
     },
     hasAny() {
       return readAll<Action, Body>(kind, storage, now()).length > 0;

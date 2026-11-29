@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { OfflineOperation } from '../lib/offline-queue';
 import type { LoggedAnswer } from '../lib/offline-replay';
-import type { CurrentState } from '../lib/sync-center';
+import { type CurrentState, sentOutcome } from '../lib/sync-center';
 import {
   type OwnerState,
   type SyncSnapshot,
@@ -11,7 +11,6 @@ import {
   SyncCenterView,
   openSync,
   resultText,
-  sentOutcome,
   toldText,
   snapshotOf,
 } from './sync-center';
@@ -277,8 +276,17 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
   });
 
   it('MINOR-3: Send now that sent nothing says so, never "Sending finished"', () => {
-    expect(sentOutcome([])).toBe('not_sent');
-    expect(sentOutcome([{}])).toBe('done');
+    // nothing sent while something still waits: the owner could not be read (or the sign-in changed)
+    expect(sentOutcome([], 1)).toBe('not_sent');
+    // second review MINOR-4: nothing left to send (another tab sent it) is not an owner failure
+    expect(sentOutcome([], 0)).toBe('nothing_left');
+    // a round of retryable tries only confirmed nothing: never "Sending finished"
+    expect(sentOutcome([{ replay: 'RETRYABLE_FAILURE' }], 1)).toBe('no_answer');
+    expect(sentOutcome([{ replay: 'RETRYABLE_FAILURE' }, { replay: 'COMMITTED' }], 0)).toBe('done');
+    expect(resultText('no_answer')).not.toContain('Sending finished');
+    expect(resultText('no_answer')).toContain('no definite answer');
+    expect(resultText('nothing_left')).not.toContain('who is signed in');
+    expect(resultText('nothing_left')).toContain('Nothing was waiting any more');
     const out = render({
       snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false, others: false } },
       told: 'not_sent',

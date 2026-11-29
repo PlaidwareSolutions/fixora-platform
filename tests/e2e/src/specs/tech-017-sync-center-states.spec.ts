@@ -174,7 +174,10 @@ test('a replay with no answer stays listed with its words and "may or may not"; 
   const before = sent.length;
   expect(before).toBeGreaterThan(0);
   await page.getByTestId('sync-send-now').click();
-  await expect(page.getByTestId('sync-live')).toContainText('Sending finished');
+  // second review MINOR-4: a round of retryable tries confirmed nothing, and says so
+  await expect(page.getByTestId('sync-result')).toHaveAttribute('data-result', 'no_answer');
+  await expect(page.getByTestId('sync-live')).toContainText('Fixora gave no definite answer');
+  await expect(page.getByTestId('sync-live')).not.toContainText('Sending finished');
   expect(sent.length).toBeGreaterThan(before);
   expect(new Set(sent.map((s) => s.key))).toEqual(new Set([OP]));
   await expect(page.getByTestId('sync-waiting-item')).toHaveCount(1);
@@ -471,5 +474,44 @@ test('MINOR-3, MINOR-5: Send now that sends nothing says so and takes focus; a r
   await expect(page.getByTestId('sync-result')).toContainText('Nothing was sent.');
   await expect(page.getByTestId('sync-result')).toBeFocused();
   await expect(page.getByTestId('sync-live')).not.toContainText('Sending finished');
+  expect(sent).toEqual([]);
+});
+
+test('second review MINOR-1, MINOR-2: only another person’s finding send on the device: the line stays true across refreshes and the entry is not deleted', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  const theirs = {
+    version: 1,
+    intents: [
+      {
+        subjectId: REQUEST,
+        ownerId: OTHER,
+        workOrderId: WORK_ORDER,
+        action: 'accept',
+        idempotencyKey: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000009',
+        correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        body: { expected_version: 4 },
+        createdAt: Date.now() - 60_000,
+      },
+    ],
+  };
+  await seed(page, { 'fixora.technician.finding-intents.v1': theirs });
+  const stored = () =>
+    page.evaluate(() => localStorage.getItem('fixora.technician.finding-intents.v1'));
+  const before = await stored();
+  await page.goto('/sync');
+  await expect(page.getByTestId('sync-others')).toBeVisible();
+  await expect(page.getByTestId('sync-unconfirmed-item')).toHaveCount(0);
+  await page.getByTestId('sync-check-again').click();
+  await expect(page.getByTestId('sync-others')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('sync-others')).toBeVisible();
+  await expect(page.getByTestId('sync-empty')).toHaveCount(0);
+  // the Sync Center's reads wrote nothing: the other person's entry is still there, unchanged
+  expect(await stored()).toBe(before);
   expect(sent).toEqual([]);
 });
