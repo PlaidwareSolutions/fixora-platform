@@ -6,6 +6,8 @@ import {
   FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
+  api,
+  data,
   expect,
   fulfillmentRows,
   seedOffers,
@@ -244,7 +246,13 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     page,
     signInAs,
   }) => {
-    await signInAs('homeowner');
+    const me = await signInAs('homeowner');
+    // FIX-TECH-OWNER-BIND: a stored response is this person's own (the server's name for them)
+    const ownerId = data<{ user_id: string }>(
+      await api(me, 'GET', '/me/organization-memberships'),
+      200,
+      'getOrganizationMemberships',
+    ).user_id;
     const posts = recordPosts(page);
     let state = 'OFFERED';
     await mockDetail(page, {
@@ -253,7 +261,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     });
     const seed = async (): Promise<void> => {
       await page.evaluate(
-        ([key, offerId]) => {
+        ([key, offerId, owner]) => {
           localStorage.setItem(
             key,
             JSON.stringify({
@@ -261,6 +269,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
               intents: [
                 {
                   offerId,
+                  ownerId: owner,
                   action: 'decline',
                   idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
                   correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -270,7 +279,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
             }),
           );
         },
-        [INTENTS_KEY, OFFER] as const,
+        [INTENTS_KEY, OFFER, ownerId] as const,
       );
     };
     await page.goto(`/offers/${OFFER}`);

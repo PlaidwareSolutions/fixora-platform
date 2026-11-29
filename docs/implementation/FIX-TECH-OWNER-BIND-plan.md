@@ -50,7 +50,8 @@ Two technician device stores keep an unresolved send (its one `Idempotency-Key`,
 | Offer screen | Component `components/job-offer-detail.test.tsx`: `loadedStep` for A shows "not confirmed"; for B, for no owner, nothing stored is shown (Accept and Decline are offered) |
 | Appointment screen | Component `components/appointment-detail.test.tsx`: `loadedDetail` for A is unconfirmed; for B or no owner it is ready; `startTap` for B never reuses A's key |
 | Visit time, availability, profile | Unit `lib/profile-onboarding.test.ts` (`beginStep` never takes up or drops another person's step); existing component tests updated to the new signatures |
-| Browser, unmocked | `tests/e2e/src/specs/tech-owner-bind.spec.ts` (no `page.route` except to make A's send go unanswered): A accepts an offer whose answer is lost (unresolved, stored), signs out: the store is gone; B signs in on the same device and opens the same offer: nothing of A's is shown, the POST count stays 0. Same for an appointment's en-route tap. A second case leaves A's entry WITHOUT a sign-out (the session lapses): B signs in, opens the screen, nothing of A's is shown or sent, and A's entry is deleted |
+| Browser, unmocked | `tests/e2e/src/specs/tech-003-owner-bind.spec.ts` (technician project; the only `page.route` aborts A's own send so it stays unresolved, as `tech-003` AC-3 does): (1) A's acceptance is unanswered and stored under A's `user_id`; offline, A signs out: the store is gone; reconnected, B signs in on the same device, opens A's offer (the real 403) and B's own: nothing "not confirmed", zero POSTs, nothing stored, the real rows show no assignment. (2) An accept of A's left WITHOUT a sign-out for an offer B can read (the shape a reassignment leaves): B is shown the plain offer, no "Check with Fixora", zero POSTs, A's entry deleted; B's accept is ONE request with a new key. (3) The same for an appointment: A's unanswered en-route tap, sign-out clears it; an en-route tap of A's left for B's appointment is not shown, not sent, deleted; both appointments stay `CONFIRMED` until B's own ONE tap |
+| Cross-store, real session controller | Unit `lib/owner-bind.test.ts`: A leaves a send in all four stores (action, offer, finding, offline queue); (a) A signs out: all four keys are gone, B sees nothing, the replayer sends nothing; (b) A never signs out (the provider session lapses, B signs in from signed out): B is returned nothing, the replay sends nothing, B's taps are new keys, the action, offer and finding stores deleted A's entries (the queue keeps them unread for the sign-out clear); (c) a different person over an expired session: the cleanups run (epoch 1), all four keys gone |
 | Existing specs | `tech-003`, `tech-004-schedule`, `tech-005`, `tech-016-appointment-taps`, `tech-020-visit-time-states`: seeded entries carry the mocked or real owner; behaviour otherwise unchanged |
 | Finding queue | Verified, not changed: `offline-queue.ts` and `finding-intents.ts` are owner-bound and cleared at sign-out; a unit test adds the A queues, sign-out, B signs in case (section 5) |
 
@@ -58,13 +59,32 @@ Two technician device stores keep an unresolved send (its one `Idempotency-Key`,
 
 None registered. The lead may wish to confirm D-4's keeping of the Wave 4 one-time notice (it names an action word on an appointment the server let the current person read; it never sends).
 
-## 5. Audit of technician device storage
+## 5. Audit of technician device storage (every `localStorage`, `sessionStorage` and IndexedDB key under `apps/technician/src`)
 
-To be completed in the implementation record (section 7).
+| Key | Storage | Written by | Bound to the person | Cleared at sign-out | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `fixora.technician.action-intents.v1` | local | `lib/action-intents.ts` | **now yes** (was no) | **now yes** (was no) | fixed here |
+| `fixora.technician.offer-intents.v1` | local | `lib/pending-intents.ts` | **now yes** (was no) | **now yes** (was no) | fixed here |
+| `fixora.technician.finding-intents.v1` | local | `lib/finding-intents.ts` over `lib/job-intents.ts` | yes (others deleted on read) | yes (`clearFindingIntentsOnSignOut`) | no hole |
+| `fixora.technician.scope-intents.v1` | local | `lib/scope-intents.ts` over `job-intents.ts` | yes | yes | no hole |
+| `fixora.technician.scope-change-intents.v1` | local | `lib/scope-change-intents.ts` over `job-intents.ts` | yes | yes | no hole |
+| `fixora.technician.part-intents.v1` | local | `lib/part-intents.ts` over `job-intents.ts` | yes | yes | no hole |
+| `fixora.technician.offline-queue.v1` | local | `lib/offline-queue.ts` | yes (filtered on read; others kept unread until the sign-out clear, FIX-TECH-016 review MINOR-4); the replayer reads the owner first and sends only the owner's | yes (`clearOfflineQueueOnSignOut`, memory copy too) | no hole (verified by `lib/owner-bind.test.ts` and the existing `tech-016-offline-queue` AC-4 journey) |
+| the deep-link destination (`@fixora/auth-client` `destination.ts`) | session (this tab) | `createDestinationStore(tabStorage())` in `lib/app-context.tsx` | per tab | yes (`destinations.clear()` at sign-out and at an in-place person change) | no hole |
+| the fixture sign-in token (`FIXTURE_SESSION_KEY`) | session (this tab) | the fixture provider (development and test only) | the session itself | yes (removed at sign-out) | not a production key |
+| IndexedDB, Cache Storage, cookies | none | none in `apps/technician/src` (the source scan forbids `indexedDB` and `document.cookie`; there is no service worker in this app) | n/a | n/a | none |
 
-## 6. Hand-off to PR #523 (FIX-TECH-017)
+In memory: the replayer's unseen answers are taken only by their owner and dropped at sign-out (`offline.replayer.clear()`); every screen's state is remounted on a person change (`components/protected.tsx` keys the outlet on the session epoch). The four job intent kinds and the queue are the precedent this fix follows; no other store lacks owner binding or a sign-out clear.
 
-To be completed in the implementation record (section 7).
+## 6. Hand-off to PR #523 (FIX-TECH-017, `req/FIX-TECH-017-sync-center`)
+
+#523 adds `list(): readonly ActionIntent[]` to `ActionIntentStore` and `list(): readonly PendingIntent[]` to `IntentStore` (each appended after `resolve` in the interface and in the frozen object of `createActionIntentStore` / `createIntentStore`), and `lib/sync-center.ts` `unconfirmedOf` lists both stores for everyone (G-TECH-017-2: "the two stores that are not bound to a person"). After this pull request merges, #523 must:
+
+1. **Rebase over the changed store bodies** (a textual conflict is expected in the interface and in the object literal of both files, because `get`, `begin` and `resolve` changed here).
+2. **Take the owner in both lists**, read only, nothing written (S-4): in `action-intents.ts`, `list(ownerId: OwnerId): readonly ActionIntent[]` returning `known(ownerId) ? readAll(storage, now()).filter((i) => i.ownerId === ownerId).sort((a, b) => a.createdAt - b.createdAt) : []`, plus `hasAny(): boolean` (any well-formed entry with an owner is stored, whoever's); the same in `pending-intents.ts` for `PendingIntent`. That gives both stores the `OwnedStore` shape (`list(ownerId)`, `hasAny()`) the four job intent kinds already have in `lib/sync-center.ts`.
+3. **Move `action` and `offer` into the `owned` loop of `unconfirmedOf`** (so they are listed only for a known owner and set `hidden` when no owner is known), and delete the two unowned loops.
+4. **Withdraw G-TECH-017-2** in `docs/execution/wave-5/founder-decisions-needed.md` and in the FIX-TECH-017 plan and specification amendment (the two stores are now person-bound; cite this plan), and update `sync-center.test.ts`, `sync-center.test.tsx` and the two `tech-017` specs: every seeded action or offer entry needs `ownerId` (the mocked `user_id`, or the real one from `/me/organization-memberships`), and a case "another person's entry is not listed" replaces any expectation that an unowned entry is listed.
+5. Callers in #523 that call `get`, `begin` or `resolve` of these stores (none found in its diff outside the two store files) take the owner as the screens here do.
 
 ## 7. Implementation record
 
