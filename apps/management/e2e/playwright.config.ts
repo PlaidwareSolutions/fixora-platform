@@ -5,17 +5,24 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * The management browser suite (FIX-MGMT-001 D15; the FIX-OPSW-001 review M2 form). Ports 5850
- * (the app) and 5851 (the API origin, never served) are this lane's range. Playwright starts `next start` of the built
- * app and drives it in Chromium. The identity provider and the API are stubbed in the browser with
- * `route()` (see `fixtures.ts`): no shared E2E harness, no database, no network. The stubs prove the
- * app's behaviour against the contract's envelopes; they do not prove the provider or the API.
+ * The management browser suite (FIX-MGMT-001 D15; the FIX-OPSW-001 review M2 form). Playwright
+ * starts `next start` of the built app and drives it in Chromium. With the backend-for-frontend
+ * (FIX-SEC-005 Part 2) the app's server calls the identity provider's backend API and the API, so both
+ * are stubbed by the shared HTTP stubs inside the test worker (`fixtures.ts`,
+ * `@fixora/test-utils/staff-session-stubs`): no shared E2E harness, no database, no network.
+ *
+ * Three consecutive ports from `MANAGEMENT_E2E_PORT_BASE` (5850 by default): the app, the API stub
+ * and the provider stub.
  */
-const PORT = 5850;
+const BASE = Number(process.env.MANAGEMENT_E2E_PORT_BASE ?? '5850');
+const PORT = BASE;
+export const API_PORT = BASE + 1;
+export const PROVIDER_PORT = BASE + 2;
 export const WEB_ORIGIN = `http://127.0.0.1:${String(PORT)}`;
-/** Never served: every request to it is answered by `route()`. */
-export const API_ORIGIN = 'http://127.0.0.1:5851';
-export const PUBLIC_TOKEN = 'public-token-test-0123456789abcdef';
+/** Served by the API stub; only the app's server calls it. */
+export const API_ORIGIN = `http://127.0.0.1:${String(API_PORT)}`;
+/** Served by the provider stub; only the app's server calls it. */
+export const PROVIDER_ORIGIN = `http://127.0.0.1:${String(PROVIDER_PORT)}`;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
@@ -45,7 +52,12 @@ export default defineConfig({
       PUBLIC_APP_ENV: 'development',
       PUBLIC_API_BASE_URL: API_ORIGIN,
       PUBLIC_AUTH_PROVIDER: 'stytch',
-      PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: PUBLIC_TOKEN,
+      // the server half of the backend-for-frontend (FIX-SEC-005); fixture values, none real
+      STAFF_APP_ORIGIN: WEB_ORIGIN,
+      STAFF_PROVIDER_API_ORIGIN: PROVIDER_ORIGIN,
+      STYTCH_PROJECT_ID: 'fixture-project-0000',
+      STYTCH_SECRET: 'fixture-stytch-secret-0000',
+      STYTCH_ENV: 'test',
       NEXT_TELEMETRY_DISABLED: '1',
     },
   },

@@ -377,6 +377,9 @@ importers:
       '@fixora/platform-idempotency':
         specifier: workspace:*
         version: link:../../platform/idempotency
+      '@fixora/platform-integrations':
+        specifier: workspace:*
+        version: link:../../platform/integrations
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
@@ -539,6 +542,12 @@ importers:
       '@fixora/auth-client':
         specifier: workspace:*
         version: link:../../packages/auth-client
+      '@fixora/platform-auth':
+        specifier: workspace:*
+        version: link:../../platform/auth
+      '@fixora/platform-auth-stytch':
+        specifier: workspace:*
+        version: link:../../platform/auth-stytch
       '@fixora/platform-config':
         specifier: workspace:*
         version: link:../../platform/config
@@ -2110,6 +2119,46 @@ importers:
       '@fixora/platform-outbox':
         specifier: workspace:*
         version: link:../outbox
+      '@fixora/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
+      '@fixora/tsconfig':
+        specifier: workspace:*
+        version: link:../../packages/tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.0
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0(supports-color@10.2.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@24.19.0)(vite@8.3.1(@types/node@24.19.0))
+
+  platform/integrations:
+    dependencies:
+      '@fixora/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@fixora/platform-config':
+        specifier: workspace:*
+        version: link:../config
+      '@fixora/platform-errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@fixora/platform-webhooks':
+        specifier: workspace:*
+        version: link:../webhooks
+      '@fixora/shared-types':
+        specifier: workspace:*
+        version: link:../../packages/shared-types
+    devDependencies:
+      '@fixora/eslint-config':
+        specifier: workspace:*
+        version: link:../../packages/eslint-config
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
