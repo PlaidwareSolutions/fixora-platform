@@ -1,4 +1,4 @@
-import { type Money, equals, money, subtract } from '@fixora/money';
+import { type Money, money, subtract } from '@fixora/money';
 import { NEVER_CANCELLED } from '@fixora/platform-adapters';
 import { VERSION_CONFLICT, type Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
@@ -256,6 +256,13 @@ export async function openUnlinkedItem(
     readonly providerEventId?: string;
   },
 ): Promise<string> {
+  if (kind === 'PROVIDER_ANSWER_CONFLICT' && options.providerEventId === undefined) {
+    // re-review MINOR-B: two advances prepared while the intent was open (the after-commit step and a
+    // staff READ) each compare once the webhook applied it; the caller holds the intent's lock, so
+    // the second finds the first one's item here and opens none
+    const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
+    if (open !== undefined) return open;
+  }
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind,
@@ -264,6 +271,7 @@ export async function openUnlinkedItem(
     difference: differenceOf(intent, options.fact ?? null),
     detectedAt: runtime.clock(),
   });
+  await runtime.reconciliation.recordItemOperation(tx, item.id, intent.operationId);
   await handOver(runtime, tx, intent.command, [], options.actor, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
@@ -413,15 +421,15 @@ export async function applyFact(
       // FIX-COM-003 D-7: a declined raise writes nothing and the earlier hold stands
       if (fact.outcome === 'DECLINED') {
         if (!compare) return changeOf([], []);
-        // review MINOR-2: a decline agrees with an intent whose raise was never recorded, and
-        // disagrees with one whose raised hold (its scope version at its amount) is recorded
-        const raisedAlready = authorizations.some(
-          (a) =>
-            a.scopeVersionId === approvedPrice.scopeVersionId &&
-            a.amount.currency === approvedPrice.amount.currency &&
-            equals(a.amount, approvedPrice.amount),
-        );
-        return raisedAlready ? 'DIFFERS' : 'ALREADY_APPLIED';
+        // review MINOR-2 and re-review: a decline agrees with an intent whose OWN call raised
+        // nothing, and disagrees with one whose call answered success or whose step a confirmed
+        // webhook applied. Tied to this operation, never to a hold of the same scope version and
+        // price, which a later intent may have raised (a raise keeps the first hold's reference)
+        const call = await readPaymentCall(tx, intent.operationId);
+        const raisedHere =
+          call?.status === 'SUCCEEDED' ||
+          (await runtime.providerEvents.hasAppliedConfirmation(tx, intent.operationId));
+        return raisedHere ? 'DIFFERS' : 'ALREADY_APPLIED';
       }
       const raised = confirmAuthorizationAdjustment(payment, {
         authorizations,
@@ -522,6 +530,62 @@ export interface AdvanceRun {
 }
 
 /**
+ * What a call's outcome does to an intent resolved meanwhile (FIX-COM-004 Part 2, P2-D6 and the
+ * review rounds), under the intent's lock the caller holds: a conflict the payments package reported,
+ * a rejection, or an answer that disagrees with what a webhook applied opens one item for a person;
+ * everything else changes nothing. Exported for the tests of two advances in either order.
+ */
+export async function answerOnResolvedIntent(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  outcome: CallOutcome,
+  run: AdvanceRun,
+): Promise<void> {
+  if (outcome.kind === 'RESULT' && outcome.conflict) {
+    // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
+    // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
+    // two, a person reconciles them. This holds for an intent resolved RECONCILIATION too: its own
+    // item is about another cause, so the disagreement gets an item of its own
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: run.actor,
+      fact: 'fact' in outcome.result ? outcome.result.fact : null,
+    });
+  } else if (
+    intent.resolution === 'APPLIED' &&
+    outcome.kind === 'RESULT' &&
+    outcome.result.status === 'NOT_APPLIED'
+  ) {
+    // re-review MINOR-A: the provider says it did not process a call whose step a webhook already
+    // applied: a real disagreement (PENDING and UNKNOWN say nothing against it and stay quiet)
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
+      actor: run.actor,
+    });
+  } else if (
+    intent.resolution === 'APPLIED' &&
+    outcome.kind === 'RESULT' &&
+    (outcome.result.status === 'SUCCEEDED' || outcome.result.status === 'DECLINED') &&
+    outcome.result.fact !== null &&
+    outcome.result.fact.origin.kind === 'PROVIDER_RESPONSE' &&
+    !outcome.result.fact.needsConfirmation
+  ) {
+    // review MAJOR-1: the intent was applied meanwhile from a webhook (in the receipt's
+    // transaction) and the call record was not yet settled, or its after-commit settlement was
+    // lost: the call's own answer is compared with what was applied. A replay of a record a person
+    // confirmed (it needs a person) is that confirmation's own record and is not compared again
+    const origin = outcome.result.fact.origin;
+    await compareWithApplied(
+      runtime,
+      tx,
+      intent,
+      outcome.result.fact,
+      { kind: 'PROVIDER_RESPONSE', operationId: origin.operationId },
+      { actor: run.actor },
+    );
+  }
+}
+
+/**
  * Applies what the call answered (plan D-4), in the caller's transaction. A write conflict
  * propagates, so the caller re-reads and runs this again (once), then opens an item.
  */
@@ -535,37 +599,7 @@ async function applyOutcome(
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) throw new Error('advance: the intent vanished');
   if (intent.resolution !== null) {
-    if (outcome.kind === 'RESULT' && outcome.conflict) {
-      // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
-      // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
-      // two, a person reconciles them. This holds for an intent resolved RECONCILIATION too: its own
-      // item is about another cause, so the disagreement gets an item of its own
-      await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
-        actor: run.actor,
-        fact: 'fact' in outcome.result ? outcome.result.fact : null,
-      });
-    } else if (
-      intent.resolution === 'APPLIED' &&
-      outcome.kind === 'RESULT' &&
-      (outcome.result.status === 'SUCCEEDED' || outcome.result.status === 'DECLINED') &&
-      outcome.result.fact !== null &&
-      outcome.result.fact.origin.kind === 'PROVIDER_RESPONSE' &&
-      !outcome.result.fact.needsConfirmation
-    ) {
-      // review MAJOR-1: the intent was applied meanwhile from a webhook (in the receipt's
-      // transaction) and the call record was not yet settled, or its after-commit settlement was
-      // lost: the call's own answer is compared with what was applied. A replay of a record a person
-      // confirmed (it needs a person) is that confirmation's own record and is not compared again
-      const origin = outcome.result.fact.origin;
-      await compareWithApplied(
-        runtime,
-        tx,
-        intent,
-        outcome.result.fact,
-        { kind: 'PROVIDER_RESPONSE', operationId: origin.operationId },
-        { actor: run.actor },
-      );
-    }
+    await answerOnResolvedIntent(runtime, tx, intent, outcome, run);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
   const actor = run.actor;

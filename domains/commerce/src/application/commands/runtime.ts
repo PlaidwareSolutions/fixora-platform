@@ -11,6 +11,7 @@ import type {
   OperationRepository,
   Payment,
   PaymentRepository,
+  ProviderEventRepository,
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import {
@@ -64,6 +65,8 @@ export interface CommerceRuntime {
   readonly operations: OperationRepository;
   readonly intents: IntentRepository;
   readonly reconciliation: ReconciliationRepository;
+  /** FIX-COM-004 Part 2: the provider events and the facts Commerce kept with them. */
+  readonly providerEvents: ProviderEventRepository;
   readonly profiles: CustomerPaymentProfileRepository;
   /** The request pool, on which the advance and the queries open their own transactions. */
   readonly database: Database | undefined;

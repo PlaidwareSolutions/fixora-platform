@@ -2,7 +2,7 @@
 -- owner: commerce
 --
 -- Part 2 of the Commerce events and consumers (FIX-COM-004 plan P2-D2 and P2-D4; ADR-0019 PC-7
--- "Commerce keeps the held fact with its record of the webhook"). Expand only: two new tables,
+-- "Commerce keeps the held fact with its record of the webhook"). Expand only: three new tables,
 -- nothing else touched, no row deleted. Only SQL valid on PostgreSQL 16 and 18.
 --
 -- commerce.provider_event_facts: the provider fact a verified payment webhook carried, kept beside
@@ -18,7 +18,12 @@
 -- commerce.provider_event_fact_amounts: the provider's amount of that fact, when it reported one
 -- (ADR-0018 columns, NOT NULL like every Commerce amount), written in the same transaction.
 --
--- Retention: two deferred classes (commerce-provider-event-fact, commerce-provider-event-fact-amount),
+-- commerce.reconciliation_item_operations: the provider-call operation an item that is not the
+-- intent's own (an "unlinked" item: the intent was already resolved) is about, so a second advance
+-- of the same call finds the item already open instead of opening another (review MINOR-B).
+--
+-- Retention: three deferred classes (commerce-provider-event-fact, commerce-provider-event-fact-amount,
+-- commerce-reconciliation-item-operation),
 -- blocked by OD-W6-14 like every commerce record; the schema refuses UPDATE, DELETE and TRUNCATE.
 
 CREATE TABLE commerce.provider_event_facts (
@@ -94,3 +99,23 @@ CREATE TRIGGER provider_event_fact_amounts_no_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
 
 COMMENT ON TABLE commerce.provider_event_fact_amounts IS 'CONFIDENTIAL: the amount the provider reported in a verified payment webhook fact (ADR-0018 columns; append only).';
+
+CREATE TABLE commerce.reconciliation_item_operations (
+  reconciliation_item_id uuid PRIMARY KEY REFERENCES commerce.reconciliation_items (id),
+  -- the provider-call intent's operation id (same schema, by reference: the intent is the owner)
+  operation_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX reconciliation_item_operations_operation_idx
+  ON commerce.reconciliation_item_operations (operation_id);
+
+CREATE TRIGGER reconciliation_item_operations_append_only
+  BEFORE UPDATE OR DELETE ON commerce.reconciliation_item_operations
+  FOR EACH ROW EXECUTE FUNCTION commerce.reject_append_only_change();
+
+CREATE TRIGGER reconciliation_item_operations_no_truncate
+  BEFORE TRUNCATE ON commerce.reconciliation_item_operations
+  FOR EACH STATEMENT EXECUTE FUNCTION commerce.reject_append_only_change();
+
+COMMENT ON TABLE commerce.reconciliation_item_operations IS 'INTERNAL: the provider-call operation an item opened for an already resolved intent is about (ids only; append only).';

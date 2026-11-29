@@ -591,8 +591,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         ),
         // FIX-COM-002 (migration 0071): the provider-call intents make fifteen; FIX-COM-004
         // (migration 0082): the claim holds and the service facts make seventeen; FIX-COM-004 Part 2
-        // (migration 0111): the webhook facts and their amounts make nineteen
-      ).toEqual([{ tables: '19', rows: '0' }]);
+        // (migration 0111): the webhook facts, their amounts and the item operations make twenty
+      ).toEqual([{ tables: '20', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });

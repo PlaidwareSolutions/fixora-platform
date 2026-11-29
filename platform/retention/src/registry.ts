@@ -484,6 +484,12 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'The amount the provider reported in a verified payment webhook fact (append only).',
   ),
+  commerceRecord(
+    'commerce-reconciliation-item-operation',
+    'commerce.reconciliation_item_operations',
+    'INTERNAL',
+    'The provider-call operation a reconciliation item opened for an already resolved intent is about: ids only (append only).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

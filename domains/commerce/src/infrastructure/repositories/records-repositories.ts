@@ -138,6 +138,37 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return loadById(tx, id);
     },
 
+    async recordItemOperation(tx: Transaction, reconciliationItemId, operationId) {
+      const operation = 'recordItemOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(reconciliationItemId), operation, 'reconciliationItemId', 'a uuid');
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.reconciliation_item_operations (reconciliation_item_id, operation_id)
+         VALUES ($1, $2) RETURNING reconciliation_item_id`,
+        [reconciliationItemId, operationId],
+      );
+    },
+
+    async findOpenItemOfOperation(tx: Transaction, operationId, kind) {
+      const operation = 'findOpenItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const row = (
+        await tx.query<{ id: string } & QueryRow>(
+          `SELECT i.id FROM commerce.reconciliation_items i
+             JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+            WHERE o.operation_id = $1 AND i.kind = $2 AND i.status = 'OPEN'
+            ORDER BY i.detected_at, i.id LIMIT 1`,
+          [operationId, kind],
+        )
+      ).rows[0];
+      return row?.id;
+    },
+
     async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
       const operation = 'listReconciliationItemsForPayment';
       assertTransaction(tx, operation);
@@ -421,6 +452,18 @@ export function createProviderEventRepository(): ProviderEventRepository {
       ).rows[0];
       if (row === undefined) throw new Error(`${operation}: the inserted row cannot be read`);
       return toEventFact(row);
+    },
+
+    async hasAppliedConfirmation(tx: Transaction, operationId) {
+      const operation = 'hasAppliedConfirmation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const rows = await tx.query(
+        `SELECT 1 FROM commerce.provider_event_facts
+          WHERE ask_operation_id = $1 AND outcome = 'CONFIRMED' AND disposition = 'APPLIED' LIMIT 1`,
+        [operationId],
+      );
+      return rows.rows.length > 0;
     },
 
     async loadProviderEventFact(tx: Transaction, providerEventId) {

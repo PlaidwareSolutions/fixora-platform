@@ -452,6 +452,21 @@ export interface ReconciliationRepository {
     tx: Transaction,
     input: ReconciliationResolution,
   ): Promise<ReconciliationItem>;
+  /**
+   * FIX-COM-004 Part 2 review MINOR-B (migration 0111): the provider-call operation an item of an
+   * already resolved intent is about, written once with the item.
+   */
+  recordItemOperation(
+    tx: Transaction,
+    reconciliationItemId: string,
+    operationId: string,
+  ): Promise<void>;
+  /** The oldest OPEN item of that kind recorded for the operation, if any. */
+  findOpenItemOfOperation(
+    tx: Transaction,
+    operationId: string,
+    kind: string,
+  ): Promise<string | undefined>;
 }
 
 // provider event --------------------------------------------------------------------------------
@@ -525,6 +540,11 @@ export interface ProviderEventRepository {
   ): Promise<ProviderEvent | undefined>;
   /** FIX-COM-004 Part 2: written once per event, never changed (`COMMERCE_WRITE_CONFLICT` twice). */
   recordProviderEventFact(tx: Transaction, input: ProviderEventFact): Promise<ProviderEventFact>;
+  /**
+   * FIX-COM-004 Part 2 re-review MINOR-2: whether a confirmed webhook fact was applied to the step
+   * Fixora asked under this operation id.
+   */
+  hasAppliedConfirmation(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */
   loadProviderEventFact(
     tx: Transaction,

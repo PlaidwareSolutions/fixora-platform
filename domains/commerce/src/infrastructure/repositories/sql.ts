@@ -75,6 +75,7 @@ export const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set([
   // FIX-COM-004 Part 2 (migration 0111): a provider event's fact recorded twice
   'provider_event_facts_pkey',
   'provider_event_fact_amounts_pkey',
+  'reconciliation_item_operations_pkey',
 ]);
 
 /**

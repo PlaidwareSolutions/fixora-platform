@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
-import { PROVIDER_OUTCOME_UNKNOWN } from '@fixora/platform-adapters';
+import {
+  PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
+  providerFailure,
+} from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
@@ -30,7 +34,9 @@ import type {
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/commerce.test-support.js';
+import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
+import { answerOnResolvedIntent } from './advance.js';
 import {
   type Job,
   type World,
@@ -39,6 +45,7 @@ import {
   approveChange,
   composeFor,
   followUpOf,
+  runtimeFor,
   newWorld,
   person,
   seedJob,
@@ -56,6 +63,8 @@ import {
 const WEBHOOK_ACTOR = COMMERCE_SYSTEM_ACTORS['commerce.provider-webhook'];
 const ANSWER_TIME = new Date('2026-11-27T09:59:58.000Z');
 const EVENT_TIME = new Date('2026-11-27T09:59:59.000Z');
+const scriptedRejection = () =>
+  providerFailure(PROVIDER_REJECTED, { provider: 'scripted', operation: 'capture' });
 const answer = (
   status: 'SUCCEEDED' | 'DECLINED' | 'PENDING',
   reference: string | null,
@@ -578,7 +587,10 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
   async function earlyWebhookApplied(
     job: Job,
     answerOf: () => Record<string, unknown>,
+    advanceOptions: { readonly resolverUserId?: string } = {},
   ): Promise<{
+    readonly operationId: string;
+    readonly held: CommerceApplication;
     readonly paymentId: string;
     readonly delivery: PaymentWebhookFact;
     readonly release: () => Promise<unknown>;
@@ -603,7 +615,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     const paymentId = await authorized(job, held);
     const asked = await captureAsked(paymentId, held);
     const operationId = followUpOf(asked).operationId;
-    const advancing = held.providerCalls.advance(followUpOf(asked));
+    const advancing = held.providerCalls.advance(followUpOf(asked), advanceOptions);
     // the call is claimed (in flight) once its record exists; readPaymentCall reads it as UNKNOWN
     for (let i = 0; i < 100; i += 1) {
       if ((await inTx((tx) => readPaymentCall(tx, operationId))) !== undefined) break;
@@ -624,6 +636,8 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(outcome).toMatchObject({ disposition: 'APPLIED' });
     expect(await stateOf(paymentId)).toBe('CAPTURED');
     return {
+      operationId,
+      held,
       paymentId,
       delivery,
       release: () => {
@@ -820,4 +834,85 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     ]);
     expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
   });
+
+  test('re-review MINOR-2: a raise declined, another intent raising the same scope and price, then a late decline webhook of the first: no item', async () => {
+    const job = seedJob(world);
+    const first = await declinedRaise(job);
+    // intent B raises the same approved scope version to the same price, and is confirmed
+    const before = await app.queries.getPaymentAsStaff(first.paymentId);
+    fake.scripts.adjustAuthorization.script(answer('SUCCEEDED', 'pi_1', 15_000n));
+    const second = await inTx((tx) =>
+      app.commands.adjustAuthorization(tx, {
+        actor: person(job.payerUserId),
+        paymentId: first.paymentId,
+        expectedVersion: before.version,
+      }),
+    );
+    expect(await app.providerCalls.advance(followUpOf(second))).toMatchObject({ kind: 'APPLIED' });
+    const { outcome } = await deliver('evt_raise_a_late', {
+      subject: 'AUTHORIZATION_ADJUSTMENT',
+      outcome: 'DECLINED',
+      operationId: first.operationId,
+    });
+    expect(outcome).toMatchObject({ disposition: 'ALREADY_APPLIED' });
+    expect(await itemsOf(first.paymentId)).toEqual([]);
+  });
+
+  test('re-review MINOR-A: a rejection answering a call a webhook already applied is one conflict item', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, () => {
+      throw scriptedRejection();
+    });
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([
+      expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+    ]);
+    expect(await stateOf(early.paymentId)).toBe('CAPTURED');
+  });
+
+  test('re-review MINOR-A: a pending answer on a call a webhook already applied says nothing against it', async () => {
+    const job = seedJob(world);
+    const early = await earlyWebhookApplied(job, () => ({
+      status: 'PENDING',
+      providerReference: 'ch_event',
+      amount: null,
+      occurredAt: ANSWER_TIME,
+    }));
+    expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+    expect(await itemsOf(early.paymentId)).toEqual([]);
+  });
+
+  for (const first of ['the after-commit step', 'a staff READ'] as const) {
+    test(`re-review MINOR-B: two advances compare after the webhook applied, ${first} first: one item`, async () => {
+      const job = seedJob(world);
+      const early = await earlyWebhookApplied(
+        job,
+        answerWith(job, 'SUCCEEDED', 'ch_answer'),
+        first === 'a staff READ' ? { resolverUserId: STAFF } : {},
+      );
+      expect(await early.release()).toMatchObject({ kind: 'RESOLVED', resolution: 'APPLIED' });
+      // the other advance, prepared while the intent was open, reaches its own comparison now
+      const runtime = runtimeFor(db(), world, fake.providers);
+      await inTx(async (tx) => {
+        const intent = await intentRepository.lockIntent(tx, early.operationId);
+        const result = await readPaymentCall(tx, early.operationId);
+        if (intent === undefined || result === undefined) throw new Error('setup');
+        await answerOnResolvedIntent(
+          runtime,
+          tx,
+          intent,
+          { kind: 'RESULT', result, replayed: true, conflict: false },
+          {
+            actor:
+              first === 'a staff READ'
+                ? { type: 'system', id: COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'] }
+                : { type: 'user', id: STAFF },
+          },
+        );
+      });
+      expect(await itemsOf(early.paymentId)).toEqual([
+        expect.objectContaining({ kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' }),
+      ]);
+    });
+  }
 });

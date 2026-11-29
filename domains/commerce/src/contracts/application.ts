@@ -306,6 +306,7 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     operations: operationRepository,
     intents: intentRepository,
     reconciliation: reconciliationRepository,
+    providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     database: deps.database,
     providers: deps.providers,
@@ -386,10 +387,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>
-        recordProviderWebhook(runtime, providerEventRepository, transaction, delivery),
+        recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(runtime, providerEventRepository, transaction, delivery);
+          await recordProviderWebhook(runtime, runtime.providerEvents, transaction, delivery);
         },
       }),
     }),

@@ -103,6 +103,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         // FIX-COM-004 Part 2 (migration 0111): the fact a webhook carried and its amount
         'provider_event_facts',
         'provider_event_fact_amounts',
+        'reconciliation_item_operations',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -342,10 +343,12 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
        FROM pg_class c WHERE c.relnamespace = 'commerce'::regnamespace AND c.relkind = 'r'`,
     );
     // FIX-COM-004 Part 1: the two records of consumed facts (migration 0082); Part 2 two more (0111)
-    expect(comments).toHaveLength(19);
+    expect(comments).toHaveLength(20);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
-        row.name === 'aggregate_operations' || row.name === 'work_order_service_facts'
+        row.name === 'aggregate_operations' ||
+          row.name === 'work_order_service_facts' ||
+          row.name === 'reconciliation_item_operations'
           ? /^INTERNAL:/
           : /^CONFIDENTIAL:/,
       );
@@ -611,6 +614,7 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'created_at',
       ],
       provider_event_fact_amounts: ['provider_event_id', 'currency', 'amount_minor', 'created_at'],
+      reconciliation_item_operations: ['reconciliation_item_id', 'operation_id', 'created_at'],
     };
     const byTable = new Map<string, string[]>();
     for (const { table_name, column_name } of await columns()) {

@@ -178,28 +178,39 @@ describe('heldOperationIdOf (FIX-COM-004 Part 2, plan P2-D3)', () => {
   });
 });
 
-describe('a webhook amount of zero or below (FIX-COM-004 Part 2 review MINOR-1)', () => {
-  test('is an UNKNOWN fact with no amount, never a refusal the provider would retry forever', async () => {
-    for (const [minor, outcome] of [
-      [0n, 'CONFIRMED'],
-      [-5n, 'CONFIRMED'],
-      [0n, 'DECLINED'],
-    ] as const) {
-      const data = paymentWebhookData({
-        subject: 'CAPTURE',
-        outcome,
-        providerReference: 'ch_zero',
-        amount: money(minor, 'USD'),
-        occurredAt: AT,
-      });
-      const { fact } = await readPaymentWebhook(
+describe('a webhook amount of zero or below (FIX-COM-004 Part 2 review MINOR-1, re-review MINOR-C)', () => {
+  const read = async (eventId: string, minor: bigint, outcome: 'CONFIRMED' | 'DECLINED') =>
+    (
+      await readPaymentWebhook(
         empty,
-        await verifiedPaymentWebhook(`evt_zero_${String(minor)}_${outcome}`, data),
+        await verifiedPaymentWebhook(
+          eventId,
+          paymentWebhookData({
+            subject: 'AUTHORIZATION',
+            outcome,
+            providerReference: 'pi_zero',
+            amount: money(minor, 'USD'),
+            occurredAt: AT,
+          }),
+        ),
         'acme',
-      );
+      )
+    ).fact;
+
+  test('a confirmation is an UNKNOWN fact with no amount, never a refusal retried forever', async () => {
+    for (const minor of [0n, -5n]) {
+      const fact = await read(`evt_zero_c_${String(minor)}`, minor, 'CONFIRMED');
       expect(fact.outcome).toBe('UNKNOWN');
       expect(fact.amount).toBeNull();
       expect(fact.occurredAt).toEqual(AT);
+    }
+  });
+
+  test('a decline stays a decline with its amount dropped (providers report declines with zero)', async () => {
+    for (const minor of [0n, -5n]) {
+      const fact = await read(`evt_zero_d_${String(minor)}`, minor, 'DECLINED');
+      expect(fact.outcome).toBe('DECLINED');
+      expect(fact.amount).toBeNull();
     }
   });
 });

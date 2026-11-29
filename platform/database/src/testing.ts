@@ -42,6 +42,7 @@ const QUALIFIED_FUNCTION =
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   // 0111_commerce-provider-event-facts.sql (FIX-COM-004 Part 2; provisional number)
+  'commerce.reconciliation_item_operations',
   'commerce.provider_event_fact_amounts',
   'commerce.provider_event_facts',
   // 0082_commerce-consumed-facts.sql (FIX-COM-004)
