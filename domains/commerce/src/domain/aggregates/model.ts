@@ -453,7 +453,7 @@ export interface ReconciliationRepository {
     input: ReconciliationResolution,
   ): Promise<ReconciliationItem>;
   /**
-   * FIX-COM-004 Part 2 review MINOR-B (migration 0111): the provider-call operation an item of an
+   * FIX-COM-004 Part 2 review MINOR-B (migration 0092): the provider-call operation an item of an
    * already resolved intent is about, written once with the item.
    */
   recordItemOperation(
@@ -497,7 +497,7 @@ export interface NewProviderEvent {
 }
 
 /**
- * FIX-COM-004 Part 2 (plan P2-D2, P2-D4; migration 0111): what the recorder did with a webhook fact.
+ * FIX-COM-004 Part 2 (plan P2-D2, P2-D4; migration 0092): what the recorder did with a webhook fact.
  * `HELD`: joined to no call yet (re-joined later); `KEPT`: recorded for a person or a later step
  * (a dispute, a call Commerce never asked, an intent already with a person).
  */

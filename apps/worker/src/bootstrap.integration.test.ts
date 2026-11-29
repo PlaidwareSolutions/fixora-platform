@@ -421,7 +421,7 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-COM-004 Part 1 (migration 0082)
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
-        // FIX-COM-004 Part 2 (migration 0111)
+        // FIX-COM-004 Part 2 (migration 0092)
         'commerce-provider-event-fact',
         'commerce-provider-event-fact-amount',
         'commerce-reconciliation-item-operation',

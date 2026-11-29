@@ -31,7 +31,7 @@ describe('FIX-COM-001: the record repositories', () => {
   const raw = (sql: string, params: unknown[] = []) =>
     inTx((tx) => tx.query(sql, params as never[]));
 
-  describe('provider event facts (FIX-COM-004 Part 2, P2-D2; migration 0111)', () => {
+  describe('provider event facts (FIX-COM-004 Part 2, P2-D2; migration 0092)', () => {
     const eventOf = (providerEventId: string) =>
       inTx((tx) =>
         events.recordProviderEvent(tx, {

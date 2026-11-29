@@ -471,7 +471,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Completion and sign-off facts of Service Execution events, the inputs of payout eligibility: references and instants only (append only).',
   ),
-  // FIX-COM-004 Part 2 (plan P2-D2; migration 0111): the fact a verified payment webhook carried
+  // FIX-COM-004 Part 2 (plan P2-D2; migration 0092): the fact a verified payment webhook carried
   commerceRecord(
     'commerce-provider-event-fact',
     'commerce.provider_event_facts',

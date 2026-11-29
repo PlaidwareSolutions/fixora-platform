@@ -254,7 +254,7 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.skills.revise',
     // review m2: the staff fallback write of a technician's availability (OD-W4-11 A)
     'technician.availability.override',
-    // FIX-SUP-007 (0105): the reviewer's reads, platform_admin only until FIX-ID-009 seeds ops_agent
+    // FIX-SUP-007 (0091): the reviewer's reads, platform_admin only until FIX-ID-009 seeds ops_agent
     'credential.review.read',
   ],
 });

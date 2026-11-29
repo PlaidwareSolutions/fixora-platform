@@ -1,4 +1,4 @@
--- 0105_identity-credential-review-permission.sql (FIX-SUP-007; number reserved for the lane by the lead)
+-- 0091_identity-credential-review-permission.sql (FIX-SUP-007; reserved as 0105, a batch placeholder of 2026-11-29 the lead may shift at merge)
 -- owner: customer-identity
 --
 -- The permission Marketplace Supply declares for the reviewer's reads (FIX-SUP-007 plan decision

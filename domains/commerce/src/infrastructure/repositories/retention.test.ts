@@ -23,7 +23,7 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-provider-call-intents.sql') ||
     // FIX-COM-004 Part 1: the records of consumed facts (migration 0082)
     name.endsWith('_commerce-consumed-facts.sql') ||
-    // FIX-COM-004 Part 2: the fact a webhook carried (migration 0111, provisional number)
+    // FIX-COM-004 Part 2: the fact a webhook carried (migration 0092)
     name.endsWith('_commerce-provider-event-facts.sql'),
 );
 const sql = files.map((file) => readFileSync(`${migrations}${file}`, 'utf8')).join('\n');

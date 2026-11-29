@@ -1,4 +1,4 @@
--- 0104_supply-reference-retirement.sql (FIX-SUP-007; number reserved for the lane by the lead)
+-- 0090_supply-reference-retirement.sql (FIX-SUP-007; reserved as 0104, a batch placeholder of 2026-11-29 the lead may shift at merge)
 -- owner: marketplace-supply
 --
 -- The retire flag of trades and skills (FIX-SUP-007 plan decisions D-6 to D-8; OD-W8-23 option A,

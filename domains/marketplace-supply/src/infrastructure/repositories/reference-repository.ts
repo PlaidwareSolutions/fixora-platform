@@ -6,7 +6,7 @@ import { assertTransaction, write } from './sql.js';
 
 /**
  * Trades and skills (FIX-SUP-001 decision D-12): opaque codes as data; no list is seeded. FIX-SUP-007
- * (OD-W8-23 A, migration 0104): a row is retired by setting `retired_at` once; nothing is renamed,
+ * (OD-W8-23 A, migration 0090): a row is retired by setting `retired_at` once; nothing is renamed,
  * deleted or un-retired (the guard trigger refuses each).
  */
 

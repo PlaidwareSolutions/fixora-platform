@@ -235,7 +235,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
     createdAt: row.created_at,
   });
 
-// provider event fact (FIX-COM-004 Part 2, plan P2-D2; migration 0111) ----------------------------
+// provider event fact (FIX-COM-004 Part 2, plan P2-D2; migration 0092) ----------------------------
 
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',

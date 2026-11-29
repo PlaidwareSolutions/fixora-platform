@@ -1,4 +1,4 @@
--- 0111_commerce-provider-event-facts.sql (FIX-COM-004)
+-- 0092_commerce-provider-event-facts.sql (FIX-COM-004 Part 2; reserved as 0111, a batch placeholder of 2026-11-29 the lead may shift at merge)
 -- owner: commerce
 --
 -- Part 2 of the Commerce events and consumers (FIX-COM-004 plan P2-D2 and P2-D4; ADR-0019 PC-7

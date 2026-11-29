@@ -259,7 +259,7 @@ export const TRADE_MANAGE = declare(
 /**
  * FIX-SUP-007 (plan D-1): the reviewer's reads, the technician activation review queue and a
  * credential's evidence through short-lived signed links (every evidence read audited). Staff only;
- * `platform_admin` until FIX-ID-009 seeds `ops_agent` (OD-W8-03 B); the seed row is in migration 0105.
+ * `platform_admin` until FIX-ID-009 seeds `ops_agent` (OD-W8-03 B); the seed row is in migration 0091.
  */
 export const CREDENTIAL_REVIEW_READ = declare(
   'credential.review.read',

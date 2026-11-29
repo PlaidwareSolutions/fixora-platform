@@ -323,7 +323,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.work_order_service_facts',
         'INTERNAL',
       ],
-      // FIX-COM-004 Part 2 (migration 0111)
+      // FIX-COM-004 Part 2 (migration 0092)
       [
         'commerce-provider-event-fact',
         'deferred',

@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0111_commerce-provider-event-facts.sql (FIX-COM-004 Part 2; provisional number)
+  // 0092_commerce-provider-event-facts.sql (FIX-COM-004 Part 2)
   'commerce.reconciliation_item_operations',
   'commerce.provider_event_fact_amounts',
   'commerce.provider_event_facts',
@@ -257,7 +257,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0104_supply-reference-retirement.sql (FIX-SUP-007)
+  // 0090_supply-reference-retirement.sql (FIX-SUP-007)
   'supply.trades_reference_guard()',
   'supply.skills_reference_guard()',
   'supply.reference_reject_delete()',
@@ -316,13 +316,13 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'service.work_orders_guard()',
   'service.reject_delete()',
   'service.reject_append_only_change()',
-  // 0051 (FIX-ID-006 Part C; provisional number)
+  // 0051 (FIX-ID-006 Part C)
   'identity.export_requests_guard()',
-  // 0050 (FIX-ID-006 Part B; provisional number)
+  // 0050 (FIX-ID-006 Part B)
   'identity.deletion_intents_guard()',
-  // 0049 (FIX-ID-006 Part A; provisional number)
+  // 0049 (FIX-ID-006 Part A)
   'identity.deletion_requests_guard()',
-  // 0046 (FIX-HOME-007; provisional number)
+  // 0046 (FIX-HOME-007)
   'home.waitlist_deletion_intents_guard()',
   // 0044 and 0045 (FIX-DIAG-008)
   'diagnosis.deletion_intents_guard()',
