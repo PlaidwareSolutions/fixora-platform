@@ -29,11 +29,8 @@ describe('per-package integration isolation', () => {
       ),
     ).toBe('postgres://fixora@localhost:5432/fixora_test__domain_commerce');
     expect(
-      isolatedDatabaseUrl(
-        'postgresql://u:p@db:6543/fixora_test_lane?sslmode=disable',
-        '@fixora/api',
-      ),
-    ).toBe('postgresql://u:p@db:6543/fixora_test_lane__api?sslmode=disable');
+      isolatedDatabaseUrl('postgresql://u@db:6543/fixora_test_lane?sslmode=disable', '@fixora/api'),
+    ).toBe('postgresql://u@db:6543/fixora_test_lane__api?sslmode=disable');
   });
 
   it('refuses a base name it cannot quote safely, a per-package name and an overlong name', () => {
