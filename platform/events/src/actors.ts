@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 23,
+  version: 24,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -630,6 +630,42 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 23,
       description:
         'The Home Intelligence consumer of SERVICE_OUTCOME_RECORDED (FIX-HOME-008 D-2): records the outcome code and its instant in home.service_history_outcomes, never the summary; the recording mechanism stored on each row it writes.',
+    }),
+    Object.freeze({
+      key: 'commerce.provider-answer',
+      actor_id: 'b2a30da1-30d7-4ba0-bdf2-5978b6237203',
+      kind: 'automation',
+      owner: 'FIX-COM-004',
+      since: 24,
+      description:
+        "The application of a payment provider's answer to Fixora's own call after the Commerce command committed (FIX-COM-004 D-5, D-6; ADR-0019 PC-4): the route's after-commit step or a replayed key's advance. The actor of the payment.provider-answer.apply audit row and of the Commerce events and reconciliation items that application writes; a person's confirmation is that person's instead.",
+    }),
+    Object.freeze({
+      key: 'commerce.reconcile-payments',
+      actor_id: '545aee46-ff7c-4c74-a099-7baae7cb717f',
+      kind: 'job',
+      owner: 'FIX-COM-004',
+      since: 24,
+      description:
+        "The ReconcilePayments sweep of fixora-worker, part 1 (FIX-COM-004 D-7; G-COM-002-4): advances unresolved provider-call intents with no reconciliation item from Fixora's own call record only, never calling the provider; the actor of the answers it applies, their audit rows and events, and the reconciliation items it opens.",
+    }),
+    Object.freeze({
+      key: 'commerce.claim-opened',
+      actor_id: 'fcffa3f3-6dab-457f-91f8-f34c1fb5a584',
+      kind: 'consumer',
+      owner: 'FIX-COM-004',
+      since: 24,
+      description:
+        'The Commerce consumer of CLAIM_OPENED (FIX-COM-004 D-9; OD-W6-16 placeholder): records the payout hold the claim places on its work order in commerce.payout_claim_holds and audits it (payout.claim-hold.place).',
+    }),
+    Object.freeze({
+      key: 'commerce.claim-closed',
+      actor_id: '3b0d48cd-371c-4d4f-8d3e-b439a3cd6460',
+      kind: 'consumer',
+      owner: 'FIX-COM-004',
+      since: 24,
+      description:
+        "The Commerce consumer of CLAIM_CLOSED (FIX-COM-004 D-9): releases exactly that claim's payout hold in commerce.payout_claim_holds, never another, and audits it (payout.claim-hold.release).",
     }),
   ]),
 });
