@@ -388,4 +388,14 @@ No blocker or major.
 
 ### 11.1 Break by hand (after the round's commit, each restored with `git checkout`)
 
-See the lane report; recorded below once run.
+| Break | Caught by |
+| --- | --- |
+| F1 the oldest pending entry evicted whatever its attempt | 2 failed (store and layer) |
+| F1b real pending sign-ins evicted before unknown-address ones | 2 failed |
+| F3 a renewal overwrites an entry that changed meanwhile | 1 failed |
+
+### 11.2 Checks
+
+Filtered to the five touched packages (`--concurrency=2`): `build` 10/10, `typecheck` 14/14, `lint`
+14/14, `test` 14/14; `test:architecture` passed; `prettier --check` on the changed files passed; the
+operations browser project 60/60.
