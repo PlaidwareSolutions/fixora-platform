@@ -32,7 +32,8 @@ const DOMAINS = join(repositoryRoot, 'domains');
 
 const DELETION_DUE = 'USER_DELETION_DUE';
 const ERASURE_REQUESTED = 'ACCOUNT_ERASURE_REQUESTED';
-const GAP = 'no ADR-0017 participant or held report yet; registered under G-SVC-DEL-2';
+const GAP = (id: string): string =>
+  `no ADR-0017 participant or held report yet; registered as ${id} (and G-SVC-DEL-2)`;
 
 type Coverage =
   /** An ADR-0017 participant: erases or tombstones its own rows on the account's events. */
@@ -53,10 +54,10 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   engagement: { role: 'participant' },
   'trust-risk': { role: 'arbiter' },
   'service-execution': { role: 'held-report' },
-  commerce: { role: 'exempt', reason: GAP },
-  ecosystem: { role: 'exempt', reason: GAP },
-  'marketplace-fulfillment': { role: 'exempt', reason: GAP },
-  'marketplace-supply': { role: 'exempt', reason: GAP },
+  commerce: { role: 'exempt', reason: GAP('G-COM-DEL-1') },
+  ecosystem: { role: 'exempt', reason: GAP('G-ECO-DEL-1') },
+  'marketplace-fulfillment': { role: 'exempt', reason: GAP('G-FUL-DEL-1') },
+  'marketplace-supply': { role: 'exempt', reason: GAP('G-SUP-DEL-1') },
   operations: { role: 'held-report' },
   growth: { role: 'no-tables' },
   intelligence: { role: 'no-tables' },
