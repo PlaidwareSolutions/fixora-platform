@@ -228,5 +228,13 @@ Passed with no change (on the first round's rows; section 9 adds the states of M
 
 ### 10.1 Evidence of the second round
 
-EVIDENCE_PLACEHOLDER
+| Check | Result |
+| --- | --- |
+| Technician unit suite | 86 files, 1416 passed, 1 todo |
+| `tsc` and `eslint` (technician-web, e2e-tests); `prettier --check` (technician, e2e, the plan) | clean |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `check-planning-docs.mjs` | OK (194 files) |
+| `@fixora/architecture-tests`; `turbo run test:architecture --concurrency=2` | 38 files, 251 passed; 39 of 39 tasks |
+| Technician app rebuilt (no app change in this round; the build is current) | successful |
+| Browser, the WHOLE `technician` project (`--no-deps`, ports 5900 to 5906, `fixora_test_tech019_e2e`), which holds both `tech-019` specs | 391 of 391 passed (9.3 min), no failure, skip or flake; `tech-019-a11y-baseline` 77, `tech-019-field-telemetry` 2 |
 
