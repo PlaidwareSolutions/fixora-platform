@@ -76,6 +76,7 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     );
     const active = await inTx((tx) =>
       risk.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,

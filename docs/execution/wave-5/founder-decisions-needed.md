@@ -172,6 +172,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Options.** (A) Only staff open an incident, from a closed reason list the founder and counsel approve; no consequence is applied. (B) Technicians and homeowners may also report one through a named flow. (C) Defer to Wave 6 with claims.
 - **Recommendation.** A, with B designed once counsel names the categories. No list, severity or time target is proposed.
 - **Placeholder until decided (fails closed).** `OpenIncident` accepts only a staff actor; nothing opens one automatically; no consequence, eligibility effect or notification follows.
+- **Built 2026-11-28 (FIX-RISK-009 plan section 12, on branch `feat/claim-withdrawal-and-decider-rule`).** Founder round 25's TEST list: drafted, not activated, in `docs/runbooks/risk-test-lists.md` (`TEST_INCIDENT_REASON_A` to `C`, the owner's commands for Development and Staging). Approval refuses any `TEST_` value in Production (`POLICY_TEST_VALUES_NOT_PERMITTED`).
 
 ### OD-RISK-007-01 How long an incident record is kept, and what account erasure does to it (founder with counsel; raised by the FIX-RISK-007 plan, D-12)
 

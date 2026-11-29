@@ -163,6 +163,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
     if (state === 'APPROVED') return { definition, version: approved.version };
     const active = await inTx((tx) =>
       harness.versions.activate(tx, {
+        environment: 'development' as const,
         expected: expectedOf(approved.version),
         actor: newUser(),
         at: new Date(),
@@ -209,6 +210,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
           });
         case 'activate':
           return harness.versions.activate(tx, {
+            environment: 'development' as const,
             ...base,
             actor: newUser(),
             reason: REASON,
@@ -282,6 +284,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
     const from = daysFromNow(1);
     const activated = await inTx((tx) =>
       harness.versions.activate(tx, {
+        environment: 'development' as const,
         expected: expectedOf(approved.version),
         actor: approver,
         at: new Date(),
@@ -355,6 +358,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       const error = await appRejection(
         inTx((tx) =>
           harness.versions.activate(tx, {
+            environment: 'development' as const,
             expected: expectedOf(version),
             actor: newUser(),
             at: new Date(),
@@ -699,6 +703,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
             const base = { expected: expectedOf(version), at: new Date(), reason: REASON };
             if (operation === 'activate') {
               return harness.versions.activate(recorded, {
+                environment: 'development' as const,
                 ...base,
                 actor: SYSTEM_ACTOR,
                 effectiveFrom: daysFromNow(1),
@@ -753,6 +758,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
         appRejection(
           inTx((tx) =>
             harness.versions.activate(tx, {
+              environment: 'development' as const,
               expected: expectedOf(version),
               actor: newUser(),
               at: new Date(),
@@ -778,6 +784,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       const from = daysFromNow(5);
       const activated = await inTx((tx) =>
         harness.versions.activate(tx, {
+          environment: 'development' as const,
           expected: expectedOf(successor),
           actor: newUser(),
           at: new Date(),
@@ -826,6 +833,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       const error = await appRejection(
         inTx((tx) =>
           harness.versions.activate(tx, {
+            environment: 'development' as const,
             expected: expectedOf(successor),
             actor: newUser(),
             at: new Date(),
@@ -855,6 +863,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       const error = await appRejection(
         inTx((tx) =>
           harness.versions.activate(tx, {
+            environment: 'development' as const,
             expected: expectedOf(version),
             actor: newUser(),
             at: new Date(),
@@ -888,6 +897,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       const error = await appRejection(
         inTx((tx) =>
           harness.versions.activate(tx, {
+            environment: 'development' as const,
             expected: expectedOf(version),
             actor: newUser(),
             at: new Date(),
@@ -906,6 +916,7 @@ describe('FIX-RISK-003 PolicyVersion lifecycle against a real PostgreSQL', () =>
       // a window that starts where the bounded one ends is adjacent, not a conflict
       const adjacent = await inTx((tx) =>
         harness.versions.activate(tx, {
+          environment: 'development' as const,
           expected: expectedOf(version),
           actor: newUser(),
           at: new Date(),

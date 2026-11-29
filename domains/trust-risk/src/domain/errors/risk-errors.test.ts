@@ -70,6 +70,8 @@ const CLAIM_CODES = [
   'CLAIM_DECISION_SEPARATION_REQUIRED',
   'CLAIM_OUTCOMES_NOT_APPROVED',
   'CLAIM_OUTCOME_NOT_LISTED',
+  // founder round 25 (FIX-RISK-009 plan section 12, R25-6)
+  'POLICY_TEST_VALUES_NOT_PERMITTED',
 ];
 
 function ownerOf(code: string): string {
