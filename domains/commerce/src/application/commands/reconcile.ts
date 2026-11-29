@@ -19,6 +19,7 @@ import {
   notParticipant,
   observed,
   organizationsOf,
+  personActor,
   readId,
   requestInvalid,
   requireExpectedVersion,
@@ -133,17 +134,27 @@ export async function reconcilePaymentCommand(
     if (organizations.includes(payment.payeeOrganizationId)) throw notParticipant();
     let item = intent;
     if (intent.reconciliationItemId === null) {
-      await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', { resolve: false });
+      await openReconciliation(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
+        resolve: false,
+        actor: personActor(actor),
+      });
       const linked = await runtime.intents.loadIntent(tx, operationId);
       if (linked === undefined) throw new Error('ReconcilePayment: the intent vanished');
       item = linked;
     }
     const itemId = item.reconciliationItemId;
     if (itemId === null) throw new Error('ReconcilePayment: no reconciliation item to resolve');
-    const applied = await applyResult(runtime, tx, item, result, {
-      source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
-      confirmer: { kind: 'PERSON', userId: actor.userId },
-    });
+    const applied = await applyResult(
+      runtime,
+      tx,
+      item,
+      result,
+      {
+        source: { kind: 'RECONCILIATION', reconciliationItemId: itemId },
+        confirmer: { kind: 'PERSON', userId: actor.userId },
+      },
+      { actor: personActor(actor) },
+    );
     const after = await runtime.payments.loadPayment(tx, paymentId);
     if (after === undefined) throw new Error('ReconcilePayment: the payment vanished');
     await auditPayment(runtime, tx, {

@@ -581,6 +581,8 @@ describe('FIX-SVC-004 D-2: the table from transition records to events', () => {
         'ScopeVersion:requestScopeChange',
         'WorkOrder:approveScopeChange',
         'WorkOrder:beginTechnicianReview',
+        // OD-SVC-003-05 option A: the staff close in work names no event (OD-SVC-004-01, open)
+        'WorkOrder:cancelAfterAssignmentEnded',
         'WorkOrder:cancelAfterRejection',
         'WorkOrder:openCustomerReview',
         'WorkOrder:recordTechnicianArrived',

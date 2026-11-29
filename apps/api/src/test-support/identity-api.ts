@@ -109,6 +109,7 @@ import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
+  createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
 import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
@@ -989,6 +990,8 @@ export async function startIdentityApi(
             fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
             technicians: createServiceTechnicianAdapter(serviceSupply),
           }),
+      // OD-SVC-003-04 option D: the production adapter over the real Customer & Identity facade
+      propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       ...(options.serviceExecution?.objectStore === undefined
         ? {}
         : { objectStore: options.serviceExecution.objectStore }),
@@ -1080,14 +1083,11 @@ export async function startIdentityApi(
             database: faults,
             logger,
             telemetry: riskTelemetry,
-            // a test-only transition writer, so the provider guard (review MINOR-3) admits the fake;
-            // FIX-COM-004 composes the outbox writer in the deployables
+            // FIX-COM-004 D-13: the harness's real outbox, as the bootstrap composes it
+            outbox,
             ...(options.commerce.providers === undefined
               ? {}
-              : {
-                  providers: options.commerce.providers,
-                  transitions: { record: () => Promise.resolve() },
-                }),
+              : { providers: options.commerce.providers }),
             approvedScope: createApprovedScopeAdapter(serviceFacade),
             parties: createPaymentPartiesAdapter({
               requestFacts: (id) => serviceFulfillment.lookups.requestFacts(id),

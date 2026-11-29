@@ -311,6 +311,14 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-intelligence.service-outcome-recorded',
         // FIX-SVC-008 D-16: the technician-confirmed equipment facts
         'home-intelligence.part-installed-equipment-facts',
+        // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
+        'commerce.scope-confirmed',
+        'commerce.scope-change-approved',
+        'commerce.work-completed',
+        'commerce.customer-signed-off',
+        'commerce.claim-opened',
+        'commerce.claim-closed',
+        'commerce.eligibility-block-created',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
@@ -349,6 +357,8 @@ describe('fixora-worker bootstrap against real services', () => {
           // FIX-ENG-004 D-9, D-10: the two Engagement delivery jobs
           'engagement-send-notification',
           'engagement-retry-delivery',
+          // FIX-COM-004 D-7: ReconcilePayments part 1 (record-only)
+          'commerce-reconcile-payments',
         ]) as string[],
       },
     );
@@ -410,6 +420,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-payment-profile-reference',
         // FIX-COM-002 (migration 0071)
         'commerce-provider-call-intent',
+        // FIX-COM-004 Part 1 (migration 0082)
+        'commerce-payout-claim-hold',
+        'commerce-work-order-service-fact',
         'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',

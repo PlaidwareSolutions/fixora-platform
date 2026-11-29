@@ -453,11 +453,12 @@ export interface UnconfirmedRejectionPath {
 }
 
 /**
- * OD-SVC-003-02 D-8: a work order waiting in `CUSTOMER_REJECTED`, with every scope change and every
- * recorded rejection path of it (what `rejectionPathAwaitingConfirmation` reads). A candidate only:
- * whether it may be closed is decided by `closeAfterAssignmentEnded` with the Fulfillment fact.
+ * OD-SVC-003-02 D-8, widened by OD-SVC-003-05 option A: a work order in a state the staff close may
+ * leave (`STAFF_CLOSABLE_STATES`), with every scope change and every recorded rejection path of it
+ * (what `rejectionPathAwaitingConfirmation` reads). A candidate only: whether it may be closed is
+ * decided by `closeAfterAssignmentEnded` with the Fulfillment fact.
  */
-export interface RejectedWorkOrderCandidate {
+export interface CloseCandidate {
   readonly workOrder: WorkOrder;
   readonly changes: readonly ScopeChange[];
   readonly choices: readonly RejectionPathChoice[];
@@ -473,11 +474,14 @@ export interface ScopeChangeRepository {
   decideScopeChange(tx: Transaction, input: ScopeChangeDecisionInput): Promise<ScopeChange>;
   /**
    * FIX-SVC-005 F-4 (OD-W5-06 option A: a pending change "surfaces to a person"): every PENDING
-   * change, oldest request first, at most `limit`, each with its work order; two set reads.
+   * change, oldest request first, at most `limit`, each with its work order; two set reads. A change
+   * whose work order is in one of `closed` (the terminal states) awaits nobody and is not read
+   * (OD-SVC-003-05 option A: a staff-closed work order's change stays PENDING; plan D-R6).
    */
   listPendingScopeChanges(
     tx: Transaction,
     limit: number,
+    closed: readonly WorkOrderState[],
     /** Review m4: the keyset cursor, the id of the last change of the previous page. */
     after?: string,
   ): Promise<readonly PendingScopeChange[]>;
@@ -494,18 +498,19 @@ export interface ScopeChangeRepository {
     after?: string,
   ): Promise<readonly UnconfirmedRejectionPath[]>;
   /**
-   * OD-SVC-003-02 D-8: every work order waiting in `CUSTOMER_REJECTED`, oldest entry into the state
-   * first (`state_changed_at`, then the id), at most `limit`, each with its scope changes and its
-   * recorded rejection paths; three set reads, none per row. A row entering the state during a walk
-   * sorts last and is reached; a cursor row that left the state may end a walk early, so each poll
-   * starts from the first page.
+   * OD-SVC-003-02 D-8, widened by OD-SVC-003-05 option A (plan section 8, D-R5): every work order in
+   * one of `states`, oldest entry into its current state first (`state_changed_at`, then the id), at
+   * most `limit`, each with its scope changes and its recorded rejection paths; three set reads, none
+   * per row. A row changing state during a walk sorts last and is reached; a cursor row that changed
+   * state since may end a walk early, so each poll starts from the first page.
    */
-  listRejectedWorkOrders(
+  listCloseCandidates(
     tx: Transaction,
     limit: number,
+    states: readonly WorkOrderState[],
     /** The keyset cursor: the id of the last work order of the previous page, whatever its state. */
     after?: string,
-  ): Promise<readonly RejectedWorkOrderCandidate[]>;
+  ): Promise<readonly CloseCandidate[]>;
 }
 
 // completion evidence aggregate -----------------------------------------------------------------

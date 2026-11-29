@@ -21,7 +21,10 @@ import {
   PENDING_TRANSITION_SINK as ENGAGEMENT_PENDING_SINK,
   composeEngagementApplication,
 } from '@fixora/domain-engagement/application';
-import { composeCommerceApplication } from '@fixora/domain-commerce/application';
+import {
+  PENDING_TRANSITION_SINK as COMMERCE_PENDING_SINK,
+  composeCommerceApplication,
+} from '@fixora/domain-commerce/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { createTrustRiskApplication } from '@fixora/domain-trust-risk/application';
 import type { Database } from '@fixora/platform-database';
@@ -150,7 +153,12 @@ export function stubCommerceRoutes(): NonNullable<ApiDomains['commerce']> {
     sink: createMemorySink(),
   });
   return Object.freeze({
-    application: composeCommerceApplication({ logger, database: NO_DATABASE }),
+    // FIX-COM-004 D-13: the stub passes the test-only pending sink explicitly (no provider, no outbox)
+    application: composeCommerceApplication({
+      logger,
+      database: NO_DATABASE,
+      transitions: COMMERCE_PENDING_SINK,
+    }),
   });
 }
 

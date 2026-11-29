@@ -6,7 +6,10 @@
  * composition's database. The ports are declared by this domain and implemented by the composition
  * root (ADR-0011 S2) on the decision pool. **No payment provider is composed in any deployable**
  * (OD-W6-17, OD-W6-09): without `providers`, every command that would call one refuses with
- * `COMMERCE_PROVIDER_NOT_CONFIGURED` before any write.
+ * `COMMERCE_PROVIDER_NOT_CONFIGURED` before any write. Since FIX-COM-004 Part 1 every change's
+ * canonical events are written through the composition's outbox in the transaction of the change
+ * (the outbox is required), and the entry exposes the Commerce consumers and the sweep
+ * `ReconcilePayments` for `fixora-worker`.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -39,6 +42,36 @@ import {
   reconcilePaymentCommand,
 } from '../application/commands/reconcile.js';
 import {
+  COMMERCE_SYSTEM_ACTORS,
+  PROVIDER_ANSWER_ACTOR,
+  RECONCILE_PAYMENTS_ACTOR,
+} from '../application/commands/actors.js';
+import {
+  COMMERCE_CONSUMER_NAMES,
+  type CommerceConsumedEvent,
+  type CommerceConsumerEffect,
+  type CommerceEventConsumer,
+  createCommerceConsumers,
+} from '../application/commands/consumers.js';
+import {
+  BY_FACT,
+  EVENT_OF_FACT,
+  EVENT_OF_RECORD,
+  NO_EVENT,
+  PART_2,
+  createOutboxTransitionSink,
+} from '../application/commands/outbox-sink.js';
+import {
+  RECONCILE_PAYMENTS_SETTINGS,
+  type SweepRun,
+  type SweepSummary,
+  reconcilePaymentsSweep,
+} from '../application/commands/sweep.js';
+import {
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
+} from '../application/commands/runtime.js';
+import {
   COMMERCE_COMMANDS_COUNTER,
   type CommandResult,
   type CommerceRuntime,
@@ -46,6 +79,7 @@ import {
 } from '../application/commands/runtime.js';
 import {
   type ApprovedScopePort,
+  type CommerceOutbox,
   type CommercePolicyPort,
   type OrganizationMembershipPort,
   PENDING_TRANSITION_SINK,
@@ -65,6 +99,7 @@ import {
   getPaymentStatus,
   getRefund,
 } from '../application/queries/queries.js';
+import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
@@ -103,9 +138,36 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.platform-fee',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
+// FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
+export {
+  BY_FACT,
+  COMMERCE_CONSUMER_NAMES,
+  COMMERCE_SYSTEM_ACTORS,
+  EVENT_OF_FACT,
+  EVENT_OF_RECORD,
+  NO_EVENT,
+  PART_2,
+  PROVIDER_ANSWER_ACTOR,
+  RECONCILE_PAYMENTS_ACTOR,
+  RECONCILE_PAYMENTS_SETTINGS,
+  // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
+  WORK_ORDER_STATES_KNOWN,
+  WORK_ORDER_STATES_REFUSING_CHARGE,
+};
+export type {
+  CommerceConsumedEvent,
+  CommerceConsumerEffect,
+  CommerceEventConsumer,
+  SweepRun,
+  SweepSummary,
+};
 export type {
   ApprovedScopePort,
   ApprovedScopeView,
+  CommerceEventActor,
+  CommerceFact,
+  CommerceOutbox,
+  CommerceOutboxEventInput,
   CommercePolicyDecision,
   CommercePolicyPort,
   CommercePolicyRequest,
@@ -113,6 +175,7 @@ export type {
   OrganizationMembershipPort,
   PaymentParties,
   PaymentPartiesPort,
+  TransitionContext,
   TransitionSink,
 } from '../application/ports/ports.js';
 export type {
@@ -150,7 +213,12 @@ export interface CommerceApplicationDeps {
   readonly memberships?: OrganizationMembershipPort;
   /** Trust & Risk's policy evaluation. Absent: capture and refund are not configured. */
   readonly policy?: CommercePolicyPort;
-  /** FIX-COM-004's outbox writer later; the pending sink by default (nothing is published). */
+  /**
+   * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
+   * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
+   */
+  readonly outbox?: CommerceOutbox;
+  /** Test-only: a sink replacing the outbox writer (a recording sink, or the pending sink). */
   readonly transitions?: TransitionSink;
   readonly clock?: () => Date;
   readonly newId?: () => string;
@@ -196,6 +264,15 @@ export interface CommerceApplication {
   };
   /** The sink in use, so a composition test can pin it. */
   readonly transitionSink: TransitionSink;
+  /**
+   * The seven consumers of specification section 10 (FIX-COM-004 D-8), in the `EventConsumer`
+   * shape; `fixora-worker` wraps each with `defineEventConsumer` and runs it under `consumeOnce`.
+   */
+  readonly consumers: readonly CommerceEventConsumer[];
+  readonly jobs: {
+    /** `ReconcilePayments`, part 1 (D-7): record-only; never calls a provider. */
+    readonly reconcilePayments: (run?: SweepRun) => Promise<SweepSummary>;
+  };
 }
 
 function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): CommerceRuntime {
@@ -225,10 +302,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
   if (!isRecord(deps) || !isRecord(deps.database) || !isRecord(deps.logger)) {
     throw new TypeError('composeCommerceApplication: database and logger are required');
   }
-  const sink = deps.transitions ?? PENDING_TRANSITION_SINK;
+  const sink = sinkOf(deps);
   // review MINOR-3 (G-COM-002-3): a provider may be composed only with a real transition writer;
   // with the pending sink every applied answer's move would go unpublished (FIX-COM-004)
-  if (deps.providers !== undefined && sink === PENDING_TRANSITION_SINK) {
+  // review MINOR-1: an allow-list, the writer or a test's recording sink, never anything else
+  if (
+    deps.providers !== undefined &&
+    (sink === PENDING_TRANSITION_SINK || (sink.kind !== 'OUTBOX' && sink.kind !== 'TEST'))
+  ) {
     throw new TypeError(
       'composeCommerceApplication: a payment provider needs a transition writer (FIX-COM-004); the pending sink publishes nothing',
     );
@@ -257,6 +338,12 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
             ? {}
             : { resolverUserId: options.resolverUserId }),
           ...(options.noResend === true ? { noResend: true } : {}),
+          // FIX-COM-004 D-5: what the after-commit step writes is the system actor's; review MINOR-5:
+          // a staff READ's advance (a re-send, a bound read) writes under that person
+          actor:
+            options.resolverUserId === undefined
+              ? PROVIDER_ANSWER_ACTOR
+              : { type: 'user', id: options.resolverUserId },
         }),
     }),
     queries: Object.freeze({
@@ -269,5 +356,23 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         getRefund(runtime, viewer, paymentId, refundId),
     }),
     transitionSink: sink,
+    consumers: createCommerceConsumers(runtime, consumedFactRepository),
+    jobs: Object.freeze({
+      reconcilePayments: (run?: SweepRun) => reconcilePaymentsSweep(runtime, run),
+    }),
+  });
+}
+
+/** The outbox writer over this domain's own repositories, or a test's sink (D-13). */
+function sinkOf(deps: CommerceApplicationDeps): TransitionSink {
+  if (deps.transitions !== undefined) return deps.transitions;
+  if (!isRecord(deps.outbox) || typeof deps.outbox.append !== 'function') {
+    throw new TypeError(
+      'composeCommerceApplication: outbox is required (FIX-COM-004 D-13): events are written in the transaction of their change',
+    );
+  }
+  return createOutboxTransitionSink({
+    outbox: deps.outbox,
+    readers: { payments: paymentRepository, reconciliation: reconciliationRepository },
   });
 }

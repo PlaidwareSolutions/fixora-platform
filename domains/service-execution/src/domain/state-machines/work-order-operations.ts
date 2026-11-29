@@ -47,6 +47,7 @@ import {
   SCOPE_CHANGE_MACHINE,
   VISIT_REACHED,
   type VisitOperation,
+  STAFF_CLOSABLE_STATES,
   WORK_ORDER_MACHINE,
   type WorkOrderOperation,
   isTerminalWorkOrderState,
@@ -62,8 +63,9 @@ import {
  * Operations that also write a child record (`confirmScope`, `completeWork`) return it beside the
  * change: the caller saves the change first, then writes the child under the work-order version the
  * save returned, in the same transaction. Moves with no command (plan D-4) are legal operations whose
- * triggers FIX-SVC-002 and FIX-SVC-004 decide. `CANCELLED` is entered after a rejected scope change
- * or by supersession once Fulfillment has ended the assignment (OD-SVC-003-01 option N).
+ * triggers FIX-SVC-002 and FIX-SVC-004 decide. `CANCELLED` is entered after a rejected scope change,
+ * by supersession once Fulfillment has ended the assignment (OD-SVC-003-01 option N), or by the
+ * audited staff close once the assignment has ended (OD-SVC-003-02, OD-SVC-003-05 option A).
  */
 
 export interface WorkOrderResult {
@@ -626,23 +628,12 @@ export interface CloseAfterAssignmentEndedResult extends WorkOrderResult {
   readonly assignmentEndedAt: Date;
 }
 
-/**
- * OD-SVC-003-02 (founder round 21; plan D-2, D-3): a work order stranded in `CUSTOMER_REJECTED`
- * because Fulfillment ENDED its assignment (any end reason) is closed as `CANCELLED` by a person.
- * It takes the existing arrow of specification section 5 through the table's one row for it
- * (`cancelAfterRejection`), so no state and no arrow is added and OD-SVC-003-01 option N is
- * otherwise unchanged (no general cancel: every other state is refused by the table). A recorded
- * `CANCEL` awaiting confirmation is refused (`ConfirmRejectionPath` closes it, needing no live
- * assignment); a frozen `RESUME`, or no recorded path, may be closed. It takes no actor: who may run
- * it (a person independent of the job) is the command's check, as `supersedeWorkOrder` leaves it.
- */
-export function closeAfterAssignmentEnded(
+/** The assignment fact and the awaiting choice, checked after the state (both close rules). */
+function requireEndedAndNotAwaitingCancel(
   workOrder: WorkOrder,
   input: CloseAfterAssignmentEndedInput,
-): CloseAfterAssignmentEndedResult {
-  const operation = 'cancelAfterRejection';
-  assertWorkOrder(workOrder, operation);
-  const result = move(workOrder, operation);
+  operation: WorkOrderOperation,
+): Date {
   const fact = inputField(input, 'assignment');
   assertThat(isRecord(fact), operation, 'assignment', 'an assignment fact');
   const a = fact as Record<string, unknown>;
@@ -664,7 +655,59 @@ export function closeAfterAssignmentEnded(
       throw precondition('REJECTION_PATH_AWAITING_CONFIRMATION');
     }
   }
-  return Object.freeze({ ...result, assignmentEndedAt: endedAt });
+  return endedAt;
+}
+
+/**
+ * OD-SVC-003-05 option A (founder round 25, 2026-11-28; amendment of 2026-11-28): the table's own
+ * operation of the three in-work arrows `IN_PROGRESS`, `SCOPE_CHANGE_PENDING`, `CUSTOMER_APPROVED ->
+ * CANCELLED`, taken only once Fulfillment has ended the work order's assignment. Strict: every other
+ * state is refused by the table. The staff close reaches it through `closeAfterAssignmentEnded`.
+ */
+export function cancelAfterAssignmentEnded(
+  workOrder: WorkOrder,
+  input: CloseAfterAssignmentEndedInput,
+): CloseAfterAssignmentEndedResult {
+  const operation = 'cancelAfterAssignmentEnded';
+  assertWorkOrder(workOrder, operation);
+  const result = move(workOrder, operation);
+  const assignmentEndedAt = requireEndedAndNotAwaitingCancel(workOrder, input, operation);
+  return Object.freeze({ ...result, assignmentEndedAt });
+}
+
+/**
+ * The table's one row into `CANCELLED` that the staff close takes from a state (one operation per
+ * arrow): the existing `cancelAfterRejection` and supersession rows, whose own preconditions (the
+ * technician's recorded choice; the takeover and the reassignment) are NOT applied here, and the
+ * in-work rows of 2026-11-28. Any other state names the in-work operation, which the table refuses.
+ */
+function staffCloseOperationOf(state: WorkOrderState): WorkOrderOperation {
+  const fallback = 'cancelAfterAssignmentEnded';
+  if (!(STAFF_CLOSABLE_STATES as readonly WorkOrderState[]).includes(state)) return fallback;
+  const into = WORK_ORDER_MACHINE.transitions.find((t) => t.from === state && t.to === 'CANCELLED');
+  return into?.operation ?? fallback;
+}
+
+/**
+ * OD-SVC-003-02 (founder round 21) widened by OD-SVC-003-05 option A (founder round 25; plan section
+ * 8, D-R4): the one rule of the staff close and its list. A work order in any non-terminal state
+ * before `COMPLETED` (`STAFF_CLOSABLE_STATES`) whose Fulfillment assignment has ENDED (any end
+ * reason) is closed as `CANCELLED` by a person, through the table's one row for its arrow
+ * (`staffCloseOperationOf`); `COMPLETED`, `CUSTOMER_REVIEW` and the terminal states are refused by
+ * the table, and a live assignment is `ASSIGNMENT_NOT_ENDED`: no general cancel. A recorded `CANCEL`
+ * awaiting confirmation is refused (`ConfirmRejectionPath` closes it, needing no live assignment); a
+ * frozen `RESUME`, or no recorded path, may be closed. It takes no actor: who may run it (a person
+ * independent of the job) is the command's check, as `supersedeWorkOrder` leaves it.
+ */
+export function closeAfterAssignmentEnded(
+  workOrder: WorkOrder,
+  input: CloseAfterAssignmentEndedInput,
+): CloseAfterAssignmentEndedResult {
+  assertWorkOrder(workOrder, 'closeAfterAssignmentEnded');
+  const operation = staffCloseOperationOf(workOrder.state);
+  const result = move(workOrder, operation);
+  const assignmentEndedAt = requireEndedAndNotAwaitingCancel(workOrder, input, operation);
+  return Object.freeze({ ...result, assignmentEndedAt });
 }
 
 // supersession on reassignment (OD-SVC-003-01 option N) --------------------------------------------

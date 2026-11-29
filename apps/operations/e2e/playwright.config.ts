@@ -6,17 +6,26 @@ import { defineConfig, devices } from '@playwright/test';
 
 /**
  * The operations browser suite (FIX-OPSW-001 review M2). Playwright starts `next start` of the built
- * app and drives it in Chromium. The identity provider and the API are stubbed in the browser with
- * `route()` (see `fixtures.ts`): no shared E2E harness, no database, no network. The stubs prove the
- * app's behaviour against the contract's envelopes; they do not prove the provider or the API.
+ * app and drives it in Chromium. With the backend-for-frontend (FIX-SEC-005) the app's server calls
+ * the identity provider's backend API and the API, so both are stubbed by HTTP servers on loopback
+ * ports inside the test worker (see `fixtures.ts`): no shared E2E harness, no database, no network.
+ * The stubs prove the app's behaviour against the contract's envelopes; they do not prove the
+ * provider or the API.
+ *
+ * Four consecutive ports from `OPERATIONS_E2E_PORT_BASE` (3121 by default): the app, the API stub,
+ * the provider stub and the storage origin (never served; `route()` answers it in the browser).
  */
-const PORT = 3121;
+const BASE = Number(process.env.OPERATIONS_E2E_PORT_BASE ?? '3121');
+const PORT = BASE;
+export const API_PORT = BASE + 1;
+export const PROVIDER_PORT = BASE + 2;
 export const WEB_ORIGIN = `http://127.0.0.1:${String(PORT)}`;
-/** Never served: every request to it is answered by `route()`. */
-export const API_ORIGIN = 'http://127.0.0.1:3922';
+/** Served by the API stub; only the app's server calls it. */
+export const API_ORIGIN = `http://127.0.0.1:${String(API_PORT)}`;
+/** Served by the provider stub; only the app's server calls it. */
+export const PROVIDER_ORIGIN = `http://127.0.0.1:${String(PROVIDER_PORT)}`;
 /** Never served: the evidence links point here and `route()` answers them (FIX-OPSW-005). */
-export const STORAGE_ORIGIN = 'http://127.0.0.1:3923';
-export const PUBLIC_TOKEN = 'public-token-test-0123456789abcdef';
+export const STORAGE_ORIGIN = `http://127.0.0.1:${String(BASE + 3)}`;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
@@ -47,7 +56,12 @@ export default defineConfig({
       PUBLIC_API_BASE_URL: API_ORIGIN,
       PUBLIC_EVIDENCE_ORIGIN: STORAGE_ORIGIN,
       PUBLIC_AUTH_PROVIDER: 'stytch',
-      PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: PUBLIC_TOKEN,
+      // the server half of the backend-for-frontend (FIX-SEC-005); fixture values, none real
+      STAFF_APP_ORIGIN: WEB_ORIGIN,
+      STAFF_PROVIDER_API_ORIGIN: PROVIDER_ORIGIN,
+      STYTCH_PROJECT_ID: 'fixture-project-0000',
+      STYTCH_SECRET: 'fixture-stytch-secret-0000',
+      STYTCH_ENV: 'test',
       NEXT_TELEMETRY_DISABLED: '1',
     },
   },

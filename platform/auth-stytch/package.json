@@ -2,7 +2,7 @@
   "name": "@fixora/platform-auth-stytch",
   "version": "0.0.0",
   "private": true,
-  "description": "The Stytch adapter of the AuthenticationProvider port (FIX-HO-001, decision D5): verifies a presented session JWT or session token against Stytch's sessions/authenticate endpoint over an injected fetch (no SDK) and maps the answer to the closed authentication verdict, throwing on every operational failure; plus the stytch configuration section (AUTH_PROVIDER and the three Stytch keys). Server-only. Logs nothing.",
+  "description": "The Stytch adapter of the AuthenticationProvider port (FIX-HO-001, decision D5): verifies a presented session JWT or session token against Stytch's sessions/authenticate endpoint over an injected fetch (no SDK) and maps the answer to the closed authentication verdict, throwing on every operational failure; plus the stytch configuration section (AUTH_PROVIDER and the three Stytch keys). Server-only. Logs nothing. Also the server sign-in adapter of the staff backend-for-frontend (FIX-SEC-005) over the same API.",
   "type": "module",
   "exports": {
     ".": {
