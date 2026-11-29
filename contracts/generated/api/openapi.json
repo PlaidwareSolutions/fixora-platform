@@ -28011,6 +28011,293 @@
         ]
       }
     },
+    "/api/v1/manage/audit": {
+      "get": {
+        "operationId": "listAuditEvents",
+        "summary": "List platform audit events (staff, administrators only)",
+        "description": "The staff read of the platform audit history (FIX-PLAT-009; founder round 23, OD-W8-08 A: readable by administrators only, every read is itself audited; OD-W8-06 A). Newest first, one keyset page of at most 50 rows; start each poll from the first page (a row whose transaction began earlier but committed later may sort behind a cursor already passed). Per row only identifiers, the action, the resource type and the time: an identifier is shown only when it is a uuid and a code only in the writer's grammar, any other stored value is null and named in withheld. The free-text reason and the before and after summaries are never returned; the row states only whether each was recorded (OD-PLAT-009-01 open). Each read writes one audit row (action audit-event.list) naming the reader, the filters and the row count. Read only: nothing here edits or deletes an audit row. Permission audit-event.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource_type",
+            "in": "query",
+            "required": false,
+            "description": "The resource type to narrow to (a lowercase code); give it with resource_id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "The resource id to narrow to; give it with resource_type.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "description": "The internal id of the actor (a user or a registered system actor).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "description": "The exact action, lowercase dotted tokens (for example case.close).",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "occurred_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound on the time of the event, a date-time with an offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "occurred_before",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound on the time of the event; later than occurred_from when both are given.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page. An id that names no event yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AuditEventListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "PLATFORM_RECORD_QUERY_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/job-failures": {
+      "get": {
+        "operationId": "listJobFailures",
+        "summary": "List persistent job and delivery failures (staff, administrators only)",
+        "description": "The staff read of platform.job_failures (FIX-PLAT-009; OD-W5-02 option B): the jobs and deliveries that exhausted their attempts (outbox dispatch, event redispatch, consumers, AI worker steps, retention expiry), newest last failure first, one keyset page of at most 50 rows; start each poll from the first page (a failure that fails again moves to the top). Per row only identifiers, the job type, the stable error code, the attempt count, the times, the status and the operations case id; the table holds no payload and no message. An identifier is shown only when it is a uuid and a code only in the writer's grammar; any other stored value is null and named in withheld. Each read writes one audit row (action job-failure.list) naming the reader, the filters and the row count. Read only: nothing here resolves, retries, edits or deletes a failure. Permission job-failure.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "open or resolved.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ]
+            }
+          },
+          {
+            "name": "job_type",
+            "in": "query",
+            "required": false,
+            "description": "The exact job type (for example outbox-dispatch).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,127}$"
+            }
+          },
+          {
+            "name": "entity_type",
+            "in": "query",
+            "required": false,
+            "description": "The entity type to narrow to (for example DiagnosticCase); give it with entity_id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": false,
+            "description": "The entity id to narrow to; give it with entity_type.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "failed_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound on the last failure time, a date-time with an offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "failed_before",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound on the last failure time; later than failed_from when both are given.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page. An id that names no failure yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/JobFailureListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "PLATFORM_RECORD_QUERY_INVALID"
+        ]
+      }
+    },
     "/api/v1/manage/message-template-versions": {
       "post": {
         "operationId": "createMessageTemplateVersion",
@@ -28379,6 +28666,275 @@
           },
           "correlation_id": {
             "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuditEventListResponse": {
+        "description": "One page of platform audit events, newest first (FIX-PLAT-009). Identifiers, actions, resource types and times only; never a reason or a summary.",
+        "type": "object",
+        "required": [
+          "audit_events",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audit_events": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "audit_id",
+                "actor_type",
+                "actor_id",
+                "action",
+                "resource_type",
+                "resource_id",
+                "request_id",
+                "correlation_id",
+                "occurred_at",
+                "reason_recorded",
+                "before_recorded",
+                "after_recorded",
+                "withheld"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "audit_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "actor_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "user",
+                    "system",
+                    "anonymous",
+                    null
+                  ]
+                },
+                "actor_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "request_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "correlation_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reason_recorded": {
+                  "description": "Whether the event recorded a reason; the reason itself is not returned (OD-PLAT-009-01).",
+                  "type": "boolean"
+                },
+                "before_recorded": {
+                  "description": "Whether the event recorded a before summary; the summary is not returned.",
+                  "type": "boolean"
+                },
+                "after_recorded": {
+                  "description": "Whether the event recorded an after summary; the summary is not returned.",
+                  "type": "boolean"
+                },
+                "withheld": {
+                  "description": "The fields returned as null because the stored value is not a uuid or not in the writer grammar.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "actor_type",
+                      "actor_id",
+                      "action",
+                      "resource_type",
+                      "resource_id",
+                      "request_id",
+                      "correlation_id"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The audit_id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "JobFailureListResponse": {
+        "description": "One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only.",
+        "type": "object",
+        "required": [
+          "job_failures",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "job_failures": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "job_failure_id",
+                "job_type",
+                "job_id",
+                "entity_type",
+                "entity_id",
+                "last_error_code",
+                "attempt_count",
+                "first_failed_at",
+                "last_failed_at",
+                "status",
+                "resolved_at",
+                "correlation_id",
+                "ops_case_id",
+                "withheld"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "job_failure_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "job_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "job_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "entity_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "entity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "last_error_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempt_count": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "first_failed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_failed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "resolved"
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "correlation_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "ops_case_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "withheld": {
+                  "description": "The fields returned as null because the stored value is not a uuid or not in the writer grammar.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "job_type",
+                      "job_id",
+                      "entity_type",
+                      "entity_id",
+                      "last_error_code",
+                      "correlation_id",
+                      "ops_case_id"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The job_failure_id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }

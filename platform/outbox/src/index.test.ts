@@ -7,6 +7,7 @@ describe('the entry points', () => {
   test('the root entry exposes exactly the public contract; the statements stay internal', () => {
     expect(Object.keys(entry).sort()).toEqual([
       'DELIVERED_OUTBOX_RETENTION',
+      'JOB_FAILURE_PAGE_LIMIT', // FIX-PLAT-009
       'OUTBOX_DISPATCH_JOB_TYPE',
       'OUTBOX_PUBLISH_TIMEOUT',
       'OUTBOX_TABLE',
@@ -17,6 +18,7 @@ describe('the entry points', () => {
       'createOutboxDispatcher',
       'dispatchSettingsFrom',
       'failureCode',
+      'listJobFailurePage', // FIX-PLAT-009: the staff read
       'markPublished',
       'outboxDispatchSection',
       'parkEvent',
