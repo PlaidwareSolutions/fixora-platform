@@ -1,4 +1,4 @@
--- 0087_service-installed-part-equipment.sql (FIX-SVC-008; provisional number, renumbered by the lead at merge)
+-- 0087_service-installed-part-equipment.sql (FIX-SVC-008; numbered at the batch merge)
 -- owner: service-execution
 --
 -- The Home Intelligence equipment item an installed part was fitted to (FIX-SVC-008 plan D-1):

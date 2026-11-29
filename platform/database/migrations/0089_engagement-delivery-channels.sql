@@ -1,4 +1,4 @@
--- 0083_engagement-delivery-channels.sql (FIX-ENG-006; numbered at merge, provisional until then)
+-- 0089_engagement-delivery-channels.sql (FIX-ENG-006; renumbered from 0083 at the batch merge)
 -- owner: engagement
 --
 -- The email spend guard of ADR-0020 (FIX-ENG-006 plan decision D-9). The evidence table records no

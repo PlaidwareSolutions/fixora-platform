@@ -1,4 +1,4 @@
--- 0089_home-equipment-fact-records.sql (FIX-SVC-008; provisional number, renumbered by the lead at merge)
+-- 0088_home-equipment-fact-records.sql (FIX-SVC-008; renumbered from 0089 at the batch merge)
 -- owner: home-intelligence
 --
 -- The technician-confirmed equipment facts of FIX-HOME-008 Part 2 (FIX-SVC-008 plan D-6 to D-12).
