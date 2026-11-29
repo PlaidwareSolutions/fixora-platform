@@ -781,6 +781,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       );
       const active = await database.transaction((tx) =>
         risk.activatePolicyVersion(tx, {
+          environment: 'development' as const,
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
           reason: 'E2E fixture policy',

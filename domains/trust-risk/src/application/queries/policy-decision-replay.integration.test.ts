@@ -99,6 +99,7 @@ describe('FIX-RISK-005 decision replay (AC-10, PE-24)', () => {
     const replacement = await walk(db(), ops, first, { values: { limit: 10 }, until: 'APPROVED' });
     await inRequest(db(), (tx) =>
       ops.activate.handle(tx, {
+        environment: 'development' as const,
         versionId: replacement.id,
         expectedVersion: replacement.version,
         reason: REASON,

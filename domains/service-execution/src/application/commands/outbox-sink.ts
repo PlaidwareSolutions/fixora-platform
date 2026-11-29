@@ -84,6 +84,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'WorkOrder:resumeAfterRejection': NO_EVENT,
   'WorkOrder:cancelAfterRejection': NO_EVENT,
   'WorkOrder:supersedeWorkOrder': NO_EVENT,
+  // OD-SVC-003-05 option A: the staff close in work publishes nothing (OD-SVC-004-01, open)
+  'WorkOrder:cancelAfterAssignmentEnded': NO_EVENT,
   'TechnicianFinding:recordTechnicianFinding': 'TECHNICIAN_FINDING_RECORDED',
   'ScopeVersion:confirmScope': NO_EVENT,
   'ScopeVersion:requestScopeChange': NO_EVENT,

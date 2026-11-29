@@ -126,6 +126,11 @@ ports:
     provider: marketplace-supply
     operation: GetTechnician
     kind: query
+  # OD-SVC-003-04 option D (founder round 25): the request's household is refused by the staff close
+  - port: PropertyAccess
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
   - port: CompletionEvidencePolicy
     provider: trust-risk
     operation: EvaluatePolicy

@@ -91,6 +91,7 @@ describe('FIX-FUL-006: the booking offer and the case requests over HTTP', () =>
     );
     await inTx((tx) =>
       risk.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: 'fixture version for the FIX-FUL-006 proof',

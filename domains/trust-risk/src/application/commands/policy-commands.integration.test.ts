@@ -144,6 +144,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
       expect(approved.state).toBe('APPROVED');
       const activated = await inRequest(db(), (tx) =>
         ops.activate.handle(tx, {
+          environment: 'development' as const,
           versionId: created.id,
           expectedVersion: approved.version,
           reason: REASON,
@@ -530,6 +531,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
           (id: string, stale: number) =>
             inRequest(db(), (tx) =>
               ops.activate.handle(tx, {
+                environment: 'development' as const,
                 versionId: id,
                 expectedVersion: stale,
                 reason: REASON,
@@ -733,6 +735,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
         'activate',
         (ops, { approved }, tx) =>
           ops.activate.handle(tx, {
+            environment: 'development' as const,
             versionId: approved.id,
             expectedVersion: approved.version,
             reason: REASON,
@@ -826,6 +829,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
       await expect(
         inRequest(db(), (tx) =>
           ops.activate.handle(tx, {
+            environment: 'development' as const,
             versionId: fixture.approved.id,
             expectedVersion: fixture.approved.version,
             reason: REASON,
@@ -969,6 +973,7 @@ describe('FIX-RISK-002 policy version commands against a real PostgreSQL', () =>
       });
       const version = await inRequest(db(), (tx) =>
         operations(observed(), { declared }).activate.handle(tx, {
+          environment: 'development' as const,
           versionId: approved.id,
           expectedVersion: approved.version,
           reason: REASON,

@@ -64,6 +64,7 @@
         "$TURBO_ROOT$/docs/05-platform/data-architecture.md",
         "$TURBO_ROOT$/docs/implementation/FIX-SVC-003-plan.md",
         "$TURBO_ROOT$/docs/implementation/FIX-SVC-002-plan.md",
+        "$TURBO_ROOT$/docs/implementation/OD-SVC-003-02-staff-close-plan.md",
         "$TURBO_ROOT$/platform/database/migrations/**"
       ]
     },

@@ -1,8 +1,11 @@
+import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   COMPLETION_EVIDENCE_POLICY_NAME,
+  PROVISIONAL_CLOSE_REASONS,
   type FulfillmentContextLookups,
   type ServicePolicyPort,
+  type ServicePropertyAccessPort,
   type ServiceTechnicianPort,
   composeServiceApplication,
   createServiceFulfillmentPort,
@@ -56,7 +59,25 @@ export function createServiceTechnicianAdapter(
   });
 }
 
+/**
+ * OD-SVC-003-04 option D (founder round 25; plan section 8, D-R2): the properties a user may access,
+ * over Customer & Identity's facade `getPropertyAccess` (ADR-0011 R1; the bootstrap passes the facade
+ * on the decision pool): the staff close refuses an owner or member of the request's household. Ids
+ * only; a rejection propagates and the command reads it as `SERVICE_PORT_UNAVAILABLE`.
+ */
+export function createServicePropertyAccessAdapter(
+  identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>,
+): ServicePropertyAccessPort {
+  return Object.freeze({
+    propertyIdsOfUser: async (userId: string) =>
+      (await identity.getPropertyAccess(userId)).propertyIds,
+  });
+}
+
 export { composeServiceApplication };
+
+/** OD-SVC-003-03 option D (founder round 25): the provisional close reasons the bootstrap passes. */
+export { PROVISIONAL_CLOSE_REASONS };
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the

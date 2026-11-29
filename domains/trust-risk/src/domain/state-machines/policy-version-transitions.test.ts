@@ -292,6 +292,67 @@ describe('approve (PE-19)', () => {
     );
   });
 
+  // founder round 25 (2026-11-28): TEST lists are activated in Development and Staging only
+  const withTest = (conditions: Record<string, unknown>) =>
+    versionIn('VALIDATED', { conditions: conditions as PolicyVersionAggregate['conditions'] });
+
+  test.each([['production', 'production']])(
+    '%s: a version with a TEST_ list entry or string is POLICY_TEST_VALUES_NOT_PERMITTED, no value echoed',
+    (_name, environment) => {
+      for (const conditions of [
+        { outcomeCodes: ['TEST_CLAIM_OUTCOME_A', 'TEST_CLAIM_OUTCOME_B'] },
+        { outcomeCodes: ['REAL_LOOKING', 'TEST_HIDDEN'] },
+        { label: 'TEST_LABEL' },
+      ]) {
+        const error = appError(() =>
+          approve(withTest(conditions), {
+            ...input,
+            environment: environment as 'production',
+          }),
+        );
+        expect(error.code).toBe('POLICY_TEST_VALUES_NOT_PERMITTED');
+        expect(error.status).toBe(422);
+        expect(JSON.stringify(error)).not.toMatch(/TEST_CLAIM|TEST_HIDDEN|TEST_LABEL|REAL_LOOKING/);
+      }
+    },
+  );
+
+  test.each([undefined, 'local', 'Staging', ''])(
+    'an unset or unknown environment (%s) approves nothing (fail closed, before the test values)',
+    (environment) => {
+      expect(() =>
+        approve(withTest({ outcomeCodes: ['TEST_A'] }), {
+          ...input,
+          environment: environment as 'production',
+        }),
+      ).toThrow(TypeError);
+    },
+  );
+
+  test.each(['development', 'staging'] as const)(
+    '%s: a version with TEST_ values is approved',
+    (environment) => {
+      const { changes } = approve(withTest({ outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] }), {
+        ...input,
+        environment,
+      });
+      expect(changes[0]).toMatchObject({ state: 'APPROVED' });
+    },
+  );
+
+  test('in Production a version with no TEST_ value is approved', () => {
+    const { changes } = approve(withTest({ outcomeCodes: ['A_TEST_B', 'TESTX'] }), input);
+    expect(changes[0]).toMatchObject({ state: 'APPROVED' });
+  });
+
+  test('separation of duties is checked before the test values', () => {
+    expect(
+      appError(() =>
+        approve(withTest({ outcomeCodes: ['TEST_A'] }), { ...input, approver: CREATOR }),
+      ).code,
+    ).toBe('POLICY_APPROVAL_SEPARATION_REQUIRED');
+  });
+
   test('approving a DRAFT is a transition fault (validation cannot be skipped)', () => {
     expect(appError(() => approve(versionIn('DRAFT'), input)).details).toEqual({
       from: 'DRAFT',
@@ -301,7 +362,58 @@ describe('approve (PE-19)', () => {
 });
 
 describe('activate (PE-16, PE-7)', () => {
-  const input = { actor: USER, at: AT, reason: REASON, active: [] as PolicyVersionAggregate[] };
+  const input = {
+    actor: USER,
+    at: AT,
+    reason: REASON,
+    active: [] as PolicyVersionAggregate[],
+    environment: 'production' as const,
+  };
+
+  // founder round 25, review of #494: the TEST_ rule of approve is repeated at activation
+  const approvedWith = (conditions: Record<string, unknown>) =>
+    versionIn('APPROVED', { conditions: conditions as PolicyVersionAggregate['conditions'] });
+
+  test.each([
+    ['production', 'production'],
+    ['an unset environment', undefined],
+    ['an unknown environment', 'local'],
+    ['another letter case', 'Development'],
+  ])(
+    '%s: activating a version with TEST_ values is POLICY_TEST_VALUES_NOT_PERMITTED, no value echoed',
+    (_name, environment) => {
+      for (const conditions of [
+        { outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] },
+        { outcomeCodes: ['REAL_LOOKING', ' test_hidden'] },
+        { label: 'Test_Label' },
+      ]) {
+        const error = appError(() =>
+          activate(approvedWith(conditions), {
+            ...input,
+            environment: environment as 'production',
+          }),
+        );
+        expect(error.code).toBe('POLICY_TEST_VALUES_NOT_PERMITTED');
+        expect(JSON.stringify(error)).not.toMatch(/CLAIM_OUTCOME_A|hidden|Label|REAL_LOOKING/);
+      }
+    },
+  );
+
+  test.each(['development', 'staging'] as const)(
+    '%s: a version with TEST_ values is activated',
+    (environment) => {
+      const { changes } = activate(approvedWith({ outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] }), {
+        ...input,
+        environment,
+      });
+      expect(changes.at(-1)).toMatchObject({ state: 'ACTIVE' });
+    },
+  );
+
+  test('in Production a version with no TEST_ value is activated', () => {
+    const { changes } = activate(approvedWith({ outcomeCodes: ['A_TEST_B', 'TESTX'] }), input);
+    expect(changes.at(-1)).toMatchObject({ state: 'ACTIVE' });
+  });
 
   test('APPROVED -> ACTIVE with the default window, approval kept, activation time recorded', () => {
     const version = versionIn('APPROVED');
@@ -554,7 +666,7 @@ describe('D11: every operation refuses an unlisted system actor before any other
       () =>
         activate(
           versionIn('RETIRED'),
-          { actor: SYSTEM, at: AT, reason: REASON, active: [] },
+          { actor: SYSTEM, at: AT, reason: REASON, active: [], environment: 'production' },
           options,
         ),
     ],
