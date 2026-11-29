@@ -484,6 +484,22 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
             found.push(`A7 ${control.id}: no message text`);
           }
         }
+        // the message itself is what the control names: every visible problem message (`*-problem`)
+        // is in the description of an invalid control, and every invalid control names one
+        const described = controls.flatMap((control) =>
+          (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean),
+        );
+        for (const message of document.querySelectorAll('main [id$="-problem"]')) {
+          if (message.getBoundingClientRect().height > 0 && !described.includes(message.id)) {
+            found.push(`A7 message ${message.id} is not named by an invalid control`);
+          }
+        }
+        for (const control of controls) {
+          const ids = (control.getAttribute('aria-describedby') ?? '').split(/\s+/);
+          if (!ids.some((id) => id.endsWith('-problem'))) {
+            found.push(`A7 ${control.id}: names no problem message`);
+          }
+        }
         // A8: the problem is announced: focus moves to an invalid control, or the message is in a live region
         const active = document.activeElement;
         const focused = active !== null && controls.includes(active);
