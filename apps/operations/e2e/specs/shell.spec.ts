@@ -11,7 +11,8 @@ import {
 } from '../fixtures';
 
 /**
- * The shell in a real browser (FIX-OPSW-001 review M2): provider and API stubbed with `route()`.
+ * The shell in a real browser (FIX-OPSW-001 review M2): the provider's backend API and the API are
+ * stubs the app's server calls (FIX-SEC-005, `fixtures.ts`).
  * Each test starts a fresh browser context, so no session carries over.
  */
 
@@ -45,7 +46,7 @@ test('email, code, the server read, then the shell (B1)', async ({ page }) => {
     ),
   ).toBe(true);
   expect(stubs.apiRequests).toContain('GET /api/v1/manage/diagnostic-reviews');
-  // the API received the provider's session JWT as the bearer credential, and only that
+  // the API received the provider's session JWT as the bearer, added by the app's server (FIX-SEC-005)
   expect(stubs.meAuthorizations.length).toBeGreaterThan(0);
   for (const header of stubs.meAuthorizations) {
     expect(header).toMatch(/^Bearer [A-Za-z0-9._-]+$/);

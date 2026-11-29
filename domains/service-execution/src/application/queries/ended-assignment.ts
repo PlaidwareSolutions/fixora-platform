@@ -10,6 +10,7 @@ import {
   rejectedChange,
   rejectionPathAwaitingConfirmation,
 } from '../../domain/state-machines/child-writes.js';
+import { STAFF_CLOSABLE_STATES } from '../../domain/state-machines/transitions.js';
 import { closeAfterAssignmentEnded } from '../../domain/state-machines/work-order-operations.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import { closeReasonsOf } from '../commands/ended-assignment-close.js';
@@ -18,37 +19,43 @@ import { LIST_LIMIT } from './queries.js';
 
 /**
  * OD-SVC-003-02 D-8, D-9 (founder round 21: "until an operations screen exists, the named engineer
- * finds these work orders through a staff list", the OD-W5-02 path): the work orders stranded in
- * `CUSTOMER_REJECTED` after Fulfillment ended their assignment, which the staff close accepts. Staff
+ * finds these work orders through a staff list", the OD-W5-02 path), widened by OD-SVC-003-05
+ * option A (founder round 25; plan section 8, D-R5): the work orders in any state before completion
+ * (`STAFF_CLOSABLE_STATES`) after Fulfillment ended their assignment, which the staff close accepts. Staff
  * only (the route's `work-order.staff-read`), audited. Built as `listUnconfirmedRejectionPaths`: the
  * candidates and what awaits a person are read in one transaction (three set reads and the audit
  * row); the Fulfillment and Supply facts are read after it closed, and the close's own pure rule,
  * `closeAfterAssignmentEnded`, decides each row (lesson 7).
  */
 
-export interface RejectedWorkOrderRow {
+export interface CloseCandidateRow {
   readonly workOrder: WorkOrder;
   /** What `rejectionPathAwaitingConfirmation` answers for the latest rejection, as the close reads it. */
   readonly awaiting: RejectionPathChoice | undefined;
 }
 
-export interface RejectedWorkOrderPage {
-  readonly rows: readonly RejectedWorkOrderRow[];
+export interface CloseCandidatePage {
+  readonly rows: readonly CloseCandidateRow[];
   readonly nextAfter: string | null;
 }
 
 /** The read inside the transaction, with its audit row (D-9). */
-export async function listRejectedWorkOrders(
+export async function listCloseCandidates(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewerUserId: string,
   after?: string,
-): Promise<RejectedWorkOrderPage> {
+): Promise<CloseCandidatePage> {
   if (after !== undefined && !isUuid(after)) throw requestInvalid(['after']);
-  if (!isUuid(viewerUserId)) throw new TypeError('listRejectedWorkOrders: viewer must be a uuid');
-  const candidates = await runtime.scopeChanges.listRejectedWorkOrders(tx, LIST_LIMIT + 1, after);
+  if (!isUuid(viewerUserId)) throw new TypeError('listCloseCandidates: viewer must be a uuid');
+  const candidates = await runtime.scopeChanges.listCloseCandidates(
+    tx,
+    LIST_LIMIT + 1,
+    STAFF_CLOSABLE_STATES,
+    after,
+  );
   const page = candidates.slice(0, LIST_LIMIT);
-  const rows = page.map((candidate): RejectedWorkOrderRow => {
+  const rows = page.map((candidate): CloseCandidateRow => {
     const rejected = rejectedChange({ changes: candidate.changes });
     const choice =
       rejected === undefined
@@ -91,9 +98,9 @@ type Decided =
  */
 export async function withEndedAssignmentStatus(
   runtime: ServiceRuntime,
-  page: RejectedWorkOrderPage,
+  page: CloseCandidatePage,
 ): Promise<EndedAssignmentWorkOrderListDto> {
-  const decide = async (row: RejectedWorkOrderRow): Promise<Decided> => {
+  const decide = async (row: CloseCandidateRow): Promise<Decided> => {
     const { workOrder } = row;
     const unknown = { shown: true, status: 'UNKNOWN', endedAt: null, endReason: null } as const;
     if (runtime.fulfillment === undefined || runtime.technicians === undefined) return unknown;
@@ -142,6 +149,10 @@ export async function withEndedAssignmentStatus(
         work_order_id: row.workOrder.id,
         service_request_id: row.workOrder.serviceRequestId,
         work_order_version: row.workOrder.version,
+        // OD-SVC-003-05 option A: the work order's state and when it entered it; `rejected_at` is
+        // the same instant, kept because the published contract may not drop it (plan D-R5)
+        state: row.workOrder.state,
+        state_changed_at: row.workOrder.stateChangedAt.toISOString(),
         rejected_at: row.workOrder.stateChangedAt.toISOString(),
         recorded_path: row.awaiting?.choice === 'RESUME' ? ('RESUME' as const) : null,
         assignment_ended_at: decided.endedAt?.toISOString() ?? null,

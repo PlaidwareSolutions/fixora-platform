@@ -130,7 +130,9 @@ describe('ADR-0018 M-7: one money shape in every contract', () => {
         }
       }
     }
-    // FIX-SVC-006: the approved totals of SCOPE_CONFIRMED and SCOPE_CHANGE_APPROVED version 2
-    expect(seen).toBe(2);
+    // FIX-SVC-006: the approved totals of SCOPE_CONFIRMED and SCOPE_CHANGE_APPROVED version 2;
+    // FIX-COM-004 Part 1: the amounts of PAYMENT_AUTHORIZED, PAYMENT_CAPTURED, REFUND_REQUESTED and
+    // REFUND_COMPLETED (positive) and the difference of RECONCILIATION_EXCEPTION_CREATED (signed)
+    expect(seen).toBe(7);
   });
 });

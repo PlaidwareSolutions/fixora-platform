@@ -27523,7 +27523,7 @@
       "get": {
         "operationId": "listEndedAssignmentWorkOrders",
         "summary": "List the work orders stranded after their assignment ended (staff)",
-        "description": "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; the OD-W5-02 path): every work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest entry into CUSTOMER_REJECTED first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now, or null while none is configured (OD-SVC-003-03). No personal data, no work text, no price. One keyset page. Audited. Permission work-order.staff-read.",
+        "description": "ListWorkOrdersWithEndedAssignment (OD-SVC-003-02, founder round 21; widened by OD-SVC-003-05 option A, founder round 25; the OD-W5-02 path): every work order in a state before completion (CREATED to ARRIVED, IN_PROGRESS, SCOPE_CHANGE_PENDING, CUSTOMER_APPROVED, CUSTOMER_REJECTED) whose Fulfillment assignment has ended (for example the homeowner cancelled the request during the visit) and that no other command can move (no recorded CANCEL path awaits confirmation), oldest entry into its current state first, so a person independent of the job finds and closes it. Decided by the same rule closeWorkOrderAfterAssignmentEnded applies. Per row only ids, the work order's state and version (send it as expected_version to the close), instants, closed codes and whether it can be closed today; the page states the reason codes the close accepts now (the provisional list, OD-SVC-003-03 option D), or null when none is composed. No personal data, no work text, no price. One keyset page; a page may show few rows (live assignments are not shown): follow next_after to the end. Audited. Permission work-order.staff-read.",
         "security": [
           {
             "bearerAuth": []
@@ -27606,7 +27606,7 @@
       "post": {
         "operationId": "closeWorkOrderAfterAssignmentEnded",
         "summary": "Close a work order stranded after its assignment ended",
-        "description": "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21): an audited staff action closes a work order waiting in CUSTOMER_REJECTED whose Fulfillment assignment has ended, CUSTOMER_REJECTED -> CANCELLED, with a reason code from the governed list, by a person independent of the job (not the work order's technician, not the request's creator, holding no technician row of any status at the technician's contractor; anyone else is refused 403 like a stranger). No general cancel: every other state is refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). While no reason list is configured (OD-SVC-003-03) every close is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. No event is published. Not a power action. Permission work-order.ended-assignment.close.",
+        "description": "CloseWorkOrderAfterAssignmentEnded (OD-SVC-003-02, founder round 21; widened by founder round 25): an audited staff action closes a work order in any state before completion (CREATED to ARRIVED, IN_PROGRESS, SCOPE_CHANGE_PENDING, CUSTOMER_APPROVED, CUSTOMER_REJECTED; OD-SVC-003-05 option A) whose Fulfillment assignment has ended, to CANCELLED, with a reason code from the provisional closed list (OD-SVC-003-03 option D), by a person independent of the job (not the work order's technician, not the request's creator, not an owner or member of the request's household (OD-SVC-003-04 option D), holding no technician row of any status at the technician's contractor; anyone of these is refused 403 like a stranger). No general cancel: COMPLETED and later states are refused 409, a live assignment 409 (ASSIGNMENT_NOT_ENDED), a recorded CANCEL path awaiting confirmation 409 (REJECTION_PATH_AWAITING_CONFIRMATION: confirmRejectionPath closes it). A code not on the list (or any code where no list is composed) is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED and nothing is written. Nothing the work order recorded is deleted. No event is published. Not a power action. Permission work-order.ended-assignment.close.",
         "security": [
           {
             "bearerAuth": []
@@ -38776,7 +38776,7 @@
         }
       },
       "EndedAssignmentCloseRequest": {
-        "description": "The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the governed list (OD-SVC-003-03; none is configured yet).",
+        "description": "The staff close of a stranded work order (OD-SVC-003-02): the version the client read and a reason code from the close-reason list (OD-SVC-003-03 option D: the provisional list).",
         "type": "object",
         "required": [
           "expected_version",
@@ -38789,13 +38789,13 @@
             "minimum": 1
           },
           "reason_code": {
-            "description": "An upper-case code of the governed list of close reasons; a code not on it, or any code while no list is configured, is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED.",
+            "description": "An upper-case code of the close-reason list the listing states in reason_codes. The provisional list (OD-SVC-003-03 option D, founder round 25): HOMEOWNER_CANCELLED_MID_VISIT, TECHNICIAN_COULD_NOT_CONTINUE, DUPLICATE_WORK_ORDER, OPENED_IN_ERROR, OTHER. A code not on it, or any code where no list is composed, is refused 422 SERVICE_CLOSE_REASONS_UNCONFIGURED.",
             "type": "string"
           }
         }
       },
       "EndedAssignmentWorkOrderListResponse": {
-        "description": "The work orders stranded in CUSTOMER_REJECTED after their assignment ended, which the staff close accepts, oldest entry into CUSTOMER_REJECTED first (OD-SVC-003-02); start each poll from the first page. Ids, closed codes, instants and a version per row; no personal data, work text or price.",
+        "description": "The work orders in a state before completion whose assignment ended, which the staff close accepts, oldest entry into the current state first (OD-SVC-003-02, OD-SVC-003-05 option A); start each poll from the first page. Ids, the state, closed codes, instants and a version per row; no personal data, work text or price.",
         "type": "object",
         "required": [
           "work_orders",
@@ -38812,6 +38812,8 @@
                 "work_order_id",
                 "service_request_id",
                 "work_order_version",
+                "state",
+                "state_changed_at",
                 "rejected_at",
                 "recorded_path",
                 "assignment_ended_at",
@@ -38833,13 +38835,22 @@
                   "type": "integer",
                   "minimum": 1
                 },
+                "state": {
+                  "description": "The work order's state (OD-SVC-003-05 option A): one of the states the close may leave.",
+                  "type": "string"
+                },
+                "state_changed_at": {
+                  "description": "When the work order entered its current state.",
+                  "type": "string",
+                  "format": "date-time"
+                },
                 "rejected_at": {
-                  "description": "When the work order entered CUSTOMER_REJECTED.",
+                  "description": "The same instant as state_changed_at (the rejection only when state is CUSTOMER_REJECTED); kept because a published response property is not removed.",
                   "type": "string",
                   "format": "date-time"
                 },
                 "recorded_path": {
-                  "description": "RESUME when the technician recorded a resume nobody can confirm any more (the assignment ended); null when no path was recorded.",
+                  "description": "RESUME when the technician recorded a resume nobody can confirm any more (the assignment ended); null when no path was recorded or the state is not CUSTOMER_REJECTED.",
                   "type": [
                     "string",
                     "null"
@@ -38876,7 +38887,7 @@
             }
           },
           "reason_codes": {
-            "description": "The reason codes the close accepts now; null while none is configured (OD-SVC-003-03).",
+            "description": "The reason codes the close accepts now (the provisional list, OD-SVC-003-03 option D); null where none is composed.",
             "type": [
               "array",
               "null"

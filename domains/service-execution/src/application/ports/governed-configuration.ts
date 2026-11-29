@@ -22,13 +22,14 @@ export const UNCONFIGURED: ServiceOutcomeCodesPort = Object.freeze({
 });
 
 /**
- * OD-SVC-003-02 D-4 (founder round 21, "Not decided here"; OD-SVC-003-03): the closed list of
- * reasons a person may record when closing a work order whose assignment ended. Nothing configures
- * it yet, so production answers `null` and every such close is refused: no reason is invented.
+ * OD-SVC-003-02 D-4 and OD-SVC-003-03 option D (founder round 25, 2026-11-28): the closed list of
+ * reasons a person may record when closing a work order whose assignment ended. The port stays so a
+ * governed list can replace the provisional one later; `listVersion` is a label (it says
+ * `provisional` while the list is the provisional one). No free text.
  */
 export interface ServiceCloseReasons {
   readonly listName: string;
-  readonly listVersion: number;
+  readonly listVersion: string;
   readonly codes: readonly string[];
 }
 
@@ -36,7 +37,39 @@ export interface ServiceCloseReasonsPort {
   current(): Promise<ServiceCloseReasons | null>;
 }
 
-/** The production source while nothing is configured (OD-SVC-003-03). */
+/** The domain default when a composition passes no list: every close is refused (fail closed). */
 export const UNCONFIGURED_CLOSE_REASONS: ServiceCloseReasonsPort = Object.freeze({
   current: () => Promise.resolve(null),
+});
+
+/**
+ * PROVISIONAL closed reason list for the staff close (OD-SVC-003-03 option D, founder round 25,
+ * 2026-11-28: "a provisional closed code list in code, marked provisional, as request cancellations
+ * work", the Fulfillment `CANCEL_REASONS_PROVISIONAL` precedent). Exactly the five reasons the owner
+ * accepted: homeowner cancelled mid-visit; technician could not continue; duplicate work order;
+ * opened in error; other. The founder may replace it with a governed list through the port; nothing
+ * keys behaviour on a reason, and no consequence follows from any of them.
+ */
+export const SERVICE_CLOSE_REASONS_PROVISIONAL = Object.freeze([
+  'HOMEOWNER_CANCELLED_MID_VISIT',
+  'TECHNICIAN_COULD_NOT_CONTINUE',
+  'DUPLICATE_WORK_ORDER',
+  'OPENED_IN_ERROR',
+  'OTHER',
+] as const);
+
+/** The list's name and its version label in the audit row (`reason_list_name`, `reason_list_version`). */
+export const SERVICE_CLOSE_REASONS_LIST_NAME = 'service.work-order-close-reasons';
+export const SERVICE_CLOSE_REASONS_PROVISIONAL_VERSION = 'provisional-2026-11-28';
+
+/** The port value the production composition passes (OD-SVC-003-03 option D). */
+export const PROVISIONAL_CLOSE_REASONS: ServiceCloseReasonsPort = Object.freeze({
+  current: () =>
+    Promise.resolve(
+      Object.freeze({
+        listName: SERVICE_CLOSE_REASONS_LIST_NAME,
+        listVersion: SERVICE_CLOSE_REASONS_PROVISIONAL_VERSION,
+        codes: SERVICE_CLOSE_REASONS_PROVISIONAL,
+      }),
+    ),
 });

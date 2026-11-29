@@ -443,9 +443,10 @@ export interface UnconfirmedRejectionPathListDto {
 export type RejectionPathLiveness = 'AWAITING_PERSON' | 'FROZEN_ASSIGNMENT_ENDED' | 'UNKNOWN';
 
 /**
- * OD-SVC-003-02 D-8: the work orders stranded in `CUSTOMER_REJECTED` after Fulfillment ended their
- * assignment, which the staff close accepts, oldest entry into the state first. Ids, closed codes, instants and
- * a version per row; no personal data, work text or price.
+ * OD-SVC-003-02 D-8, widened by OD-SVC-003-05 option A: the work orders in any state before
+ * completion whose Fulfillment assignment ended, which the staff close accepts, oldest entry into
+ * the current state first. Ids, states, closed codes, instants and a version per row; no personal
+ * data, work text or price.
  */
 export interface EndedAssignmentWorkOrderListDto {
   readonly work_orders: readonly {
@@ -453,7 +454,14 @@ export interface EndedAssignmentWorkOrderListDto {
     readonly service_request_id: string;
     /** Send it as `expected_version` to the close. */
     readonly work_order_version: number;
-    /** When the work order entered `CUSTOMER_REJECTED`. */
+    /** OD-SVC-003-05 option A: the work order's state, one of `STAFF_CLOSABLE_STATES`. */
+    readonly state: WorkOrderState;
+    /** When the work order entered its current state. */
+    readonly state_changed_at: string;
+    /**
+     * The same instant as `state_changed_at` (the rejection only for `CUSTOMER_REJECTED`); kept
+     * because the published contract may not drop a response property (plan D-R5).
+     */
     readonly rejected_at: string;
     /** A `RESUME` recorded and never confirmed (frozen), or `null` when no path was recorded. */
     readonly recorded_path: 'RESUME' | null;

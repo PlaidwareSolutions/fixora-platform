@@ -57,7 +57,9 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [ROUTES.waitlist]: 'single-tap actions, nothing typed',
   [ROUTES.property]: 'read only',
   [pathOf(ROUTES.propertyEquipmentList(SEGMENT))]: 'read only',
-  [pathOf(ROUTES.propertyEquipmentItem(SEGMENT, SEGMENT))]: 'read only',
+  // FIX-HO-016 D-16: the item's warranty entries are added and corrected from an in-place confirm
+  [pathOf(ROUTES.propertyEquipmentItem(SEGMENT, SEGMENT))]:
+    'typed entries are sent from an in-place confirm; an update reload happens only when the person asks',
   [pathOf(ROUTES.propertyOnboardDone(SEGMENT))]: 'confirmation, the task is done',
   [ROUTES.diagnose]: 'chooser, nothing typed',
   [pathOf(ROUTES.diagnoseStatus(SEGMENT))]: 'read only',
@@ -69,6 +71,9 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [ROUTES.notifications]: 'single-tap actions, nothing typed',
   // FIX-HO-017 Part 2: the preference choices; each change is a tap and an in-place confirm
   [ROUTES.accountPreferences]: 'single-tap actions with an in-place confirm, nothing typed',
+  // FIX-HO-016 D-16 (the lead's brief): the maintenance and warranty records of a home
+  [ROUTES.maintenance]:
+    'typed entries are sent from an in-place confirm; an update reload happens only when the person asks',
 });
 
 function matcher(pattern: string): RegExp {
