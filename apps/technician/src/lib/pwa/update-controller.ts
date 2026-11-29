@@ -156,7 +156,9 @@ export function createUpdateController(options: UpdateControllerOptions): Update
   /** Every reload goes through here: never while the page is in a critical workflow (m5). */
   const reloadWhenFree = (): void => {
     if (reloaded || started === undefined) return;
-    if (snapshot.held) {
+    // third review MINOR-2: a reload would also drop words this tab holds and the device does not;
+    // a queued change is on the device and survives the reload, so it does not defer it
+    if (snapshot.held || snapshot.wordsHeld) {
       reloadDeferred = true;
       return;
     }
@@ -262,6 +264,7 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     },
     setWordsHeld(wordsHeld) {
       set({ wordsHeld });
+      if (!wordsHeld && reloadDeferred) reloadWhenFree();
     },
     check,
     dismiss() {

@@ -226,6 +226,22 @@ describe('the update controller', () => {
     expect(reloads()).toBe(1);
   });
 
+  it('a reload asked for waits while words are held, after a critical page and after the takeover timeout, and runs once they are gone (T-UP-13, third review MINOR-2)', async () => {
+    const { updates, registration, container, reloads, timers } = await setup();
+    registration.newBuild();
+    expect(updates.apply()).toBe(true);
+    // a replay answers with a conflict while the new worker takes over; the person then leaves a critical page
+    updates.setHeld(true);
+    updates.setWordsHeld(true);
+    container.controllerChanged();
+    updates.setHeld(false);
+    expect(reloads()).toBe(0);
+    timers[0]?.();
+    expect(reloads()).toBe(0);
+    updates.setWordsHeld(false);
+    expect(reloads()).toBe(1);
+  });
+
   it('"Reload now" after another tab’s update is not held by the queue, only by a critical page (D6)', async () => {
     const { updates, container, reloads } = await setup();
     container.controllerChanged();

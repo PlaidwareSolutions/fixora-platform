@@ -326,7 +326,14 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       return tries.get(operationId);
     },
     dismiss(operationId: string) {
-      if (log.delete(operationId)) changed();
+      const held = log.get(operationId);
+      if (held === undefined) return;
+      log.delete(operationId);
+      // FIX-TECH-015 third review MAJOR-1: removed here, the words are not handed back to the job's
+      // screen either, and nothing of them is left in this tab's memory
+      const key = held.entry.subjectId.toLowerCase();
+      if (unseen.get(key)?.operationId === operationId) unseen.delete(key);
+      changed();
     },
     restore(operationId: string) {
       const held = log.get(operationId);
@@ -349,11 +356,11 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       };
     },
     holdsWords() {
-      // FIX-TECH-015 merge line 1: the Sync Center's log keeps the words until it is removed there
-      return (
-        [...unseen.values()].some((r) => r.replay === 'CONFLICT' || r.replay === 'REJECTED') ||
-        [...log.values()].some((l) => l.entry.words !== null)
-      );
+      // FIX-TECH-015 (third review MINOR-1): every conflict or refusal is logged with its words when
+      // it is answered, and an unseen answer only ever exists alongside its log entry (`take` leaves
+      // the log, `dismiss` and `clear` remove both, `restore` reads the log), so the log alone says
+      // whether this tab's memory holds words the device no longer keeps
+      return [...log.values()].some((l) => l.entry.words !== null);
     },
   });
 }

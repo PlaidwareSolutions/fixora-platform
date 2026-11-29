@@ -219,6 +219,25 @@ describe('the pending hold', () => {
     expect(queue.list(A)).toHaveLength(1);
   });
 
+  for (const [label, answer, replay] of [
+    ['a conflict (409)', conflict, 'CONFLICT'],
+    ['a refusal (403)', refused, 'REJECTED'],
+  ] as const) {
+    it(`${label} removed in the Sync Center BEFORE the job's screen took it: released at once, and the removed words are not handed back (T-PH-6, third review MAJOR-1)`, async () => {
+      const w = world([answer]);
+      w.enqueue();
+      await w.gate.replayer.replay();
+      expect(w.updates.getSnapshot()).toMatchObject({ pending: true, wordsHeld: true });
+      const [logged] = w.gate.replayer.answers();
+      expect(logged?.replay).toBe(replay);
+      w.gate.replayer.dismiss(logged?.operationId ?? '');
+      expect(w.replayer.holdsWords()).toBe(false);
+      expect(w.updates.getSnapshot()).toMatchObject({ pending: false, wordsHeld: false });
+      // the findings screen opened later gets nothing back: the person removed those words
+      expect(w.gate.replayer.take(REQUEST, A)).toBeUndefined();
+    });
+  }
+
   it('a commit leaves no words: nothing is held after it (T-PH-3)', async () => {
     const w = world([saved]);
     w.enqueue();
