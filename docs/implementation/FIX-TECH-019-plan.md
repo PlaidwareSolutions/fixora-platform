@@ -202,5 +202,15 @@ Passed with no change: axe on every screen at both widths (zero violations), ref
 | minor 5 `currentRoute()` could produce `unmatched`, which the reporter dropped | The reporter accepts the literal `unmatched` | the acceptance removed: the reporting test "accepts the literal unmatched" failed |
 | Open questions | The lead keeps `p > a:only-child` (with the summary fix); G-TECH-019-3 is a lead item for session A (server test support: raise the E2E API log level), no code here | - |
 
-Evidence of the fix round: see section 9.1.
+### 9.1 Evidence of the fix round
 
+| Check | Result |
+| --- | --- |
+| Technician unit suite | 86 files, 1412 passed, 1 todo |
+| `tsc` and `eslint` (technician-web, e2e-tests); `prettier --check` (technician, e2e, touched docs) | clean |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `check-planning-docs.mjs` | OK (194 files) |
+| `@fixora/architecture-tests`; `turbo run test:architecture --concurrency=2` | 38 files, 251 passed; 39 of 39 tasks |
+| Technician app rebuilt after the last app change (the break restored) | successful |
+| Browser, the WHOLE `technician` project (`--no-deps`, ports 5900 to 5906, `fixora_test_tech019_e2e`) | 391 of 391 passed (9.2 min), no failure, skip or flake; `tech-019-a11y-baseline` 77 of them |
+| Browser, the WHOLE `technician-pwa` project | 8 of 8 passed |
