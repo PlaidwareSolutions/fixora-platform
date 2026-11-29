@@ -457,6 +457,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       'customer_signoffs',
       'service_outcomes',
       'rejection_path_choices',
+      // FIX-HO-014 Part 3
+      'customer_concerns',
     ]) {
       const rows = await world.sql<{ id: string }>(
         `SELECT * FROM service.${table} WHERE work_order_id = ANY($1::uuid[]) ORDER BY id`,
@@ -760,6 +762,18 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       // the creator reaches the command; before completion the specified refusal, nothing written
       allow: { who: ['owner'], status: 409, code: 'SERVICE_INVALID_STATE_TRANSITION' },
     },
+    // FIX-HO-014 Part 3: the homeowner's "report a problem" (owner key; the command narrows to the creator)
+    {
+      operationId: 'recordCustomerConcern',
+      permission: 'work-order.concern.record',
+      staff: false,
+      method: 'POST',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}/concerns`,
+      body: (s) => ({ expected_version: s.version, statement: 'The drain still leaks.' }),
+      // the creator reaches the command; before completion the state rule refuses, nothing written
+      allow: { who: ['owner'], status: 409, code: 'SERVICE_WRITE_NOT_ALLOWED_IN_STATE' },
+    },
     // ---- staff (/manage): the audited path of OD-W5-02 and the homeowner-instruction path ----------
     {
       operationId: 'createWorkOrder',
@@ -836,6 +850,16 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       path: () => '/manage/refused-completions',
       allow: { who: ['staff'], status: 200 },
     },
+    // FIX-HO-014 Part 3: the open homeowner statements (the same key and rules)
+    {
+      operationId: 'listOpenCustomerConcerns',
+      permission: 'work-order.staff-read',
+      staff: true,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: () => '/manage/customer-concerns',
+      allow: { who: ['staff'], status: 200 },
+    },
     {
       operationId: 'recordCustomerSignoff',
       permission: 'work-order.homeowner-instruction',
@@ -900,7 +924,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 43 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 45 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -912,7 +936,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     // FIX-HO-014 D-2: 38 -> 40
     // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
     // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
-    expect(ROWS).toHaveLength(43);
+    // FIX-HO-014 Part 3: 43 -> 45 (recordCustomerConcern, listOpenCustomerConcerns)
+    expect(ROWS).toHaveLength(45);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1167,7 +1192,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     expect(await fingerprint(s)).toBe(before);
   });
 
-  test("ADR-0014 decision 2: the creator's decision, the creator's own sign-off and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
+  test("ADR-0014 decision 2: the creator's decision, the creator's own sign-off and concern and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
     const s = await seed('SCOPE_CHANGE_PENDING');
     const before = await fingerprint(s);
     for (const verb of ['approve', 'reject'] as const) {
@@ -1187,6 +1212,14 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       { expected_version: s.version },
     );
     expect([own.status, own.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    // FIX-HO-014 Part 3 (OD-W5-05): the creator's "report a problem" too
+    const concern = await post(
+      'recordCustomerConcern',
+      `/work-orders/${s.workOrderId}/concerns`,
+      sessionAs(person('owner').principal, 'not-recent'),
+      { expected_version: s.version, statement: 'The drain still leaks.' },
+    );
+    expect([concern.status, concern.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     const stale = sessionAs(person('staff').principal, 'not-recent');
     const signoff = await post(
       'recordCustomerSignoff',
@@ -1212,6 +1245,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     for (const [operationId, path] of [
       ['listNeedsPersonRecords', '/manage/needs-person-records'],
       ['listRefusedCompletions', '/manage/refused-completions'],
+      // FIX-HO-014 Part 3: the open statements, the same routine read
+      ['listOpenCustomerConcerns', '/manage/customer-concerns'],
     ] as const) {
       expect((await get(operationId, path, stale)).status, operationId).toBe(200);
     }

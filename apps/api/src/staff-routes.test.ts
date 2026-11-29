@@ -228,6 +228,8 @@ const HOMEOWNER_RECENT_ROUTES: readonly string[] = [
   'rejectScopeChange',
   // FIX-HO-014 Part 2 (OD-W5-05, ADR-0014 decision 2): the creator's own sign-off
   'recordCustomerSignoffAsHomeowner',
+  // FIX-HO-014 Part 3 (OD-W5-05, ADR-0014 decision 2): the creator's "report a problem"
+  'recordCustomerConcern',
   // FIX-COM-002 (OD-W6-18 option A, ADR-0014 decision 2): the payer's authorization and its raise
   'authorizePayment',
   'adjustAuthorization',

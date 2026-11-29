@@ -2387,6 +2387,12 @@ export type WorkOrderVersionRequest = {
   readonly expected_version: number;
 };
 
+/** FIX-HO-014 Part 3: the homeowner's statement of a problem with completed work, at the version they read: their own text, 1 to 4000 characters with something other than white space and no control character other than tab, line feed and carriage return. */
+export type CustomerConcernRequest = {
+  readonly expected_version: number;
+  readonly statement: string;
+};
+
 /** The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any. */
 export type TechnicianFindingRequest = {
   readonly expected_version: number;
@@ -2691,6 +2697,20 @@ export type NeedsPersonRecordListResponse = {
   readonly next_after: string | null;
 };
 
+/** The homeowners' statements of a problem on work orders not yet closed by a person, oldest first (FIX-HO-014 Part 3). Ids, the open state, the version read, the statement and an instant per row; never the homeowner's user id. */
+export type OpenCustomerConcernListResponse = {
+  readonly concerns: ReadonlyArray<{
+    readonly concern_id: string;
+    readonly work_order_id: string;
+    readonly service_request_id: string;
+    readonly work_order_state: "COMPLETED" | "CUSTOMER_REVIEW";
+    readonly work_order_version_read: number;
+    readonly statement: string;
+    readonly reported_at: string;
+  }>;
+  readonly next_after: string | null;
+};
+
 /** The completion attempts refused because the completion conditions are not configured, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes, instants and a version per row; no personal data. */
 export type RefusedCompletionListResponse = {
   readonly refused_completions: ReadonlyArray<{
@@ -2873,6 +2893,15 @@ export type WorkOrderCommandResponse = {
   readonly upload?: EvidenceUploadLinkResponse;
   readonly outcome?: ServiceOutcomeResponse;
   readonly rejection_path?: RejectionPathChoiceResponse;
+  readonly customer_concern?: CustomerConcernResponse;
+};
+
+/** FIX-HO-014 Part 3: the homeowner's statement of a problem as recorded, answered to its author. */
+export type CustomerConcernResponse = {
+  readonly id: string;
+  readonly work_order_id: string;
+  readonly statement: string;
+  readonly reported_at: string;
 };
 
 /** The current authorised scope version and the pending proposal, if any, and what ConfirmScope (with no price and with a price), StartWork, RequestScopeChange (with no price and with a price) and RecordRejectionPathChoice accept now, with the path recorded after the latest rejection (FIX-TECH-008, FIX-TECH-009 and FIX-TECH-021 D-3/D-4: read in the same transaction and computed by the commands' own steps). */
@@ -3505,6 +3534,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ExpectedVersionRequest;
     readonly data: SupplyCredentialResponse;
+  };
+  readonly listOpenCustomerConcerns: {
+    readonly params: undefined;
+    readonly query: { readonly after?: string; };
+    readonly body: undefined;
+    readonly data: OpenCustomerConcernListResponse;
   };
   readonly listHumanReviewQueue: {
     readonly params: undefined;
@@ -4741,6 +4776,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: CustomerApprovalStatusResponse;
+  };
+  readonly recordCustomerConcern: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: CustomerConcernRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly getTechnicianFindingsAsHomeowner: {
     readonly params: { readonly workOrderId: string; };

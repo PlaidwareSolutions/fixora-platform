@@ -47,6 +47,8 @@ describe('FIX-SVC-002 application entry', () => {
       'RecordRejectionPathChoice',
       'ConfirmRejectionPath',
       'CloseWorkOrderAfterAssignmentEnded',
+      // FIX-HO-014 Part 3: the amendment of 2026-11-29 (the homeowner's "report a problem")
+      'RecordCustomerConcern',
     ]);
     const expected = [
       ...table(7).map(lower),
@@ -57,7 +59,8 @@ describe('FIX-SVC-002 application entry', () => {
       'recordCustomerSignoffAsHomeowner',
     ].sort();
     expect(commands).toEqual(expected);
-    expect(commands).toHaveLength(20);
+    // FIX-HO-014 Part 3: + recordCustomerConcern (20 -> 21)
+    expect(commands).toHaveLength(21);
   });
 
   test('every section 8 query exists, plus the two A-3 list queries, the rejection path and the pending list', () => {
@@ -78,6 +81,8 @@ describe('FIX-SVC-002 application entry', () => {
         // FIX-SVC-007: the section 8 amendment of 2026-11-28 (the two staff lists)
         'listNeedsPersonRecords',
         'listRefusedCompletions',
+        // FIX-HO-014 Part 3: the section 8 amendment of 2026-11-29 (ListOpenCustomerConcerns)
+        'listOpenCustomerConcerns',
       ].sort(),
     );
   });
@@ -101,7 +106,7 @@ describe('FIX-SVC-002 application entry', () => {
     expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(14);
   });
 
-  test('the twelve permission keys, their resource types and their owner', () => {
+  test('the thirteen permission keys, their resource types and their owner', () => {
     expect(
       application.SERVICE_PERMISSIONS.map((p) => [p.permission.key, p.resourceType]).sort(),
     ).toEqual(
@@ -111,6 +116,8 @@ describe('FIX-SVC-002 application entry', () => {
         ['technician.work-order.read', 'organization'],
         ['technician.work-order.record', 'organization'],
         ['technician.work-order.scope', 'organization'],
+        // FIX-HO-014 Part 3 (migration 0097)
+        ['work-order.concern.record', 'property'],
         ['work-order.create', null],
         // OD-SVC-003-02 (migration 0077)
         ['work-order.ended-assignment.close', null],

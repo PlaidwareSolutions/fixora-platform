@@ -69,6 +69,17 @@ export const WORK_ORDER_SIGNOFF = declare({
     'Sign off completed work on a request the caller made (the creator only, OD-W5-05; OD-W7-07).',
   resourceType: 'property',
 });
+/**
+ * FIX-HO-014 Part 3 (G-HO-014-1 option A; OD-W7-07 option A, OD-W5-05): the homeowner's "report a
+ * problem" after completed work. Seeded by Customer & Identity's migration `0097` (its own, plan
+ * H-7), held by the household owner role only; the command narrows it to the request's creator.
+ */
+export const WORK_ORDER_CONCERN_RECORD = declare({
+  key: 'work-order.concern.record',
+  description:
+    'Record a problem with completed work on a request the caller made (the creator only, OD-W5-05; OD-W7-07).',
+  resourceType: 'property',
+});
 export const WORK_ORDER_CREATE = declare({
   key: 'work-order.create',
   description: 'Create the work order of a live assignment (staff; the audited script, OD-W5-02).',
@@ -102,6 +113,7 @@ export const SERVICE_PERMISSIONS: readonly ServicePermission[] = Object.freeze([
   WORK_ORDER_READ,
   SCOPE_CHANGE_DECIDE,
   WORK_ORDER_SIGNOFF,
+  WORK_ORDER_CONCERN_RECORD,
   WORK_ORDER_CREATE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_REJECTION_PATH_CONFIRM,

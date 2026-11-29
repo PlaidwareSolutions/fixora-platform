@@ -201,6 +201,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service.scope_version_price_lines',
         'CONFIDENTIAL',
       ],
+      // FIX-HO-014 Part 3: the homeowner's statement of a problem (OD-W7-07 option A)
+      [
+        'service-customer-concern',
+        'deferred',
+        '@fixora/domain-service-execution',
+        'service.customer_concerns',
+        'CONFIDENTIAL',
+      ],
       // FIX-SVC-007 D-10: the records a person must look at, deferred (OD-W8-12)
       [
         'service-needs-person-record',
@@ -761,6 +769,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'service-rejection-path-choice',
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-HO-014 Part 3: the homeowner's statement of a problem
+        'service-customer-concern',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W5-11') as unknown]),
       // FIX-SVC-007 D-10: the records a person must look at wait for OD-W8-12's period
       ['service-needs-person-record', expect.stringContaining('OD-W8-12')],

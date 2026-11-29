@@ -27902,6 +27902,132 @@
         ]
       }
     },
+    "/api/v1/work-orders/{workOrderId}/concerns": {
+      "post": {
+        "operationId": "recordCustomerConcern",
+        "summary": "Report a problem with completed work (homeowner)",
+        "description": "RecordCustomerConcern (FIX-HO-014 Part 3; G-HO-014-1 option A; OD-W7-07 option A: report a problem records the homeowner's statement on the work order and reaches a person). Only the request's creator, after a recent sign-in (OD-W5-05; ADR-0014), independent of the work order's technician, at the version they read, while the work order waits for a person after completion (COMPLETED or CUSTOMER_REVIEW; otherwise 409 SERVICE_WRITE_NOT_ALLOWED_IN_STATE): the statement (the homeowner's own text, 1 to 4000 characters) is recorded under the work order's version, which moves on; the work order's state does not change, no event is published and no complaint is opened. Several statements may be recorded. A person reads them through listOpenCustomerConcerns. Anyone else answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.concern.record (the household owner role).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "description": "The work order id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerConcernRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkOrderCommandResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_IDEMPOTENCY_MISMATCH",
+          "SERVICE_INVALID_STATE_TRANSITION",
+          "SERVICE_PORT_UNAVAILABLE",
+          "SERVICE_PRECONDITION_NOT_MET",
+          "SERVICE_REQUEST_INVALID",
+          "SERVICE_WORK_ORDER_NOT_FOUND",
+          "SERVICE_WRITE_CONFLICT",
+          "SERVICE_WRITE_NOT_ALLOWED_IN_STATE",
+          "SERVICE_WRITE_REJECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
     "/api/v1/manage/work-orders": {
       "post": {
         "operationId": "createWorkOrder",
@@ -28410,6 +28536,88 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/RefusedCompletionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "SERVICE_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/customer-concerns": {
+      "get": {
+        "operationId": "listOpenCustomerConcerns",
+        "summary": "List the open homeowner statements of a problem (staff)",
+        "description": "FIX-HO-014 Part 3 (G-HO-014-1 option A; the OD-W5-02 person path): every statement of a problem recorded by a request's creator (recordCustomerConcern) whose work order a person has not closed yet (it is still COMPLETED or CUSTOMER_REVIEW), oldest first. Per row the concern, work order and request ids, the work order's current state, the version the homeowner read, the statement (the homeowner's own text, the case fact the person acts on) and when it was recorded; never the homeowner's user id. A statement is not a complaint. One keyset page; every page read is audited (the page size, never the text). Permission work-order.staff-read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The `next_after` of the previous page (a concern id). An id that names no concern yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OpenCustomerConcernListResponse"
                     },
                     "meta": {
                       "$ref": "#/components/schemas/ResponseMeta"
@@ -40192,6 +40400,26 @@
           }
         }
       },
+      "CustomerConcernRequest": {
+        "description": "FIX-HO-014 Part 3: the homeowner's statement of a problem with completed work, at the version they read: their own text, 1 to 4000 characters with something other than white space and no control character other than tab, line feed and carriage return.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "statement"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
       "TechnicianFindingRequest": {
         "description": "The technician's own finding (invariant 1): text, when it was observed, and the finding it corrects, if any.",
         "type": "object",
@@ -41570,6 +41798,77 @@
           }
         }
       },
+      "OpenCustomerConcernListResponse": {
+        "description": "The homeowners' statements of a problem on work orders not yet closed by a person, oldest first (FIX-HO-014 Part 3). Ids, the open state, the version read, the statement and an instant per row; never the homeowner's user id.",
+        "type": "object",
+        "required": [
+          "concerns",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "concerns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "concern_id",
+                "work_order_id",
+                "service_request_id",
+                "work_order_state",
+                "work_order_version_read",
+                "statement",
+                "reported_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "concern_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "service_request_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "work_order_state": {
+                  "description": "The current state of the work order: one of the two open ones.",
+                  "type": "string",
+                  "enum": [
+                    "COMPLETED",
+                    "CUSTOMER_REVIEW"
+                  ]
+                },
+                "work_order_version_read": {
+                  "description": "The work order's version the homeowner read when recording the statement.",
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "reported_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The concern id to pass as `after` for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "RefusedCompletionListResponse": {
         "description": "The completion attempts refused because the completion conditions are not configured, oldest first (FIX-SVC-007; OD-W5-02 option B). Ids, closed codes, instants and a version per row; no personal data.",
         "type": "object",
@@ -42413,6 +42712,39 @@
           },
           "rejection_path": {
             "$ref": "#/components/schemas/RejectionPathChoiceResponse"
+          },
+          "customer_concern": {
+            "$ref": "#/components/schemas/CustomerConcernResponse"
+          }
+        }
+      },
+      "CustomerConcernResponse": {
+        "description": "FIX-HO-014 Part 3: the homeowner's statement of a problem as recorded, answered to its author.",
+        "type": "object",
+        "required": [
+          "id",
+          "work_order_id",
+          "statement",
+          "reported_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "work_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

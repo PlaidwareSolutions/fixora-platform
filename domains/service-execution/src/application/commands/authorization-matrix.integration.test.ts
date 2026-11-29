@@ -97,7 +97,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -291,6 +291,18 @@ describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 q
       allow: { creator: 'OK' },
     },
     {
+      // FIX-HO-014 Part 3 (OD-W5-05): only the request's creator reports a problem with their completed work
+      command: 'recordCustomerConcern',
+      stage: 'COMPLETED',
+      input: async (s) => ({
+        statement: 'The drain still leaks under the sink.',
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
+      allow: { creator: 'OK' },
+    },
+    {
       command: 'recordServiceOutcome',
       stage: 'COMPLETED',
       input: () => ({ outcomeCode: 'TEST_RESOLVED' }),
@@ -347,6 +359,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 q
     // FIX-SVC-007 (the staff lists; who may read them is the route's, held by the API matrix)
     'listNeedsPersonRecords',
     'listRefusedCompletions',
+    // FIX-HO-014 Part 3 (the staff list of open statements; who may read it is the route's)
+    'listOpenCustomerConcerns',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {

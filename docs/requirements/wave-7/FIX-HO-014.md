@@ -16,6 +16,8 @@
 
 > **Plan note 2026-11-29 (Part 2, server, `docs/implementation/FIX-HO-014-plan.md` section 9).** G-HO-014-2 option A built: the homeowner's own sign-off route (`POST /api/v1/work-orders/{id}/signoff`, permission `work-order.signoff`, migration `0096`), `can_sign_off` on the outcome read, and the OD-W7-13 production refusal. The completion page's sign-off control is not in this part. "Data Changes: None" no longer holds: one identity migration (reference rows only).
 
+> **Plan note 2026-11-29 (Part 3, server, `docs/implementation/FIX-HO-014-plan.md` section 10).** G-HO-014-1 option A built: the homeowner's "report a problem" (`RecordCustomerConcern`, `POST /api/v1/work-orders/{id}/concerns`, permission `work-order.concern.record`, Customer & Identity migration `0097`), the record `service.customer_concerns` (Service Execution migration `0098`; both numbers provisional), and the staff list of open statements (`GET /api/v1/manage/customer-concerns`). No event. The completion page's "report a problem" control is not in this part.
+
 ## Business Objective
 
 Let the homeowner see the completed work and sign it off or report a problem themselves, replacing the interim in which only a person at Fixora could record sign-off on the homeowner's instruction (OD-W5-09).

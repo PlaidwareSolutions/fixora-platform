@@ -808,6 +808,6 @@ describe('FIX-ID-005 the Customer & Identity Authorizer against a real PostgreSQ
     ).toHaveLength(2);
     expect(
       await sql('SELECT count(*)::int AS links FROM identity.household_role_permissions'),
-    ).toEqual([{ links: 35 }]); // 35 since FIX-HO-014 Part 2 (0096: work-order.signoff for the owner). 34 since FIX-SVC-002 (0056; FIX-COM-002's 0072 adds no household link, ADR-0012 R15): work-order.read for both roles and scope-change.decide for the owner. Before that 31: 17 of FIX-ID-005 plus the four Diagnosis keys for both roles (FIX-DIAG-002 0023) plus four of FIX-FUL-002 Part A (owner: create, read, cancel; member: read) plus two of Part B (owner: reschedule, cancel an appointment)
+    ).toEqual([{ links: 36 }]); // 36 since FIX-HO-014 Part 3 (0097: work-order.concern.record for the owner). 35 since FIX-HO-014 Part 2 (0096: work-order.signoff for the owner). 34 since FIX-SVC-002 (0056; FIX-COM-002's 0072 adds no household link, ADR-0012 R15): work-order.read for both roles and scope-change.decide for the owner. Before that 31: 17 of FIX-ID-005 plus the four Diagnosis keys for both roles (FIX-DIAG-002 0023) plus four of FIX-FUL-002 Part A (owner: create, read, cancel; member: read) plus two of Part B (owner: reschedule, cancel an appointment)
   });
 });

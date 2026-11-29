@@ -1,10 +1,17 @@
 import { EXPECTED_VERSION_REQUIRED, type Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
+import type {
+  CustomerConcern,
+  CustomerConcernDto,
+} from '../../domain/aggregates/customer-concerns.js';
 import { toScopeChangeDto } from '../../domain/aggregates/dto.js';
 import { SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED } from '../../domain/errors/service-application-errors.js';
 import { SERVICE_SCOPE_CHANGE_NOT_FOUND } from '../../domain/errors/service-errors.js';
-import { prepareCustomerSignoff } from '../../domain/state-machines/child-writes.js';
+import {
+  prepareCustomerConcern,
+  prepareCustomerSignoff,
+} from '../../domain/state-machines/child-writes.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import {
   approveScopeChange,
@@ -12,7 +19,7 @@ import {
   rejectScopeChange,
   resumeApprovedWork,
 } from '../../domain/state-machines/work-order-operations.js';
-import { type WorkOrderCommandInput, reload, save, scopeHistoryOf } from './context.js';
+import { type WorkOrderCommandInput, reload, save, scopeHistoryOf, text } from './context.js';
 import {
   type CommandResult,
   type ServiceRuntime,
@@ -251,5 +258,96 @@ export async function recordCustomerSignoffAsHomeownerCommand(
       },
     });
     return result('changed', current);
+  });
+}
+
+/** FIX-HO-014 Part 3: the homeowner's statement of a problem, with the version they read. */
+export interface CustomerConcernInput extends WorkOrderCommandInput {
+  /** The body's `statement`: the homeowner's own text, 1 to 4000 characters. */
+  readonly statement: unknown;
+}
+
+/** The recorded statement as the command answers it to its author. */
+export const toCustomerConcernDto = (concern: CustomerConcern): CustomerConcernDto =>
+  Object.freeze({
+    id: concern.id,
+    work_order_id: concern.workOrderId,
+    statement: concern.statement,
+    reported_at: concern.reportedAt.toISOString(),
+  });
+
+/**
+ * FIX-HO-014 Part 3 (G-HO-014-1 option A; OD-W7-07 option A: "report a problem" records the
+ * homeowner's statement on the work order and reaches a person; OD-W5-05 option A):
+ * `RecordCustomerConcern`. In the command's order, every refusal before the first write:
+ *
+ * 1. `expected_version` is required by the command itself (`EXPECTED_VERSION_REQUIRED`) and the
+ *    statement must be text of 1 to 4000 characters (`SERVICE_REQUEST_INVALID`), before any read;
+ * 2. the request's creator, read through Fulfillment at the command (a household member who did not
+ *    book, a co-owner, a later owner and another household meet the non-participant answer; a failed
+ *    read is the retryable port error). The route's key is the household owner role's;
+ * 3. independent of the work order's technician (`requireIndependentOf`, OD-SVC-005-01);
+ * 4. one operation id per command and the version the homeowner read (a stale one is
+ *    `VERSION_CONFLICT`); the HTTP idempotency key replays the answer;
+ * 5. the state rule: only while the work order waits for a person after completion (`COMPLETED` or
+ *    `CUSTOMER_REVIEW`); anything else is `SERVICE_WRITE_NOT_ALLOWED_IN_STATE`.
+ *
+ * No live-assignment check (Fulfillment ends the assignment when the work is completed, as for the
+ * homeowner's sign-off). The recent sign-in (ADR-0014 decision 2) is the route's.
+ *
+ * Then the statement is appended under the work order's version (compared and bumped) and one audit
+ * row `work-order.concern.record` names the concern id; the work order's state is not changed, no
+ * event is published (the event catalog has none for it) and nothing else is opened: a statement is
+ * not a complaint (FIX-RISK-008). The text never reaches a log, an audit row or an event. A person
+ * finds it through `ListOpenCustomerConcerns`.
+ */
+export async function recordCustomerConcernCommand(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  input: CustomerConcernInput,
+): Promise<CommandResult<WorkOrderCommandData>> {
+  const name = 'RecordCustomerConcern';
+  const actor = userActor(input.actor, name);
+  const workOrderId = readId(input.workOrderId, 'work_order_id');
+  return observed(runtime, name, workOrderId, async () => {
+    // fail closed: the version the homeowner read is required by the command itself
+    if (input.expectedVersion === undefined) throw new AppError(EXPECTED_VERSION_REQUIRED);
+    const statement = text(input.statement, 'statement');
+    const workOrder = await runtime.workOrders.loadWorkOrder(tx, workOrderId);
+    if (workOrder === undefined) throw notParticipant();
+    await requireRequestCreator(runtime, actor.userId, workOrder);
+    await requireIndependentOf(runtime, actor.userId, workOrder);
+    if (
+      !(await claimOperation(
+        runtime,
+        tx,
+        { type: 'WorkOrder', id: workOrder.id },
+        input.operationId,
+        name,
+      ))
+    ) {
+      return unchanged(workOrder);
+    }
+    requireExpectedVersion(workOrder.version, input.expectedVersion);
+    const write = prepareCustomerConcern(workOrder, {
+      reportedByUserId: actor.userId,
+      statement,
+      reportedAt: runtime.clock(),
+    });
+    const { concern } = await runtime.concerns.appendCustomerConcern(
+      tx,
+      workOrder.id,
+      write.expectedVersion,
+      write.input,
+    );
+    const current = await reload(runtime, tx, workOrder.id);
+    await auditWorkOrder(runtime, tx, {
+      actor,
+      action: 'work-order.concern.record',
+      before: workOrder,
+      after: current,
+      extra: { customer_concern_id: concern.id },
+    });
+    return result('changed', current, { customer_concern: toCustomerConcernDto(concern) });
   });
 }

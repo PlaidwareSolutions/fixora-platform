@@ -11,6 +11,7 @@ import type {
   WorkOrder,
   WorkOrderRepository,
 } from '../../domain/aggregates/model.js';
+import type { CustomerConcernRepository } from '../../domain/aggregates/customer-concerns.js';
 import type { ExceptionRecordRepository } from '../../domain/aggregates/exception-records.js';
 import { toWorkOrderDto, type WorkOrderDto } from '../../domain/aggregates/dto.js';
 import {
@@ -79,6 +80,8 @@ export interface ServiceRuntime {
   readonly operations: OperationRepository;
   /** FIX-SVC-007: the needs-person records and the refused completions (plan D-2, D-4). */
   readonly exceptions: ExceptionRecordRepository;
+  /** FIX-HO-014 Part 3: the homeowner's statements of a problem (G-HO-014-1 option A). */
+  readonly concerns: CustomerConcernRepository;
   readonly fulfillment: ServiceFulfillmentPort | undefined;
   readonly technicians: ServiceTechnicianPort | undefined;
   /** Trust & Risk `EvaluatePolicy` (ADR-0010 PE-22); absent, completion is refused as unconfigured. */

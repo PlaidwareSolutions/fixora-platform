@@ -32,6 +32,8 @@ import { createServiceConsumers } from '../application/commands/consumers.js';
 import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import {
   approveScopeChangeCommand,
+  type CustomerConcernInput,
+  recordCustomerConcernCommand,
   recordCustomerSignoffAsHomeownerCommand,
   rejectScopeChangeCommand,
   type ScopeDecisionInput,
@@ -115,6 +117,9 @@ import {
   withEndedAssignmentStatus,
 } from '../application/queries/ended-assignment.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
+import { customerConcernRepository } from '../infrastructure/repositories/customer-concern-repository.js';
+import { listOpenCustomerConcerns } from '../application/queries/customer-concerns.js';
+import type { OpenCustomerConcernListDto } from '../domain/aggregates/customer-concerns.js';
 import { exceptionRecordRepository } from '../infrastructure/repositories/exception-record-repository.js';
 import { recordingRefusedCompletion } from '../application/commands/refused-completion.js';
 import {
@@ -148,6 +153,7 @@ export {
   TECHNICIAN_WORK_ORDER_READ,
   TECHNICIAN_WORK_ORDER_RECORD,
   TECHNICIAN_WORK_ORDER_SCOPE,
+  WORK_ORDER_CONCERN_RECORD,
   WORK_ORDER_CREATE,
   WORK_ORDER_ENDED_ASSIGNMENT_CLOSE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
@@ -201,6 +207,7 @@ export type {
 export type {
   CloseAfterAssignmentEndedCommandInput,
   CommandResult,
+  CustomerConcernInput,
   CustomerSignoffInput,
   RejectionPathInput,
   ServicePolicyPort,
@@ -326,6 +333,11 @@ export interface ServiceApplication {
      * (the request's creator, a recent sign-in on the route); not a new section 7 command.
      */
     readonly recordCustomerSignoffAsHomeowner: Command<WorkOrderCommandInput>;
+    /**
+     * FIX-HO-014 Part 3 (G-HO-014-1 option A): the homeowner's "report a problem" after completed
+     * work (`RecordCustomerConcern`; the request's creator, a recent sign-in on the route).
+     */
+    readonly recordCustomerConcern: Command<CustomerConcernInput>;
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
@@ -390,6 +402,11 @@ export interface ServiceApplication {
       viewerUserId: string,
       after?: string,
     ) => Promise<RefusedCompletionListDto>;
+    /** FIX-HO-014 Part 3: the homeowners' statements on work orders not yet closed (staff; audited). */
+    readonly listOpenCustomerConcerns: (
+      viewerUserId: string,
+      after?: string,
+    ) => Promise<OpenCustomerConcernListDto>;
   };
   /** What a route needs BEFORE its transaction opens (ADR-0011 S5); never returned to a client. */
   readonly lookups: {
@@ -411,6 +428,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     evidence: completionEvidenceRepository,
     operations: operationRepository,
     exceptions: exceptionRecordRepository,
+    concerns: customerConcernRepository,
     fulfillment: deps.fulfillment,
     technicians: deps.technicians,
     policy: deps.policy,
@@ -477,6 +495,7 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     recordCustomerSignoff: (tx, input) => recordCustomerSignoffCommand(runtime, tx, input),
     recordCustomerSignoffAsHomeowner: (tx, input) =>
       recordCustomerSignoffAsHomeownerCommand(runtime, tx, input),
+    recordCustomerConcern: (tx, input) => recordCustomerConcernCommand(runtime, tx, input),
     recordServiceOutcome: (tx, input) => recordServiceOutcomeCommand(runtime, tx, input),
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
     recordRejectionPathChoice: (tx, input) => recordRejectionPathChoiceCommand(runtime, tx, input),
@@ -550,6 +569,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       read((tx) => listNeedsPersonRecords(runtime, tx, viewerUserId, after)),
     listRefusedCompletions: (viewerUserId, after) =>
       read((tx) => listRefusedCompletions(runtime, tx, viewerUserId, after)),
+    // FIX-HO-014 Part 3: the page and its audit row in one transaction
+    listOpenCustomerConcerns: (viewerUserId, after) =>
+      read((tx) => listOpenCustomerConcerns(runtime, tx, viewerUserId, after)),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({
     workOrderFacts: async (id: string) => {

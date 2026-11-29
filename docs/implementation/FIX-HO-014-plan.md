@@ -195,3 +195,47 @@ Service Execution routes 42 -> 43; `apps/api/src/pins/routes.txt` +1 (`recordCus
 | --- | --- | --- |
 | H-6 | The completion page's sign-off control (read `can_sign_off` and `work_order_version`, send `expected_version` with one idempotency key, recent sign-in step-up, the interim label, the server's answer only, offline never commits) | this lane, Part 2b |
 | H-7 | Lead ruling 2026-11-29 (process deviation from the 2026-11-28 ruling of one shared migration; not a founder matter): the report-a-problem key takes its OWN Customer & Identity migration when Part 3 is built, at the next free number then; `0096` holds `work-order.signoff` only | this lane, Part 3 |
+
+## 10. Part 3 (homeowner "report a problem", server): plan and record (2026-11-29)
+
+**Branch / worktree:** `req/FIX-HO-014-part3-problem`, `/Users/nawaz/projects/fixora-wt-ho014p3`, from Part 2's head `f2d5e77c`. Not pushed. Review tier proposed: **HIGH** (a new command and a household command route, a permission, two migrations, a table holding personal free text, a staff read of that text).
+
+**Migrations (both numbers provisional, renumbered at merge; session A confirmed 0096 to 0098 for this lane).** `0097_identity-work-order-concern-permission.sql` (Customer & Identity: the key and its one household link, plan H-7) and `0098_service-customer-concerns.sql` (Service Execution: the table `service.customer_concerns`). The owner rule of `db:validate` allows one owner per file, so the table cannot share `0097`.
+
+**For the reviewer: `service.customer_concerns` holds personal data.** The `statement` column is the homeowner's own free text and `reported_by_user_id` names them; both are CONFIDENTIAL column comments marked "never logged". The table is append only (UPDATE, DELETE and TRUNCATE refused by trigger), under the deferred work-order retention class `service-customer-concern` (blockedBy OD-W5-11, the `serviceRecord` pattern of section 4; no new class or period), and is in every coverage list the other service personal-data tables are in: the retention registry and its contract test, the service retention test (17 -> 18 tables), the schema suite (classification, marked columns, exact columns, delete and truncate guard), the bundled table list of `platform/database/src/testing.ts`, the migration gate's table count, the proving fingerprint (`CHILD_TABLES`) and the API matrix fingerprint. Service Execution has no ADR-0017 erasure path for any of its tables (OD-W5-11 keeps them until a period is named), so none is added here; the gap is the same as for `technician_findings`.
+
+### 10.1 Decisions (lead-adopted under G-HO-014-1 option A; each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P3-1 | Command shape | A new section 7 command `RecordCustomerConcern` (application key `recordCustomerConcern`), with the Service Execution specification amendment of 2026-11-29 (Part 3) and the manifest entry | A path of an existing command (none records a homeowner statement); `OpenComplaint` (FIX-RISK-008 owns complaints; staff only under OD-W6-15) |
+| P3-2 | Permission | `work-order.concern.record`, property-typed, household owner role only, its own migration `0097` (H-7); the command narrows to the creator | Reusing `work-order.signoff` or `scope-change.decide` (keys whose meaning is another act); the member role |
+| P3-3 | Order of refusals | As Part 2: a missing `expected_version` (`EXPECTED_VERSION_REQUIRED`) and an unbounded statement (`SERVICE_REQUEST_INVALID`) before any read; the creator (Fulfillment port at the command, ADR-0011 P1 decision pool as in Part 2); independence from the technician; the operation id; `expected_version`; then the state rule | The state first (a non-creator would learn the work order's state) |
+| P3-4 | Recent sign-in | Required on the route (register option A text; OD-W5-05; ADR-0014 decision 2), as the sign-off | No step-up (the statement is a decision-grade act on the creator's own request) |
+| P3-5 | Record and version | A work-order child row, append only, several per work order, written under the work-order version (compared and bumped, FIX-SVC-001 D-7), states `COMPLETED` and `CUSTOMER_REVIEW` only (`CHILD_WRITE_STATES.customerConcern`); the work order's state does not change | A column on the work order (one statement only, an UPDATE of the root); a new state (OD-W7-07 A: the work order stays `COMPLETED` until a person acts) |
+| P3-6 | Text bound | 1 to 4000 characters, something other than white space, no control character other than tab, line feed and carriage return: the domain's existing `isText` bound, the same CHECK as `technician_findings.description` (an engineering contract value, not a founder value) | A new bound |
+| P3-7 | Event | None (section 4 condition): nothing is handed to the transition sink; the outbox is unchanged | A concern event (none in the canonical registry) |
+| P3-8 | Reaching a person | `ListOpenCustomerConcerns` (`GET /api/v1/manage/customer-concerns`, `work-order.staff-read`, staff session rules, not a power action): open means the work order is still `COMPLETED` or `CUSTOMER_REVIEW`; oldest first, keyset on `(reported_at, id)`, `LIST_LIMIT` per page, one audit row per page naming the page size only. Answers the statement (the case fact, OD-W8-06 A) and never the homeowner's id | A resolve command or a handled flag (no source names one; registered as an open point); omitting the text (the person could not act) |
+| P3-9 | Audit | `work-order.concern.record`: actor, state and version before and after, the concern id; never the text | The text or its length in the audit row |
+| P3-10 | Retention | `serviceRecord('service-customer-concern', ...)`, CONFIDENTIAL, deferred, blockedBy OD-W5-11 (lead correction 2026-11-29: not OD-0011-2) | A new class or a period |
+
+Limits stated, not built: no `can_report_problem` on a read (the client part will need one, H-8); a statement does not hold the sign-off or a payout (OD-W7-07 A names no such effect).
+
+### 10.2 Tests
+
+Domain integration `homeowner-concern.integration.test.ts` (9 tests: the creator's statement with the row, the version bump, no event, the audit row without the text, replay and a second statement; after a sign-off in `CUSTOMER_REVIEW`; no version, a stale version and six unbounded statements, the 4000 bound inclusive; non-creators and an unknown id; a creator who is the technician; before completion and after a person closed; port failures; the staff list's order, paging, cursor, audit, open rule and no user id; append only and the state CHECK), the command and query rows of `authorization-matrix.integration.test.ts`, the schema suite. Domain unit: `CHILD_WRITE_STATES` (the state table and every state through the real rule), the application contract (21 commands, the new query, 13 keys), transaction-required walk (47 methods), retention (18 tables). API integration: `service-completion-policy.integration.test.ts` (over HTTP: co-owner, member and stranger 403, stale 409, the creator 200 with `COMPLETED` at the next version, no outbox row, the staff list shows it, technician and homeowner 403 on the list), `service-matrix.integration.test.ts` (two rows; the recent sign-in refusal; the list a routine staff read), `authorization-matrix.integration.test.ts` (owner link). API unit: the route table (45 routes, 13 under `/manage`, the recent-sign-in list, the route shape and body handling), staff routes. Identity: household links 35 -> 36; permission-key pin. Migration gate: service tables 17 -> 18.
+
+### 10.3 Pins (old -> new)
+
+Service Execution routes 43 -> 45; routes under `/manage` 12 -> 13; `apps/api/src/pins/routes.txt` +2 (`listOpenCustomerConcerns`, `recordCustomerConcern`); `apps/api/src/pins/staff-routes.txt` +1 (`listOpenCustomerConcerns`); API matrix rows 43 -> 45; homeowner recent-sign-in routes +1 (`recordCustomerConcern`); permission keys pin +1 (`work-order.concern.record`); household role links 35 -> 36; household owner matrix +1; application commands 20 -> 21; application queries +1; Service Execution permissions 12 -> 13; command matrix 20 -> 21 commands; repository methods 45 -> 47 (repositories 5 -> 6); service tables 17 -> 18 (schema comments, retention test, migration gate); retention classes +1; `CHILD_WRITE_STATES` +1 row; published operations +2 (generated contract and client). Application errors unchanged (14). No event, job, system actor or port edge.
+
+### 10.4 Break-by-hand
+
+Filled in after the commit (section 10.4 table below).
+
+### 10.5 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-8 | The completion page's "report a problem" control (a read stating whether the creator may report now, `expected_version`, one idempotency key, recent sign-in step-up, bounded text, the server's answer only, offline never commits) | this lane, a later client part |
+| H-9 | Open points under G-HO-014-1 (register note 2026-11-29): a handled mark other than the close; whether a statement holds the sign-off or a payout; the OD-W8-06 A reading of the staff list; the client wording | lead / owner |

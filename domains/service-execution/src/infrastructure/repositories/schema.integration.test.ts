@@ -41,6 +41,8 @@ const ENTITY_TABLES = Object.freeze({
   // FIX-SVC-007 (migration `_service-exception-records.sql`; OD-W5-02 option B): the records a person must look at
   NeedsPersonRecord: 'needs_person_records',
   RefusedCompletion: 'refused_completions',
+  // FIX-HO-014 Part 3 (migration `_service-customer-concerns.sql`; OD-W7-07 option A): the homeowner's statements of a problem
+  CustomerConcern: 'customer_concerns',
 } as const);
 
 /** FIX-SVC-006 D-1: the only money columns, and the only tables that hold them (ADR-0018 M-4, M-5). */
@@ -189,7 +191,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
        FROM pg_class c WHERE c.relnamespace = 'service'::regnamespace AND c.relkind = 'r'`,
     );
     // FIX-SVC-007: + needs_person_records, refused_completions (15 -> 17)
-    expect(comments).toHaveLength(17);
+    // FIX-HO-014 Part 3: + customer_concerns (17 -> 18)
+    expect(comments).toHaveLength(18);
     const level = (name: string) => comments.find((r) => r.name === name)?.comment?.split(':')[0];
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(/^(INTERNAL|CONFIDENTIAL|RESTRICTED):/);
@@ -203,6 +206,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
     ]) {
       expect(level(name), name).toBe('INTERNAL');
     }
+    // FIX-HO-014 Part 3: the homeowner's free-text statement is personal data
+    expect(level('customer_concerns')).toBe('CONFIDENTIAL');
     const columns = await rows<{ name: string; comment: string | null }>(
       `SELECT c.relname || '.' || a.attname AS name, col_description(c.oid, a.attnum) AS comment
        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
@@ -228,6 +233,9 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         // FIX-SVC-006: the amounts of a technician-confirmed price
         'scope_version_prices.total_minor',
         'scope_version_price_lines.amount_minor',
+        // FIX-HO-014 Part 3: the homeowner's own statement and its author (personal data)
+        'customer_concerns.statement',
+        'customer_concerns.reported_by_user_id',
       ].sort(),
     );
     for (const row of columns) {
@@ -390,6 +398,17 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'signed_off_by_user_id',
         'recorded_by_user_id',
         'signed_off_at',
+        'created_at',
+      ],
+      // FIX-HO-014 Part 3: the homeowner's statement of a problem (OD-W7-07 option A)
+      customer_concerns: [
+        'id',
+        'work_order_id',
+        'reported_by_user_id',
+        'statement',
+        'work_order_version',
+        'work_order_state',
+        'reported_at',
         'created_at',
       ],
       service_outcomes: [
