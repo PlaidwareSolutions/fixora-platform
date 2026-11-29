@@ -48,6 +48,7 @@ import {
 import {
   approveScopeChange,
   confirmScope,
+  openCustomerReview,
   rejectScopeChange,
   requestScopeChange,
   startWork,
@@ -680,6 +681,57 @@ export function prepareCustomerSignoff(
     recordedByUserId: recordedBy,
     signedOffAt: input.signedOffAt,
   });
+}
+
+/** The refusals that mean "not now" to `customerSignoffOptions`; anything else is a defect. */
+const SIGNOFF_REFUSALS: readonly string[] = Object.freeze([
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code,
+  SERVICE_PRECONDITION_NOT_MET.code,
+  SERVICE_INVALID_STATE_TRANSITION.code,
+  SERVICE_WRITE_CONFLICT.code,
+]);
+
+/**
+ * FIX-HO-014 Part 2: whether the homeowner's own sign-off would be accepted now, by running THE
+ * COMMAND'S OWN pure steps (review lesson 7) for the signer: `COMPLETED -> CUSTOMER_REVIEW` unless
+ * the review is already open, then `prepareCustomerSignoff` with no recorder (the homeowner signs
+ * for themselves). No technician completion, an existing sign-off or any other state answers false;
+ * any other failure is a defect and propagates. The actor steps (the request's creator, independent
+ * of the technician), the statement and the route's recent sign-in stay the caller's.
+ */
+export function customerSignoffOptions(
+  workOrder: WorkOrder,
+  input: {
+    readonly completion: TechnicianCompletion | undefined;
+    readonly existing: CustomerSignoff | undefined;
+    readonly signerUserId: string;
+    readonly at: Date;
+  },
+): { readonly canSignOff: boolean } {
+  const operation = 'customerSignoffOptions';
+  assertWorkOrder(workOrder, operation);
+  try {
+    const reviewed: WorkOrder =
+      workOrder.state === 'CUSTOMER_REVIEW'
+        ? workOrder
+        : {
+            ...workOrder,
+            state: openCustomerReview(workOrder, { completion: input.completion }).change.state,
+          };
+    prepareCustomerSignoff(reviewed, {
+      completion: input.completion,
+      existing: input.existing,
+      signedOffByUserId: input.signerUserId,
+      recordedByUserId: null,
+      signedOffAt: input.at,
+    });
+    return Object.freeze({ canSignOff: true });
+  } catch (failure) {
+    if (failure instanceof AppError && SIGNOFF_REFUSALS.includes(failure.code)) {
+      return Object.freeze({ canSignOff: false });
+    }
+    throw failure;
+  }
 }
 
 /**

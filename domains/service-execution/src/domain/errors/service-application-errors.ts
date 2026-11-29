@@ -132,6 +132,23 @@ export const SERVICE_CLOSE_REASONS_UNCONFIGURED = defineError({
     'details.ops_review is true: a person resolves it (OD-SVC-003-03). A reason code that is not on a configured list answers the same code.',
 });
 
+/**
+ * FIX-HO-014 Part 2 (OD-W7-13, counsel placeholder; founder round 16: interim wording is active in
+ * test environments only and a release composition refuses it): the sign-off statement the homeowner
+ * would accept is interim wording, so a composition that serves no statement (production) refuses
+ * the homeowner's own sign-off. Nothing is written.
+ */
+export const SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED = defineError({
+  code: 'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The sign-off statement is not approved for this environment; nothing is recorded.',
+  owner: OWNER,
+  description:
+    "OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.",
+});
+
 export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_REQUEST_INVALID,
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -146,4 +163,5 @@ export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_EVIDENCE_MISMATCH,
   SERVICE_OUTCOME_CODES_UNCONFIGURED,
   SERVICE_CLOSE_REASONS_UNCONFIGURED,
+  SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED,
 ]);

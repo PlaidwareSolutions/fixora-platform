@@ -93,6 +93,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         policy: 'real',
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+        // FIX-HO-014 Part 2 (OD-W7-13): the interim statement, as Development and Staging serve it
+        signoffStatementVersion: 'INTERIM_TEST',
       },
     });
     world = new SupplyWorld(a());
@@ -448,6 +450,41 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         ]).toEqual([operationId, 403, 'AUTH_FORBIDDEN']);
       }
     }
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A): the creator signs off over HTTP; the read states it
+    // first, a co-owner and a member are refused, a stale version conflicts, and the real outbox
+    // carries CUSTOMER_SIGNED_OFF with recorded_for_homeowner false
+    const stated = await read('getServiceOutcome', '/outcome', owner.principal);
+    const completedVersion = data(done).work_order?.version ?? 0;
+    expect(stated.body).toMatchObject({
+      data: { work_order_version: completedVersion, can_sign_off: true },
+    });
+    const signoff = (principal: Principal, expected: number) =>
+      call('recordCustomerSignoffAsHomeowner', `/work-orders/${id}/signoff`, principal, {
+        expected_version: expected,
+      });
+    for (const principal of [coOwner.principal, member.principal, stranger.principal]) {
+      const refused = await signoff(principal, completedVersion);
+      expect([refused.status, (refused.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
+    const stale = await signoff(owner.principal, completedVersion - 1);
+    expect([stale.status, (stale.body as { error: { code: string } }).error.code]).toEqual([
+      409,
+      'VERSION_CONFLICT',
+    ]);
+    const signed = await signoff(owner.principal, completedVersion);
+    expect(signed.status, JSON.stringify(signed.body)).toBe(200);
+    expect(data(signed).work_order?.state).toBe('CUSTOMER_REVIEW');
+    expect(
+      await world.sql(
+        "SELECT payload_json->>'recorded_for_homeowner' AS recorded_for_homeowner, payload_json->>'signed_off_by_user_id' AS signer FROM platform.outbox_events WHERE event_type = 'fixora.service_execution.customer_signed_off' AND payload_json->>'work_order_id' = $1",
+        [id],
+      ),
+    ).toEqual([{ recorded_for_homeowner: 'false', signer: owner.userId }]);
+    const after = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(after.body).toMatchObject({ data: { can_sign_off: false } });
     // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
     expect(await refusedRecords()).toHaveLength(2);
   });

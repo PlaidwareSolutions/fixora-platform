@@ -215,6 +215,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
         closeReasons: { current: () => Promise.resolve(closeReasons) },
+        // FIX-HO-014 Part 2: the interim statement, as Development and Staging serve it
+        signoffStatementVersion: 'INTERIM_TEST',
       },
     });
     world = new SupplyWorld(a());
@@ -746,6 +748,18 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       body: decision,
       allow: { who: ['owner'], status: 200 },
     })),
+    // FIX-HO-014 Part 2: the homeowner's own sign-off (owner key; the command narrows to the creator)
+    {
+      operationId: 'recordCustomerSignoffAsHomeowner',
+      permission: 'work-order.signoff',
+      staff: false,
+      method: 'POST',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}/signoff`,
+      body: (s) => ({ expected_version: s.version }),
+      // the creator reaches the command; before completion the specified refusal, nothing written
+      allow: { who: ['owner'], status: 409, code: 'SERVICE_INVALID_STATE_TRANSITION' },
+    },
     // ---- staff (/manage): the audited path of OD-W5-02 and the homeowner-instruction path ----------
     {
       operationId: 'createWorkOrder',
@@ -886,7 +900,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 42 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 43 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -897,7 +911,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
     // FIX-HO-014 D-2: 38 -> 40
     // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
-    expect(ROWS).toHaveLength(42);
+    // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
+    expect(ROWS).toHaveLength(43);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);
@@ -1152,7 +1167,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
     expect(await fingerprint(s)).toBe(before);
   });
 
-  test("ADR-0014 decision 2: the creator's decision and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
+  test("ADR-0014 decision 2: the creator's decision, the creator's own sign-off and the staff sign-off need a sign-in within 15 minutes; the routine staff routes accept an older one; nothing is written by the refusals", async () => {
     const s = await seed('SCOPE_CHANGE_PENDING');
     const before = await fingerprint(s);
     for (const verb of ['approve', 'reject'] as const) {
@@ -1164,6 +1179,14 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       );
       expect([got.status, got.code], verb).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     }
+    // FIX-HO-014 Part 2 (OD-W5-05): the creator's own sign-off too
+    const own = await post(
+      'recordCustomerSignoffAsHomeowner',
+      `/work-orders/${s.workOrderId}/signoff`,
+      sessionAs(person('owner').principal, 'not-recent'),
+      { expected_version: s.version },
+    );
+    expect([own.status, own.code]).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
     const stale = sessionAs(person('staff').principal, 'not-recent');
     const signoff = await post(
       'recordCustomerSignoff',

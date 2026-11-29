@@ -54,6 +54,8 @@ const EXPECTED: Record<string, string> = {
   getInstalledPartsAsHomeowner: 'work-order.read',
   approveScopeChange: 'scope-change.decide',
   rejectScopeChange: 'scope-change.decide',
+  // FIX-HO-014 Part 2 (G-HO-014-2 option A): the homeowner's own sign-off
+  recordCustomerSignoffAsHomeowner: 'work-order.signoff',
   // staff
   createWorkOrder: 'work-order.create',
   getWorkOrderAsStaff: 'work-order.staff-read',
@@ -76,7 +78,7 @@ const EXPECTED: Record<string, string> = {
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the forty-two operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the forty-three operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
@@ -84,7 +86,8 @@ describe('serviceExecutionRoutes', () => {
     // FIX-TECH-021 D-2: 36 -> 38 (confirmScopeV2, requestScopeChangeV2)
     // FIX-HO-014 D-2: 38 -> 40 (getTechnicianFindingsAsHomeowner, getInstalledPartsAsHomeowner)
     // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
-    expect(ROUTES).toHaveLength(42);
+    // FIX-HO-014 Part 2: 42 -> 43 (recordCustomerSignoffAsHomeowner)
+    expect(ROUTES).toHaveLength(43);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {
@@ -136,7 +139,13 @@ describe('serviceExecutionRoutes', () => {
     const recent = ROUTES.filter((route) => route.access?.recentAuthentication === true)
       .map((route) => route.operationId)
       .sort();
-    expect(recent).toEqual(['approveScopeChange', 'recordCustomerSignoff', 'rejectScopeChange']);
+    // FIX-HO-014 Part 2: + the homeowner's own sign-off (OD-W5-05: a recent sign-in)
+    expect(recent).toEqual([
+      'approveScopeChange',
+      'recordCustomerSignoff',
+      'recordCustomerSignoffAsHomeowner',
+      'rejectScopeChange',
+    ]);
   });
 
   test('review m2: the list route is authorised in the contractor its path names, never in "the first of the user\'s"', () => {

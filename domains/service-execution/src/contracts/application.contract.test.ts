@@ -52,9 +52,12 @@ describe('FIX-SVC-002 application entry', () => {
       ...table(7).map(lower),
       ...amended(7).map(lower),
       'requestCompletionEvidenceUpload',
+      // FIX-HO-014 Part 2: the homeowner's own path of RecordCustomerSignoff (the amendment of
+      // 2026-11-29 adds no section 7 command)
+      'recordCustomerSignoffAsHomeowner',
     ].sort();
     expect(commands).toEqual(expected);
-    expect(commands).toHaveLength(19);
+    expect(commands).toHaveLength(20);
   });
 
   test('every section 8 query exists, plus the two A-3 list queries, the rejection path and the pending list', () => {
@@ -94,10 +97,11 @@ describe('FIX-SVC-002 application entry', () => {
       'FIX-SVC-003',
     ]);
     // OD-SVC-003-02: + SERVICE_CLOSE_REASONS_UNCONFIGURED (12 -> 13)
-    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(13);
+    // FIX-HO-014 Part 2: + SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED (13 -> 14)
+    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(14);
   });
 
-  test('the eleven permission keys, their resource types and their owner', () => {
+  test('the twelve permission keys, their resource types and their owner', () => {
     expect(
       application.SERVICE_PERMISSIONS.map((p) => [p.permission.key, p.resourceType]).sort(),
     ).toEqual(
@@ -113,6 +117,8 @@ describe('FIX-SVC-002 application entry', () => {
         ['work-order.homeowner-instruction', null],
         ['work-order.read', 'property'],
         ['work-order.rejection-path.confirm', null],
+        // FIX-HO-014 Part 2 (migration 0096)
+        ['work-order.signoff', 'property'],
         ['work-order.staff-read', null],
       ].sort(),
     );

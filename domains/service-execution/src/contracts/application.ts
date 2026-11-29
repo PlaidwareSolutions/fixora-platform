@@ -32,6 +32,7 @@ import { createServiceConsumers } from '../application/commands/consumers.js';
 import { createOutboxTransitionSink } from '../application/commands/outbox-sink.js';
 import {
   approveScopeChangeCommand,
+  recordCustomerSignoffAsHomeownerCommand,
   rejectScopeChangeCommand,
   type ScopeDecisionInput,
 } from '../application/commands/homeowner-commands.js';
@@ -102,6 +103,7 @@ import {
   listWorkOrdersForServiceRequest,
   forRequestCreator,
   withDecisionRights,
+  withSignoffRight,
   withPriceVisibility,
   withoutPricesCurrent,
   withoutPricesHistory,
@@ -151,6 +153,7 @@ export {
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_STAFF_READ,
   type ServicePermission,
 } from '../application/commands/permissions.js';
@@ -258,6 +261,13 @@ export interface ServiceApplicationDeps {
   /** Absent: no outcome is recorded (OD-SVC-002-02). */
   readonly outcomeCodes?: ServiceOutcomeCodesPort;
   /**
+   * FIX-HO-014 Part 2 (OD-W7-13; founder round 16): the version label of the sign-off statement
+   * served to the homeowner. Absent or `null`: the homeowner's own sign-off is refused
+   * (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`) and the outcome read states `can_sign_off` false.
+   * The `fixora-api` composition passes the interim label everywhere except production.
+   */
+  readonly signoffStatementVersion?: string | null;
+  /**
    * Absent: no stranded work order is closed (OD-SVC-003-02 D-4). The production composition passes
    * `PROVISIONAL_CLOSE_REASONS` (OD-SVC-003-03 option D, founder round 25).
    */
@@ -311,6 +321,11 @@ export interface ServiceApplication {
     readonly attachCompletionEvidence: Command<EvidenceAttachInput>;
     readonly completeWork: Command<CompleteWorkInput>;
     readonly recordCustomerSignoff: Command<CustomerSignoffInput>;
+    /**
+     * FIX-HO-014 Part 2 (G-HO-014-2 option A): the homeowner's own path of `RecordCustomerSignoff`
+     * (the request's creator, a recent sign-in on the route); not a new section 7 command.
+     */
+    readonly recordCustomerSignoffAsHomeowner: Command<WorkOrderCommandInput>;
     /** OD-W5-06 option A (review M3): the technician records the path after a rejection. */
     readonly recordRejectionPathChoice: Command<RejectionPathInput>;
     /** OD-W5-06 option A (review M3): a person confirms it; the work order moves. */
@@ -400,6 +415,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     technicians: deps.technicians,
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
+    signoffStatementVersion: deps.signoffStatementVersion ?? null,
     closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
     propertyAccess: deps.propertyAccess,
     store: deps.objectStore,
@@ -459,6 +475,8 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
         completeWorkCommand(runtime, tx, input),
       ),
     recordCustomerSignoff: (tx, input) => recordCustomerSignoffCommand(runtime, tx, input),
+    recordCustomerSignoffAsHomeowner: (tx, input) =>
+      recordCustomerSignoffAsHomeownerCommand(runtime, tx, input),
     recordServiceOutcome: (tx, input) => recordServiceOutcomeCommand(runtime, tx, input),
     closeWorkOrder: (tx, input) => closeWorkOrderCommand(runtime, tx, input),
     recordRejectionPathChoice: (tx, input) => recordRejectionPathChoiceCommand(runtime, tx, input),
@@ -498,8 +516,9 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
       forRequestCreator(runtime, await read((tx) => getInstalledParts(runtime, tx, viewer, id))),
     getCompletionEvidence: (viewer, id) =>
       read((tx) => getCompletionEvidence(runtime, tx, viewer, id)),
+    // FIX-HO-014 Part 2: the creator step, then whether the creator may sign off now, after it closed
     getServiceOutcome: async (viewer, id) =>
-      forRequestCreator(runtime, await read((tx) => getServiceOutcome(runtime, tx, viewer, id))),
+      withSignoffRight(runtime, await read((tx) => getServiceOutcome(runtime, tx, viewer, id))),
     // FIX-HO-012 D-2: the status in the transaction, the decision's actor steps after it closed
     getCustomerApprovalStatus: async (viewer, id) =>
       withDecisionRights(

@@ -213,6 +213,7 @@ reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recordCustomerSignoffAsHomeowner
 recordInstalledPart
 recordInsurance
 recordIntakeAnswer

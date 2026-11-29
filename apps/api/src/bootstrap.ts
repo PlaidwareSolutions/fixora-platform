@@ -79,6 +79,7 @@ import {
   createServicePolicyAdapter,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
+  interimSignoffStatementVersion,
 } from './composition/service-execution.js';
 import {
   composeEngagementApplication,
@@ -491,6 +492,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       propertyAccess: createServicePropertyAccessAdapter(identityFacade),
       // OD-SVC-003-03 option D (founder round 25): the provisional closed list of close reasons
       closeReasons: PROVISIONAL_CLOSE_REASONS,
+      // FIX-HO-014 Part 2 (OD-W7-13): the interim sign-off statement outside production only
+      signoffStatementVersion: interimSignoffStatementVersion(config.runtime.APP_ENV),
       // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk
       policy: createServicePolicyAdapter(trustRiskFacade),
       ...(objectStore === undefined ? {} : { objectStore }),

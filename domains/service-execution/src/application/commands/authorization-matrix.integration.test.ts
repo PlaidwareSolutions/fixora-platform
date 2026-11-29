@@ -97,7 +97,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (20 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -277,6 +277,13 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
         consumer: 'TypeError',
         unregisteredSystem: 'TypeError',
       },
+    },
+    {
+      // FIX-HO-014 Part 2 (OD-W5-05): only the request's creator signs off their own completed work
+      command: 'recordCustomerSignoffAsHomeowner',
+      stage: 'COMPLETED',
+      input: () => ({}),
+      allow: { creator: 'OK' },
     },
     {
       command: 'recordServiceOutcome',

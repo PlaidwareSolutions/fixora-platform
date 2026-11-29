@@ -14,6 +14,7 @@ import {
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_READ,
   WORK_ORDER_REJECTION_PATH_CONFIRM,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_STAFF_READ,
 } from '@fixora/domain-service-execution/application';
 import { VERSION_CONFLICT } from '@fixora/platform-database';
@@ -37,8 +38,8 @@ import { staffAccess } from '../http/staff-access.js';
  * contractor of the WORK ORDER's technician row (resolve-then-authorize; an unknown work order
  * resolves to no organization and is denied like another company's), homeowner routes on the
  * property of the work order's service request (an unknown one is a resource that exists for
- * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve and reject
- * routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
+ * nobody), staff routes under `/api/v1/manage` with the staff session rules. The approve, reject
+ * and homeowner sign-off routes need a recent sign-in (ADR-0014 decision 2; OD-W5-05). Every POST is idempotent
  * (FIX-API-003) and opts in to the bounded serialization retry; every work-order mutation but
  * creation and the upload request carries `expected_version` (FIX-API-004). The actor is
  * `request.actor`, never a body field. Each command re-checks who the actor is (D-13, D-18).
@@ -661,6 +662,27 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         },
       }),
     ),
+
+    // FIX-HO-014 Part 2 (G-HO-014-2 option A; API section 13): the homeowner's own sign-off; the
+    // key is the household owner role's and the command narrows it to the request's creator
+    route({
+      method: 'POST',
+      path: '/work-orders/:workOrderId/signoff',
+      operationId: 'recordCustomerSignoffAsHomeowner',
+      permission: WORK_ORDER_SIGNOFF,
+      audience: 'homeowner',
+      versioned: true,
+      recent: true,
+      errors: [...COMMAND_ERRORS, error('SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED')],
+      handle: async (request) => {
+        readBody(request.body, ['expected_version']);
+        const result = await commands.recordCustomerSignoffAsHomeowner(
+          transactionOf(request),
+          onWorkOrder(request),
+        );
+        return ok(result.data);
+      },
+    }),
 
     // ---- staff (the audited script, OD-W5-02; the homeowner-instruction path, OD-W5-09) ---------
     route({

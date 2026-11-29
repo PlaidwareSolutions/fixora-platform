@@ -86,6 +86,12 @@ export interface ServiceRuntime {
   readonly outcomeCodes: ServiceOutcomeCodesPort;
   /** OD-SVC-003-03: the reasons of the staff close; `null` (no list passed) refuses every close. */
   readonly closeReasons: ServiceCloseReasonsPort;
+  /**
+   * FIX-HO-014 Part 2 (OD-W7-13): the version label of the sign-off statement this composition
+   * serves to the homeowner; `null` (production: the wording is interim, pending counsel review)
+   * refuses the homeowner's own sign-off and states `can_sign_off` false.
+   */
+  readonly signoffStatementVersion: string | null;
   /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;

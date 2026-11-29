@@ -2967,9 +2967,11 @@ export type CompletionEvidenceListResponse = {
   };
 };
 
-/** The outcome nothing supersedes, or null while none is recorded. */
+/** The outcome nothing supersedes, or null while none is recorded; the work order's version (the expected_version a sign-off sends back) and whether the caller may sign off now (FIX-HO-014 Part 2: the request's creator only, by the command's own steps; false for every other viewer and wherever no sign-off statement is served, OD-W7-13). */
 export type ServiceOutcomeViewResponse = {
   readonly work_order_id: string;
+  readonly work_order_version: number;
+  readonly can_sign_off: boolean;
   readonly outcome: {
     readonly id: string;
     readonly work_order_id: string;
@@ -4793,6 +4795,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ScopeHistoryResponse;
+  };
+  readonly recordCustomerSignoffAsHomeowner: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: WorkOrderVersionRequest;
+    readonly data: WorkOrderCommandResponse;
   };
   readonly getHealthLive: {
     readonly params: undefined;

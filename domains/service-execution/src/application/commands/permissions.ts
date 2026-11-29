@@ -58,6 +58,17 @@ export const SCOPE_CHANGE_DECIDE = declare({
     'Approve or reject a scope change on a request the caller made (the creator only, OD-W5-05).',
   resourceType: 'property',
 });
+/**
+ * FIX-HO-014 Part 2 (G-HO-014-2 option A; OD-W7-07 option A, OD-W5-05): the homeowner's own
+ * sign-off. Seeded by Customer & Identity's migration `0096`, held by the household owner role only;
+ * the command narrows it to the request's creator.
+ */
+export const WORK_ORDER_SIGNOFF = declare({
+  key: 'work-order.signoff',
+  description:
+    'Sign off completed work on a request the caller made (the creator only, OD-W5-05; OD-W7-07).',
+  resourceType: 'property',
+});
 export const WORK_ORDER_CREATE = declare({
   key: 'work-order.create',
   description: 'Create the work order of a live assignment (staff; the audited script, OD-W5-02).',
@@ -90,6 +101,7 @@ export const SERVICE_PERMISSIONS: readonly ServicePermission[] = Object.freeze([
   TECHNICIAN_WORK_ORDER_SCOPE,
   WORK_ORDER_READ,
   SCOPE_CHANGE_DECIDE,
+  WORK_ORDER_SIGNOFF,
   WORK_ORDER_CREATE,
   WORK_ORDER_HOMEOWNER_INSTRUCTION,
   WORK_ORDER_REJECTION_PATH_CONFIRM,

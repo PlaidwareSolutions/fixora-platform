@@ -161,4 +161,5 @@ work-order.ended-assignment.close
 work-order.homeowner-instruction
 work-order.read
 work-order.rejection-path.confirm
+work-order.signoff
 work-order.staff-read
