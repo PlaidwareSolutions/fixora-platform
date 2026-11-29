@@ -1,6 +1,6 @@
 # FIX-TECH-018 - Location/ETA permission behavior
 
-**Status:** IN PROGRESS
+**Status:** IN PROGRESS (Part 1: the no-location, no-ETA behaviour pinned; the rest waits on OD-W4-05 and OD-W4-06)
 **Wave:** 5 - Service Execution / Scope Change
 **Sequence:** 20 of 23 (approved 2026-11-16; see `docs/execution/wave-5/execution-sequence.md`). Inherits the open Wave 4 location and ETA decisions (OD-W4-05, OD-W4-06).
 **Priority:** P1
@@ -68,6 +68,15 @@ None (client only; local cache and drafts follow the Client Experience Standard 
 ## Idempotency, Concurrency, Audit, Observability, Security, Ops Fallback
 
 Offline behaviour, realtime behaviour (polling or SSE through FIX-API-006), accessibility, feature flags and ops fallback are set by the plan against the Client Experience Standard. Server-confirmed state is authoritative; a local action is pending until confirmed.
+
+## Parts
+
+Set by `docs/implementation/FIX-TECH-018-plan.md` (section 0.1, lead ruling of 2026-11-29). This requirement **stays IN PROGRESS after the Part 1 merge**; nothing in Part 1 marks it DONE.
+
+- **Part 1 (branch `req/FIX-TECH-018-location-eta-permissions`):** the no-location, no-ETA behaviour pinned (OD-W4-05 and OD-W4-06 option A, fail closed). The app requests no location permission, reads no position, sends no coordinates, offers no arrival estimate and promises no location in its words; the en-route and arrival taps work with the browser's geolocation permission not granted, granted, or revoked. Source scans, unit tests and an unmocked browser spec hold it.
+- **The rest (gated on OD-W4-05 and OD-W4-06, founder; to the owner in the next question round):** whatever the founder decides. If location or an arrival estimate is allowed, the behaviour of Primary Flow steps 1 and 3 is built then (plan section 6). If the founder decides there is never location and never an estimate, the requirement is closed as built.
+
+**Where the criteria stand once Part 1 merges.** Met: "With location disallowed, no permission request and no coordinates are sent" and "Denial and revocation leave the en-route and arrival taps working". Open: "Where allowed, location stops on arrival", which cannot be met while OD-W4-05 and OD-W4-06 are open. **The requirement therefore stays IN PROGRESS.**
 
 ## Acceptance Criteria
 

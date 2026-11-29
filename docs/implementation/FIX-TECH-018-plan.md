@@ -4,9 +4,15 @@
 **Branch / worktree:** `req/FIX-TECH-018-location-eta-permissions`, `/Users/nawaz/projects/fixora-wt-tech018`, from `origin/main` at `1664d133`.
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. OD-W4-05 (location) and OD-W4-06 (ETA) are **open** (`docs/execution/wave-4/founder-decisions-needed.md`), so per the requirement's precondition ("or the no-location, no-ETA behaviour is built") and `docs/execution/wave-5/execution-sequence.md` ("with them unanswered it ships the no-location behaviour") this row builds option A of each. No founder, legal or commercial value is set.
 **Server, contract, migration, permission, route, event:** none.
-**Split:** none. The option B and C behaviour of either decision is not a later part of this row: it waits on the founder (section 6).
+**Split:** Part 1 is this branch (the no-location, no-ETA behaviour pinned); the rest waits on the founder's OD-W4-05 and OD-W4-06 (sections 0.1 and 6).
 
-## 0. What this row leaves for FIX-TECH-016 Parts 3 and 4 (not built, by lead ruling)
+## 0. Status of this row and what it leaves for FIX-TECH-016
+
+### 0.1 Status of this row
+
+By the lead's ruling (2026-11-29), the requirement stays **IN PROGRESS**, recorded as "Part 1: the no-location, no-ETA behaviour pinned". The acceptance criterion "Where allowed, location stops on arrival" cannot be met while OD-W4-05 and OD-W4-06 are open. Both go to the owner in the next question round. The requirement completes with whatever they decide (plan section 6), or is closed as built if the founder decides there is never location. Nothing in this branch marks it DONE.
+
+### 0.2 What this row leaves for FIX-TECH-016 Parts 3 and 4 (not built, by lead ruling)
 
 FIX-TECH-016 Parts 1 and 2 are merged. Parts 3 and 4 are **not built** by the lead's ruling, and this row builds nothing of theirs:
 
