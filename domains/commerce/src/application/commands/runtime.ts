@@ -26,6 +26,8 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
 import type {
   ApprovedScopePort,
   ApprovedScopeView,
+  CommerceEventActor,
+  CommerceFact,
   CommercePolicyPort,
   OrganizationMembershipPort,
   PaymentPartiesPort,
@@ -176,6 +178,43 @@ export async function approvedScopeOf(
   }
 }
 
+/**
+ * The work-order states of Service Execution specification section 5 with its amendments, as
+ * Commerce recognises them (FIX-COM-004 review MAJOR-1; held equal to the specification by
+ * `work-order-states.test.ts`). `CANCELLED` refuses a charge (a cancelled work order has no work to
+ * pay for, G-SVC-003-02-1) and so does `CLOSED` (OD-COM-004-01, decided by the owner on 2026-11-28:
+ * "Create, hold and capture are allowed through completion and customer review, and refused once
+ * the work order is closed"). `COMPLETED` and `CUSTOMER_REVIEW` pass: capture after completion is
+ * the decided path (OD-W6-03).
+ */
+export const WORK_ORDER_STATES_KNOWN: ReadonlySet<string> = new Set([
+  'CREATED',
+  'ACCEPTED',
+  'TECH_REVIEW',
+  'SCOPE_CONFIRMED',
+  'SCHEDULED',
+  'EN_ROUTE',
+  'ARRIVED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CUSTOMER_REVIEW',
+  'CLOSED',
+  'SCOPE_CHANGE_PENDING',
+  'CUSTOMER_APPROVED',
+  'CUSTOMER_REJECTED',
+  'CANCELLED',
+]);
+export const WORK_ORDER_STATES_REFUSING_CHARGE: ReadonlySet<string> = new Set([
+  'CANCELLED',
+  'CLOSED',
+]);
+
+/** The stable reason of each refusing state (`details.reason` of the approved-price refusal). */
+export const WORK_ORDER_REFUSAL_REASONS: Readonly<Record<string, string>> = Object.freeze({
+  CANCELLED: 'WORK_ORDER_CANCELLED',
+  CLOSED: 'WORK_ORDER_CLOSED',
+});
+
 const priceUnavailable = (reason: string): AppError =>
   new AppError(COMMERCE_APPROVED_PRICE_UNAVAILABLE, { details: { reason } });
 
@@ -189,6 +228,16 @@ export function approvedPriceFrom(
   currency?: string,
 ): ApprovedPrice {
   if (view === undefined) throw priceUnavailable('WORK_ORDER_UNKNOWN');
+  // FIX-COM-004 review MAJOR-1 (G-COM-004-1 remedy a): nothing is created, held, raised or charged
+  // for a cancelled work order; a state Commerce does not know refuses too (fail closed)
+  if (!WORK_ORDER_STATES_KNOWN.has(view.workOrderState)) {
+    throw priceUnavailable('WORK_ORDER_STATE_UNKNOWN');
+  }
+  if (WORK_ORDER_STATES_REFUSING_CHARGE.has(view.workOrderState)) {
+    throw priceUnavailable(
+      WORK_ORDER_REFUSAL_REASONS[view.workOrderState] ?? 'WORK_ORDER_CANCELLED',
+    );
+  }
   if (view.current === null) throw priceUnavailable('SCOPE_NOT_CONFIRMED');
   const total: Money | null = view.current.total;
   if (total === null || !isMoney(total)) throw priceUnavailable('PRICE_NOT_RECORDED');
@@ -245,15 +294,26 @@ export async function claimOperation(
   return false;
 }
 
-/** Hands the records to the sink in the caller's transaction (every committed move). */
+/**
+ * Hands the records and the facts of one change to the sink in the caller's transaction (every
+ * committed move and every non-move fact, FIX-COM-004 D-3). A failure is never caught: the change
+ * rolls back with it.
+ */
 export async function handOver(
   runtime: CommerceRuntime,
   tx: Transaction,
   operation: string,
   records: readonly TransitionRecord[],
+  actor: CommerceEventActor,
+  facts: readonly CommerceFact[] = [],
 ): Promise<void> {
-  if (records.length > 0) await runtime.transitions.record(tx, records, { operation });
+  if (records.length === 0 && facts.length === 0) return;
+  await runtime.transitions.record(tx, records, { operation, actor, facts });
 }
+
+/** The event actor of a person's command or confirmation. */
+export const personActor = (actor: UserActor): CommerceEventActor =>
+  Object.freeze({ type: 'user' as const, id: actor.userId });
 
 /**
  * The audit row of a person's money command (plan D-18): actor, action, the payment, its state and

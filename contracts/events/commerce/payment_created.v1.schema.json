@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:payment_created:v1",
+  "title": "fixora.commerce.payment_created payload, version 1",
+  "description": "The payer created the payment of a work order whose current scope version carries an approved price (CreatePayment; state CREATED). payee_organization_id is the contractor company paid (FD-11). Registered by FIX-COM-004 Part 1 (plan D-3, D-4, section 4); appended through the transactional outbox in the transaction of the change. Identifiers, closed codes, instants and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["payment_id", "work_order_id", "payee_organization_id", "currency", "payment_state"],
+  "properties": {
+    "payment_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payee_organization_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "payment_state": {
+      "type": "string",
+      "enum": ["CREATED"]
+    }
+  }
+}

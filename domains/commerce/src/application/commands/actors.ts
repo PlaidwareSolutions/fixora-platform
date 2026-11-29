@@ -1,0 +1,28 @@
+import type { CommerceEventActor } from '../ports/ports.js';
+
+/**
+ * The registered Commerce system actors (FIX-COM-004 plan D-2, D-5; ADR-0012 R4, R7). Entries of
+ * `contracts/schemas/system-actors.json` (registry version 24); `system-actors.test.ts` holds these
+ * constants equal to the file, and the outbox refuses an id the registry does not name
+ * (`EVENT_ACTOR_INVALID`). Commerce takes no dependency on `@fixora/platform-events` (D-2).
+ */
+export const COMMERCE_SYSTEM_ACTORS = Object.freeze({
+  /** Applies a provider's answer to Fixora's own call after the command committed. */
+  'commerce.provider-answer': 'b2a30da1-30d7-4ba0-bdf2-5978b6237203',
+  /** The `ReconcilePayments` sweep of unresolved provider-call intents. */
+  'commerce.reconcile-payments': '545aee46-ff7c-4c74-a099-7baae7cb717f',
+  /** Places a claim's payout hold (`CLAIM_OPENED`). */
+  'commerce.claim-opened': 'fcffa3f3-6dab-457f-91f8-f34c1fb5a584',
+  /** Releases that claim's payout hold (`CLAIM_CLOSED`). */
+  'commerce.claim-closed': '3b0d48cd-371c-4d4f-8d3e-b439a3cd6460',
+} as const);
+
+export type CommerceSystemActorKey = keyof typeof COMMERCE_SYSTEM_ACTORS;
+
+export function commerceSystemActor(key: CommerceSystemActorKey): CommerceEventActor {
+  return Object.freeze({ type: 'system' as const, id: COMMERCE_SYSTEM_ACTORS[key] });
+}
+
+/** The actor of an applied answer nobody confirmed: the after-commit step, unless a job runs it. */
+export const PROVIDER_ANSWER_ACTOR = commerceSystemActor('commerce.provider-answer');
+export const RECONCILE_PAYMENTS_ACTOR = commerceSystemActor('commerce.reconcile-payments');
