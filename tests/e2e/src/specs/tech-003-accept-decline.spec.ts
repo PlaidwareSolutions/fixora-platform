@@ -6,8 +6,6 @@ import {
   FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
-  api,
-  data,
   expect,
   fulfillmentRows,
   seedOffers,
@@ -95,10 +93,20 @@ interface Mocks {
   readonly assignment?: (route: Route) => Promise<void>;
 }
 
-/** Mocks the offer read, the two writes and the assignment read. A preflight reaches the real API. */
+/** FIX-TECH-OWNER-BIND: the person the mocked memberships read names (the owner of stored responses). */
+const USER = '44444444-4444-4444-8444-444444444444';
+
+/**
+ * Mocks the offer read, the two writes, the assignment read and (FIX-TECH-OWNER-BIND) the self read
+ * that names the signed-in person. A preflight reaches the real API.
+ */
 async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
   const method = (wanted: string, handler: (route: Route) => Promise<void>) => (route: Route) =>
     route.request().method() === wanted ? handler(route) : route.continue();
+  await page.route(
+    `${API_ORIGIN}/api/v1/me/organization-memberships`,
+    method('GET', (route) => answer(route, 200, { data: { user_id: USER, memberships: [] } })),
+  );
   await page.route(
     `${API_ORIGIN}/api/v1/technician/job-offers/${OFFER}`,
     method('GET', mocks.read ?? ((route) => answer(route, 200, { data: offer() }))),
@@ -246,13 +254,9 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     page,
     signInAs,
   }) => {
-    const me = await signInAs('homeowner');
-    // FIX-TECH-OWNER-BIND: a stored response is this person's own (the server's name for them)
-    const ownerId = data<{ user_id: string }>(
-      await api(me, 'GET', '/me/organization-memberships'),
-      200,
-      'getOrganizationMemberships',
-    ).user_id;
+    await signInAs('homeowner');
+    // FIX-TECH-OWNER-BIND: a stored response is this person's own (the mocked self read names USER)
+    const ownerId = USER;
     const posts = recordPosts(page);
     let state = 'OFFERED';
     await mockDetail(page, {

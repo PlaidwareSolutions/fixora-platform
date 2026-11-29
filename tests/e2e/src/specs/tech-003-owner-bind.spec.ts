@@ -32,13 +32,17 @@ const ACTION_INTENTS_KEY = 'fixora.technician.action-intents.v1';
 const A_KEY = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 async function signIn(page: Page, token: string): Promise<void> {
-  await page.goto('/health');
-  await page.evaluate(
-    ([key, value]) => {
-      sessionStorage.setItem(key, value);
-    },
-    [FIXTURE_SESSION_KEY, token] as const,
-  );
+  // right after a sign-out the app may still be moving to its sign-in screen: try again until the
+  // health page is the document the token is written to
+  await expect(async () => {
+    await page.goto('/health');
+    await page.evaluate(
+      ([key, value]) => {
+        sessionStorage.setItem(key, value);
+      },
+      [FIXTURE_SESSION_KEY, token] as const,
+    );
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Every POST the page made to the API (path and key). */
