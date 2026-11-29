@@ -32,6 +32,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let staff: Person;
   let technicianId = '';
   let ownerUserId = '';
+  let owner: Awaited<ReturnType<typeof homeowner>> | undefined;
   let propertyId = '';
   let furnaceId = '';
   let coilId = '';
@@ -40,6 +41,8 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let furnaceCaseId = '';
   /** A published case of the furnace that a safety escalation stops (review MINOR-A). */
   let stoppedCaseId = '';
+  /** A published case that names no equipment (G-SVC-008-1 option A: every category still shows). */
+  let noEquipmentCaseId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
   const DEADLINE_MS = 4000;
 
@@ -88,13 +91,17 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
 
   let seedDay = 0;
   /** A request of the owner's property assigned to `technicianRow`, with an ARRIVED visit. */
-  async function seedAssigned(technicianRow: string = technicianId, caseId: string = randomUUID()) {
+  async function seedAssigned(
+    technicianRow: string = technicianId,
+    caseId: string = randomUUID(),
+    requestPropertyId: string = propertyId,
+  ) {
     const requestId = randomUUID();
     await sql(
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
        VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
-      [requestId, ownerUserId, propertyId, caseId],
+      [requestId, ownerUserId, requestPropertyId, caseId],
     );
     const candidateId = randomUUID();
     await sql(
@@ -148,7 +155,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
         [id, org, who.userId],
       );
     }
-    const owner = await homeowner(a());
+    owner = await homeowner(a());
     ownerUserId = owner.userId;
     const home = await homeWith(owner, ['furnace', 'heat_pump']);
     propertyId = home.propertyId;
@@ -158,6 +165,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     const fixtures = await setUpDiagnosisActors(a());
     furnaceCaseId = (await publishedCase(a(), fixtures)).caseId;
     stoppedCaseId = (await publishedCase(a(), fixtures)).caseId;
+    noEquipmentCaseId = (await publishedCase(a(), fixtures)).caseId;
     for (const id of [furnaceCaseId, stoppedCaseId]) {
       await sql('UPDATE diagnosis.diagnostic_cases SET equipment_id = $2 WHERE id = $1', [
         id,
@@ -234,7 +242,7 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     return { ...order, requestId: seeded.requestId };
   }
 
-  test('D-11, review MAJOR-2 (OD-W4-16 placeholder): the assigned technician lists every equipment id, a category only for the case own equipment, and the system categories', async () => {
+  test('D-11, G-SVC-008-1 option A (founder round 31): the assigned technician lists every equipment item by id and category key, and the system categories, nothing else', async () => {
     const { requestId } = await seedAssigned(technicianId, furnaceCaseId);
     const got = await equipmentList(requestId, company.tech);
     expect(got.status, JSON.stringify(got.body)).toBe(200);
@@ -242,21 +250,39 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       request_id: requestId,
       equipment: [
         { equipment_id: furnaceId, category_key: 'furnace' },
-        { equipment_id: coilId, category_key: null },
+        { equipment_id: coilId, category_key: 'heat_pump' },
       ],
       systems: [{ category_key: 'heating_cooling' }],
     });
+    // privacy: exactly these keys, no model, serial, fact, provenance or actor
+    expect(Object.keys(got.data).sort()).toEqual(['equipment', 'request_id', 'systems']);
+    for (const item of got.data.equipment as Record<string, unknown>[]) {
+      expect(Object.keys(item).sort()).toEqual(['category_key', 'equipment_id']);
+    }
     const text = JSON.stringify(got.body);
     for (const secret of [
       propertyId,
       ownerUserId,
       ADDRESS.line1,
       'BRIEF-SERIAL-NEEDLE',
-      'heat_pump',
+      'serial',
+      'model',
+      'provenance',
+      'created_by',
+      foreignEquipmentId,
     ]) {
       expect(text, secret).not.toContain(secret);
     }
-    // a request whose case names no equipment of the property shows no equipment category at all
+    // a case that names no equipment of the property still shows every item's category
+    const bare = await seedAssigned(technicianId, noEquipmentCaseId);
+    const all = await equipmentList(bare.requestId, company.tech);
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    expect(all.data.equipment).toEqual([
+      { equipment_id: furnaceId, category_key: 'furnace' },
+      { equipment_id: coilId, category_key: 'heat_pump' },
+    ]);
+    expect(all.data.systems).toEqual([{ category_key: 'heating_cooling' }]);
+    // review MINOR-A: an unknown case shows no property context, as the brief: ids only
     const other = await seedAssigned();
     const none = await equipmentList(other.requestId, company.tech);
     expect(none.status, JSON.stringify(none.body)).toBe(200);
@@ -264,7 +290,6 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       { equipment_id: furnaceId, category_key: null },
       { equipment_id: coilId, category_key: null },
     ]);
-    // review MINOR-A: an unknown case shows no property context either, as the brief
     expect(none.data.systems).toEqual([]);
   });
 
@@ -280,6 +305,30 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       ],
       systems: [],
     });
+  });
+
+  test('D-11: an archived property answers the same 403 as an unknown request, with nothing of the property', async () => {
+    if (owner === undefined) throw new Error('no owner');
+    const archived = await homeWith(owner, ['furnace']);
+    // version 1, then the system, the equipment item and its identification: 4
+    const done = await a().call({
+      operationId: 'archiveProperty',
+      method: 'POST',
+      path: `/api/v1/properties/${archived.propertyId}/archive`,
+      principal: owner.principal,
+      key: randomUUID(),
+      body: { expected_version: 4 },
+    });
+    expect(done.status, JSON.stringify(done.body)).toBeLessThan(300);
+    const { requestId } = await seedAssigned(technicianId, furnaceCaseId, archived.propertyId);
+    const got = await equipmentList(requestId, company.tech);
+    const unknown = await equipmentList(randomUUID(), company.tech);
+    expect([got.status, unknown.status]).toEqual([403, 403]);
+    expect((got.body as { error?: { code?: string } }).error?.code).toBe(
+      'FULFILLMENT_ACTOR_NOT_PERMITTED',
+    );
+    expect(refusalBytes(got)).toBe(refusalBytes(unknown));
+    expect(JSON.stringify(got.body)).not.toContain(archived.equipment[0] ?? 'none');
   });
 
   test('D-11: anyone but the live assignee answers the same 403: a colleague, another company, an unknown request, an ended assignment', async () => {

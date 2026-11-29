@@ -2601,7 +2601,7 @@ export type WorkTaskRequest = {
   readonly completed_at: string;
 };
 
-/** FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories. */
+/** FIX-SVC-008 D-11 (G-SVC-008-1 decided 2026-11-29, founder round 31: option A): the equipment items of an assigned request property in recording order: every id and category key, and the systems categories. For an unknown or stopped case every category_key is null and systems is empty. Nothing else: no model, serial, fact, provenance or actor. */
 export type TechnicianPropertyEquipmentResponse = {
   readonly request_id: string;
   readonly equipment: ReadonlyArray<{
