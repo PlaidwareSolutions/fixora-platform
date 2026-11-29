@@ -262,4 +262,38 @@ Answered by the lead's rulings (session A, 2026-11-29): blind picks (OD-SVC-008-
 
 ## 10. Implementation record
 
-Not built. These commits hold the plan and the register entries only.
+**Built 2026-11-29** on `req/FIX-SVC-008-part-b-fitted-to`, base `origin/train/2-base` at `f06b3713` (Part A, session B's G-SVC-008-1 option A server change `b5091579`, and FIX-TECH-019). Not pushed. FIX-SVC-008 stays IN PROGRESS. Base check before any change: the technician unit suite (86 files, 1416 passed, 1 todo) and the browser specs `tech-011-*`, `tech-019-*` (95 passed) were green.
+
+**Section 2 re-verified on the build base.** F1 to F16 hold, with one change from session B's server change: a published, not stopped case gives every item its category (G-SVC-008-1 option A); an unknown or stopped case gives ids only and null categories (G-SVC-008-2). C-1: the case-create route refuses another property's equipment (400 `DIAGNOSIS_REQUEST_INVALID`, `details.fields: ['equipment_id']`, probed once on the E2E server), so no Diagnosis finding. C-2: the Diagnosis owner answers a case's property without an actor. C-3: the published case's brief answers `READY` with the named item's category (asserted in T-U-2). No stop condition was met.
+
+**What was built (section 6).**
+- `apps/technician/src/lib/parts.ts`: `PARTS_OPERATIONS` gains `listTechnicianPropertyEquipment`; `EquipmentItem`, `EquipmentAnswer`, `EquipmentState`, `MAX_CATEGORY` (64, tested equal to the contract), `parseEquipment`, `loadEquipment`, `offeredEquipment` (the pure narrowing), `equipmentLabel`, `offeredItem`, `listedItem`; `PartView.equipmentId` (required, whole-or-nothing); `sendPart` sends `equipment_id` only when it names an item; `NamedField` `equipment_id`.
+- `apps/technician/src/lib/part-intents.ts`: `PartBody.equipment_id`; `bodyOf` reads a missing field as none, keeps a UUID, drops any other value.
+- `apps/technician/src/components/parts.tsx`: `Draft.equipmentId`, `isEmptyDraft`, `draftOfSent`, the `ready` screen's `equipment`, the list read in the load effect after the parts and under the same gate token (still two `setScreen` calls), the reset of a choice the new list no longer offers with the `part-equipment-gone` notice, the offered check in `save` before `store.begin`, the "Fitted to" fieldset, the stored reference, the pending and unsaved lines, `FIELD_WORDS.equipment_id`, and `correctionOf` (D-2).
+- `apps/technician/src/lib/telemetry/server-codes.ts`: the `listTechnicianPropertyEquipment` row with exactly its contract `errorCodes` (T-SC-0 passes).
+- Test support, in `apps/api` only these two files: `e2e-server.ts` parses an optional `diagnostic_case_id` (a UUID, else 400) and passes a reader built on `diagnosis.application.queries.resolveCaseProperty`; `e2e-fulfillment.ts` refuses, before the transaction opens, a case with no seeded property, an unknown case or another property's case, and otherwise carries the id into the existing request insert. No new statement. New unit test `e2e-fulfillment.test.ts` (2 tests). The E2E guard is unchanged.
+- tests/e2e: `seedOffers` and `seedVisit` take `diagnosticCaseId`; `sentCase` and `concludedCase` take an optional existing property and equipment item (`CaseOn`); two new specs; `tech-011-parts-states.spec.ts` gains only the default empty equipment answer; `tech-019-a11y-baseline.spec.ts` gains the `fitted` persona and rows T-A-1 to T-A-3.
+- Docs: a dated amendment of `docs/03-apps/technician-app-specification.md`; the Part A plan's H-1 line; built and decision lines on G-SVC-008-1 and OD-SVC-008-B1 in the Wave 7 register.
+
+**Deviations from the plan, each the minimum the build needed.**
+1. The case-property reader is `resolveCaseProperty` rather than `getDiagnosticCase`. Both are the Diagnosis owner's own queries on `diagnosis.application.queries`; `resolveCaseProperty` answers the property id or nothing, so it reads no intake answer (least data) and an unknown case needs no error mapping.
+2. T-U-2: under G-SVC-008-1 option A both items carry a category, so both are offered. The test asserts the radios equal the server's categorized items, by the server's numbers, and chooses item 2 (the case's).
+3. C-3 is asserted on the brief's `equipment.category_key` (the brief answer carries no equipment id) and the case status `CUSTOMER_DECISION`. `concludedCase` already publishes (conclude-with-result presents the result), so no `advanceCase(..., 'publish')` step is added.
+4. `tests/e2e/src/playwright.config.ts`: `svc-008-*` specs run in the `technician` project and are ignored by `chromium` (the specs open the technician app).
+5. `apps/technician/src/lib/location-eta.test.ts` (FIX-TECH-018's list of every form control per screen) names the two new radios.
+6. T-A-2 audits a part recorded on the case's item through the real route in the new `fitted` persona (T-U-1's part names no item, so it shows no reference). T-A-3 also gets the A7 row (it has the form's submit).
+7. The list is also read when the draft holds a choice, so the unsaved view can label it. A 409 of any code is "not listed" (by status).
+8. The gone notice is spoken by the `parts-live` region (appended to the outcome's words); the D-5 sentences are named by the group's `aria-describedby`, not announced.
+9. T-M-6: the lost send is retried by the client's own command runner before the person checks; the test asserts every POST carries the same key and body and that the check adds exactly one.
+
+**Checks (all on this branch head, filtered with `--concurrency=2`).** See the lane report for the exact commands; results:
+- `turbo run build typecheck lint test --filter=@fixora/technician-web --filter=@fixora/e2e-tests`: 12 tasks successful; technician unit 86 files, 1455 passed, 1 todo.
+- `turbo run test build:e2e typecheck lint --filter=@fixora/api`: 41 tasks successful; api unit 62 files, 1328 passed.
+- `pnpm --filter @fixora/architecture-tests run test`: 38 files, 251 passed. `pnpm test:architecture`: 36 passed (40 tasks).
+- `pnpm format:check`, `pnpm contracts:validate`, `pnpm events:validate`: pass. `check-planning-docs.mjs`: OK (205 files). `node --test scripts/*.test.mjs`: 240 passed.
+- Browser (`--no-deps`, ports 5940 to 5946, database `fixora_test_svc008b_e2e`): the whole `technician` project 413 passed (12.3 min; the two new specs, `tech-011-*`, `tech-017-sync-center-states`, `tech-019-a11y-baseline` with T-A-1 to T-A-3, and `tech-019-field-telemetry` included); `technician-pwa` 8 passed.
+- Not run: integration suites (no product server package changed, section 7); no count pin moves.
+
+**Break-by-hand (section 5), each on a committed tree, restored after.** All 17 made a named test fail: 1 U-4, the FIX-TECH-011 send test, S-1, and in the browser T-M-7 and T-U-1; 2 U-4, S-1; 3 U-1, S-3; 4 U-2, C-4; 5 U-8 (four rows), C-1, C-5, C-8, S-3, and in the browser T-M-1 and T-U-1; 6 U-8, C-1; 7 U-8; 8 C-2, C-8 and the FIX-TECH-011 form tests; 9 S-2, and in the browser both T-M-5 tests; 10 S-2; 11 U-7; 12 C-3, and in the browser T-M-3; 13 C-5, C-9; 14 U-6; 15 S-2 and the FIX-TECH-011 gate scan; 16 C-9; 17 T-SC-0. Break 4 does not fail C-1: an uncategorized item is never drawn as a radio, so its label cannot be. Break 2 was not run against T-U-2.
+
+**Open, nothing invented.** G-SVC-008-2 placeholder A in force (stopped or unknown case: nothing offered). OD-SVC-008-B1 closed with G-SVC-008-1 option A; the filter stays. G-OWNER-BIND-2 open (H-2). H-3 and H-4 unchanged. No new register entry.
