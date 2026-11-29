@@ -80,7 +80,9 @@ import {
  * (FIX-SVC-006; OD-W6-04 option A). Authorization is the route's (property grant for the
  * homeowner, the assignee's contractor for the technician, a staff key for staff); the query
  * re-checks the technician's relation (an ACTIVE row that is the work order's technician, D-13).
- * The homeowner reads no technician finding and no evidence (OD-W5-10: a separate privacy decision).
+ * The homeowner reads no evidence (OD-W5-10: a separate privacy decision); since FIX-HO-014 D-2
+ * (OD-W7-09 placeholder C) the request's creator reads the findings, parts and outcome of completed
+ * work, and no other household viewer does.
  */
 
 /** The page bound of a list (input hygiene, not a business value; the FIX-FUL-002 `LIST_LIMIT`). */
@@ -272,29 +274,105 @@ export async function getScopeHistory(
   return Object.freeze({ dto, viewer, workOrder });
 }
 
-/** `GetTechnicianFindings`: the technician's own record (invariant 1); superseded rows included. */
+/**
+ * FIX-HO-014 D-2 (OD-W7-09 placeholder C): the states in which a work order's work is complete.
+ * `CLOSED` is entered only from `CUSTOMER_REVIEW`, which is entered only from `COMPLETED` (the
+ * ended-assignment close goes to `CANCELLED`), so each of the three follows a technician completion.
+ */
+export const COMPLETED_WORK_STATES = Object.freeze([
+  'COMPLETED',
+  'CUSTOMER_REVIEW',
+  'CLOSED',
+] as const satisfies readonly WorkOrder['state'][]);
+
+/**
+ * A household read as read inside its transaction, before the creator step (FIX-HO-014 D-2):
+ * `forRequestCreator` completes it after the transaction closed (lesson 8).
+ */
+export interface CreatorRead<T> {
+  readonly dto: T;
+  readonly viewer: WorkOrderViewer;
+  readonly workOrder: WorkOrder;
+}
+
+/**
+ * FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads the
+ * technician's record of completed work (findings, installed parts, outcome) as text. The creator is
+ * the fact the decision commands use (`requestParties`, the Fulfillment port), asked AFTER the read's
+ * transaction closed. Any other household viewer (a member or co-owner who did not book, a later
+ * owner, another household) is the non-participant answer; a failed port read is the retryable port
+ * error, never a pass (S6). Technician and staff viewers are unchanged.
+ */
+export async function forRequestCreator<T>(
+  runtime: ServiceRuntime,
+  read: CreatorRead<T>,
+): Promise<T> {
+  if (read.viewer.kind !== 'HOMEOWNER') return read.dto;
+  const parties = await requestParties(runtime, read.workOrder.serviceRequestId);
+  if (parties?.requesterUserId !== read.viewer.userId) throw notParticipant();
+  return read.dto;
+}
+
+/**
+ * FIX-HO-014 D-2: a household viewer reads findings and parts only of completed work (OD-W7-09 is
+ * about completed work; before completion the answer is the non-participant one, OD-W5-10).
+ */
+function requireCompletedForHousehold(viewer: WorkOrderViewer, workOrder: WorkOrder): void {
+  if (
+    viewer.kind === 'HOMEOWNER' &&
+    !(COMPLETED_WORK_STATES as readonly string[]).includes(workOrder.state)
+  ) {
+    throw notParticipant();
+  }
+}
+
+/**
+ * FIX-HO-014 review MINOR-1: the rows a household viewer reads, the ones no other row supersedes
+ * (a correction replaces what it names, invariant 6; the `GetServiceOutcome` rule), so the server,
+ * not the client, decides what the homeowner sees as the record. Other viewers read every row.
+ */
+function currentForHousehold<T extends { readonly id: string }>(
+  viewer: WorkOrderViewer,
+  rows: readonly T[],
+  supersedes: (row: T) => string | null,
+): readonly T[] {
+  if (viewer.kind !== 'HOMEOWNER') return rows;
+  const superseded = new Set(rows.map(supersedes));
+  return rows.filter((row) => !superseded.has(row.id));
+}
+
+/**
+ * `GetTechnicianFindings`: the technician's own record (invariant 1); superseded rows included.
+ * FIX-HO-014 D-2: a household viewer of completed work, completed by `forRequestCreator`; review
+ * MINOR-1: a household viewer reads only the current findings.
+ */
 export async function getTechnicianFindings(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<TechnicianFindingsDto> {
-  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+): Promise<CreatorRead<TechnicianFindingsDto>> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  requireCompletedForHousehold(viewer, workOrder);
   const findings = await runtime.workOrders.listFindings(tx, workOrder.id);
   // FIX-TECH-007 D-3: the command's own rules, for the technician the read has just admitted
   const options =
     viewer.kind === 'TECHNICIAN'
       ? findingWriteOptions(workOrder, findings)
       : { canRecord: false, correctableIds: [] };
-  return Object.freeze({
+  const dto: TechnicianFindingsDto = Object.freeze({
     work_order_id: workOrder.id,
-    findings: Object.freeze(findings.map(toTechnicianFindingDto)),
+    findings: Object.freeze(
+      currentForHousehold(viewer, findings, (f) => f.supersedesFindingId).map(
+        toTechnicianFindingDto,
+      ),
+    ),
     work_order_version: workOrder.version,
     can_record_finding: options.canRecord,
     correctable_finding_ids: Object.freeze([...options.correctableIds]),
     can_accept_work_order: viewer.kind === 'TECHNICIAN' && mayAcceptWorkOrder(workOrder),
   });
+  return Object.freeze({ dto, viewer, workOrder });
 }
 
 /**
@@ -310,9 +388,10 @@ export async function getInstalledParts(
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<InstalledPartsDto> {
-  if (viewer.kind === 'HOMEOWNER') throw notParticipant();
+): Promise<CreatorRead<InstalledPartsDto>> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
+  // FIX-HO-014 D-2: a household viewer of completed work, completed by `forRequestCreator`
+  requireCompletedForHousehold(viewer, workOrder);
   const parts = await runtime.workOrders.listInstalledParts(tx, workOrder.id);
   const options =
     viewer.kind === 'TECHNICIAN'
@@ -323,13 +402,19 @@ export async function getInstalledParts(
           await scopeHistoryOf(runtime, tx, workOrder.id),
         )
       : { canRecord: false, correctableIds: [] };
-  return Object.freeze({
+  const dto: InstalledPartsDto = Object.freeze({
     work_order_id: workOrder.id,
-    parts: Object.freeze(parts.map(toInstalledPartDto)),
+    // FIX-HO-014 review MINOR-1: a household viewer reads only the current parts
+    parts: Object.freeze(
+      currentForHousehold(viewer, parts, (p) => p.supersedesInstalledPartId).map(
+        toInstalledPartDto,
+      ),
+    ),
     work_order_version: workOrder.version,
     can_record_part: options.canRecord,
     correctable_part_ids: Object.freeze([...options.correctableIds]),
   });
+  return Object.freeze({ dto, viewer, workOrder });
 }
 
 /**
@@ -382,21 +467,26 @@ const NOT_NOW_FOR_OTHERS = Object.freeze({
   }),
 });
 
-/** `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. */
+/**
+ * `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. FIX-HO-014 D-2
+ * (OD-W7-09 placeholder C): a household viewer reads it only as the request's creator, completed by
+ * `forRequestCreator` (no state rule: an outcome is written only once the work is completed).
+ */
 export async function getServiceOutcome(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<ServiceOutcomeViewDto> {
+): Promise<CreatorRead<ServiceOutcomeViewDto>> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const outcomes = await runtime.workOrders.listServiceOutcomes(tx, workOrder.id);
   const superseded = new Set(outcomes.map((o) => o.supersedesOutcomeId));
   const current = outcomes.filter((o) => !superseded.has(o.id)).at(-1);
-  return Object.freeze({
+  const dto: ServiceOutcomeViewDto = Object.freeze({
     work_order_id: workOrder.id,
     outcome: current === undefined ? null : toServiceOutcomeDto(current),
   });
+  return Object.freeze({ dto, viewer, workOrder });
 }
 
 /**

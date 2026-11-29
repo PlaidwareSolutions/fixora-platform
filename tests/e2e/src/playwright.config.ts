@@ -34,7 +34,7 @@ export default defineConfig({
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-018-.*\.spec\.ts$/,
-        /ho-01[12]-.*-live\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
       ],
       use: {
@@ -65,7 +65,7 @@ export default defineConfig({
       // FIX-CON-009: the job report's unmocked journey (it opens the contractor app at its own origin)
       testMatch: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
-        /ho-01[12]-.*-live\.spec\.ts$/,
+        /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
       ],
       // tech-003 activates the technician-compliance fixture policy, which vs-003's fail-closed

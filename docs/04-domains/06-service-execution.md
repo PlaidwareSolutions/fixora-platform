@@ -495,6 +495,14 @@ IN_PROGRESS/SCOPE_CHANGE_PENDING/CUSTOMER_APPROVED -> CANCELLED
 - **Query contract (section 8; this bullet adds no name to the manifest).** `ListWorkOrdersWithEndedAssignment` lists every work order the command would accept by its own rule, in all the states above, oldest entry into its current state first, and states each row's state.
 - **Published events (section 9).** None: no event is named for a cancelled work order (OD-SVC-004-01, open), and the assignment has already ended.
 
+# Amendment 2026-11-28: FIX-HO-014 Part 1 (the request creator reads the completed work)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under the OD-W7-09 placeholder C (Wave 7 register: only the request's creator sees findings, parts and outcome as text; no photo; nothing for a later owner); the text above is unchanged and reads together with this note, which adds no command, event, state, table or permission (`docs/implementation/FIX-HO-014-plan.md`, decision D-2).
+
+- **Query contract (section 8), `GetTechnicianFindings` and `GetInstalledParts` for the household.** Published as the household operations `getTechnicianFindingsAsHomeowner` and `getInstalledPartsAsHomeowner` (`GET /api/v1/work-orders/{id}/findings` and `/parts`, permission `work-order.read`). A household viewer is answered only while the work order is `COMPLETED`, `CUSTOMER_REVIEW` or `CLOSED` and only as the request's creator, read through the Fulfillment port after the read's transaction closed; any other household viewer, and the creator before completion, meets the non-participant answer; a failed port read is the retryable port error. The technician write statements of both reads are false for a household viewer. A household viewer reads only the current rows: a finding or part another row supersedes is not listed (review MINOR-1, the `GetServiceOutcome` rule); the technician and staff reads still list every row (invariant 6).
+- **Query contract (section 8), `GetServiceOutcome`.** Of the household, only the request's creator reads the outcome (the same creator step); before this note every household viewer did.
+- **Unchanged.** `GetCompletionEvidence` stays closed to the household (OD-W7-09 placeholder: no photo). The technician and staff reads are unchanged. `COMPLETED -> CUSTOMER_REVIEW` is still taken only inside the OD-W5-09 person path: the homeowner's own sign-off waits for G-HO-014-2.
+
 # Amendment 2026-11-28: FIX-SVC-008 (the equipment a part was fitted to; `PART_INSTALLED` version 2)
 
 Recorded under the delegated authority of the engineering lead for spec amendments, under G-HOME-008-1 remedy (a) (owner, round 22: Service Execution publishes the identifier facts and the home's equipment id in a second version of its parts event) and OD-W7-22 option A; the text above is unchanged and reads together with this note (`docs/implementation/FIX-SVC-008-plan.md`, D-1 to D-4).

@@ -593,6 +593,9 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         ['/scope-history', 'getScopeHistory', queries.getScopeHistory],
         ['/approval-status', 'getCustomerApprovalStatus', queries.getCustomerApprovalStatus],
         ['/outcome', 'getServiceOutcome', queries.getServiceOutcome],
+        // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the request's creator reads completed work
+        ['/findings', 'getTechnicianFindingsAsHomeowner', queries.getTechnicianFindings],
+        ['/parts', 'getInstalledPartsAsHomeowner', queries.getInstalledParts],
       ] as const
     ).map(([suffix, operationId, query]) =>
       route({

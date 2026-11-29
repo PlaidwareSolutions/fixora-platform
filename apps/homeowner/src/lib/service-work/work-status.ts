@@ -52,3 +52,11 @@ export const workStarted = (outcome: WorkOutcome): boolean =>
 /** Whether the work order can still move, so a screen keeps asking (the two terminal states do not). */
 export const workChanges = (outcome: WorkOutcome): boolean =>
   outcome !== 'closed' && outcome !== 'cancelled';
+
+/**
+ * FIX-HO-014 D-3, D-4: whether the server's state says the work is completed (`COMPLETED`,
+ * `CUSTOMER_REVIEW`, `CLOSED`), so the completion page reads the technician's record and the work
+ * status card links to it. The reads themselves decide who may see it (the server, OD-W7-09 C).
+ */
+export const workCompleted = (outcome: WorkOutcome): boolean =>
+  outcome === 'completed' || outcome === 'closed';
