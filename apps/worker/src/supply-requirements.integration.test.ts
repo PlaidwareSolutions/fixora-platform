@@ -164,6 +164,7 @@ describe('FIX-RISK-013 the worker requirements port on a decision pool of one co
     );
     await inTx((tx) =>
       trustRisk.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: 'Reviewed at the policy board',

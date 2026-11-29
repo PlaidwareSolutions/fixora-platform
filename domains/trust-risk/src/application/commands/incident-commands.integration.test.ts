@@ -163,6 +163,7 @@ describe('FIX-RISK-007 the incident commands against a real PostgreSQL', () => {
     );
     const active = await inTx((tx) =>
       application.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,
