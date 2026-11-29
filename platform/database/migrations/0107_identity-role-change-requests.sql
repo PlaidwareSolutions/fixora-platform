@@ -8,9 +8,9 @@
 --
 -- identity.role_change_requests holds one proposed change of a staff role: an assignment (ASSIGN) or
 -- the revocation of an active assignment (REVOKE). A request is born PROPOSED and is decided once:
--- APPROVED by a user who is neither its proposer nor its subject (the command applies the change in
--- the same transaction and records the assignment), or DECLINED. The database repeats the rule that
--- the approver is not the proposer. No free text: the reason of each step is its audit row's. Ids,
+-- APPROVED by a user who is not its proposer, and for an assignment not its subject either (the
+-- command applies the change in the same transaction and records the assignment), or DECLINED.
+-- The database repeats only the founder's rule (OD-W8-04 B): the approver is not the proposer. No free text: the reason of each step is its audit row's. Ids,
 -- codes and instants only, so like identity.role_assignments it has no retention class and erasure
 -- keeps its ids (FD-14 statement 3).
 CREATE TABLE identity.role_change_requests (
@@ -20,8 +20,9 @@ CREATE TABLE identity.role_change_requests (
   role_id uuid NOT NULL,
   scope_type text NOT NULL CONSTRAINT role_change_requests_scope_type_check
     CHECK (scope_type = 'platform'),
-  -- a plain reference, no foreign key: a key would block the TRUNCATE refusal test of
-  -- identity.role_assignments (FIX-ID-003 D6) before its own trigger answers; the command sets it
+  -- a plain reference, no foreign key: a role assignment row is never deleted or truncated (its
+  -- lifecycle triggers refuse both, FIX-ID-003 D6), and the command sets the id only from an
+  -- assignment it has just validated (an active staff assignment) or created
   role_assignment_id uuid,
   status text NOT NULL DEFAULT 'PROPOSED' CONSTRAINT role_change_requests_status_check
     CHECK (status IN ('PROPOSED', 'APPROVED', 'DECLINED')),
@@ -92,7 +93,7 @@ CREATE TRIGGER role_change_requests_reject_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION identity.role_change_requests_guard();
 
 COMMENT ON TABLE identity.role_change_requests IS
-  'INTERNAL. A proposed change of a staff role (FIX-ID-009, OD-W8-04 B): applied only when a user who is neither its proposer nor its subject approves it. Ids, codes and instants only.';
+  'INTERNAL. A proposed change of a staff role (FIX-ID-009, OD-W8-04 B): applied only when a user who did not propose it (and, for an assignment, is not its subject) approves it. Ids, codes and instants only.';
 
 -- Permissions: two staff keys with no resource type and no recovery mark, held by platform_admin only
 -- (R12). role-change.propose proposes an assignment or revocation of a staff role; role-change.decide

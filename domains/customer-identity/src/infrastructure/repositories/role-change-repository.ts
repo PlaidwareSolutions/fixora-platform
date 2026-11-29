@@ -58,6 +58,8 @@ export const LOCK_ROLE_CHANGE_SQL = `SELECT ${COLUMNS} FROM identity.role_change
 export const DECIDE_ROLE_CHANGE_SQL = `WITH updated AS (UPDATE identity.role_change_requests SET status = $2, decided_by = $3, decided_at = GREATEST(now(), proposed_at), role_assignment_id = COALESCE($4, role_assignment_id), version = version + 1, updated_at = now() WHERE id = $1 AND status = 'PROPOSED' RETURNING *) SELECT ${COLUMNS} FROM updated q JOIN identity.roles r ON r.id = q.role_id`;
 export const LIST_ROLE_CHANGES_SQL = `SELECT ${COLUMNS} FROM identity.role_change_requests q JOIN identity.roles r ON r.id = q.role_id WHERE ($1::text IS NULL OR q.status = $1) AND ($2::uuid IS NULL OR q.id > $2) ORDER BY q.id LIMIT $3`;
 
+export const PROPOSER_ELIGIBLE_SQL =
+  "SELECT EXISTS (SELECT 1 FROM identity.users u JOIN identity.role_assignments ra ON ra.user_id = u.id AND ra.revoked_at IS NULL AND ra.scope_type = 'platform' JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id WHERE u.id = $1 AND u.status = 'ACTIVE' AND u.erased_at IS NULL AND p.key = 'role-change.propose') AS eligible";
 export const ACTIVE_ASSIGNMENT_SQL =
   'SELECT revoked_at IS NULL AS active FROM identity.role_assignments WHERE id = $1';
 
@@ -133,12 +135,14 @@ export const roleChangeRepository = Object.freeze({
     tx: Transaction,
     actor: IdentityActor & { readonly type: 'user' },
     requestId: string,
+    operation: 'ApproveRoleChange' | 'DeclineRoleChange',
   ): Promise<{ readonly refused: Refused } | { readonly request: RoleChangeRequest }> {
-    assertTransaction(tx, 'DecideRoleChange');
+    assertTransaction(tx, operation);
+    // the account rule of the role commands: an ACTIVE account may act
     const refused = await actingRefusal(tx, actor, 'AssignRole');
     if (refused !== undefined) return { refused };
     const result = await tx.query<RequestRow>(LOCK_ROLE_CHANGE_SQL, [
-      assertUuid(requestId, 'DecideRoleChange', 'requestId'),
+      assertUuid(requestId, operation, 'requestId'),
     ]);
     const row = result.rows[0];
     if (row === undefined) {
@@ -163,7 +167,20 @@ export const roleChangeRepository = Object.freeze({
       input.decidedBy,
       input.roleAssignmentId,
     ]);
-    return toRequest(onlyRow(result, 'DecideRoleChange'));
+    return toRequest(
+      onlyRow(result, input.status === 'APPROVED' ? 'ApproveRoleChange' : 'DeclineRoleChange'),
+    );
+  },
+
+  /**
+   * Whether the proposer may still propose at the approval (FIX-ID-009 review m-2): an `ACTIVE`,
+   * not erased account holding `role-change.propose` through an active platform role now.
+   */
+  async proposerStillEligible(tx: Transaction, proposerId: string): Promise<boolean> {
+    const result = await tx.query<{ eligible: boolean }>(PROPOSER_ELIGIBLE_SQL, [
+      assertUuid(proposerId, 'ApproveRoleChange', 'proposedBy'),
+    ]);
+    return result.rows[0]?.eligible === true;
   },
 
   /** Whether the assignment exists and has not ended. */

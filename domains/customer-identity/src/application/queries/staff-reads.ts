@@ -264,7 +264,7 @@ function audited<T>(
 interface AuditEntry {
   readonly action: string;
   readonly resource?: { readonly type: string; readonly id: string };
-  readonly after: Readonly<Record<string, string | number | boolean | null>>;
+  readonly after: Readonly<Record<string, string | number | boolean | null | readonly string[]>>;
 }
 
 export interface ListUsersInput {
@@ -360,7 +360,11 @@ export function findUsersByEmail(
     const users = await userDtos(tx, await staffReadRepository.usersById(tx, ids));
     return {
       data: Object.freeze({ users }),
-      entry: { action: 'identity.user.find_by_email', after: { count: users.length } },
+      // review m-4: the matched internal user ids (FD-14 statement 3), never the address
+      entry: {
+        action: 'identity.user.find_by_email',
+        after: { count: users.length, user_ids: users.map((user) => user.user_id) },
+      },
     };
   });
 }

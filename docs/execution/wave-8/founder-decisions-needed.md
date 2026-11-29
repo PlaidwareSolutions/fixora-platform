@@ -382,9 +382,24 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** None on who sees personal data; engineering's view is B or C, with every read audited as built.
 - **Placeholder (fail closed, as built).** A: the three keys are held by `platform_admin` only.
 
+### OD-ID-009-02 Owner awareness: what one administrator can still do alone, the reveal's limits, and two accounts held by one person (owner; privacy and governance; raised by the FIX-ID-009 review, 2026-11-28)
+
+- **Question.** The FIX-ID-009 review found three points the founder's answers do not address. Does the owner want any of them changed?
+  1. **Suspend, reinstate and close of an administrator** are one-person actions (a reason and a sign-in within 15 minutes). Suspending or closing an administrator removes their effective access, and reinstating restores it, without a second person. OD-W8-04 lists only closure (one person) and staff role changes (two people); suspension and reinstatement are not on the list.
+  2. **The reveal** of a person's contact details is logged (one audit row per reveal), but it asks for no reason, needs no sign-in beyond the staff session and has no rate limit. OD-W8-06 asks only that it be logged.
+  3. **Two accounts controlled by one person** defeat the second-person rule; software cannot tell them apart.
+- **Why.** Each is a gap between a decided rule and what a determined administrator could do; none is a defect against a decision.
+- **Blocks.** Nothing in FIX-ID-009; possibly FIX-MGMT-012 (what the access screen offers) and the staff onboarding procedure.
+- **Options.** For 1: (A) keep one person; (B) a second person for suspending, reinstating or closing an account that holds a staff role. For 2: (A) keep as built; (B) add a reason; (C) add a recent sign-in; (D) add a rate limit (a value the owner names). For 3: (A) accept, with the owner's onboarding control of who receives staff accounts; (B) a periodic owner review of staff accounts.
+- **Engineering recommendation.** None: each is a governance or privacy choice.
+- **Placeholder (fail closed, as built).** As built: 1 is one person with a reason and a fresh sign-in; 2 is logged only; 3 is not enforced in software.
+
 ### G-ID-009-1 A staff role change needs two administrators (engineering gap; raised by the FIX-ID-009 plan, 2026-11-28)
 
-- **What.** Under OD-W8-04 option B a staff role change is applied only by a second person, who is neither its proposer nor its subject. An environment with one active `platform_admin` (a fresh Development) can therefore not add a second administrator or an operations agent through the API; Staging has two administrators already.
+- **What.** Under OD-W8-04 option B a staff role change is applied only by a second person, who is not its proposer (lead ruling of 2026-11-28 on the FIX-ID-009 review, M-1). What each change needs:
+  - **An assignment** needs a proposer and a different approver, and the approver may not be the person who receives the role. Two administrators can give a role to a third person; giving a role to one of two administrators needs a third administrator to approve it (the other one proposes).
+  - **A revocation** needs two people: a proposer and a different approver, and the person losing the role may approve it. With two administrators A and B, A proposes revoking B and B approves; A proposing to revoke A needs B to approve.
+  - An environment with one active `platform_admin` (a fresh Development) can therefore apply no staff role change through the API; Staging has two administrators already.
 - **Placeholder (as built).** The owner-approved bootstrap that creates an environment's first administrator (`docs/runbooks/staff-script.md` step 1) is unchanged and is the owner's; no single-person exception exists in any environment (unlike PE-19's Development exception, OD-0010-1, which the founder did not extend to role changes).
 
 ### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)

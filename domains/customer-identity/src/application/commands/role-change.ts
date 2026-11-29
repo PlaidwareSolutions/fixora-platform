@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
   IDENTITY_ROLE_NOT_FOUND,
   IDENTITY_SECOND_PERSON_REQUIRED,
   IDENTITY_TRANSITION_NOT_ALLOWED,
@@ -34,11 +35,11 @@ import { applyRoleAssignment, applyRoleRevocation } from './roles.js';
  * `ops_agent`) is proposed by one user and applied only when another user approves it:
  *
  * - `ProposeRoleChange` records the intent (`PROPOSED`); nothing about anyone's access changes.
- * - `ApproveRoleChange` refuses the proposer and the subject (`IDENTITY_SECOND_PERSON_REQUIRED`),
+ * - `ApproveRoleChange` refuses the proposer, and the subject of an assignment (`IDENTITY_SECOND_PERSON_REQUIRED`; the subject of a revocation may approve it, lead ruling M-1); it refuses a proposer who is no longer an `ACTIVE` holder of `role-change.propose` (`IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE`);
  *   then applies the assignment or revocation through the FIX-ID-002 cores (their refusals, audit
  *   row and `ROLE_ASSIGNED` or `ROLE_REVOKED` unchanged, the approver as actor) and marks the request
  *   `APPROVED`, all in one transaction.
- * - `DeclineRoleChange` closes a proposal without applying it; the proposer may withdraw their own.
+ * - `DeclineRoleChange` closes a proposal without applying it; the proposer may withdraw their own; the subject of a proposal they did not make may not decline it.
  *
  * Each step needs a reason, recorded in its audit row only (the request holds no free text).
  */
@@ -164,8 +165,9 @@ async function openRequest(
   tx: Transaction,
   actor: UserActor,
   requestId: string,
+  operation: 'ApproveRoleChange' | 'DeclineRoleChange',
 ): Promise<RoleChangeRequest> {
-  const locked = await roleChangeRepository.lockForDecision(tx, actor, requestId);
+  const locked = await roleChangeRepository.lockForDecision(tx, actor, requestId, operation);
   if ('refused' in locked) throw locked.refused.error;
   if (locked.request.status !== 'PROPOSED') throw new AppError(IDENTITY_TRANSITION_NOT_ALLOWED);
   return locked.request;
@@ -190,10 +192,20 @@ export function approveRoleChange(
       const actor = assertUserActor(input.actor, 'ApproveRoleChange');
       const requestId = readPathId(input.requestId, 'role_change_request_id');
       const reason = readReason(readBody(input.body, ['reason']));
-      const request = await openRequest(tx, actor, requestId);
-      // OD-W8-04 B: a second person, who did not propose it; nor the person whose role changes
-      if (actor.userId === request.proposedBy || actor.userId === request.userId) {
+      const request = await openRequest(tx, actor, requestId, 'ApproveRoleChange');
+      // OD-W8-04 B: a second person, who did not propose it. Lead ruling M-1 (2026-11-28): for an
+      // assignment the subject may not approve it either (no one grants themselves staff
+      // authority); a revocation only removes access, so its subject may approve it
+      if (
+        actor.userId === request.proposedBy ||
+        (request.kind === 'ASSIGN' && actor.userId === request.userId)
+      ) {
         throw new AppError(IDENTITY_SECOND_PERSON_REQUIRED);
+      }
+      // review m-2: the proposer must still be an ACTIVE account allowed to propose; otherwise the
+      // request stays PROPOSED for a decline (no expiry period is set: none is decided)
+      if (!(await roleChangeRepository.proposerStillEligible(tx, request.proposedBy))) {
+        throw new AppError(IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE);
       }
       let assignmentId: string;
       if (request.kind === 'ASSIGN') {
@@ -259,7 +271,12 @@ export function declineRoleChange(
       const actor = assertUserActor(input.actor, 'DeclineRoleChange');
       const requestId = readPathId(input.requestId, 'role_change_request_id');
       const reason = readReason(readBody(input.body, ['reason']));
-      const request = await openRequest(tx, actor, requestId);
+      const request = await openRequest(tx, actor, requestId, 'DeclineRoleChange');
+      // review m-1: the subject may not decline a proposal about themselves, unless they proposed
+      // it (a proposer may always withdraw their own proposal)
+      if (actor.userId === request.userId && actor.userId !== request.proposedBy) {
+        throw new AppError(IDENTITY_SECOND_PERSON_REQUIRED);
+      }
       const decided = await roleChangeRepository.decide(tx, {
         requestId,
         status: 'DECLINED',

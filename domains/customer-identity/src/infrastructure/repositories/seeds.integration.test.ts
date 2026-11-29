@@ -136,6 +136,32 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'dispatch.exception.read',
       'dispatch.match',
     ];
+    // review m-3: the families ops_agent may hold at all (an allow-list), and the administrator
+    // keys a reviewer named that must never reach it, checked by name as well
+    const OPS_AGENT_ALLOWED_FAMILIES = ['dispatch.', 'credential.'];
+    const OPS_AGENT_FORBIDDEN_KEYS = [
+      'organization-member.roles.change',
+      'organization-invitation.create',
+      'property-access.grant',
+      'property-access.revoke',
+      'technician.payment-readiness.confirm',
+      'scope-change.decide',
+      'message-template.version.create',
+      'geography.manage',
+      'trade.manage',
+      'suppression.create',
+      'work-order.ended-assignment.close',
+      'user.close',
+      'role.assign',
+      'role.revoke',
+      'role-change.propose',
+      'role-change.decide',
+      'payment.capture',
+      'payment.refund',
+      'payment.reconcile',
+      'policy-version.approve',
+      'policy-version.activate',
+    ];
     const OPS_AGENT_FORBIDDEN_PREFIXES = [
       'payment.',
       'policy-version.',
@@ -147,6 +173,16 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'risk.',
       'retention-hold.',
       'account.',
+      'organization-member.',
+      'organization-invitation.',
+      'property-access.',
+      'technician.',
+      'scope-change.',
+      'message-template.',
+      'geography.',
+      'trade.',
+      'suppression.',
+      'work-order.',
     ];
     const held = (
       await select<{ key: string }>(
@@ -156,10 +192,21 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(held).toEqual(OPS_AGENT_KEYS);
     for (const key of held) {
       expect(
+        OPS_AGENT_ALLOWED_FAMILIES.some((family) => key.startsWith(family)),
+        key,
+      ).toBe(true);
+      expect(OPS_AGENT_FORBIDDEN_KEYS, key).not.toContain(key);
+      expect(
         OPS_AGENT_FORBIDDEN_PREFIXES.some((prefix) => key.startsWith(prefix)),
         key,
       ).toBe(false);
     }
+    // every named forbidden key exists, so a renamed key cannot slip past the name check
+    const known = new Set(
+      (await select<{ key: string }>('SELECT key FROM identity.permissions')).map((row) => row.key),
+    );
+    const existing = OPS_AGENT_FORBIDDEN_KEYS.filter((key) => known.has(key));
+    expect([...existing].sort()).toEqual([...OPS_AGENT_FORBIDDEN_KEYS].sort());
     // the staff roles are exactly these two; no management or market role (OD-0012-3, OD-W8-09)
     expect(
       await select("SELECT key, scope_type FROM identity.roles WHERE kind = 'staff' ORDER BY key"),

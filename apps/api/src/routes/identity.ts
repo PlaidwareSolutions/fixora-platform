@@ -118,6 +118,7 @@ const DELETION_REQUEST_NOT_CANCELLABLE = identityError('IDENTITY_DELETION_REQUES
 const SECOND_PERSON_REQUIRED = identityError('IDENTITY_SECOND_PERSON_REQUIRED');
 const ROLE_CHANGE_REQUEST_NOT_FOUND = identityError('IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND');
 const ROLE_CHANGE_ALREADY_PROPOSED = identityError('IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED');
+const ROLE_CHANGE_PROPOSER_INELIGIBLE = identityError('IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE');
 
 /** The errors of a staff read (FIX-ID-009 D-6 to D-9): a bad filter, or an unknown user. */
 const STAFF_READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([
@@ -941,6 +942,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         ROLE_SCOPE_NOT_ALLOWED,
         SECOND_PERSON_REQUIRED,
         ROLE_CHANGE_REQUEST_NOT_FOUND,
+        ROLE_CHANGE_PROPOSER_INELIGIBLE,
       ],
       handle: async (request) =>
         answer(
@@ -968,6 +970,7 @@ export function identityRoutes(application: CustomerIdentityApplication): RouteD
         REASON_REQUIRED,
         TRANSITION_NOT_ALLOWED,
         ROLE_CHANGE_REQUEST_NOT_FOUND,
+        SECOND_PERSON_REQUIRED,
       ],
       handle: async (request) =>
         answer(

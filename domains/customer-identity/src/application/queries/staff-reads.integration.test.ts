@@ -248,8 +248,9 @@ describe('FIX-ID-009 staff administration reads', () => {
     }
     const audits = await auditsOf(reader);
     expect(audits.map((entry) => [entry.action, entry.after_summary])).toEqual([
-      ['identity.user.find_by_email', { count: 1 }],
-      ['identity.user.find_by_email', { count: 0 }],
+      // review m-4: the matched internal ids (FD-14 statement 3), never the address
+      ['identity.user.find_by_email', { count: 1, user_ids: [person] }],
+      ['identity.user.find_by_email', { count: 0, user_ids: [] }],
     ]);
     expect(JSON.stringify(audits)).not.toContain(address);
     expect(JSON.stringify(audits).toLowerCase()).not.toContain(address.toLowerCase());

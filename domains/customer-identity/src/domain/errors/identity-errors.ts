@@ -436,6 +436,21 @@ export const IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED = defineError({
   owner: 'FIX-ID-009',
 });
 
+/**
+ * The proposer of a staff role change is no longer an ACTIVE account holding
+ * `role-change.propose` (FIX-ID-009 review m-2). Fail closed: the request stays PROPOSED and can be
+ * declined. Raised with no details.
+ */
+export const IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE = defineError({
+  code: 'IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message:
+    'The person who proposed this role change can no longer propose one; decline it instead.',
+  owner: 'FIX-ID-009',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -473,4 +488,5 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_SECOND_PERSON_REQUIRED,
   IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND,
   IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED,
+  IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
 ] as const);

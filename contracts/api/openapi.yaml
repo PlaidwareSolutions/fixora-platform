@@ -4429,7 +4429,7 @@ paths:
     post:
       operationId: approveRoleChange
       summary: 'Approve a staff role change (privileged)'
-      description: 'ApproveRoleChange (FIX-ID-009 D-12, D-13; OD-W8-04 B): applies a PROPOSED change, with a reason, through the AssignRole or RevokeRole rules, in one transaction with their audit rows and the ROLE_ASSIGNED or ROLE_REVOKED event, the approver as actor; the request becomes APPROVED. Refused IDENTITY_SECOND_PERSON_REQUIRED (409) for the proposer and for the user whose role changes; a decided request is 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.decide (platform_admin only).'
+      description: 'ApproveRoleChange (FIX-ID-009 D-12, D-13; OD-W8-04 B): applies a PROPOSED change, with a reason, through the AssignRole or RevokeRole rules, in one transaction with their audit rows and the ROLE_ASSIGNED or ROLE_REVOKED event, the approver as actor; the request becomes APPROVED. Refused IDENTITY_SECOND_PERSON_REQUIRED (409) for the proposer, and for the subject of an assignment (the subject of a revocation may approve it); IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE (409) when the proposer is no longer an ACTIVE account holding role-change.propose (the request stays PROPOSED and can be declined); a decided request is 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.decide (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
@@ -4510,6 +4510,7 @@ paths:
         - IDENTITY_ACCOUNT_RESTRICTED
         - IDENTITY_REASON_REQUIRED
         - IDENTITY_REQUEST_INVALID
+        - IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE
         - IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND
         - IDENTITY_ROLE_SCOPE_NOT_ALLOWED
         - IDENTITY_SECOND_PERSON_REQUIRED
@@ -4523,7 +4524,7 @@ paths:
     post:
       operationId: declineRoleChange
       summary: 'Decline a staff role change (privileged)'
-      description: 'DeclineRoleChange (FIX-ID-009 D-12): closes a PROPOSED change without applying it, with a reason; the proposer may withdraw their own. A decided request is 409. Staff route: two factors and the staff session. Permission role-change.decide (platform_admin only).'
+      description: 'DeclineRoleChange (FIX-ID-009 D-12): closes a PROPOSED change without applying it, with a reason; the proposer may withdraw their own, and the subject of a proposal they did not make may not decline it (IDENTITY_SECOND_PERSON_REQUIRED, 409). A decided request is 409. Staff route: two factors and the staff session. Permission role-change.decide (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
@@ -4604,6 +4605,7 @@ paths:
         - IDENTITY_REASON_REQUIRED
         - IDENTITY_REQUEST_INVALID
         - IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND
+        - IDENTITY_SECOND_PERSON_REQUIRED
         - IDENTITY_STATE_INVALID
         - IDENTITY_TRANSITION_NOT_ALLOWED
         - IDENTITY_USER_ERASED

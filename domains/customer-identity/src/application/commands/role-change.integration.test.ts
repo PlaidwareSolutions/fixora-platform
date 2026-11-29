@@ -104,7 +104,7 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
     }
   });
 
-  test('D-12: the proposer and the subject cannot approve; a second person applies the assignment with its audit row and ROLE_ASSIGNED', async () => {
+  test('D-12 (lead ruling M-1): the proposer and the subject of an assignment cannot approve; a second person applies the assignment with its audit row and ROLE_ASSIGNED', async () => {
     const proposer = await administrator();
     const second = await administrator();
     const subject = (await userAt(h(), 'ACTIVE')).userId;
@@ -176,34 +176,132 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
     expect(codeOf(await approve(second, requestId))).toBe('IDENTITY_TRANSITION_NOT_ALLOWED');
   });
 
-  test('D-12: a revocation of a staff role is applied only by a second person, with ROLE_REVOKED', async () => {
-    const proposer = await administrator();
-    const second = await administrator();
-    const subject = await administrator();
-    const [assignment] = await sql<{ id: string }>(
-      'SELECT a.id FROM identity.role_assignments a WHERE a.user_id = $1 AND a.revoked_at IS NULL',
-      [subject],
-    );
-    const assignmentId = assignment?.id ?? '';
+  /** The active platform_admin assignment of `userId`. */
+  const adminAssignment = async (userId: string): Promise<string> =>
+    (
+      await sql<{ id: string }>(
+        "SELECT a.id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE a.user_id = $1 AND r.key = 'platform_admin' AND a.revoked_at IS NULL",
+        [userId],
+      )
+    )[0]?.id ?? '';
+
+  test('lead ruling M-1: with two administrators, A proposes revoking B and B may approve it; the proposer never may', async () => {
+    const a = await administrator();
+    const b = await administrator();
+    const assignmentId = await adminAssignment(b);
     const requestId = valueOf(
-      await propose(proposer, {
-        kind: 'revoke',
-        role_assignment_id: assignmentId,
-        reason: 'Leaves',
-      }),
+      await propose(a, { kind: 'revoke', role_assignment_id: assignmentId, reason: 'Leaves' }),
     ).data.role_change_request_id;
-    expect(await activeStaffAssignments(subject)).toBe(1);
-    expect(codeOf(await approve(proposer, requestId))).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
-    expect(codeOf(await approve(subject, requestId))).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
-    expect(await activeStaffAssignments(subject)).toBe(1);
-    const approved = valueOf(await approve(second, requestId));
-    expect(approved.data).toMatchObject({ kind: 'revoke', status: 'APPROVED' });
+    const refused = await approve(a, requestId);
+    expect(codeOf(refused)).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(refused.tables).toEqual([]);
+    expect(await activeStaffAssignments(b)).toBe(1);
+    // the subject of a revocation may approve it: it only removes their own access
+    const approved = valueOf(await approve(b, requestId));
+    expect(approved.data).toMatchObject({ kind: 'revoke', status: 'APPROVED', decided_by: b });
     expect(approved.data.role_assignment_id).toBe(assignmentId);
-    expect(await activeStaffAssignments(subject)).toBe(0);
+    expect(await activeStaffAssignments(b)).toBe(0);
     const events = await readOutboxEvents(db(), { aggregateId: assignmentId });
     expect(events.map((event) => [event.event_type, event.actor_id])).toEqual([
-      ['fixora.customer_identity.role_revoked', second],
+      ['fixora.customer_identity.role_revoked', b],
     ]);
+  });
+
+  test('lead ruling M-1: A proposing to revoke A needs another person; that person applies it', async () => {
+    const a = await administrator();
+    const b = await administrator();
+    const assignmentId = await adminAssignment(a);
+    const requestId = valueOf(
+      await propose(a, { kind: 'revoke', role_assignment_id: assignmentId, reason: 'Steps down' }),
+    ).data.role_change_request_id;
+    expect(codeOf(await approve(a, requestId))).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(await activeStaffAssignments(a)).toBe(1);
+    expect(valueOf(await approve(b, requestId)).data).toMatchObject({ status: 'APPROVED' });
+    expect(await activeStaffAssignments(a)).toBe(0);
+  });
+
+  test('review m-1: the subject may not decline a proposal about them; a proposer may withdraw their own, also about themselves', async () => {
+    const a = await administrator();
+    const b = await administrator();
+    const aboutB = valueOf(
+      await propose(a, {
+        kind: 'revoke',
+        role_assignment_id: await adminAssignment(b),
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const refused = await decline(b, aboutB);
+    expect(codeOf(refused)).toBe('IDENTITY_SECOND_PERSON_REQUIRED');
+    expect(refused.tables).toEqual([]);
+    // a third person may decline it
+    const c = await administrator();
+    expect(valueOf(await decline(c, aboutB)).data).toMatchObject({
+      status: 'DECLINED',
+      decided_by: c,
+    });
+    // A's own proposal about A: A may withdraw it
+    const aboutA = valueOf(
+      await propose(a, {
+        kind: 'revoke',
+        role_assignment_id: await adminAssignment(a),
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    expect(valueOf(await decline(a, aboutA)).data).toMatchObject({
+      status: 'DECLINED',
+      decided_by: a,
+    });
+    expect(await activeStaffAssignments(a)).toBe(1);
+  });
+
+  test('review m-2: an approval is refused when the proposer is no longer ACTIVE or no longer holds role-change.propose; the request stays PROPOSED and can be declined', async () => {
+    const second = await administrator();
+    for (const end of ['revoke', 'suspend'] as const) {
+      const proposer = await administrator();
+      const subject = (await userAt(h(), 'ACTIVE')).userId;
+      const requestId = valueOf(
+        await propose(proposer, {
+          kind: 'assign',
+          user_id: subject,
+          role_key: 'ops_agent',
+          reason: 'r',
+        }),
+      ).data.role_change_request_id;
+      if (end === 'revoke') {
+        await sql(
+          'UPDATE identity.role_assignments SET revoked_at = now() WHERE id = $1 RETURNING id',
+          [await adminAssignment(proposer)],
+        );
+      } else {
+        const [user] = await sql<{ version: number }>(
+          'SELECT version FROM identity.users WHERE id = $1',
+          [proposer],
+        );
+        valueOf(
+          await h().run((tx) =>
+            h().app.commands.suspendUser(tx, {
+              actor: as(second),
+              userId: proposer,
+              body: { expected_version: user?.version, reason: 'Fixture suspension' },
+            }),
+          ),
+        );
+      }
+      const refused = await approve(second, requestId);
+      expect(codeOf(refused), end).toBe('IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE');
+      expect(refused.tables, end).toEqual([]);
+      expect(await activeStaffAssignments(subject), end).toBe(0);
+      expect(
+        await count(
+          "SELECT count(*)::text AS n FROM identity.role_change_requests WHERE id = $1 AND status = 'PROPOSED'",
+          [requestId],
+        ),
+        end,
+      ).toBe(1);
+      expect(valueOf(await decline(second, requestId)).data, end).toMatchObject({
+        status: 'DECLINED',
+      });
+    }
   });
 
   test('D-14: assignRole and revokeRole refuse a staff role and write nothing; a customer role is unchanged', async () => {
