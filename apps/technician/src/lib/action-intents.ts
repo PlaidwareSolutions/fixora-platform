@@ -116,6 +116,13 @@ export interface ActionIntentStore {
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
   /** Removes the owner's intent for the subject: the server answered definitively. */
   resolve(subjectId: string, ownerId: OwnerId): void;
+  /**
+   * FIX-TECH-017 S-4 (with FIX-TECH-OWNER-BIND): every stored unresolved send of the owner, oldest
+   * first (a Wave 4 queued tap is never returned); nothing for an unknown owner. Nothing is written.
+   */
+  list(ownerId: OwnerId): readonly ActionIntent[];
+  /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
+  hasAny(): boolean;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -287,6 +294,18 @@ export function createActionIntentStore(
         storage,
         ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
       );
+    },
+    list(ownerId: OwnerId) {
+      return Object.freeze(
+        known(ownerId)
+          ? readAll(storage, now())
+              .filter((i) => i.ownerId === ownerId)
+              .sort((a, b) => a.createdAt - b.createdAt)
+          : [],
+      );
+    },
+    hasAny() {
+      return readAll(storage, now()).length > 0;
     },
   });
 }

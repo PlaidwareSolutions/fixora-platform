@@ -57,6 +57,10 @@ export interface IntentStore {
   begin(offerId: string, ownerId: OwnerId, action: OfferAction): PendingIntent | undefined;
   /** Removes the owner's intent: the server answered definitively. */
   resolve(offerId: string, ownerId: OwnerId): void;
+  /** FIX-TECH-017 S-4: the owner's stored offer responses, oldest first; nothing for an unknown owner. Nothing is written. */
+  list(ownerId: OwnerId): readonly PendingIntent[];
+  /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
+  hasAny(): boolean;
 }
 
 /** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
@@ -179,6 +183,18 @@ export function createIntentStore(
         storage,
         ownEntries(ownerId).filter((i) => i.offerId !== offerId),
       );
+    },
+    list(ownerId: OwnerId) {
+      return Object.freeze(
+        known(ownerId)
+          ? readAll(storage, now())
+              .filter((i) => i.ownerId === ownerId)
+              .sort((a, b) => a.createdAt - b.createdAt)
+          : [],
+      );
+    },
+    hasAny() {
+      return readAll(storage, now()).length > 0;
     },
   });
 }

@@ -341,3 +341,65 @@ export function clearOfflineQueueOnSignOut(
     clearOfflineQueue(storage ?? deviceStorage());
   });
 }
+
+/** What the FIX-TECH-015 local-state check found in the stored queue (D8). */
+export type StoredQueueCheck =
+  /** Nothing stored, or every entry readable: nothing was changed. */
+  | { readonly kind: 'compatible' }
+  /** The record itself is not one this build reads: it was removed whole. */
+  | { readonly kind: 'envelope_rejected'; readonly reason: 'unknown_version' | 'malformed' }
+  /** These entries could not be read (another type or version, a broken field, a duplicate) and were removed. */
+  | { readonly kind: 'entries_rejected'; readonly removed: number };
+
+/**
+ * FIX-TECH-015 D8 (Client Experience Standard section 11 item 6): before any screen reads or
+ * rewrites the queue, every stored entry this build cannot send is removed, and the caller tells
+ * the person. Without this, the parser above ignores such an entry and the next write deletes it
+ * without a word. Every readable entry is kept exactly as stored; nothing is written when nothing
+ * is removed. Never sends anything; an entry of a type outside the allowlist (a later part of
+ * FIX-TECH-016, or another build) is never read as one of ours.
+ */
+export function checkStoredQueue(storage: StorageLike | undefined): StoredQueueCheck {
+  if (storage === undefined) return { kind: 'compatible' };
+  let raw: string | null;
+  try {
+    raw = storage.getItem(OFFLINE_QUEUE_STORAGE_KEY);
+  } catch {
+    return { kind: 'compatible' };
+  }
+  if (raw === null || raw === '') return { kind: 'compatible' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    return { kind: 'envelope_rejected', reason: 'malformed' };
+  }
+  if (!isPlainRecord(parsed) || !Array.isArray(parsed.operations) || parsed.version !== 1) {
+    clearJobIntents(OFFLINE_QUEUE_STORAGE_KEY, storage);
+    const version = isPlainRecord(parsed) ? parsed.version : undefined;
+    return {
+      kind: 'envelope_rejected',
+      reason: typeof version === 'number' && version !== 1 ? 'unknown_version' : 'malformed',
+    };
+  }
+  const items = parsed.operations as unknown[];
+  // exactly the entries the queue itself reads (one per job and owner, one per key), as stored
+  const readable = new Set(parseAll(raw).map((op) => op.operation_id));
+  const keptRaw: unknown[] = [];
+  for (const item of items) {
+    const op = operationOf(item);
+    if (op === undefined || !readable.has(op.operation_id)) continue;
+    readable.delete(op.operation_id);
+    keptRaw.push(item);
+  }
+  const removed = items.length - keptRaw.length;
+  if (removed === 0) return { kind: 'compatible' };
+  try {
+    storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, JSON.stringify({ version: 1, operations: keptRaw }));
+  } catch {
+    // storage refused: the unreadable entries are still never read or sent
+  }
+  device?.notify();
+  return { kind: 'entries_rejected', removed };
+}

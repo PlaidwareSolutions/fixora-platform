@@ -14,6 +14,8 @@ export const ROUTES = Object.freeze({
   availability: '/availability',
   /** The technician's own credential status and eligibility (FIX-TECH-014). */
   credentials: '/credentials',
+  /** The Sync Center: what this device has not had confirmed by Fixora (FIX-TECH-017). */
+  sync: '/sync',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -74,3 +76,17 @@ export const evidencePath = (requestId: string): string | undefined =>
  */
 export const completePath = (requestId: string): string | undefined =>
   UUID.test(requestId) ? `/jobs/${requestId}/complete` : undefined;
+
+/**
+ * An appointment's detail (FIX-TECH-004), linked from the Sync Center (FIX-TECH-017). The id comes
+ * from this device's store and is UUID-validated as `briefPath` does: anything else yields undefined.
+ */
+export const appointmentPath = (appointmentId: string): string | undefined =>
+  UUID.test(appointmentId) ? `${ROUTES.schedule}/${appointmentId}` : undefined;
+
+/**
+ * A job offer's detail (FIX-TECH-003), linked from the Sync Center (FIX-TECH-017). The id comes from
+ * this device's store and is UUID-validated as `briefPath` does: anything else yields undefined.
+ */
+export const offerPath = (offerId: string): string | undefined =>
+  UUID.test(offerId) ? `${ROUTES.offers}/${offerId}` : undefined;

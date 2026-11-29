@@ -431,6 +431,14 @@ Not a founder decision today. Insurance is held by the company only, and the com
 
 Not a founder decision by itself. Supply already marks a credential `EXPIRING` 30 days ahead (OD-SUP-004-01, decided 2026-11-08, a per-environment worker setting), while OD-W5-13 (decided option A) keeps the app from warning on it. **Now:** the app shows an `EXPIRING` credential exactly as a verified one, with no alert. **Remedy:** when the founder decides OD-W5-13 option B, the number should be the Supply setting (one number, and the app warns on the server's `EXPIRING`); a different number for the app would need a second server statement, since the client computes no window; owner: the lead, to put with OD-W5-13 option B.
 
+### G-TECH-017-1 Offline after a reload, the app cannot name the signed-in person, so the Sync Center cannot show the person-bound work (lead item, engineering; raised by the FIX-TECH-017 plan, S-5)
+
+Not a founder decision. The owner of every person-bound store on the device (the offline queue and the finding, scope, scope-change and part intent stores) is the server's `user_id` (FIX-TECH-007 review M1); the session holds no person id. **Now:** the Sync Center (`/sync`) reads the owner from the server on open; when that read fails it uses the owner the server named earlier in the same session (in this tab's memory only, dropped at every sign-out and when the session's person changes); with neither (offline after a reload, or the read refused) it lists none of the person-bound work and says that this device holds work it cannot show until Fixora can say who is signed in, and that nothing was sent or removed. Nothing is hidden silently and nothing is sent. **Remedy (if wanted):** a statement of the signed-in person the client can check offline (for example a signed claim of the session), never a person id the device stores of its own accord; owner: the lead.
+
+### G-TECH-017-2 The action and offer intent stores were not bound to a person and were not cleared at sign-out (lead item, privacy; raised by the FIX-TECH-017 plan, F4; WITHDRAWN 2026-11-29)
+
+**Withdrawn 2026-11-29: fixed by FIX-TECH-OWNER-BIND** (`docs/implementation/FIX-TECH-OWNER-BIND-plan.md`, branch `fix/tech-intent-stores-owner-bound`): `fixora.technician.action-intents.v1` and `fixora.technician.offer-intents.v1` now name the signed-in person on every entry and method, fail closed for an unknown owner, and are cleared at every sign-out. The Sync Center lists them only for that person, like the four job intent stores and the offline queue; another sign-in's entries are only said to exist, with no words, kind or link (FIX-TECH-017 review fix round, MINOR-2). What was registered: the two stores predated OD-W5-12 (FIX-TECH-003 D6, FIX-TECH-004 D6), were keyed by subject only and were not in the sign-out cleanups, so the first build of the Sync Center listed them for whoever was signed in on the device.
+
 ### OD-HO-011-01 May household members read the technician-written scope words (owner, privacy; FIX-SVC-002 H-7, raised by the FIX-HO-011 plan)
 
 **Decided 2026-11-25 (owner, question round): option A. Household members read what owners read: the technician-written scope words and the work status. The precondition of FIX-SVC-002 H-7 is met, and FIX-HO-011 merges as built. The price is a separate decision (OD-SVC-006-03, decided the same day: the request's creator only), and this screen shows no price.**
@@ -452,6 +460,36 @@ Not a founder decision. The FIX-SVC-006 hand-off written into `FIX-HO-011.md` (s
 ### G-CON-009-1 The contractor job report counts live rows instead of reading a projection (lead item, engineering; raised by the FIX-CON-009 plan, D-2; adopted by the lead 2026-11-27)
 
 Not a founder decision. The Contractor App Specification section 8 names "read projections" for the assignments and jobs a contractor sees. FIX-CON-009 counts live instead: Marketplace Supply names the company's technician rows, Marketplace Fulfillment counts their assignments and Service Execution their work orders, each in its own transaction on the decision pool, composed by `fixora-api`. No projection table or consumer exists. **Known limits:** the three reads are not one snapshot (the answer carries `as_of`, when the reads began); the Fulfillment count uses no index for ended rows (the partial technician index covers live rows only), acceptable at pilot volumes; both counts refuse a list of more than 1,000 technician rows (an engineering bound on the input, review m3, not a product value), so a company with more rows gets a failed report (500), never a truncated count. The contractor screen (FIX-CON-009 Part 2, 2026-11-27) shows that 500 as the error with a retry and its support reference, never zeros and never an earlier answer; it cannot tell the bound from another server failure, since the contract gives it no code of its own. **Remedy if volumes require it:** a projection table fed by the owners' events, with its own migration and consumer; owner: the lead with the Fulfillment and Service Execution owners.
+
+### OD-TECH-015-01 Whether and when the technician app offers to install itself (owner, product mechanic; raised by the FIX-TECH-015 plan, D14)
+
+- **Question.** OD-W7-20 decided when the homeowner app offers its install (after a server-confirmed first task); nothing decides it for the technician app. Should the technician app show its own install offer (for example after the first sign-in, or after a first accepted job), and how often after "Not now"?
+- **Blocks.** Nothing to build or run: the app is installable through the browser's own entry points.
+- **Options.** (A) No in-app offer: the browser's own install entry points only, with one help sentence in "About this app" (as built). (B) An offer after a named first moment, as OD-W7-20 A, never at first launch and not again once dismissed. (C) An offer at every sign-in until installed.
+- **Recommendation (engineering).** A for the alpha (technicians are onboarded by a person who can show them); B if field use shows uninstalled technicians.
+- **Placeholder until decided (fails closed).** No in-app prompt; `beforeinstallprompt` is not intercepted; nothing about the install is stored on the device.
+
+### OD-TECH-015-02 Brand icons and the short name of the technician app (owner action; raised by the FIX-TECH-015 plan, D1)
+
+- **Question.** Which icon artwork (192, 512, maskable 512, Apple touch 180) and which short name (the label under the home-screen icon) does the installed technician app use?
+- **Blocks.** Nothing to build; release polish only.
+- **Placeholder until decided.** Generated placeholder icons (a white "T" on the app's accent colour) under `apps/technician/public/icons/`, replaced by files of the same names and sizes; name `Fixora Technician` (the name the app shows), short name `Fixora Tech`.
+
+### G-TECH-015-1 The PWA modules exist in two app-local copies (lead item, engineering; raised by the FIX-TECH-015 plan, D13; FIX-HO-018 hand-off H-1)
+
+Not a founder decision. FIX-HO-018 H-1 asked this requirement to lift the identity, worker script, update controller and local-state modules into `packages/pwa-core`. A new workspace package changes `pnpm-lock.yaml`, which needs an install the FIX-TECH-015 lane may not run, and it rewrites the homeowner app's merged code. **Now:** `apps/technician/src/lib/pwa/` holds technician copies (the update controller extended by the pending-queue hold); neither app imports the other. **Remedy:** one engineering change that creates the package, moves both apps onto it and keeps both apps' tests. **Owner:** the lead.
+
+### G-TECH-015-2 No server minimum client version, so `CLIENT_VERSION_UNSUPPORTED` is not acted on (lead item, server and client; raised by the FIX-TECH-015 plan, D7; the technician side of FIX-HO-018 H-4)
+
+Not a founder decision. The API logs the client version and build id and enforces no minimum. The technician app shows the code as an ordinary refusal and forces no update (a forced reload could land on the same refused build and loop). A tab whose build was replaced in another tab sends nothing from the offline queue by itself (FIX-TECH-015 D7), but its taps still reach the normal routes, which re-check everything. **Remedy:** as FIX-HO-018 H-4 (a server requirement sets the minimum and names it in the error; the client can tell a newer build is deployed; the reaction respects the critical-workflow and pending-queue holds). **Owner:** the lead.
+
+### G-TECH-015-3 The specification's offline cache list is not built (lead item, product and privacy; raised by the FIX-TECH-015 plan, D3)
+
+Not a founder decision today. The Technician App Specification section 11 lists "current assigned-job context", "safe property context" and drafts among what is cached; the brief was removed from it by the 2026-11-15 amendment. No read is approved for the device, OD-W5-12 option A keeps local job data to the queue and clears it at sign-out, and the device retention window is the founder's (FD-14 F-4). **Now:** the worker caches the app's build files only; offline, a navigation shows the worker's offline page, and a page already open keeps working with the queue. **Remedy:** a requirement that names the approved reads, their purge (sign-out, assignment end) and the founder's window. **Owner:** the lead.
+
+### G-TECH-015-4 The worker's headers through Cloudflare are not checked on Staging (lead or owner item, verification; raised by the FIX-TECH-015 plan, section 3)
+
+Not a founder decision. **Owed:** after the first deploy with the worker, confirm in the browser's network panel that `/sw.js` on the technician host answers `cache-control: no-store, max-age=0` with no `cf-cache-status: HIT`, and that `/version` names the deployed build. No change to `deploy/` is expected (as FIX-HO-018 H-5). **Owner:** the lead or the owner.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

@@ -213,3 +213,33 @@ blockquote {
 .evidence-text {
   overflow-wrap: anywhere;
 }
+
+/* FIX-TECH-015: the update and local-state notices; their own class, not the state views' `.state`
+   (an app-wide selector the screens and specs use). The secondary action is outlined. */
+.pwa-notice {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+.pwa-notice h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+.pwa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0;
+}
+.pwa-actions button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+.shell-footer {
+  max-width: 40rem;
+  margin: 2rem auto 1rem;
+  padding: 0 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}

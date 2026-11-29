@@ -27,7 +27,15 @@ import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { clearOfferIntentsOnSignOut } from './pending-intents';
 import { type OfflineQueue, clearOfflineQueueOnSignOut, deviceOfflineQueue } from './offline-queue';
-import { type Replayer, createReplayer, startReplayTriggers } from './offline-replay';
+import { type Replayer, startReplayTriggers } from './offline-replay';
+import {
+  type LocalStateNotice,
+  checkDeviceLocalStateOnce,
+  createLocalStateNotice,
+} from './pwa/local-state';
+import { type ReplayGate, createAppReplayGate } from './pwa/replay-gate';
+import { startPwa } from './pwa/start';
+import { type UpdateController, createUpdateController } from './pwa/update-controller';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
 import type { ClientSettings } from './settings';
 import { createSignInProvider } from './sign-in-provider';
@@ -49,6 +57,15 @@ export interface AppServices {
   readonly notices: NoticeStore;
   /** FIX-TECH-016: the offline queue and its replayer (one per page load). */
   readonly offline: { readonly queue: OfflineQueue; readonly replayer: Replayer };
+  /**
+   * FIX-TECH-015: the update flow, the replay gate wrapped around `offline.replayer` (a stale page
+   * sends nothing by itself; a replay in flight holds an update) and the local-state notice.
+   */
+  readonly pwa: {
+    readonly updates: UpdateController;
+    readonly gate: ReplayGate;
+    readonly localState: LocalStateNotice;
+  };
 }
 
 export const AppContext = createContext<AppServices | null>(null);
@@ -89,14 +106,35 @@ function build(settings: ClientSettings): AppServices {
     credential: () => session.credential(),
   });
   const reporter = createReporter(settings.appEnv === 'development' ? consoleSink : silentSink);
+  // FIX-TECH-015 D12: update and local-state reports carry a name, the route and a closed code only
+  const pwaReport = (kind: 'error' | 'funnel', name: string, code?: string): void => {
+    const route = typeof window === 'undefined' ? '' : window.location.pathname;
+    reporter.report({ kind, name, route, ...(code === undefined ? {} : { code }) });
+  };
+  // FIX-TECH-015 D8: pending local state of another build is rejected visibly, before anything reads it
+  const localState = createLocalStateNotice(
+    checkDeviceLocalStateOnce((reason) => {
+      pwaReport('error', 'local_state_rejected', reason);
+    }),
+  );
+  const updates = createUpdateController({ report: pwaReport });
   // FIX-TECH-016 D-4, D-7 (OD-W5-12 option A): the queue clears at every sign-out; the replayer sends it
   clearOfflineQueueOnSignOut(session);
   const queue = deviceOfflineQueue();
-  const offline = { queue, replayer: createReplayer({ api, session, queue, reporter }) };
+  // FIX-TECH-015 D6, D7: every replay goes through the gate
+  const gate = createAppReplayGate({
+    replayer: { api, session, queue, reporter },
+    updates,
+    report: (name, code) => {
+      pwaReport('error', name, code);
+    },
+  });
+  const offline = { queue, replayer: gate.replayer };
   session.onSignOut(() => {
     offline.replayer.clear();
   });
-  return { settings, provider, session, destinations, api, reporter, notices, offline };
+  const pwa = { updates, gate, localState };
+  return { settings, provider, session, destinations, api, reporter, notices, offline, pwa };
 }
 
 export function AppProviders({
@@ -110,6 +148,11 @@ export function AppProviders({
   useEffect(() => {
     void services.session.restore();
   }, [services]);
+  // FIX-TECH-015 D6: the update hold follows the queue; the worker registers in built apps
+  useEffect(
+    () => startPwa(services.pwa, services.offline.queue, services.settings.serviceWorkerRuntime),
+    [services],
+  );
   // FIX-TECH-016 D-7: the queue is replayed when the device comes back online or a person signs in
   useEffect(
     () => startReplayTriggers(services.offline.replayer, services.session, window),

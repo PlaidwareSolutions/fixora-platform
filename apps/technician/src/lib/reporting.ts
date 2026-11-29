@@ -16,6 +16,11 @@ export const FUNNEL_EVENTS = Object.freeze([
   'job_offer_opened',
   'job_offer_accept_confirmed',
   'job_offer_decline_confirmed',
+  // FIX-TECH-015 (update): names and a closed code only (`offered`); never a version, build id or
+  // person. Failures are `error` reports: `pwa_registration_failed`, `pwa_update_failed`,
+  // `local_state_rejected`, `offline_replay_suspended`.
+  'pwa_update_available',
+  'pwa_update_applied',
 ] as const);
 
 export interface ClientReport {
