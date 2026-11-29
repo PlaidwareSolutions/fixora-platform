@@ -1416,6 +1416,26 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     expect(owner).toMatch(/user_id/);
   });
 
+  it('review MINOR-1: every send of a stored key re-reads the owner first and goes out only for the same person', () => {
+    const sends: Record<string, RegExp> = {
+      'components/appointment-detail.tsx': /sendReschedule\(|sendCancel\(|sendProgress\(/,
+      'components/job-offer-detail.tsx': /sendAccept\(|sendDecline\(/,
+      'components/visit-time.tsx': /sendSchedule\(/,
+      'components/availability.tsx': /sendAvailability\(/,
+      'components/profile-onboarding.tsx': /sendStep\(/,
+    };
+    for (const [name, send] of Object.entries(sends)) {
+      const text = code(join(SRC, name));
+      const check = text.search(/checkOwner\(\s*api,\s*session,\s*intent\.ownerId/);
+      const same = text.indexOf("if (who.kind === 'other')");
+      const first = text.search(send);
+      expect(check, name).toBeGreaterThan(-1);
+      expect(same, name).toBeGreaterThan(check);
+      expect(first, name).toBeGreaterThan(same);
+      expect(text.match(/checkOwner\(/g), name).toHaveLength(1);
+    }
+  });
+
   it('both stores clear at every sign-out through the session cleanups', () => {
     const context = code(join(SRC, 'lib/app-context.tsx'));
     expect(context).toMatch(/clearActionIntentsOnSignOut\(session\);/);

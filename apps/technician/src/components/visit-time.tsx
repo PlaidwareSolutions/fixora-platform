@@ -7,7 +7,7 @@ import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } fr
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
 import { loadAppointments } from '../lib/appointments';
-import { loadOwner } from '../lib/owner';
+import { checkOwner, loadOwner } from '../lib/owner';
 import { type JobView, findMyJob } from '../lib/jobs';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -875,8 +875,25 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     sendingRef.current = true;
     const zone = zoneRef.current;
     const sent = sentOf(intent.payload);
-    show({ phase: 'sending', zone, sent });
     try {
+      // review MINOR-1: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const who = await checkOwner(api, session, intent.ownerId, createCorrelation().correlationId);
+      if (who.kind === 'failed') {
+        show({
+          phase: 'error',
+          state: classifyFailure(who.failure),
+          reference: who.failure.correlationId,
+        });
+        return;
+      }
+      if (who.kind === 'other') {
+        ownerRef.current = who.ownerId;
+        show({ phase: 'loading' });
+        setAttempt((n) => n + 1);
+        return;
+      }
+      show({ phase: 'sending', zone, sent });
       const settled = settleSchedule(await sendSchedule(api, session, requestId, intent));
       if (resolvesSchedule(settled)) store.resolve(requestId, ownerRef.current);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {

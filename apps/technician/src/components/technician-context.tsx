@@ -144,11 +144,14 @@ export function ContextView({
   context,
   onRefused = () => undefined,
   onSend,
+  onOwnerChanged,
 }: {
   readonly context: TechnicianContext;
   /** A start or submit the server refused as a conflict: the screen reads the state again once. */
   readonly onRefused?: (refusal: Refusal) => void;
   readonly onSend?: () => void;
+  /** Review MINOR-1: the server names another person at a send: the context is read again. */
+  readonly onOwnerChanged?: () => void;
 }) {
   const flowProps = (contractorId: string) => ({
     // FIX-TECH-OWNER-BIND: the flow's stored step is bound to the person the server named
@@ -157,6 +160,7 @@ export function ContextView({
       onRefused({ action, contractorId });
     },
     ...(onSend === undefined ? {} : { onSend }),
+    ...(onOwnerChanged === undefined ? {} : { onOwnerChanged }),
   });
   const claimable = (context.claimable ?? []).map((entry) => (
     <ProfileOnboarding
@@ -242,7 +246,12 @@ export function TechnicianContextScreen() {
       )}
       {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
       <CredentialPanels context={result.data} full={false} />
-      <ContextView context={result.data} onRefused={onRefused} onSend={onSend} />
+      <ContextView
+        context={result.data}
+        onRefused={onRefused}
+        onSend={onSend}
+        onOwnerChanged={retry}
+      />
     </>
   );
 }

@@ -1,4 +1,7 @@
-import type { ApiClient, ApiResult } from '@fixora/api-client';
+import type { ApiClient, ApiFailure, ApiResult } from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
+
+import { isExpiredAnswer } from './use-load';
 
 /**
  * The OWNER of this device's unresolved sends (FIX-TECH-OWNER-BIND; FIX-TECH-007 review M1): the
@@ -18,4 +21,30 @@ export async function loadOwner(
     return { ok: false, failure: { kind: 'malformed', status: answer.status, correlationId } };
   }
   return { ...answer, data: id };
+}
+
+/** What a re-read of the owner says about a stored send, just before it is sent. */
+export type OwnerCheck =
+  /** The server names the person who made the stored send: it may go out. */
+  | { readonly kind: 'same' }
+  /** The server names someone else: nothing is sent, the screen reads again for that person. */
+  | { readonly kind: 'other'; readonly ownerId: string }
+  /** The server did not say who is signed in: nothing is sent, the screen shows the error. */
+  | { readonly kind: 'failed'; readonly failure: ApiFailure };
+
+/**
+ * FIX-TECH-OWNER-BIND review MINOR-1: the owner is read AGAIN immediately before every send of a
+ * stored key, because the person signed in can change under a mounted screen without a sign-out
+ * the app sees (an expired session renewed by someone else while the provider cannot name either
+ * person). Only `same` lets the send go out (fail closed).
+ */
+export async function checkOwner(
+  api: Pick<ApiClient, 'call'>,
+  session: Pick<SessionController, 'withRenewal'>,
+  ownerId: string,
+  correlationId: string,
+): Promise<OwnerCheck> {
+  const answer = await session.withRenewal(() => loadOwner(api, correlationId), isExpiredAnswer);
+  if (!answer.ok) return { kind: 'failed', failure: answer.failure };
+  return answer.data === ownerId ? { kind: 'same' } : { kind: 'other', ownerId: answer.data };
 }

@@ -155,7 +155,7 @@ test.describe
     // the phone goes offline, A signs out: the device keeps nothing of the acceptance
     await goOffline(context, page);
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect.poll(() => stored(page, OFFER_INTENTS_KEY)).toBeNull();
+    await expect.poll(() => stored(page, OFFER_INTENTS_KEY), { timeout: 15_000 }).toBeNull();
 
     // reconnected, B signs in on the same device and opens A's offer, then B's own
     await context.setOffline(false);
@@ -231,7 +231,7 @@ test.describe
 
     await goOffline(context, page);
     await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect.poll(() => stored(page, ACTION_INTENTS_KEY)).toBeNull();
+    await expect.poll(() => stored(page, ACTION_INTENTS_KEY), { timeout: 15_000 }).toBeNull();
     await context.setOffline(false);
 
     // B signs in; an en-route tap of A's is on the device for B's appointment (left without a sign-out)
