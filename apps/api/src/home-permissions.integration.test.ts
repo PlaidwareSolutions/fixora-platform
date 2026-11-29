@@ -13,6 +13,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type IdentityApi, startIdentityApi } from './test-support/identity-api.js';
+import { AUDIT_EVENT_READ, JOB_FAILURE_READ } from './routes/platform-records.js';
 
 /**
  * AC-13 (FIX-HOME-002 decision D3; ADR-0012 R11, R17): every permission a Home Intelligence route
@@ -84,6 +85,9 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         ...ENGAGEMENT_PERMISSIONS.map((declared) => declared.permission.key),
         // FIX-COM-002: the seven Commerce keys
         ...COMMERCE_PERMISSIONS.map((declared) => declared.permission.key),
+        // FIX-PLAT-009: the two platform record reads
+        AUDIT_EVENT_READ.key,
+        JOB_FAILURE_READ.key,
       ].sort(byCodePoint),
     );
   });
