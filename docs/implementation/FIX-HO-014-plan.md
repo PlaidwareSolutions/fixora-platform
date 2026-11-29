@@ -227,11 +227,24 @@ Domain integration `homeowner-concern.integration.test.ts` (9 tests: the creator
 
 ### 10.3 Pins (old -> new)
 
-Service Execution routes 43 -> 45; routes under `/manage` 12 -> 13; `apps/api/src/pins/routes.txt` +2 (`listOpenCustomerConcerns`, `recordCustomerConcern`); `apps/api/src/pins/staff-routes.txt` +1 (`listOpenCustomerConcerns`); API matrix rows 43 -> 45; homeowner recent-sign-in routes +1 (`recordCustomerConcern`); permission keys pin +1 (`work-order.concern.record`); household role links 35 -> 36; household owner matrix +1; application commands 20 -> 21; application queries +1; Service Execution permissions 12 -> 13; command matrix 20 -> 21 commands; repository methods 45 -> 47 (repositories 5 -> 6); service tables 17 -> 18 (schema comments, retention test, migration gate); retention classes +1; `CHILD_WRITE_STATES` +1 row; published operations +2 (generated contract and client). Application errors unchanged (14). No event, job, system actor or port edge.
+Service Execution routes 43 -> 45; routes under `/manage` 12 -> 13; `apps/api/src/pins/routes.txt` +2 (`listOpenCustomerConcerns`, `recordCustomerConcern`); `apps/api/src/pins/staff-routes.txt` +1 (`listOpenCustomerConcerns`); API matrix rows 43 -> 45; homeowner recent-sign-in routes +1 (`recordCustomerConcern`); permission keys pin +1 (`work-order.concern.record`); household role links 35 -> 36; household owner matrix +1; application commands 20 -> 21; application queries +1; Service Execution permissions 12 -> 13; command matrix 20 -> 21 commands; repository methods 45 -> 47 (repositories 5 -> 6); service tables 17 -> 18 (schema comments, retention test, migration gate); retention classes +1 (registry contract test, the worker start-up list of deferred classes); `CHILD_WRITE_STATES` +1 row; published operations +2 (generated contract and client). Application errors unchanged (14). No event, job, system actor or port edge.
 
-### 10.4 Break-by-hand
+### 10.4 Break-by-hand (committed first at `71d726ab`; each restored with `git checkout`)
 
-Filled in after the commit (section 10.4 table below).
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | the command skips the creator check | matrix "recordCustomerConcern: 9 kinds, admitted creator" and "the matrix ran every cell"; "anyone but the creator meets the one refusal ..."; "S6: ..." |
+| B2 | the command skips the independence check | "OD-SVC-005-01: a creator who is the work order technician is refused"; "S6: ..." |
+| B3 | the command skips the missing `expected_version` refusal | "fail closed: no expected_version, a stale version, and a statement that is not bounded text are refused, and write nothing" |
+| B4 | the command skips the text bound | the same "fail closed: ..." |
+| B5 | the command skips `requireExpectedVersion` | the same "fail closed: ..." (the stale version passes: the bump compares the version read now) |
+| B6 | `prepareCustomerConcern` skips the state rule | "the state rule: before completion and after a person closed ..."; unit "each child record is written only in its listed states > customerConcern" |
+| B7 | the staff list drops the open-state filter | "ListOpenCustomerConcerns: ... a closed work order drops out ..." |
+| B8 | the audit row carries the statement | "the creator reports a problem: ... one audit row without the text ..." |
+| B9 | the route authorises `work-order.read` | route unit "the forty-five operations, each authenticated with the permission the plan names ..."; "a property-typed homeowner POST ..." |
+| B10 | the route drops the recent sign-in | route unit "the creator decision routes need a recent sign-in ..."; "a property-typed homeowner POST ..."; staff-routes "no route outside /manage declares a staff rule ..." |
+| B11 | the route admits another body field | route unit "the route hands the statement and the version to the command ...; any other body field is refused before the command" |
+| B12 | `0097` grants the member role too | identity "D6: migration 0019 adds household_role_permissions ..." (36 links) |
 
 ### 10.5 Hand-offs
 
