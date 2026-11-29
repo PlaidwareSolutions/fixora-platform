@@ -6,7 +6,6 @@ import { SERVICE_EVENTS } from '@fixora/domain-service-execution/events';
 import { CLAIM_CLOSED, CLAIM_OPENED } from '@fixora/domain-trust-risk/events';
 import type { Database } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
-import type { Outbox } from '@fixora/platform-outbox';
 import { describe, expect, test } from 'vitest';
 
 import { createCommerceWorker } from './commerce-worker.js';
@@ -73,7 +72,7 @@ describe('FIX-RISK-009 withdrawal: Commerce lists the CLAIM_CLOSED versions', ()
     database: {} as Database,
     logger,
     telemetry: NOOP_TELEMETRY,
-    outbox: { append: () => Promise.reject(new Error('never appended here')) } as Outbox,
+    outbox: { append: () => Promise.reject(new Error('never appended here')) },
   }).consumers;
   const consumerOf = (eventType: string) => commerce.filter((c) => c.eventType === eventType);
 
