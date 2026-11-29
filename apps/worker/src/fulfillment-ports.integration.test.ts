@@ -142,6 +142,7 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
     );
     await inTx((tx) =>
       risk().activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: 'fixture version for the FIX-FUL-009 port contract',

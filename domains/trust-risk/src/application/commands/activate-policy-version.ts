@@ -1,3 +1,4 @@
+import type { AppEnvironment } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
 
 import { createPolicyVersionRepository } from '../../infrastructure/repositories/policy-version-repository.js';
@@ -39,6 +40,11 @@ export interface ActivatePolicyVersionInput {
   readonly effectiveFrom?: Date;
   /** `undefined` keeps the stored end; `null` makes the window open-ended. */
   readonly effectiveTo?: Date | null;
+  /**
+   * The deployment environment from configuration (`APP_ENV`), passed by the route, never by a
+   * client: a version with TEST_ values activates in Development and Staging only (founder round 25).
+   */
+  readonly environment: AppEnvironment;
   readonly actor: unknown;
 }
 
@@ -77,6 +83,7 @@ export function createActivatePolicyVersion(
           reason: fields.reason,
           effectiveFrom: fields.effectiveFrom as Date | undefined,
           effectiveTo: fields.effectiveTo as Date | null | undefined,
+          environment: fields.environment as AppEnvironment,
         });
         context.policy_name = record.policyName;
         const closed = record.closedPredecessor;

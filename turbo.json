@@ -100,7 +100,7 @@
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "REDIS_URL"]
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "FIXORA_INTEGRATION_REDIS_ISOLATION"]
     },
     "test:contract": {
       "dependsOn": ["^build"]
@@ -116,7 +116,8 @@
         "@fixora/homeowner-web#build",
         "@fixora/technician-web#build",
         "@fixora/contractor-web#build",
-        "@fixora/operations-web#build"
+        "@fixora/operations-web#build",
+        "@fixora/management-web#build"
       ],
       "cache": false,
       "passThroughEnv": [

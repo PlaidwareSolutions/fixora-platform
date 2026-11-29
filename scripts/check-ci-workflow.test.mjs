@@ -45,7 +45,7 @@ describe('the CI workflow', () => {
   test('the required list starts with a frozen install and ends with the integration and browser suites', () => {
     assert.equal(REQUIRED_COMMANDS[0], 'pnpm install --frozen-lockfile');
     assert.deepEqual(REQUIRED_COMMANDS.slice(-3), [
-      'pnpm test:integration --concurrency=1 && pnpm test:integration:recovery',
+      'pnpm test:integration --concurrency=4 && pnpm test:integration:recovery',
       'pnpm e2e:install',
       'pnpm test:e2e',
     ]);
@@ -54,17 +54,43 @@ describe('the CI workflow', () => {
 });
 
 describe('a weakened workflow is caught (AC-03)', () => {
-  test('the integration step without the restore drill rehearsal, or without --concurrency=1 (FIX-DATA-006)', () => {
+  test('the integration step without the restore drill rehearsal, or with another concurrency (FIX-DATA-006)', () => {
     const line =
-      '      - run: pnpm test:integration --concurrency=1 && pnpm test:integration:recovery\n';
+      '      - run: pnpm test:integration --concurrency=4 && pnpm test:integration:recovery\n';
     assert.ok(workflow.includes(line));
     for (const weakened of [
-      '      - run: pnpm test:integration --concurrency=1\n',
+      '      - run: pnpm test:integration --concurrency=4\n',
       '      - run: pnpm test:integration && pnpm test:integration:recovery\n',
-      '      - run: pnpm test:integration:recovery && pnpm test:integration --concurrency=1\n',
+      '      - run: pnpm test:integration --concurrency=8 && pnpm test:integration:recovery\n',
+      '      - run: pnpm test:integration:recovery && pnpm test:integration --concurrency=4\n',
     ]) {
       assert.ok(codes(workflow.replace(line, weakened)).includes('CI_COMMANDS_MISMATCH'), weakened);
     }
+  });
+
+  test('the concurrent integration step without per-package Redis isolation (CI run time, 2026-11)', () => {
+    const line = "          FIXORA_INTEGRATION_REDIS_ISOLATION: '1'\n";
+    assert.ok(workflow.includes(line));
+    assert.ok(codes(workflow.replace(line, '')).includes('CI_REDIS_ISOLATION_MISSING'));
+    // present in the file but not in the integration step's env block: still missing
+    const e2eEnv =
+      "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n        env:\n";
+    assert.ok(workflow.includes(e2eEnv));
+    const onBrowserStep = workflow.replace(line, '').replace(e2eEnv, e2eEnv + line);
+    assert.ok(onBrowserStep.includes(line));
+    assert.ok(codes(onBrowserStep).includes('CI_REDIS_ISOLATION_MISSING'));
+    const onService = workflow
+      .replace(line, '')
+      .replace('          POSTGRES_USER: fixora\n', `          POSTGRES_USER: fixora\n${line}`);
+    assert.ok(onService.includes(line));
+    assert.ok(codes(onService).includes('CI_REDIS_ISOLATION_MISSING'));
+    // the line where it belongs passes
+    assert.equal(codes(workflow).includes('CI_REDIS_ISOLATION_MISSING'), false);
+    assert.ok(
+      codes(workflow.replace(line, "          FIXORA_INTEGRATION_REDIS_ISOLATION: '0'\n")).includes(
+        'CI_REDIS_ISOLATION_MISSING',
+      ),
+    );
   });
 
   test('a missing or reordered command', () => {

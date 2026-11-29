@@ -108,6 +108,8 @@ export interface ActivateVersionInput extends VersionedInput {
   readonly reason: unknown;
   readonly effectiveFrom?: Date | undefined;
   readonly effectiveTo?: Date | null | undefined;
+  /** The deployment environment (founder round 25: TEST_ values only in Development and Staging). */
+  readonly environment: AppEnvironment;
 }
 
 export interface RetireVersionInput extends VersionedInput {
@@ -369,6 +371,7 @@ export function createPolicyVersionLifecycle(
             effectiveFrom: input.effectiveFrom,
             effectiveTo: input.effectiveTo,
             active,
+            environment: input.environment,
           },
           options,
         ),

@@ -481,7 +481,7 @@ investigate, propose-resolution, resolve, close}` (version-checked), `GET
   it, the owner activates it. Until then every decision is `CLAIM_OUTCOMES_NOT_APPROVED`, so no claim is
   decided or closed and Commerce keeps the payout held: fail closed.
 - **Commands** (`claim-commands.ts`): `OpenClaim`, `RecordClaimEvidence` (the first reference starts the
-  gathering), `SubmitClaimForReview`, `DecideClaim` (not by the opener, a placeholder under OD-RISK-009-03), `StartClaimRemediation`,
+  gathering), `SubmitClaimForReview`, `DecideClaim` (in Production not by the opener; in Development and Staging one person may do both: OD-RISK-009-03, founder round 25), `StartClaimRemediation`,
   `CloseClaim`. A person only; the operation id is looked up first (replay or `RISK_WRITE_REJECTED`); the
   four steps are version-checked under a row lock. Audit `risk.claim.open`, `.evidence`, `.review`,
   `.decide`, `.remediation`, `.close`; events `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` (v1,
