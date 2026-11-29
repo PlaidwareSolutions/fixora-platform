@@ -597,7 +597,6 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       const first = await inTx((tx) =>
         application.commands.createEligibilityBlock(tx, manual(subjectId)),
       );
-      await inTx((tx) => application.commands.createEligibilityBlock(tx, manual(subjectId)));
       await inTx((tx) =>
         application.commands.clearEligibilityBlock(tx, {
           blockId: first.block.id,
@@ -606,6 +605,8 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
           actor: USER,
         }),
       );
+      // FIX-RISK-014 review item 2: a new manual block only once the first is cleared
+      await inTx((tx) => application.commands.createEligibilityBlock(tx, manual(subjectId)));
       const reader = randomUUID();
       const result = await inUnitOfWork(() =>
         application.queries.getEligibilityBlocks({ subject, actor: { type: 'user', id: reader } }),
