@@ -67,6 +67,16 @@ describe('source scans', () => {
     ).toEqual([]);
   });
 
+  it('names every operation it calls as a single-quoted literal, so the scans above see them all (2a review)', () => {
+    // the one exception is the session-limit wrapper, which passes its caller's arguments through
+    const loose = SOURCES.flatMap(({ path, text }) =>
+      [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
+        .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
+        .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
+    );
+    expect(loose).toEqual(['lib/session-limit.ts:...args);']);
+  });
+
   it('calls exactly the three operations of the shell, only from lib/ (FIX-MGMT-001 section 3.3)', () => {
     const calls = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(\s*'([A-Za-z]+)'/g)].map((m) => `${path}:${m[1] ?? ''}`),

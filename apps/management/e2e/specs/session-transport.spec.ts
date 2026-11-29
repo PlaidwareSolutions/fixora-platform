@@ -127,12 +127,12 @@ test('AC-12: an operation this app does not call is not forwarded', async ({ pag
   expectConsoleErrors(/Failed to load resource/);
   const { stubs } = await signInFully(page);
   const before = stubs.apiRequests.length;
-  const other = await page.request.post('/api/v1/manage/users/someone/suspend', {
-    headers: { origin: APP_ORIGIN, 'content-type': 'application/json' },
-    data: {},
-  });
+  // a real contract operation that Operations forwards and Management does not (2a review):
+  // listHumanReviewQueue, GET /api/v1/manage/diagnostic-reviews
+  const other = await page.request.get('/api/v1/manage/diagnostic-reviews');
   expect(other.status()).toBe(404);
   expect(stubs.apiRequests.length).toBe(before);
+  expect(stubs.apiRequests).not.toContain('GET /api/v1/manage/diagnostic-reviews');
 });
 
 test('AC-12: sign-out revokes at the provider and removes the cookie', async ({ page }) => {
