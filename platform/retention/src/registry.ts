@@ -471,6 +471,25 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'INTERNAL',
     'Completion and sign-off facts of Service Execution events, the inputs of payout eligibility: references and instants only (append only).',
   ),
+  // FIX-COM-004 Part 2 (plan P2-D2; migration 0111): the fact a verified payment webhook carried
+  commerceRecord(
+    'commerce-provider-event-fact',
+    'commerce.provider_event_facts',
+    'CONFIDENTIAL',
+    'The provider fact a verified payment webhook carried, kept with its provider event: subject, outcome, the echoed operation id, the ask it joined and what the recorder did (append only).',
+  ),
+  commerceRecord(
+    'commerce-provider-event-fact-amount',
+    'commerce.provider_event_fact_amounts',
+    'CONFIDENTIAL',
+    'The amount the provider reported in a verified payment webhook fact (append only).',
+  ),
+  commerceRecord(
+    'commerce-reconciliation-item-operation',
+    'commerce.reconciliation_item_operations',
+    'INTERNAL',
+    'The provider-call operation a reconciliation item opened for an already resolved intent is about: ids only (append only).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,

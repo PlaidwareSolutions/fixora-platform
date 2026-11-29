@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 
 import type { QueryRow, Transaction } from '@fixora/platform-database';
 
-import type {
-  CustomerPaymentProfileReference,
-  CustomerPaymentProfileRepository,
-  ProviderEvent,
-  ProviderEventRepository,
-  ReconciliationItem,
-  ReconciliationRepository,
+import {
+  type CustomerPaymentProfileReference,
+  type CustomerPaymentProfileRepository,
+  PROVIDER_EVENT_DISPOSITIONS,
+  type ProviderEvent,
+  type ProviderEventFact,
+  type ProviderEventRepository,
+  type ReconciliationItem,
+  type ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import {
@@ -20,6 +22,7 @@ import {
   isProviderReference,
   isRecord,
   isUuid,
+  isPositiveAmount,
   isVersionNumber,
   optional,
 } from '../../domain/value-objects/checks.js';
@@ -135,6 +138,37 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return loadById(tx, id);
     },
 
+    async recordItemOperation(tx: Transaction, reconciliationItemId, operationId) {
+      const operation = 'recordItemOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(reconciliationItemId), operation, 'reconciliationItemId', 'a uuid');
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.reconciliation_item_operations (reconciliation_item_id, operation_id)
+         VALUES ($1, $2) RETURNING reconciliation_item_id`,
+        [reconciliationItemId, operationId],
+      );
+    },
+
+    async findOpenItemOfOperation(tx: Transaction, operationId, kind) {
+      const operation = 'findOpenItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isCode(kind), operation, 'kind', 'an upper-case code');
+      const row = (
+        await tx.query<{ id: string } & QueryRow>(
+          `SELECT i.id FROM commerce.reconciliation_items i
+             JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+            WHERE o.operation_id = $1 AND i.kind = $2 AND i.status = 'OPEN'
+            ORDER BY i.detected_at, i.id LIMIT 1`,
+          [operationId, kind],
+        )
+      ).rows[0];
+      return row?.id;
+    },
+
     async listReconciliationItemsForPayment(tx: Transaction, paymentId) {
       const operation = 'listReconciliationItemsForPayment';
       assertTransaction(tx, operation);
@@ -200,6 +234,114 @@ const toEvent = (row: EventRow): ProviderEvent =>
     receivedAt: row.received_at,
     createdAt: row.created_at,
   });
+
+// provider event fact (FIX-COM-004 Part 2, plan P2-D2; migration 0111) ----------------------------
+
+const FACT_SUBJECTS: readonly string[] = Object.freeze([
+  'AUTHORIZATION',
+  'AUTHORIZATION_ADJUSTMENT',
+  'CAPTURE',
+  'REFUND',
+  'DISPUTE',
+  'PAYOUT_RELEASE',
+  'PAYOUT_PAID',
+]);
+const FACT_OUTCOMES: readonly string[] = Object.freeze(['CONFIRMED', 'DECLINED', 'UNKNOWN']);
+
+const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
+  a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
+  f.needs_confirmation, f.disposition, f.reconciliation_item_id, f.recorded_at`;
+const FACT_FROM = `commerce.provider_event_facts f
+  LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = f.provider_event_id`;
+
+interface FactRow extends QueryRow {
+  readonly provider_event_id: string;
+  readonly subject: string;
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly currency: string | null;
+  readonly amount_minor: string | null;
+  readonly echoed_operation_id: string | null;
+  readonly ask_kind: ProviderEventFact['ask']['kind'];
+  readonly ask_operation_id: string | null;
+  readonly needs_confirmation: boolean;
+  readonly disposition: ProviderEventFact['disposition'];
+  readonly reconciliation_item_id: string | null;
+  readonly recorded_at: Date;
+}
+
+function toEventFact(row: FactRow): ProviderEventFact {
+  const ask: ProviderEventFact['ask'] =
+    row.ask_kind === 'RECORDED' && row.ask_operation_id !== null
+      ? Object.freeze({ kind: 'RECORDED', operationId: row.ask_operation_id })
+      : Object.freeze({ kind: row.ask_kind === 'NONE' ? 'NONE' : 'HELD' });
+  return Object.freeze({
+    providerEventId: row.provider_event_id,
+    subject: row.subject,
+    outcome: row.outcome,
+    amount:
+      row.amount_minor === null || row.currency === null
+        ? null
+        : amountOf(row.amount_minor, row.currency),
+    echoedOperationId: row.echoed_operation_id,
+    ask,
+    needsConfirmation: row.needs_confirmation,
+    disposition: row.disposition,
+    reconciliationItemId: row.reconciliation_item_id,
+    recordedAt: row.recorded_at,
+  });
+}
+
+function assertEventFact(input: ProviderEventFact, operation: string): void {
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isUuid(input.providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+  assertThat(FACT_SUBJECTS.includes(input.subject), operation, 'subject', 'a fact subject');
+  assertThat(FACT_OUTCOMES.includes(input.outcome), operation, 'outcome', 'a fact outcome');
+  assertThat(
+    input.amount === null || isPositiveAmount(input.amount),
+    operation,
+    'amount',
+    'a positive amount or null',
+  );
+  // ADR-0019 PC-7: a confirmed fact always carries the provider's amount
+  assertThat(
+    input.outcome !== 'CONFIRMED' || input.amount !== null,
+    operation,
+    'amount',
+    "the provider's amount of a confirmed fact",
+  );
+  assertThat(
+    isOptionalUuid(input.echoedOperationId),
+    operation,
+    'echoedOperationId',
+    'a lowercase uuid or null',
+  );
+  assertThat(isRecord(input.ask), operation, 'ask', 'an ask');
+  if (input.ask.kind === 'RECORDED') {
+    assertThat(isUuid(input.ask.operationId), operation, 'ask.operationId', 'a lowercase uuid');
+  } else {
+    const kind: unknown = input.ask.kind;
+    assertThat(kind === 'HELD' || kind === 'NONE', operation, 'ask.kind', 'RECORDED, HELD or NONE');
+  }
+  assertThat(
+    typeof input.needsConfirmation === 'boolean',
+    operation,
+    'needsConfirmation',
+    'a boolean',
+  );
+  assertThat(
+    (PROVIDER_EVENT_DISPOSITIONS as readonly unknown[]).includes(input.disposition),
+    operation,
+    'disposition',
+    'a disposition',
+  );
+  assertThat(
+    isOptionalUuid(input.reconciliationItemId),
+    operation,
+    'reconciliationItemId',
+    'a lowercase uuid or null',
+  );
+  assertThat(isDate(input.recordedAt), operation, 'recordedAt', 'a valid Date');
+}
 
 export function createProviderEventRepository(): ProviderEventRepository {
   return Object.freeze<ProviderEventRepository>({
@@ -267,6 +409,74 @@ export function createProviderEventRepository(): ProviderEventRepository {
         )
       ).rows[0];
       return row === undefined ? undefined : toEvent(row);
+    },
+
+    async recordProviderEventFact(tx: Transaction, input) {
+      const operation = 'recordProviderEventFact';
+      assertTransaction(tx, operation);
+      assertEventFact(input, operation);
+      await insertOne(
+        tx,
+        operation,
+        `INSERT INTO commerce.provider_event_facts
+           (provider_event_id, subject, outcome, echoed_operation_id, ask_kind, ask_operation_id,
+            needs_confirmation, disposition, reconciliation_item_id, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING provider_event_id`,
+        [
+          input.providerEventId,
+          input.subject,
+          input.outcome,
+          input.echoedOperationId,
+          input.ask.kind,
+          input.ask.kind === 'RECORDED' ? input.ask.operationId : null,
+          input.needsConfirmation,
+          input.disposition,
+          input.reconciliationItemId,
+          input.recordedAt,
+        ],
+      );
+      if (input.amount !== null) {
+        await insertOne(
+          tx,
+          operation,
+          `INSERT INTO commerce.provider_event_fact_amounts (provider_event_id, currency, amount_minor)
+           VALUES ($1, $2, $3) RETURNING provider_event_id`,
+          [input.providerEventId, input.amount.currency, input.amount.amountMinor.toString()],
+        );
+      }
+      const row = (
+        await tx.query<FactRow>(
+          `SELECT ${FACT_COLUMNS} FROM ${FACT_FROM} WHERE f.provider_event_id = $1`,
+          [input.providerEventId],
+        )
+      ).rows[0];
+      if (row === undefined) throw new Error(`${operation}: the inserted row cannot be read`);
+      return toEventFact(row);
+    },
+
+    async hasAppliedConfirmation(tx: Transaction, operationId) {
+      const operation = 'hasAppliedConfirmation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const rows = await tx.query(
+        `SELECT 1 FROM commerce.provider_event_facts
+          WHERE ask_operation_id = $1 AND outcome = 'CONFIRMED' AND disposition = 'APPLIED' LIMIT 1`,
+        [operationId],
+      );
+      return rows.rows.length > 0;
+    },
+
+    async loadProviderEventFact(tx: Transaction, providerEventId) {
+      const operation = 'loadProviderEventFact';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(providerEventId), operation, 'providerEventId', 'a lowercase uuid');
+      const row = (
+        await tx.query<FactRow>(
+          `SELECT ${FACT_COLUMNS} FROM ${FACT_FROM} WHERE f.provider_event_id = $1`,
+          [providerEventId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toEventFact(row);
     },
   });
 }

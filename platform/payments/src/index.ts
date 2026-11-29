@@ -89,6 +89,7 @@ export type {
 export { observeProviderFact, readPayeeStatus, rejoinPaymentFact } from './reads.js';
 export {
   PAYMENT_WEBHOOK_OUTCOMES,
+  heldOperationIdOf,
   readPaymentWebhook,
   settleCallFromWebhook,
   settleFromRecordedEvent,
