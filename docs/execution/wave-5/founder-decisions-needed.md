@@ -494,6 +494,18 @@ Not a founder decision. **Owed:** after the first deploy with the worker, confir
 
 Not a founder decision. The browser suites run desktop Chromium only: Chromium's own installability check passes, but installing from Safari on iPhone and iPad (Share, Add to Home Screen), Chrome's install prompt on an Android phone, standalone launch, the maskable icon crop and an update reaching an installed app were not exercised on a real device. **Owed:** in the first Staging session, install the technician app on one iPhone and one Android phone, open it standalone, and apply one update through "Update now". **Owner:** the lead.
 
+### G-TECH-019-1 What the automated accessibility checks cannot prove (lead item, verification; raised by the FIX-TECH-019 plan, section 6)
+
+Not a founder decision. FIX-TECH-019 checks every Wave 5 technician screen in desktop Chromium at 320 and 1280 px (axe on the WCAG 2.0 to 2.2 A and AA rules, reflow, 44 px targets, structure, labels, keyboard and visible focus, error association, live regions, reduced motion, media alternatives); it claims nothing beyond those checks and no WCAG conformance. **Not proved:** reading order and announcements with a real screen reader (VoiceOver on iPhone, TalkBack on Android), real touch on phones, text resized to 200 percent in the browser's own setting, contrast of transient states axe does not render, and cognitive load. **Owed:** one manual pass of the Wave 5 screens with VoiceOver and TalkBack in the first Staging session (with G-TECH-015-5). **Owner:** the lead.
+
+### G-TECH-019-2 Critical workflow abandonment is not reported (lead item, engineering; raised by the FIX-TECH-019 plan, section 0.3; Part 2 of the row)
+
+Not a founder decision. The route alone cannot tell a finished visit from an abandoned one; a truthful `workflow_abandoned` event needs each form screen to say it holds unsent work (typed words, an open confirmation, a photo in memory). **Now:** nothing reports abandonment (fails closed). **Remedy:** FIX-TECH-019 Part 2: one shared `holdsUnsent` signal per form screen and one catalogued event (route and a closed stage code), after FIX-SVC-008 Part B has changed the parts screen. **Owner:** the lead.
+
+### G-TECH-019-3 The browser harness cannot read the API's request log line for a 2xx or 4xx (lead item, server test support; raised by the FIX-TECH-019 plan, F5)
+
+Not a founder decision. The E2E API composition logs at `warn`, so the request log line (which carries `correlation_id` and `request_id`) reaches `api.log` only for a 5xx. FIX-TECH-019 proves the server half of AC-2 in the browser by the API's `x-correlation-id` answer header and relies on `apps/api/src/http/server.test.ts` for the log line. **Remedy, if wanted:** an E2E log level of `info`, a server test-support change outside a client row. **Owner:** the lead.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **The suspended-but-assigned rule (OD-W4-10; FIX-VS-004 GAP-1 and GAP-2; `docs/implementation/FIX-VS-004-plan.md` section 7).** GAP-1 (a suspended assignee may not progress the visit; the frozen visit surfaces to a person through the OD-W5-02 path) and GAP-2 (the audited staff takeover) were **decided in founder round 17** (`docs/01-business/founder-decisions/founder-round-17.md`) and built by FIX-FUL-008. On the Service Execution routes the refusal of a non-`ACTIVE` assignee is round 17's GAP-1 applied by FIX-SVC-002 D-13; FIX-SVC-005 proves it over HTTP on every technician route (`apps/api/src/service-matrix.integration.test.ts`). Still open under OD-W4-10: cancellation, no-show and unfulfilled requests (with counsel), and OD-FUL-008-01.
