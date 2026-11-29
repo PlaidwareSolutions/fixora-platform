@@ -5,14 +5,20 @@ import {
   activateFulfillmentPolicies,
   activateSchedulingFixture,
   api,
+  confirmServiceZone,
   createHouseholdFor,
   createPropertyFor,
   data,
   ensureFixtureZone,
+  expirePrincipal,
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  placeBlock,
+  registerFor,
   retireSchedulingFixture,
+  seedActiveTechnicians,
+  seedContractorAdmin,
   seedOffers,
   seedVisit,
   test,
@@ -60,19 +66,81 @@ const WAVE_5_PAGES = [
   '/schedule/[appointmentId]',
 ];
 
+type Persona = 'accepted' | 'started' | 'fresh' | 'blocked' | 'expired';
+
 interface Screen {
   /** The page template (plan D-1). */
   readonly page: string;
   /** What state of the screen this row shows. */
   readonly state: string;
-  /** Which job, and the path. */
-  readonly job: 'accepted' | 'started' | 'none';
+  /**
+   * Whose screen: the accepted job, the started job, a fresh accepted job made for this row, a
+   * technician with a staff block (credential alerts), or a session that has ended.
+   */
+  readonly job: Persona;
   readonly path: (job: Job) => string;
   /** A locator that is visible once the screen has loaded its server read. */
   readonly ready: string;
+  /**
+   * Review M-2: the locator of the state this row claims to audit; it must be on the screen before
+   * any check runs, so a row cannot silently audit another state.
+   */
+  readonly marker: string;
+  /** Device state written before the page loads (on `/health`, signed in). */
+  readonly before?: (page: Page) => Promise<void>;
+  /** Steps that bring the loaded screen to the row's state. */
+  readonly after?: (page: Page, job: Job) => Promise<void>;
   /** A form screen: its submit button, pressed with nothing typed (A7). */
   readonly submit?: string;
 }
+
+const STRANGER = '0d0d0d0d-0000-4000-8000-00000000abcd';
+
+/** Takes the device offline and waits until the page itself says so. */
+async function offline(page: Page): Promise<void> {
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+}
+
+/** A finding kept on the device: typed and saved offline on the findings screen. */
+async function queueFinding(page: Page): Promise<void> {
+  await expect(page.getByTestId('finding-form')).toBeVisible();
+  await offline(page);
+  await page
+    .getByTestId('finding-input')
+    .fill(`Water stain behind the heater ${String(Date.now())}`);
+  await page.getByTestId('save-finding').click();
+  await expect(page.getByTestId('finding-result')).toHaveAttribute('data-finding-state', 'queued');
+}
+
+/** A queued finding whose job moved on at Fixora meanwhile: the replay is a real conflict. */
+async function conflict(page: Page, job: Job): Promise<void> {
+  await queueFinding(page);
+  const at = data<{ work_order_version: number }>(
+    await api(job.technician, 'GET', `/technician/work-orders/${job.workOrder.id}/findings`),
+    200,
+    'getTechnicianFindings',
+  );
+  data(
+    await api(job.technician, 'POST', `/technician/work-orders/${job.workOrder.id}/findings`, {
+      expected_version: at.work_order_version,
+      description: `Recorded elsewhere ${String(Date.now())}`,
+      observed_at: new Date().toISOString(),
+      supersedes_finding_id: null,
+    }),
+    200,
+    'recordTechnicianFinding',
+  );
+  await page.context().setOffline(false);
+  await page.goto('/sync');
+  await expect(page.getByTestId('sync-review-item')).toBeVisible();
+}
+
+const PHOTO = {
+  name: 'site.jpg',
+  mimeType: 'image/jpeg',
+  buffer: Buffer.alloc(2048, 0xff),
+};
 
 const SCREENS: readonly Screen[] = [
   {
@@ -81,6 +149,7 @@ const SCREENS: readonly Screen[] = [
     job: 'accepted',
     path: (j) => `/jobs/${j.requestId}/findings`,
     ready: '[data-testid="finding-form"]',
+    marker: '[data-testid="finding-input"]',
     submit: '[data-testid="save-finding"]',
   },
   {
@@ -89,6 +158,7 @@ const SCREENS: readonly Screen[] = [
     job: 'accepted',
     path: (j) => `/jobs/${j.requestId}/scope`,
     ready: '[data-testid="scope-form"]',
+    marker: '[data-testid="scope-input"]',
     submit: '[data-testid="confirm-scope"]',
   },
   {
@@ -97,6 +167,7 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/jobs/${j.requestId}/scope`,
     ready: '[data-testid="scope-current"]',
+    marker: '[data-testid="scope-current"]',
   },
   {
     page: '/jobs/[requestId]/scope-change',
@@ -105,6 +176,7 @@ const SCREENS: readonly Screen[] = [
     path: (j) => `/jobs/${j.requestId}/scope-change`,
     ready: 'main form',
     submit: 'main form button[type="submit"]',
+    marker: 'main form textarea',
   },
   {
     page: '/jobs/[requestId]/evidence',
@@ -112,6 +184,7 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/jobs/${j.requestId}/evidence`,
     ready: 'main h1',
+    marker: '[data-testid="evidence-form"]',
   },
   {
     page: '/jobs/[requestId]/parts',
@@ -120,6 +193,7 @@ const SCREENS: readonly Screen[] = [
     path: (j) => `/jobs/${j.requestId}/parts`,
     ready: 'main form',
     submit: 'main form button[type="submit"]',
+    marker: 'main form',
   },
   {
     page: '/jobs/[requestId]/complete',
@@ -127,6 +201,7 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/jobs/${j.requestId}/complete`,
     ready: '[data-testid="completion-status-text"]',
+    marker: '[data-testid="completion-status-text"]',
   },
   {
     page: '/schedule/[appointmentId]',
@@ -134,6 +209,7 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/schedule/${j.appointmentId ?? ''}`,
     ready: 'main h1',
+    marker: 'main h1',
   },
   {
     page: '/credentials',
@@ -141,13 +217,15 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: () => '/credentials',
     ready: 'main h1',
+    marker: '[data-testid="credential-status"][data-phase="success"]',
   },
   {
     page: '/home',
-    state: 'profile with credential alerts',
+    state: 'profile and credential status, no alert',
     job: 'started',
     path: () => '/home',
     ready: 'main h1',
+    marker: '[data-testid="credential-status"][data-phase="success"]',
   },
   {
     page: '/sync',
@@ -155,6 +233,120 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: () => '/sync',
     ready: 'main h1',
+    marker: '[data-testid="sync-empty"]',
+  },
+  // review M-2: the states the first round claimed but did not render
+  {
+    page: '/jobs/[requestId]/findings',
+    state: 'a finding kept offline (FIX-TECH-016)',
+    job: 'accepted',
+    path: (j) => `/jobs/${j.requestId}/findings`,
+    ready: '[data-testid="finding-form"]',
+    marker: '[data-finding-state="queued"]',
+    after: queueFinding,
+  },
+  {
+    page: '/sync',
+    state: 'a conflict to review (reapply and remove)',
+    job: 'fresh',
+    path: (j) => `/jobs/${j.requestId}/findings`,
+    ready: '[data-testid="finding-form"]',
+    marker: '[data-testid="sync-review-item"] [data-testid="sync-reapply"]',
+    after: conflict,
+  },
+  {
+    page: '/sync',
+    state: 'the in-place remove confirmation',
+    job: 'fresh',
+    path: (j) => `/jobs/${j.requestId}/findings`,
+    ready: '[data-testid="finding-form"]',
+    marker: '[data-testid="sync-remove-confirm"]',
+    after: async (page, job) => {
+      await conflict(page, job);
+      await page.getByTestId('sync-remove').first().click();
+    },
+  },
+  {
+    page: '/jobs/[requestId]/evidence',
+    state: 'a photo picked, not sent',
+    job: 'started',
+    path: (j) => `/jobs/${j.requestId}/evidence`,
+    ready: '[data-testid="evidence-form"]',
+    marker: '#evidence-picked-heading',
+    after: async (page) => {
+      await page.getByTestId('evidence-file').setInputFiles(PHOTO);
+    },
+    submit: '[data-testid="evidence-send"]',
+  },
+  {
+    page: '/sync',
+    state: 'the local-state notice (FIX-TECH-015: a record of another build removed)',
+    job: 'started',
+    path: () => '/sync',
+    ready: 'main h1',
+    marker: '[data-pwa="local-state"]',
+    before: async (page) => {
+      await page.evaluate(() => {
+        localStorage.setItem('fixora.technician.unknown-store.v9', '{"version":9}');
+      });
+    },
+  },
+  {
+    page: '/home',
+    state: 'credential alert (a staff block)',
+    job: 'blocked',
+    path: () => '/home',
+    ready: 'main h1',
+    marker: '[data-testid="credential-alert"][data-alert="blocked"]',
+  },
+  {
+    page: '/credentials',
+    state: 'credential alert (a staff block)',
+    job: 'blocked',
+    path: () => '/credentials',
+    ready: 'main h1',
+    marker: '[data-testid="credential-alert"][data-alert="blocked"]',
+  },
+  // one load error or refusal per family
+  {
+    page: '/jobs/[requestId]/findings',
+    state: "refused: not this technician's job",
+    job: 'started',
+    path: () => `/jobs/${STRANGER}/findings`,
+    ready: 'main h1',
+    marker: 'main section:has-text("The findings of this job are not available to you")',
+  },
+  {
+    page: '/schedule/[appointmentId]',
+    state: 'refused: no such appointment',
+    job: 'started',
+    path: () => `/schedule/${STRANGER}`,
+    ready: 'main h1',
+    marker: 'main section:has-text("This is not available to you")',
+  },
+  {
+    page: '/credentials',
+    state: 'load error: the session has ended',
+    job: 'expired',
+    path: () => '/credentials',
+    ready: 'main h1',
+    marker: 'main [data-state="session_expired"]',
+  },
+  {
+    page: '/jobs/[requestId]/scope',
+    state: 'load error: the session has ended',
+    job: 'expired',
+    path: () => `/jobs/${STRANGER}/scope`,
+    ready: 'main h1',
+    marker: 'main [data-state="session_expired"]',
+  },
+  {
+    page: '/sync',
+    state: 'load error: the session has ended',
+    job: 'expired',
+    path: () => '/sync',
+    ready: 'main h1',
+    marker: 'main [data-state="session_expired"]',
   },
 ];
 
@@ -346,6 +538,15 @@ async function structural(page: Page, phone: boolean): Promise<string[]> {
       if (Number(el.getAttribute('tabindex')) > 0)
         problems.push(`A6 positive tabindex ${describe(el)}`);
     }
+    // review minor 1: a disclosure keeps its marker (the "About this app" summary)
+    for (const summary of document.querySelectorAll('summary')) {
+      const style = getComputedStyle(summary);
+      if (style.display !== 'list-item' || style.listStyleType === 'none') {
+        problems.push(
+          `A4 summary without its disclosure marker: ${style.display} ${style.listStyleType}`,
+        );
+      }
+    }
     // A10 media alternatives
     for (const img of document.querySelectorAll('img')) {
       if ((img.getAttribute('alt') ?? '').trim() === '') problems.push('A10 img without alt');
@@ -360,7 +561,8 @@ async function structural(page: Page, phone: boolean): Promise<string[]> {
 
 test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician screens', () => {
   test.setTimeout(240_000);
-  const jobs: { accepted?: Job; started?: Job } = {};
+  const jobs: { accepted?: Job; started?: Job; blocked?: TestPrincipal; expired?: TestPrincipal } =
+    {};
 
   test.beforeAll(async () => {
     test.setTimeout(240_000);
@@ -368,23 +570,49 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
     await activateSchedulingFixture();
     jobs.accepted = await acceptedJob();
     jobs.started = await startedJob();
+    // review M-2: a technician with a staff block (tech-014's real-server seeding), and an ended session
+    const company = await seedContractorAdmin(`Fixture A11y ${String(Date.now())} LLC`);
+    await confirmServiceZone(company);
+    const person = await mintPrincipal('homeowner');
+    await registerFor(person);
+    const [technicianId] = await seedActiveTechnicians(company.organizationId, [person]);
+    if (technicianId === undefined) throw new Error('no technician was seeded');
+    await placeBlock(company.staff, technicianId);
+    jobs.blocked = person;
+    const ended = await mintPrincipal('homeowner');
+    await registerFor(ended);
+    await expirePrincipal(ended);
+    jobs.expired = ended;
   });
 
   test.afterAll(async () => {
     await retireSchedulingFixture();
   });
 
-  const jobOf = (screen: Screen): Job => {
-    const job = screen.job === 'accepted' ? jobs.accepted : jobs.started;
-    if (job === undefined) throw new Error('the jobs were not seeded');
-    return job;
-  };
+  async function jobOf(screen: Screen): Promise<Job> {
+    const started = jobs.started;
+    if (started === undefined) throw new Error('the jobs were not seeded');
+    if (screen.job === 'fresh') return acceptedJob();
+    if (screen.job === 'accepted') return jobs.accepted ?? started;
+    const person =
+      screen.job === 'blocked' ? jobs.blocked : screen.job === 'expired' ? jobs.expired : undefined;
+    return person === undefined ? started : { ...started, technician: person };
+  }
 
   async function open(page: Page, screen: Screen): Promise<void> {
-    const job = jobOf(screen);
+    const job = await jobOf(screen);
+    await page.context().setOffline(false);
     await signIn(page, job.technician.token);
+    // each row starts from an empty device (a loop test opens several rows in one page)
+    await page.evaluate(() => {
+      localStorage.clear();
+    });
+    await screen.before?.(page);
     await page.goto(screen.path(job));
     await expect(page.locator(screen.ready).first()).toBeVisible();
+    await screen.after?.(page, job);
+    // the row audits the state it names, never another one
+    await expect(page.locator(screen.marker).first()).toBeVisible();
   }
 
   test('the table visits every Wave 5 page of plan D-1', () => {
@@ -409,9 +637,11 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
     test(`A6 keyboard and focus at 1280: ${screen.page} (${screen.state})`, async ({ page }) => {
       await page.setViewportSize(DESKTOP);
       await open(page, screen);
-      await page.locator('body').focus();
+      // start the sequential focus at the top of the document, whatever the row's steps focused
       await page.evaluate(() => {
-        (document.activeElement as HTMLElement | null)?.blur();
+        document.body.tabIndex = -1;
+        document.body.focus();
+        document.body.removeAttribute('tabindex');
       });
       // the skip link is the first Tab stop and moves on into main
       await page.keyboard.press('Tab');
@@ -430,7 +660,9 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
       // every Tab stop shows a visible focus indicator
       const missing: string[] = [];
       await page.evaluate(() => {
-        (document.activeElement as HTMLElement | null)?.blur();
+        document.body.tabIndex = -1;
+        document.body.focus();
+        document.body.removeAttribute('tabindex');
       });
       for (let n = 0; n < 40; n += 1) {
         await page.keyboard.press('Tab');
@@ -463,13 +695,25 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
         .locator(screen.submit ?? '')
         .first()
         .click();
-      const invalid = page.locator('main [aria-invalid="true"]');
+      const invalid = page.locator(
+        'main [aria-invalid="true"], main fieldset[aria-describedby$="-problem"]',
+      );
       await expect(invalid.first()).toBeVisible();
       const problems = await page.evaluate(() => {
         const found: string[] = [];
-        const controls = [...document.querySelectorAll('main [aria-invalid="true"]')];
+        const describedBy = (control: Element): string[] =>
+          [control, control.closest('fieldset')]
+            .flatMap((el) => (el?.getAttribute('aria-describedby') ?? '').split(/\s+/))
+            .filter(Boolean);
+        // an invalid control, or a group (a fieldset of radios) that names its problem
+        const controls = [
+          ...document.querySelectorAll(
+            'main [aria-invalid="true"], main fieldset[aria-describedby$="-problem"]',
+          ),
+        ];
         for (const control of controls) {
-          const ids = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+          // a control is described by itself, or by the group (fieldset) it is in
+          const ids = describedBy(control);
           const messages = ids
             .map((id) => document.getElementById(id))
             .filter(
@@ -486,33 +730,28 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
         }
         // the message itself is what the control names: every visible problem message (`*-problem`)
         // is in the description of an invalid control, and every invalid control names one
-        const described = controls.flatMap((control) =>
-          (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean),
-        );
+        const described = controls.flatMap(describedBy);
         for (const message of document.querySelectorAll('main [id$="-problem"]')) {
           if (message.getBoundingClientRect().height > 0 && !described.includes(message.id)) {
             found.push(`A7 message ${message.id} is not named by an invalid control`);
           }
         }
         for (const control of controls) {
-          const ids = (control.getAttribute('aria-describedby') ?? '').split(/\s+/);
-          if (!ids.some((id) => id.endsWith('-problem'))) {
+          if (!describedBy(control).some((id) => id.endsWith('-problem'))) {
             found.push(`A7 ${control.id}: names no problem message`);
           }
         }
         // A8: the problem is announced: focus moves to an invalid control, or the message is in a live region
         const active = document.activeElement;
-        const focused = active !== null && controls.includes(active);
+        const focused = active !== null && controls.some((c) => c === active || c.contains(active));
         const live = controls.some((control) =>
-          (control.getAttribute('aria-describedby') ?? '')
-            .split(/\s+/)
-            .some(
-              (id) =>
-                document
-                  .getElementById(id)
-                  ?.closest('[role="alert"], [role="status"], [aria-live]') !== null &&
-                document.getElementById(id) !== null,
-            ),
+          describedBy(control).some(
+            (id) =>
+              document
+                .getElementById(id)
+                ?.closest('[role="alert"], [role="status"], [aria-live]') !== null &&
+              document.getElementById(id) !== null,
+          ),
         );
         if (!focused && !live) found.push('A8 the problem is neither focused nor in a live region');
         return found;
@@ -527,12 +766,16 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
   }) => {
     for (const screen of SCREENS) {
       await open(page, screen);
+      // the screen's own regions: the FIX-TECH-015 notices (`data-pwa`), always present, do not count
       const live = await page.evaluate(
         () =>
-          document.querySelectorAll('main [role="status"], main [role="alert"], main [aria-live]')
-            .length,
+          [
+            ...document.querySelectorAll(
+              'main [role="status"], main [role="alert"], main [aria-live]',
+            ),
+          ].filter((el) => el.closest('[data-pwa]') === null).length,
       );
-      expect(live, screen.page).toBeGreaterThan(0);
+      expect(live, `${screen.page} (${screen.state})`).toBeGreaterThan(0);
     }
   });
 

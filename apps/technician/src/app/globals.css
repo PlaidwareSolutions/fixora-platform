@@ -249,12 +249,17 @@ blockquote {
    the "About this app" summary; buttons and inputs already have it above. A link inside a sentence
    keeps its line (WCAG 2.5.8 inline exception). */
 header.shell a,
-p > a:only-child,
-summary {
+p > a:only-child {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
   min-width: 44px;
+}
+/* review minor 1: the summary keeps its disclosure marker (a list item), and its 44 px from the line */
+summary {
+  display: list-item;
+  min-height: 44px;
+  line-height: 44px;
 }
 select {
   font: inherit;
