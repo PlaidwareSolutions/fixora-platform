@@ -309,6 +309,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement.deletion-vetoed',
         // G-OPS-001-1 (reporting half): the Operations held report of the ADR-0017 run
         'operations.erasure-held-report',
+        // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
+        'marketplace-supply.erasure-held-report',
         // FIX-HOME-008 D-15: the five completed-work learning consumers
         'home-intelligence.service-requested',
         'home-intelligence.work-completed',
@@ -497,6 +499,28 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations-manual-action',
         'operations-sla',
         'operations-runbook-reference',
+        // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
+        'supply-trade',
+        'supply-skill',
+        'supply-contractor',
+        'supply-technician',
+        'supply-service-profile',
+        'supply-technician-skill',
+        'supply-equipment-expertise',
+        'supply-job-preference',
+        'supply-minimum-ticket',
+        'supply-availability',
+        'supply-background-check',
+        'supply-training-record',
+        'supply-service-zone',
+        'supply-credential',
+        'supply-license',
+        'supply-insurance-policy',
+        'supply-evidence-object',
+        'supply-manual-confirmation',
+        'supply-eligibility-recalculation-request',
+        'supply-eligibility-decision',
+        'supply-contractor-agreement-acceptance',
         // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
         'fulfillment-service-request',
         'fulfillment-request-availability-window',

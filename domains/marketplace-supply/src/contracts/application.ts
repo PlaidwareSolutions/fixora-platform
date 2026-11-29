@@ -13,6 +13,8 @@
  * worker side: the scans, the recalculation job and the consumers.
  */
 import { recordAuditEvent } from '@fixora/platform-audit';
+import { SYSTEM_ACTORS, type SystemActorRegistry } from '@fixora/platform-events';
+import { RETENTION_CLASSES, type RetentionRegistry } from '@fixora/platform-retention';
 import type { AuditEventInput } from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import type { Logger, Telemetry } from '@fixora/platform-observability';
@@ -79,6 +81,7 @@ import type {
 import type { StepGatePort } from '../application/ports/step-gate.js';
 import { createRecalculationTriggerConsumers } from '../application/commands/recalculation-triggers.js';
 import { createClaimOpenedConsumer } from '../application/commands/claim-opened-consumer.js';
+import { createSupplyHeldReportConsumer } from '../application/commands/erasure-held-report.js';
 import {
   type EligibilityRecalculationSettings,
   createEligibilityRecalculationJob,
@@ -100,6 +103,14 @@ import { referenceRepository } from '../infrastructure/repositories/reference-re
 import { serviceZoneRepository } from '../infrastructure/repositories/service-zone-repository.js';
 import { technicianRepository } from '../infrastructure/repositories/technician-repository.js';
 
+export {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ACCOUNT_ERASURE_HELD_REPORT,
+  SUPPLY_HELD_REPORT_CONSUMER,
+  SUPPLY_HELD_REPORT_INTENT_CLAIM,
+  supplyHeldReport,
+} from '../application/commands/erasure-held-report.js';
+export type { HeldReport, HeldTable } from '../application/commands/erasure-held-report.js';
 export type {
   CommandResult,
   EvidenceLimits,
@@ -408,11 +419,19 @@ export interface SupplyWorkerOptions {
   readonly clock?: () => Date;
   /** Test-only. */
   readonly audit?: (tx: Transaction, input: AuditEventInput) => Promise<unknown>;
+  /** Test-only (G-SUP-DEL-1): a system-actor registry; it also reaches the held report's audit writer. */
+  readonly systemActors?: SystemActorRegistry;
+  /** Test-only (G-SUP-DEL-1): a retention registry for the held report; the platform's otherwise. */
+  readonly retention?: RetentionRegistry;
 }
 
 /** What `fixora-worker` runs for Marketplace Supply (FIX-SUP-004 D-7 to D-9). */
 export interface SupplyWorker {
-  /** `supply.policy-version-activated`, `supply.eligibility-block-created` and `supply.eligibility-block-cleared`. */
+  /**
+   * `supply.policy-version-activated`, `supply.eligibility-block-created`,
+   * `supply.eligibility-block-cleared`, `supply.claim-opened` and, since G-SUP-DEL-1, the held
+   * report `marketplace-supply.erasure-held-report`.
+   */
   readonly consumers: readonly EventConsumer[];
   readonly credentialExpirationScan: ScheduledJob;
   readonly insuranceExpirationScan: ScheduledJob;
@@ -466,6 +485,19 @@ export function createSupplyWorker(options: SupplyWorkerOptions): SupplyWorker {
     consumers: Object.freeze([
       ...createRecalculationTriggerConsumers(jobRepository),
       createClaimOpenedConsumer(),
+      // G-SUP-DEL-1 (reporting half): the held report of the ADR-0017 account-deletion run
+      createSupplyHeldReportConsumer({
+        audit:
+          options.audit ??
+          ((tx, input) =>
+            recordAuditEvent(
+              tx,
+              input,
+              options.systemActors === undefined ? {} : { registry: options.systemActors },
+            )),
+        systemActors: options.systemActors ?? SYSTEM_ACTORS,
+        retention: options.retention ?? RETENTION_CLASSES,
+      }),
     ]),
     credentialExpirationScan: createCredentialExpirationScan({
       runtime,

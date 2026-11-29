@@ -32,16 +32,17 @@ const REGISTERS = join(repositoryRoot, 'docs', 'execution');
  * may only shrink below its count (a table that gains a class is deleted from its list); no schema
  * outside the snapshot may be listed. A new table therefore cannot be waved through by adding it to
  * a list: it needs a class. Lowering a count here, never raising it, is the reviewed change that
- * follows a class being registered.
+ * follows a class being registered. `supply` (21) left the snapshot when Marketplace Supply's
+ * classes were stacked with Fulfillment's (G-SUP-DEL-1): every `supply` table now has a class.
  */
 const SNAPSHOT_2026_11_29: Readonly<Record<string, number>> = Object.freeze({
   diagnosis: 19,
   home: 17,
   identity: 21,
   risk: 9,
-  supply: 21,
 });
-const SNAPSHOT_TOTAL = 87;
+/** 87 on 2026-11-29 with `supply`; 66 since `supply` left (87 minus 21). */
+const SNAPSHOT_TOTAL = 66;
 
 interface Unclassified {
   readonly gap: string;
@@ -136,35 +137,6 @@ const UNCLASSIFIED: Readonly<Record<string, Unclassified>> = Object.freeze({
       'risk_findings',
     ],
   },
-  // BEGIN supply block: delete this whole entry when Marketplace Supply's classes are stacked on
-  // this branch (G-FUL-DEL-1 plan section 4); its snapshot count may stay, a list only shrinks
-  supply: {
-    gap: 'G-SUP-DEL-1',
-    tables: [
-      'availability',
-      'background_checks',
-      'contractor_agreement_acceptances',
-      'contractors',
-      'credentials',
-      'eligibility_decisions',
-      'eligibility_recalculation_requests',
-      'equipment_expertise',
-      'evidence_objects',
-      'insurance_policies',
-      'job_preferences',
-      'licenses',
-      'manual_confirmations',
-      'minimum_tickets',
-      'service_profiles',
-      'service_zones',
-      'skills',
-      'technician_skills',
-      'technicians',
-      'trades',
-      'training_records',
-    ],
-  },
-  // END supply block
 });
 
 const sql = readdirSync(MIGRATIONS)

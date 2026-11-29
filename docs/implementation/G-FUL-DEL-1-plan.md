@@ -58,7 +58,17 @@ Consequence for the agreed shape: the report lists each table with `retention_cl
 - Pins: worker consumer set and route tests, the domain's consumer-name list, system-actor registry tests (count, version 31), the coverage test, the workspace domain validation.
 - Tests: as the task lists (unit full-shape, integration on the audit row and both claims, rollback, schema equality, worker end-to-end, coverage), plus break-by-hand of each guard.
 - Risks: merge conflicts with the Marketplace Supply sibling (actor 30) in shared lists; kept to this domain's lines.
-- Risk: system-actor registry version 30 never existed on its own on this branch. The registry goes from 29 to 31 here; 30 lands with Supply, so once both are in, the entries are out of `since` order (31 before 30). The registry validation accepts both (only `since` above `version` is refused).
+- Risk: system-actor registry version 30 never existed on its own: the Fulfillment branch went from 29 to 31, and 30 arrived with Supply at the stacking (below). The registry validation accepts both a skipped version and out-of-order `since` values (only `since` above `version` is refused).
 - **Stacking resolution (review M2).** The lead stacks Marketplace Supply's held report on this branch. At that step: (1) delete the `supply` block of `platform/retention/src/table-coverage.contract.test.ts` (between the `BEGIN supply block` and `END supply block` comments; its snapshot count may stay, since a list only shrinks), once Supply's classes are on the branch; (2) keep the registry `version` at 31 and add Supply's `since: 30` entry in both `contracts/schemas/system-actors.json` and `platform/events/src/actors.ts` (the history test refuses a decrease of the version); (3) sum the shared pins (runbook expected list, coverage test rows, worker consumer and deferred-class lists).
+
+## 5. Stacked (2026-11-29)
+
+Marketplace Supply's held report (G-SUP-DEL-1, branch `req/G-SUP-DEL-1-held-report`) was stacked on this branch in `req/G-DEL-held-reports-fulfillment-supply`, by the resolution step of section 4:
+
+- Actors: the registry `version` stays 31; Supply's entry keeps `since: 30` and sits before Fulfillment's (`since: 31`) in both `contracts/schemas/system-actors.json` and `platform/events/src/actors.ts`, so the entries are in `since` order after all.
+- Retention registry: Supply's 21 deferred classes, then Fulfillment's 11, both after the Operations block; the contract test's ordered lists and the worker's deferred-class pin list both sets in that order.
+- Cross-domain table coverage: the `supply` block and its snapshot count are deleted (every `supply` table now has a class); the snapshot total is 66 (87 minus 21), all under G-DIAG-RET-1, G-HOME-RET-1, G-ID-RET-1 and G-RISK-RET-1.
+- Erasure coverage: both Marketplace Fulfillment and Marketplace Supply are held reporters; only Commerce and Ecosystem stay exempt.
+- Runbook, worker bootstrap consumer list and the identity-deletion suite: both consumers, summed.
 
 Proposed review tier: HIGH.

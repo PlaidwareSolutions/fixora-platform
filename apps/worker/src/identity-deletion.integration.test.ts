@@ -24,6 +24,13 @@ import {
   ERASURE_HELD_REPORT_CONSUMER as FULFILLMENT_HELD_REPORT_CONSUMER,
   createFulfillmentWorker,
 } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  NO_REQUIREMENTS,
+  SUPPLY_HELD_REPORT_CONSUMER,
+  UNKNOWN_BLOCK_STATE,
+  UNKNOWN_SERVICE_AREA,
+  createSupplyWorker,
+} from '@fixora/domain-marketplace-supply/application';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
@@ -151,6 +158,18 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
           jobs: FULFILLMENT_JOB_SETTINGS,
           retry: FULFILLMENT_RETRY_SETTINGS,
         }).consumers.filter((c) => c.name === FULFILLMENT_HELD_REPORT_CONSUMER),
+        // G-SUP-DEL-1: the Marketplace Supply held report on the same event, composed as the worker does
+        ...createSupplyWorker({
+          database: db(),
+          logger,
+          telemetry: NOOP_TELEMETRY,
+          outbox,
+          requirements: NO_REQUIREMENTS,
+          blocks: UNKNOWN_BLOCK_STATE,
+          serviceArea: UNKNOWN_SERVICE_AREA,
+          expiration: { intervalMs: 3_600_000, runBoundMs: 600_000, warningWindowMs: null },
+          recalculation: { intervalMs: 300_000, runBoundMs: 240_000 },
+        }).consumers.filter((c) => c.name === SUPPLY_HELD_REPORT_CONSUMER),
       ],
       logger,
       telemetry: NOOP_TELEMETRY,
@@ -265,7 +284,11 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
   }
   const count = async (text: string, params: readonly (string | number | Date)[] = []) =>
     Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
-  /** G-SVC-DEL-1: the generations of a domain's held reports of a user (Service Execution by default). */
+  /**
+   * G-SVC-DEL-1: the generations of a domain's held reports of a user (Service Execution by
+   * default); G-SUP-DEL-1 and G-FUL-DEL-1: of the Marketplace Supply and Fulfillment held reports,
+   * with `consumer` its consumer.
+   */
   const heldReports = async (
     userId: string,
     consumer: string = ERASURE_HELD_REPORT_CONSUMER,
@@ -509,6 +532,8 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     expect(await heldReports(user)).toEqual([1]);
     // G-FUL-DEL-1: and once by Marketplace Fulfillment
     expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1]);
+    // G-SUP-DEL-1: and once by Marketplace Supply
+    expect(await heldReports(user, SUPPLY_HELD_REPORT_CONSUMER)).toEqual([1]);
     await deliver(REOPENED);
     expect(await intentOf(user)).toMatchObject({ state: 'REQUESTED', generation: 2 });
     expect(await requestState(user)).toBe('DUE');
@@ -516,6 +541,7 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     // the re-opened intent is reported again, once, even though its event was processed twice
     expect(await heldReports(user)).toEqual([1, 2]);
     expect(await heldReports(user, FULFILLMENT_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
+    expect(await heldReports(user, SUPPLY_HELD_REPORT_CONSUMER)).toEqual([1, 2]);
     now = at(1 + WINDOW_HOURS);
     await sweep(now);
     await deliver(CLEARED);

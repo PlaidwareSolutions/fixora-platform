@@ -2,7 +2,7 @@
   "name": "@fixora/domain-marketplace-supply",
   "version": "0.0.0",
   "private": true,
-  "description": "Marketplace Supply domain module of the fixora-api modular monolith (owning PostgreSQL schema `supply`). A logical module, never a separate deployable. Since FIX-SUP-001 it holds the schema foundation: the aggregates and domain-private repositories over the supply schema, and the type-only public contract. Since FIX-SUP-002 it also holds the command/query application layer, reached by the API composition root through the `./application` entry.",
+  "description": "Marketplace Supply domain module of the fixora-api modular monolith (owning PostgreSQL schema `supply`). A logical module, never a separate deployable. Since FIX-SUP-001 it holds the schema foundation: the aggregates and domain-private repositories over the supply schema, and the type-only public contract. Since FIX-SUP-002 it also holds the command/query application layer, reached by the API composition root through the `./application` entry. Since G-SUP-DEL-1 (reporting half) the worker side also holds the held report of the ADR-0017 account-deletion run.",
   "type": "module",
   "exports": {
     ".": {
