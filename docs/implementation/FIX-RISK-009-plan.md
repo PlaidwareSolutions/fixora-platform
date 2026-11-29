@@ -283,3 +283,13 @@ Commits made before each break; each file restored with `git checkout`; `git sta
 | 2 | The same check runs in the `activate` transition, after the reason and before the window (pure, before any write): `ActivateInput`, the lifecycle's `ActivateVersionInput`, `ActivatePolicyVersionInput` and the public `ActivatePolicyVersionCommand` gain a required `environment: AppEnvironment`; the activate route passes the configured `environment` and lists `POLICY_TEST_VALUES_NOT_PERMITTED` (OpenAPI updated, generated files regenerated). Every existing caller passes `environment: 'development'` (test databases only; the compiler found each). **The effective-date job has no activation path:** `createPolicyEffectiveDateJob` (`policy-effective-date-activation.ts`, despite its name) only retires `ACTIVE` versions whose window closed, through `RetirePolicyVersion`; it never activates, so it needs no check. Tests: `policy-version-transitions.test.ts` (production, unset, unknown and another letter case refused with no value echoed; development and staging activate; a version without a test value activates in Production); `claim-commands.integration.test.ts` (PostgreSQL): a TEST_ list approved under `staging` is refused at activation under `production` and under an unset environment, and stays `APPROVED` at its version with no new audit row or event |
 | 3 | `docs/04-domains/08-trust-risk.md`: the two 2026-11-27 items that carried the placeholder wording are marked superseded by the 2026-11-28 amendment |
 | 4 | `DecideClaim` with no environment at run time keeps the Production rule (fails closed); this is deliberate and unchanged. |
+
+Break-by-hand of the fix round (committed first, each file restored with `git checkout`):
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-H | `holdsTestValue` without `trimStart()` and upper-casing | `deployment-environment.test.ts`: leading white space and letter case do not hide a test value (` TEST_X`, tab, `test_x`, ...) |
+| BH-I | upper-casing removed only | the same test (`test_x`, `Test_X`, `  test_lower`) |
+| BH-J | the `activate` TEST_ check disabled | `policy-version-transitions.test.ts`: production / unset / unknown: activating a version with TEST_ values is POLICY_TEST_VALUES_NOT_PERMITTED |
+| BH-K | the activate route passes `'development'` | `routes/trust-risk.test.ts`: activate passes the configured environment (staging, production) |
+| BH-L | BH-J under PostgreSQL (slot script) | `claim-commands.integration.test.ts`: with production / an unset environment a TEST_ list approved elsewhere is not activated, nothing written |
