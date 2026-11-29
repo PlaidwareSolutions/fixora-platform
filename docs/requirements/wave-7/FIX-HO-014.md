@@ -14,6 +14,8 @@
 
 > **Plan note 2026-11-28 (`docs/implementation/FIX-HO-014-plan.md`, D-1).** Built in parts. Part 1 (this branch): the read-only completion page over the request creator's reads of completed work (OD-W7-09 placeholder C), which is the OD-W7-07 placeholder screen. Part 2, the homeowner's sign-off, waits for a reserved identity migration number (G-HO-014-2). Part 3, "report a problem", waits for a decision on the command that records the statement (G-HO-014-1). Part 4, the review request, waits for OD-ENG-001-01. Acceptance criterion 2 is Parts 2 and 3. "Data Changes: None" holds (no migration); the server gains two household read routes and the outcome read is narrowed to the creator, so the review tier is HIGH, not STANDARD.
 
+> **Plan note 2026-11-29 (Part 2, server, `docs/implementation/FIX-HO-014-plan.md` section 9).** G-HO-014-2 option A built: the homeowner's own sign-off route (`POST /api/v1/work-orders/{id}/signoff`, permission `work-order.signoff`, migration `0096`), `can_sign_off` on the outcome read, and the OD-W7-13 production refusal. The completion page's sign-off control is not in this part. "Data Changes: None" no longer holds: one identity migration (reference rows only).
+
 ## Business Objective
 
 Let the homeowner see the completed work and sign it off or report a problem themselves, replacing the interim in which only a person at Fixora could record sign-off on the homeowner's instruction (OD-W5-09).

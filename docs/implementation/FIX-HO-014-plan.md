@@ -148,3 +148,50 @@ The brief's breaks for the stale version and the double submit have no subject i
 | R1 | the household reads superseded rows again (`currentForHousehold` returns every row) | domain integration "the creator reads the findings, parts and outcome of completed work ..." and "the creator keeps reading in CUSTOMER_REVIEW and CLOSED ..."; HTTP `service-completion-policy` "no active version refuses ... " (the household listed the corrected finding) |
 | R2 | `const { total } = item` in `completion.ts` | `source-scan.test.ts` "review NIT-1 ..." (the earlier scans missed it: the gap the nit named) |
 | R3 | a destructured parameter `({ currency }) => currency` in `completion.ts` | `source-scan.test.ts` "FIX-HO-014 D-6 ..." and "review NIT-1 ..." |
+
+## 9. Part 2 (homeowner sign-off, server): plan and record (2026-11-29)
+
+**Branch / worktree:** `req/FIX-HO-014-part2-signoff`, `/Users/nawaz/projects/fixora-wt-ho014p2`, from `origin/train/2026-12-01` at `47a323b3`. Not pushed. Review tier proposed: **HIGH** (a permission, a household command route, a migration, an authorization read).
+
+### 9.1 Decisions (lead-adopted under G-HO-014-2 option A; each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P2-1 | Command shape | The homeowner's own path of `RecordCustomerSignoff` (application key `recordCustomerSignoffAsHomeowner`), no new section 7 name; the manifest is unchanged | A new section 7 command (the specification already names the command; only the actor path is new) |
+| P2-2 | Permission | `work-order.signoff`, property-typed, household owner role only, migration `0096` (next free after `0095` on the train); the command narrows to the creator | Reusing `scope-change.decide` (F2); granting the member role (the command would still refuse, but the key would widen for nothing) |
+| P2-3 | Order of refusals | The creator (Fulfillment port at the command), independence from the technician (`requireIndependentOf`), the served statement, the operation id, `expected_version` (required by the route), then the pure steps | Statement first (a non-creator household owner would learn the production state) |
+| P2-4 | Live assignment | Not checked: Fulfillment's `WORK_COMPLETED` consumer ends the assignment at completion (FIX-SVC-004 amendment, OD-W5-11 A; `domains/marketplace-fulfillment/src/application/commands/consumers.ts`), so the check would refuse every sign-off; the OD-W5-09 person path does not check it either | `requireLiveAssignment` (section 4 condition: stated from the consumer, not assumed) |
+| P2-5 | OD-W7-13 | `signoffStatementVersion` composition value; `fixora-api` passes `interimSignoffStatementVersion(APP_ENV)` (`INTERIM_2026_11`, null in production, the `interimAgreementVersion` precedent); null refuses with `SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED` (422) and the read states `can_sign_off` false. The audit row records the version served (a closed code, D-19) | A per-request statement version in the body (no governed statement record exists yet) |
+| P2-6 | `can_sign_off` | On `GetServiceOutcome` (the creator-only household read the completion page already makes), with `work_order_version`; computed by the command's own pure steps in the read's transaction (`customerSignoffOptions`) and the independence check after it closed (`withSignoffRight`); a failed port read is the retryable port error | On `GetWorkOrder` (shared by every viewer and every command answer); a new read operation |
+| P2-7 | Signer and recorder | Signed by the creator, recorder null (the 0053 check forbids recorder = signer; null means the homeowner signed); `CUSTOMER_SIGNED_OFF` carries `recorded_for_homeowner` false; audit `work-order.signoff.record` | "Signed and recorded by the creator" literally (refused by the 0053 constraint) |
+
+Limits stated, not built: the read cannot see the route's key, so a creator who is no longer a household owner would read `can_sign_off` true and be refused by the route (unreachable today: only owners create requests, and the only role move is member to owner). No client control: the completion page still shows the OD-W7-07 placeholder; the sign-off button, its interim label "INTERIM - pending counsel review" and focus handling are a later client part.
+
+### 9.2 Tests
+
+Domain integration `homeowner-signoff.integration.test.ts` (9 tests: the creator's sign-off with records, audit and the read before and after; replay; stale version; non-creators and an unknown id; a creator who is the technician; before completion; after the person path; no statement; port failures; technician and staff read false) and the command matrix row (`authorization-matrix.integration.test.ts`). API integration: `service-completion-policy.integration.test.ts` (over HTTP: the read states it, co-owner, member and stranger 403, stale 409, the creator 200 to `CUSTOMER_REVIEW`, the real outbox row), `service-matrix.integration.test.ts` (the 43rd row; the recent sign-in refusal), `authorization-matrix.integration.test.ts` (owner link). Unit: routes, staff routes, composition (production null), application contract.
+
+### 9.3 Pins (old -> new)
+
+Service Execution routes 42 -> 43; `apps/api/src/pins/routes.txt` +1 (`recordCustomerSignoffAsHomeowner`; published operations derived); permission keys pin +1 (`work-order.signoff`); household role links 34 -> 35; household owner matrix +1; application commands 19 -> 20; application errors 13 -> 14; Service Execution permissions 11 -> 12; homeowner recent-sign-in routes +1. Migrations: `0096`. No table, function, event, job, retention class, system actor or port edge.
+
+### 9.4 Break-by-hand (committed first at `8492dce7`; each restored with `git checkout`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | the command skips the creator check | matrix "recordCustomerSignoffAsHomeowner: 9 kinds, admitted creator"; "anyone but the creator meets the one refusal ..."; "OD-W7-13: ... a non-creator still meets the one refusal first"; "S6: ..." |
+| B2 | the command skips the independence check | "OD-SVC-005-01: a creator who is the work order technician is refused ..."; "S6: ..." |
+| B3 | the statement gate never refuses | "OD-W7-13: a composition that serves no statement (production) refuses the creator ..." |
+| B4 | the route authorises `work-order.read` | route unit "the forty-three operations, each authenticated with the permission the plan names ..." |
+| B5 | the route drops the recent sign-in | route unit "the creator decision routes need a recent sign-in ..."; staff-routes "no route outside /manage declares a staff rule ..." |
+| B6 | `can_sign_off` skips the independence check | "OD-SVC-005-01: ..."; "S6: ..." |
+| B7 | `0096` grants the member role too | identity "D6: migration 0019 adds household_role_permissions ..." (35 links); API "the seeded household-role links equal the section 1.2.1 matrix exactly"; the service matrix still passed (the command refuses a member: defense in depth) |
+| B8 | production serves the interim statement | composition unit "founder round 25: the bootstrap composes ..." (`interimSignoffStatementVersion('production')`) |
+| B9 | the command skips `expected_version` | "a stale version conflicts and writes nothing" |
+
+### 9.5 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-6 | The completion page's sign-off control (read `can_sign_off` and `work_order_version`, send `expected_version` with one idempotency key, recent sign-in step-up, the interim label, the server's answer only, offline never commits) | this lane, Part 2b |
+| H-7 | The report-a-problem key joins `0096` only if Part 3 lands on the train before `0096` reaches main; otherwise its own migration | this lane, Part 3 |
