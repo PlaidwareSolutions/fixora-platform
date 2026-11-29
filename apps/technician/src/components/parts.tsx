@@ -1187,6 +1187,9 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
+    announce({ kind: 'sending' });
     try {
       // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
       const refusal = jobSendRefusal({
@@ -1212,7 +1215,6 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         refusal,
       );
       if (gate === undefined) return;
-      announce({ kind: 'sending' });
       const settled = settlePart(await sendPart(api, gate.session, intent));
       // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;

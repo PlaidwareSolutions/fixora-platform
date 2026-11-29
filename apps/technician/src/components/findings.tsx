@@ -949,6 +949,9 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
+    announce({ kind: 'sending', action: intent.action });
     try {
       // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
       const refusal = jobSendRefusal({
@@ -974,7 +977,6 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         refusal,
       );
       if (gate === undefined) return;
-      announce({ kind: 'sending', action: intent.action });
       if (intent.action === 'accept') {
         // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
         const accepted = settleAccept(await sendAccept(api, gate.session, intent));
