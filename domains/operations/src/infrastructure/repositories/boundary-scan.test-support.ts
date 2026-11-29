@@ -42,9 +42,15 @@ export function boundaryFindings(source: string): string[] {
   return found;
 }
 
-/** Import specifiers that are not an own module, node:crypto or an allowed platform package. */
+/**
+ * Import specifiers that are not an own module, node:crypto or an allowed platform package. Since
+ * G-OPS-001-1 (reporting half) the held report also uses the event envelope type, the audit writer,
+ * the system-actor registry, the consumer marker and the retention registry; no other domain and no
+ * vendor package is ever allowed.
+ */
 export function importFindings(source: string): string[] {
-  const allowed = /^@fixora\/(platform-database|platform-errors|shared-types)$/;
+  const allowed =
+    /^@fixora\/(platform-database|platform-errors|shared-types|event-types|platform-audit|platform-events|platform-idempotency|platform-retention)$/;
   // static (`from '...'`), side-effect (`import '...'`) and dynamic (`import('...')`) imports
   return [...stripComments(source).matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)]
     .map((m) => m[1] ?? '')

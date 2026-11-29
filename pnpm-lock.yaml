@@ -731,6 +731,9 @@ importers:
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
+      '@fixora/domain-operations':
+        specifier: workspace:*
+        version: link:../../domains/operations
       '@fixora/domain-service-execution':
         specifier: workspace:*
         version: link:../../domains/service-execution
@@ -1349,12 +1352,27 @@ importers:
 
   domains/operations:
     dependencies:
+      '@fixora/event-types':
+        specifier: workspace:*
+        version: link:../../packages/event-types
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
       '@fixora/platform-database':
         specifier: workspace:*
         version: link:../../platform/database
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-events':
+        specifier: workspace:*
+        version: link:../../platform/events
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
+      '@fixora/platform-retention':
+        specifier: workspace:*
+        version: link:../../platform/retention
       '@fixora/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -1368,9 +1386,6 @@ importers:
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability
-      '@fixora/platform-retention':
-        specifier: workspace:*
-        version: link:../../platform/retention
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils

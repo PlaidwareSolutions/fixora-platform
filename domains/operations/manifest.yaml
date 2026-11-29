@@ -70,6 +70,9 @@ consumes:
   - CREDENTIAL_REJECTED
   - CLAIM_OPENED
   - NOTIFICATION_FAILED
+  # G-OPS-001-1 (reporting half; founder round 31, 2026-11-29): the held report of the ADR-0017
+  # account-deletion run (docs/04-domains/11-operations.md section 25 amendment)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:
