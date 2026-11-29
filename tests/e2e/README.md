@@ -116,3 +116,9 @@ The homeowner app registers a service worker. The `chromium` project blocks serv
 (`serviceWorkers: 'block'`) because its specs mock API answers with `page.route`; the `pwa` project
 runs `specs/ho-018-*.spec.ts` with service workers allowed and depends on no other project:
 `pnpm --filter @fixora/e2e-tests exec playwright test --config src/playwright.config.ts --project pwa`.
+
+The technician app registers one too (FIX-TECH-015). The `technician` project blocks service workers
+for the same reason; the `technician-pwa` project runs `specs/tech-015-*-pwa.spec.ts` with service
+workers allowed, after `chromium` (its jobs need the fixture policies the `technician` project also
+waits for): `... --project technician-pwa` (add `--no-deps` when the fixture order does not matter
+locally). The mocked states spec `tech-015-update-states.spec.ts` runs in `technician`.
