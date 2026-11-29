@@ -149,6 +149,7 @@ describe('FIX-SVC-002: the DTOs of the remaining child records name no actor and
     manufacturer: null,
     modelNumber: null,
     serialNumber: 'SN-1',
+    equipmentId: null,
     quantity: 1,
     installedByTechnicianId: id(4),
     installedAt: at,
@@ -176,6 +177,7 @@ describe('FIX-SVC-002: the DTOs of the remaining child records name no actor and
     ]);
     expect(Object.keys(toInstalledPartDto(part)).sort()).toEqual([
       'description',
+      'equipment_id',
       'id',
       'installed_at',
       'manufacturer',

@@ -94,6 +94,7 @@ import {
 } from './composition/diagnosis.js';
 import { composeHomeIntelligence } from './composition/home-intelligence.js';
 import { composeTechnicianBrief } from './composition/technician-brief.js';
+import { composeWorkOrderEquipment } from './composition/work-order-equipment.js';
 import {
   composeSupply,
   createEligibilityBlockAdapter,
@@ -599,6 +600,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             contractorOfTechnician: async (technicianId) =>
               (await fulfillmentSupply.technicianAffiliation(technicianId))?.contractorId,
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
+            // FIX-SVC-008 D-2 (S4, P1; review MAJOR-1): the work order's property's equipment ids,
+            // every read on the decision pool (the route reads them inside its transaction)
+            workOrderEquipmentIds: composeWorkOrderEquipment({
+              workOrderFacts: composeServiceApplication({
+                database: decisionDatabase,
+                logger,
+                telemetry,
+                outbox, // never used: only the lookups of this instance are read
+              }).lookups.workOrderFacts,
+              requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
+              home: homeOnDecisionPool,
+            }),
           },
           fulfillment: {
             application: fulfillment,

@@ -2543,6 +2543,18 @@ export type WorkTaskRequest = {
   readonly completed_at: string;
 };
 
+/** FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories. */
+export type TechnicianPropertyEquipmentResponse = {
+  readonly request_id: string;
+  readonly equipment: ReadonlyArray<{
+    readonly equipment_id: string;
+    readonly category_key: string | null;
+  }>;
+  readonly systems: ReadonlyArray<{
+    readonly category_key: string;
+  }>;
+};
+
 /** A part installed (invariants 3 and 6); a task is optional; no price (OD-W5-04). */
 export type InstalledPartRequest = {
   readonly expected_version: number;
@@ -2554,6 +2566,7 @@ export type InstalledPartRequest = {
   readonly model_number?: string | null;
   readonly serial_number?: string | null;
   readonly supersedes_installed_part_id?: string | null;
+  readonly equipment_id?: string | null;
 };
 
 /** The object a technician is about to upload: its kind, media type and exact size (checked against the configured limits, OD-SVC-001-01). */
@@ -2721,6 +2734,7 @@ export type WorkTaskResponse = {
 
 /** An installed part. No price (OD-W5-04). */
 export type InstalledPartResponse = {
+  readonly equipment_id: string | null;
   readonly id: string;
   readonly work_order_id: string;
   readonly work_task_id: string | null;
@@ -4359,6 +4373,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: TechnicianDiagnosticBriefResponse;
+  };
+  readonly listTechnicianPropertyEquipment: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianPropertyEquipmentResponse;
   };
   readonly getWorkOrderAsTechnician: {
     readonly params: { readonly workOrderId: string; };

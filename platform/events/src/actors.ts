@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 24,
+  version: 25,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -666,6 +666,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 24,
       description:
         "The Commerce consumer of CLAIM_CLOSED (FIX-COM-004 D-9): releases exactly that claim's payout hold in commerce.payout_claim_holds, never another, and audits it (payout.claim-hold.release).",
+    }),
+    // FIX-SVC-008 D-15: version 25 (re-derived at merge: #479 takes 24)
+    Object.freeze({
+      key: 'home-intelligence.part-installed-equipment-facts',
+      actor_id: 'b0d8aef3-93b4-4787-adae-950dac79bb4a',
+      kind: 'consumer',
+      owner: 'FIX-SVC-008',
+      since: 25,
+      description:
+        "The Home Intelligence consumer of PART_INSTALLED v1 and v2 (FIX-SVC-008 D-6; OD-W7-22 A): records a fitted part's make, model and serial as technician-confirmed equipment facts (the technician is their actor); the recording mechanism, actor of its ledger and audit rows.",
     }),
   ]),
 });

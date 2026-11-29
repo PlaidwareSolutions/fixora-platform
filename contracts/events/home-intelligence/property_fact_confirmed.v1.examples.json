@@ -1,0 +1,66 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000061",
+    "event_type": "fixora.home_intelligence.property_fact_confirmed",
+    "event_version": 1,
+    "aggregate_type": "Property",
+    "aggregate_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+    "occurred_at": "2026-11-06T16:00:00.000Z",
+    "recorded_at": "2026-11-06T16:00:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005071",
+    "market_id": "acd061c7-60c3-4619-b6e2-c138cbb34abe",
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000061",
+    "causation_id": null,
+    "payload": {
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+      "property_version": 8,
+      "fact_id": "4d5e6f70-8192-4aa3-b4c5-000000005401",
+      "fact_status": "TECHNICIAN_CONFIRMED",
+      "source_type": "TECHNICIAN_CONFIRMED",
+      "subject": {
+        "type": "equipment",
+        "id": "2b3c4d5e-6f70-4a81-92a3-000000005201"
+      },
+      "attribute": "identifier.serial",
+      "superseded_fact_id": "4d5e6f70-8192-4aa3-b4c5-000000005306",
+      "previous_status": "REPORTED"
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.property_fact_confirmed.v1"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000000062",
+    "event_type": "fixora.home_intelligence.property_fact_confirmed",
+    "event_version": 1,
+    "aggregate_type": "Property",
+    "aggregate_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+    "occurred_at": "2026-11-06T16:00:00.000Z",
+    "recorded_at": "2026-11-06T16:00:00.045Z",
+    "actor_type": "user",
+    "actor_id": "4d2c1b1a-0c9e-4a7f-8e2b-000000005071",
+    "market_id": "acd061c7-60c3-4619-b6e2-c138cbb34abe",
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000000062",
+    "causation_id": null,
+    "payload": {
+      "property_id": "6a1b2c3d-4e5f-4a6b-8c9d-000000005011",
+      "property_version": 9,
+      "fact_id": "4d5e6f70-8192-4aa3-b4c5-000000005402",
+      "fact_status": "TECHNICIAN_CONFIRMED",
+      "source_type": "TECHNICIAN_CONFIRMED",
+      "subject": {
+        "type": "equipment",
+        "id": "2b3c4d5e-6f70-4a81-92a3-000000005201"
+      },
+      "attribute": "manufacturer",
+      "superseded_fact_id": null,
+      "previous_status": null
+    },
+    "metadata": {
+      "producer": "home-intelligence",
+      "schema": "fixora.home_intelligence.property_fact_confirmed.v1"
+    }
+  }
+]

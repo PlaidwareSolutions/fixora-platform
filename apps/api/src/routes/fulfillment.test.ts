@@ -18,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008 and the two booking reads of FIX-FUL-006', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006 and the equipment list of FIX-SVC-008', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -43,6 +43,8 @@ describe('fulfillmentRoutes', () => {
       'listMyAssignments',
       'listMyJobOffers',
       'listOpenDispatchExceptions',
+      // FIX-SVC-008 D-11: the equipment a part may name, under the brief's access rule
+      'listTechnicianPropertyEquipment',
       'markTechnicianArrived',
       'markTechnicianEnRoute',
       'offerJob',
@@ -79,6 +81,8 @@ describe('fulfillmentRoutes', () => {
       listMyAppointments: 'technician.appointment.read',
       getAssignment: 'technician.appointment.read',
       getTechnicianDiagnosticBrief: 'technician.diagnostic-brief.read',
+      // FIX-SVC-008 D-11: the brief's permission (the FIX-TECH-006 access rule)
+      listTechnicianPropertyEquipment: 'technician.diagnostic-brief.read',
       scheduleAppointment: 'technician.appointment.schedule',
       rescheduleAppointmentAsTechnician: 'technician.appointment.reschedule',
       cancelAppointmentAsTechnician: 'technician.appointment.cancel',
@@ -128,7 +132,8 @@ describe('fulfillmentRoutes', () => {
 
   test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {
     const technician = ROUTES.filter((route) => route.path.startsWith('/api/v1/technician/'));
-    expect(technician).toHaveLength(15);
+    // FIX-SVC-008 adds listTechnicianPropertyEquipment
+    expect(technician).toHaveLength(16);
     for (const route of technician) {
       expect(route.access?.organization, route.operationId).toBeDefined();
       expect(route.access?.resource, route.operationId).toBeUndefined();

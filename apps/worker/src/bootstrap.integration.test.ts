@@ -309,6 +309,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-intelligence.technician-finding-recorded',
         'home-intelligence.part-installed',
         'home-intelligence.service-outcome-recorded',
+        // FIX-SVC-008 D-16: the technician-confirmed equipment facts
+        'home-intelligence.part-installed-equipment-facts',
         // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
         'commerce.scope-confirmed',
         'commerce.scope-change-approved',
@@ -450,6 +452,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred (OD-W7-14 period)
+        'home-part-equipment-fact-record',
         // FIX-HOME-009 D-16: the homeowner's records, deferred (OD-W7-14 period)
         'home-warranty',
         'home-maintenance-record',

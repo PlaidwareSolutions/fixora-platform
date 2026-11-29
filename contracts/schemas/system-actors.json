@@ -1,5 +1,5 @@
 {
-  "version": 24,
+  "version": 25,
   "entries": [
     {
       "key": "anonymous",
@@ -544,6 +544,14 @@
       "owner": "FIX-COM-004",
       "since": 24,
       "description": "The Commerce consumer of CLAIM_CLOSED (FIX-COM-004 D-9): releases exactly that claim's payout hold in commerce.payout_claim_holds, never another, and audits it (payout.claim-hold.release)."
+    },
+    {
+      "key": "home-intelligence.part-installed-equipment-facts",
+      "actor_id": "b0d8aef3-93b4-4787-adae-950dac79bb4a",
+      "kind": "consumer",
+      "owner": "FIX-SVC-008",
+      "since": 25,
+      "description": "The Home Intelligence consumer of PART_INSTALLED v1 and v2 (FIX-SVC-008 D-6; OD-W7-22 A): records a fitted part's make, model and serial as technician-confirmed equipment facts (the technician is their actor); the recording mechanism, actor of its ledger and audit rows."
     }
   ]
 }

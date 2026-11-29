@@ -41,6 +41,7 @@ import {
   createPrivacyExportConsumer as createDiagnosisPrivacyExportConsumer,
 } from '@fixora/domain-diagnosis-ai/application';
 import {
+  createEquipmentFactConsumer,
   createPrivacyExportConsumer as createHomePrivacyExportConsumer,
   createServiceHistoryConsumers,
 } from '@fixora/domain-home-intelligence/application';
@@ -599,6 +600,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           ...createServiceHistoryConsumers(),
           // FIX-COM-004 D-8: the seven Commerce consumers of specification section 10
           ...commerce.consumers,
+          // FIX-SVC-008 D-16 (FIX-HOME-008 Part 2): the technician-confirmed equipment facts of
+          // PART_INSTALLED version 2, through the Property aggregate's operations and this outbox
+          createEquipmentFactConsumer({ outbox, logger, telemetry }),
         ];
         const router = createConsumerRouter({
           database,

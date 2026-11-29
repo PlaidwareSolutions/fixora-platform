@@ -479,6 +479,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home.service_history_outcomes',
         'CONFIDENTIAL',
       ],
+      // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred with the history
+      [
+        'home-part-equipment-fact-record',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.part_equipment_fact_records',
+        'CONFIDENTIAL',
+      ],
       // FIX-HOME-009 D-16: the homeowner's records, deferred to the OD-W7-14 period
       [
         'home-warranty',
@@ -631,6 +639,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15
+        'home-part-equipment-fact-record',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-HOME-009 D-16: the homeowner's records stay with the house until a period is named
       ...['home-warranty', 'home-maintenance-record'].map((id): [string, unknown] => [
