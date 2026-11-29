@@ -581,7 +581,7 @@
       "key": "operations.erasure-held-report",
       "actor_id": "83821baa-82e7-45ac-a927-6eed02a7b5c9",
       "kind": "consumer",
-      "owner": "operations",
+      "owner": "FIX-OPS-001",
       "since": 29,
       "description": "The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing."
     }
