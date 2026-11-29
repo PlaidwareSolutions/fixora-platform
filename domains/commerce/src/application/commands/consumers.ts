@@ -116,7 +116,22 @@ function claimInput(event: CommerceConsumedEvent): ClaimHoldInput {
   });
 }
 
-/** D-9: places or releases exactly the event's claim hold, and audits every row it writes. */
+/**
+ * D-9: places or releases exactly the event's claim hold, and audits every row it writes.
+ *
+ * `CLAIM_CLOSED` is read at versions 1 and 2 (founder round 31, OD-RISK-009-05 option A; the
+ * FIX-RISK-009 withdrawal plan, Part A): version 2 adds `closed_reason` (`DECIDED` or
+ * `WITHDRAWN_IN_ERROR`) and makes the two codes nullable. Both versions carry the same three ids,
+ * which are all this consumer reads, so there is one release path whatever the reason (the owner's
+ * "one path that releases a payout hold"). Version 1 stays listed: a version 1 event published or
+ * parked before the producer moves to version 2 must still release its hold, and a worker that does
+ * not list a version records it as a contract violation and its sweep settles the row unapplied.
+ */
+const CLAIM_HOLD_VERSIONS = Object.freeze({
+  CLAIM_OPENED: Object.freeze([1]),
+  CLAIM_CLOSED: Object.freeze([1, 2]),
+});
+
 function claimHoldConsumer(
   runtime: CommerceRuntime,
   facts: ConsumedFactRepository,
@@ -127,7 +142,7 @@ function claimHoldConsumer(
   return Object.freeze<CommerceEventConsumer>({
     name,
     eventType: COMMERCE_CONSUMED_EVENT_TYPES[which],
-    versions: Object.freeze([1]),
+    versions: CLAIM_HOLD_VERSIONS[which],
     async handle(tx, event) {
       const input = claimInput(event);
       const change: ClaimHoldChange =

@@ -219,6 +219,17 @@ Trust & Risk's `OpenClaim`, `DecideClaim` and `CloseClaim`, called only by staff
 Marketplace Supply's `supply.claim-opened` (records nothing, FIX-RISK-009 D-13) and, later,
 Commerce's payout hold (FIX-COM-004).
 
+**Version 2 of `CLAIM_CLOSED` (FIX-RISK-009 withdrawal; founder round 31, OD-RISK-009-05 option A).**
+`claim_closed.v2.schema.json` is the version 1 payload with `outcome_code` and `policy_version_id`
+nullable and a required `closed_reason`: `DECIDED` carries both codes, `WITHDRAWN_IN_ERROR` (a claim
+withdrawn from `OPEN` or `EVIDENCE_GATHERING`, founder round 25, OD-RISK-009-04) carries neither (a
+`oneOf` refuses any other pairing). `CONFIDENTIAL`, `delivered-outbox-event`. Commerce's
+`commerce.claim-closed` reads versions 1 and 2 through one handler (it reads only the three ids). The
+withdrawal plan's Part A registers version 2 and moves the consumer only; the producer keeps publishing
+version 1 until Part B, which is deployed only after Part A's worker is live (a worker that does not
+list a version records it as a contract violation and its sweep settles the row). From Part B on,
+version 1 is retired: no longer published, still registered so delivered events validate.
+
 ## Registry metadata: `pii_classification` and `retention_class`
 
 Canonical Event Catalog section 24 asks each registered entry for these two fields and leaves the
