@@ -97,21 +97,20 @@ export function operationsHeldReport(
 ): HeldReport {
   const tables = registry
     .filter((entry) => entry.owner === OPERATIONS_OWNER_PACKAGE)
-    .map(
-      (entry): HeldTable =>
-        entry.status === 'deferred'
-          ? Object.freeze({
-              table: entry.table,
-              retention_class: entry.id,
-              disposition: 'HELD',
-              blocked_by: entry.blockedBy,
-            })
-          : Object.freeze({
-              table: entry.table,
-              retention_class: entry.id,
-              disposition: 'EXPIRES',
-              window: Object.freeze({ ...entry.window }),
-            }),
+    .map((entry): HeldTable =>
+      entry.status === 'deferred'
+        ? Object.freeze({
+            table: entry.table,
+            retention_class: entry.id,
+            disposition: 'HELD',
+            blocked_by: entry.blockedBy,
+          })
+        : Object.freeze({
+            table: entry.table,
+            retention_class: entry.id,
+            disposition: 'EXPIRES',
+            window: Object.freeze({ ...entry.window }),
+          }),
     );
   if (tables.length === 0) {
     throw new TypeError(

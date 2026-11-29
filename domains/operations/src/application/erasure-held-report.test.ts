@@ -160,15 +160,11 @@ describe('G-OPS-001-1: the consumer definition', () => {
 
   test('one consumer of ACCOUNT_ERASURE_REQUESTED v1 under its registered actor', () => {
     expect(consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual([
-      [
-        'operations.erasure-held-report',
-        'fixora.customer_identity.account_erasure_requested',
-        [1],
-      ],
+      ['operations.erasure-held-report', 'fixora.customer_identity.account_erasure_requested', [1]],
     ]);
-    expect(SYSTEM_ACTORS.entries.find((e) => e.key === OPERATIONS_HELD_REPORT_CONSUMER)).toMatchObject(
-      { kind: 'consumer', owner: 'FIX-OPS-001' },
-    );
+    expect(
+      SYSTEM_ACTORS.entries.find((e) => e.key === OPERATIONS_HELD_REPORT_CONSUMER),
+    ).toMatchObject({ kind: 'consumer', owner: 'FIX-OPS-001' });
   });
 
   test('a malformed payload throws before any statement', async () => {
