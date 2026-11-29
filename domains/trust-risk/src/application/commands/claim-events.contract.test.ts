@@ -176,6 +176,99 @@ describe('FIX-RISK-009 the registered claim contracts', () => {
   });
 });
 
+/*
+ * FIX-RISK-009 withdrawal plan, Part A (founder round 31, OD-RISK-009-05 option A): CLAIM_CLOSED
+ * version 2 is registered beside version 1. `closed_reason` is required; DECIDED carries both codes,
+ * WITHDRAWN_IN_ERROR neither, and the schema refuses every other pairing.
+ */
+describe('FIX-RISK-009 withdrawal: CLAIM_CLOSED version 2', () => {
+  const registry = () =>
+    (
+      JSON.parse(readFileSync(join(root, 'contracts/events/registry.json'), 'utf8')) as {
+        events: Record<string, unknown>[];
+      }
+    ).events.filter((e) => e.constant === 'CLAIM_CLOSED');
+  const v2 = (): Record<string, unknown>[] =>
+    JSON.parse(
+      readFileSync(join(root, 'contracts/events/trust-risk/claim_closed.v2.examples.json'), 'utf8'),
+    ) as Record<string, unknown>[];
+  const withPayload = (example: Record<string, unknown>, change: Record<string, unknown>) => ({
+    ...example,
+    payload: { ...(example.payload as Record<string, unknown>), ...change },
+  });
+
+  test('versions 1 and 2 are registered, both CONFIDENTIAL, delivered-outbox-event', () => {
+    expect(
+      registry().map((e) => [e.version, e.status, e.pii_classification, e.retention_class]),
+    ).toEqual([
+      [1, 'registered', 'CONFIDENTIAL', 'delivered-outbox-event'],
+      [2, 'registered', 'CONFIDENTIAL', 'delivered-outbox-event'],
+    ]);
+  });
+
+  test('the two examples (DECIDED and WITHDRAWN_IN_ERROR) validate at version 2', () => {
+    const list = v2();
+    expect(list.map((e) => (e.payload as Record<string, unknown>).closed_reason)).toEqual([
+      'DECIDED',
+      'WITHDRAWN_IN_ERROR',
+    ]);
+    for (const example of list) {
+      expect(assertValidEvent(contracts, example).event_version).toBe(2);
+    }
+  });
+
+  test.each([
+    ['DECIDED without an outcome code', 0, { outcome_code: null }],
+    ['DECIDED without a policy version', 0, { policy_version_id: null }],
+    ['WITHDRAWN_IN_ERROR with an outcome code', 1, { outcome_code: 'A' }],
+    ['WITHDRAWN_IN_ERROR with a policy version', 1, { policy_version_id: randomUUID() }],
+    ['an unknown reason', 0, { closed_reason: 'OTHER' }],
+    ['free text as a reason', 1, { closed_reason: 'opened by mistake' }],
+    ['a status other than CLOSED', 1, { status: 'OPEN' }],
+    ['a free-text note', 1, { note: 'typed by staff' }],
+  ] as const)('version 2 refuses %s', (_label, index, change) => {
+    const example = v2()[index];
+    if (example === undefined) throw new Error('no example');
+    expect(validateEvent(contracts, withPayload(example, change)).ok).toBe(false);
+  });
+
+  test('version 2 requires every field, closed_reason included', () => {
+    const example = v2()[1];
+    if (example === undefined) throw new Error('no example');
+    for (const field of [
+      'claim_id',
+      'work_order_id',
+      'service_request_id',
+      'outcome_code',
+      'policy_version_id',
+      'closed_reason',
+      'status',
+    ]) {
+      const payload = { ...(example.payload as Record<string, unknown>) };
+      Reflect.deleteProperty(payload, field);
+      expect(validateEvent(contracts, { ...example, payload }).ok, field).toBe(false);
+    }
+  });
+
+  test('a version 1 payload is not a version 2 payload, and the reverse', () => {
+    const [decided] = v2();
+    if (decided === undefined) throw new Error('no example');
+    const payload = { ...(decided.payload as Record<string, unknown>) };
+    const asV1 = {
+      ...decided,
+      event_version: 1,
+      metadata: { producer: 'trust-risk', schema: 'fixora.trust_risk.claim_closed.v1' },
+    };
+    expect(validateEvent(contracts, asV1).ok).toBe(false);
+    Reflect.deleteProperty(payload, 'closed_reason');
+    expect(validateEvent(contracts, { ...asV1, payload }).ok).toBe(true);
+  });
+
+  test('Part A: the producer still publishes version 1 (Part B moves it)', () => {
+    expect(CLAIM_CLOSED.version).toBe(1);
+  });
+});
+
 describe('FIX-RISK-009 the producers', () => {
   const DECIDED_AT = new Date('2026-11-28T15:00:01.000Z');
   const outcome = Object.freeze({ code: 'TEST_OUTCOME_A', policyVersionId: randomUUID() });

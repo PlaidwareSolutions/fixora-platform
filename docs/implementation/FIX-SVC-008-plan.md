@@ -115,7 +115,7 @@ Nothing is invented.
 
 | ID | Hand-off | To |
 | --- | --- | --- |
-| H-1 | Part B (section 0) | the technician lane (session A) |
+| H-1 | Part B (section 0). **Built 2026-11-29** on `req/FIX-SVC-008-part-b-fitted-to` (`docs/implementation/FIX-SVC-008-part-b-plan.md` section 10); not merged | the technician lane (session A) |
 | H-2 | FIX-VS-008 proves the chain on Staging with jobs requested after the deploy; parts recorded before it have no ledger row (D-9) | FIX-VS-008 |
 | H-3 | A person-path audit row (`home.equipment-fact.needs-person`) needs a runbook query; the OD-W7-19 engineer acts through Home commands | lead (runbook with FIX-ENG-005's) |
 

@@ -27,7 +27,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
-import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
+import { createOutbox, createOutboxDispatcher, recordJobFailure } from '@fixora/platform-outbox';
 import {
   type EventQueuePublisher,
   type QueueConnection,
@@ -575,6 +575,85 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
       expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
       expect(run.published).toEqual([created.eventId]);
       expect((await settledAt(created.eventId))?.redispatch_settled_at).not.toBeNull();
+    } finally {
+      await run.stop();
+    }
+  });
+
+  /*
+   * G-PLAT-EVT-REDELIVER-1 (Wave 8 register; FIX-RISK-009 withdrawal review A-M1): PINS TODAY'S
+   * BEHAVIOUR, not a wanted one. A worker that once refused CLAIM_CLOSED version 2 left an open
+   * EVENT_CONTRACT_VIOLATION record for commerce.claim-closed; a later worker that reads versions 1
+   * and 2 does not deliver the event: the sweep counts the consumer as not owed and settles the row.
+   * Whoever builds the remedy (re-delivery of one event to one consumer) must change this test.
+   */
+  test("G-PLAT-EVT-REDELIVER-1 (today's behaviour): an open EVENT_CONTRACT_VIOLATION record makes a [1, 2] worker's sweep settle a CLAIM_CLOSED v2 row without delivery", async () => {
+    const applied: string[] = [];
+    const claimClosed = defineEventConsumer({
+      name: 'commerce.claim-closed',
+      eventType: 'fixora.trust_risk.claim_closed',
+      versions: [1, 2],
+      handle: (_tx, event) => {
+        applied.push(event.event_id);
+        return Promise.resolve('applied');
+      },
+    });
+    const run = parts([claimClosed]);
+    try {
+      const claimId = randomUUID();
+      const correlation = randomUUID();
+      const envelope = await inContext(
+        () =>
+          db().transaction((tx) =>
+            outbox.append(tx, {
+              event_type: 'fixora.trust_risk.claim_closed',
+              event_version: 2,
+              producer: 'trust-risk',
+              aggregate_type: 'Claim',
+              aggregate_id: claimId,
+              occurred_at: new Date(),
+              actor_type: 'user',
+              actor_id: randomUUID(),
+              market_id: null,
+              causation_id: null,
+              payload: {
+                claim_id: claimId,
+                work_order_id: randomUUID(),
+                service_request_id: randomUUID(),
+                outcome_code: null,
+                policy_version_id: null,
+                closed_reason: 'WITHDRAWN_IN_ERROR',
+                status: 'CLOSED',
+              },
+            }),
+          ),
+        correlation,
+      );
+      expect((await run.dispatch()).published).toBeGreaterThanOrEqual(1);
+      await loseEveryJob();
+      // what an older worker that listed only version 1 wrote (apps/worker/src/consumers.ts)
+      await db().transaction((tx) =>
+        recordJobFailure(tx, {
+          jobType: 'event-consumer:commerce.claim-closed',
+          jobId: envelope.event_id,
+          entityType: 'Claim',
+          entityId: claimId,
+          code: 'EVENT_CONTRACT_VIOLATION',
+          attemptCount: 1,
+          failedAt: new Date(),
+          correlationId: correlation,
+        }),
+      );
+      run.start();
+      expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      // nothing sent, nothing applied, the row settled: no later sweep looks at it again
+      expect(run.published).toEqual([]);
+      expect(applied).toEqual([]);
+      expect(await markers(envelope.event_id)).toHaveLength(0);
+      expect((await settledAt(envelope.event_id))?.redispatch_settled_at).not.toBeNull();
+      expect((await run.sweep().run(run.context())).outcome).toBe('succeeded');
+      expect(run.published).toEqual([]);
+      expect(applied).toEqual([]);
     } finally {
       await run.stop();
     }

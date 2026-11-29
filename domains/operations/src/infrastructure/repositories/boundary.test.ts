@@ -21,6 +21,7 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     expect(sources.some((s) => s.name.startsWith('domain/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('infrastructure/'))).toBe(true);
     expect(sources.some((s) => s.name.startsWith('contracts/'))).toBe(true);
+    expect(sources.some((s) => s.name.startsWith('application/'))).toBe(true);
   });
 
   test('no source names another schema, changes the search_path or touches a table outside operations', () => {
@@ -75,5 +76,33 @@ describe('FIX-OPS-001 D-20: the source touches only the operations schema', () =
     expect(importFindings("const m = await import('@fixora/domain-fulfillment');")).toEqual([
       '@fixora/domain-fulfillment',
     ]);
+    // template-literal and double-quoted specifiers are seen too
+    expect(importFindings('const m = await import(`pg`);')).toEqual(['pg']);
+    expect(importFindings('import x from "pg";')).toEqual(['pg']);
+    expect(importFindings('import "@fixora/domain-engagement";')).toEqual([
+      '@fixora/domain-engagement',
+    ]);
+    expect(
+      importFindings(
+        'const m = await import("@fixora/platform-audit");',
+        'infrastructure/repositories/ops-case-repository.ts',
+      ),
+    ).toEqual(['@fixora/platform-audit']);
+    expect(
+      importFindings('import x from "@fixora/platform-audit";', 'contracts/application.ts'),
+    ).toEqual([]);
+    expect(
+      importFindings(
+        'import x from "@fixora/platform-audit";',
+        'application/commands/erasure-held-report.ts',
+      ),
+    ).toEqual([]);
+    // no over-match: a method named from or import, a word in a string, a computed specifier
+    expect(importFindings("const a = Array.from('abc'); const b = loader.import('pg');")).toEqual(
+      [],
+    );
+    expect(importFindings("const reimport = 1; const s = 'imported';")).toEqual([]);
+    expect(importFindings('const m = await import(`${name}`);')).toEqual([]);
+    expect(importFindings("import { a } from './own.js';")).toEqual([]);
   });
 });

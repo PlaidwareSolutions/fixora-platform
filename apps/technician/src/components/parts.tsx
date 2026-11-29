@@ -15,6 +15,8 @@ import {
   devicePartIntentStore,
 } from '../lib/part-intents';
 import {
+  type EquipmentItem,
+  type EquipmentState,
   type NamedField,
   type PartSettled,
   type PartView,
@@ -25,8 +27,13 @@ import {
   correctedIds,
   detailProblem,
   detailValue,
+  equipmentLabel,
   isRefusal,
+  listedItem,
+  loadEquipment,
   loadParts,
+  offeredEquipment,
+  offeredItem,
   readQuantity,
   resolvesPart,
   sendPart,
@@ -48,6 +55,10 @@ import { StateView } from './state-view';
  * the server's; the words being typed are kept on every refusal and every unknown outcome; nothing is
  * sent while the device says it is offline and nothing is kept to send later (OD-W5-12 option A).
  * No money field exists anywhere on the screen (OD-W5-04).
+ *
+ * FIX-SVC-008 Part B: "Fitted to" names the home equipment item a part went on, chosen only among the
+ * items the server's equipment list offers (OD-SVC-008-B1: the items it gave a category); "None of
+ * these" is always allowed and sends no equipment. The choice is bound to the list it was made from.
  */
 
 /** The part being written and the part it corrects, if any. In memory only. */
@@ -58,6 +69,8 @@ export interface Draft {
   readonly modelNumber: string;
   readonly serialNumber: string;
   readonly correcting: string | null;
+  /** FIX-SVC-008 Part B D-2: the chosen equipment item's id, or null for "None of these". */
+  readonly equipmentId: string | null;
 }
 export const EMPTY_DRAFT: Draft = Object.freeze({
   description: '',
@@ -66,6 +79,7 @@ export const EMPTY_DRAFT: Draft = Object.freeze({
   modelNumber: '',
   serialNumber: '',
   correcting: null,
+  equipmentId: null,
 });
 
 /** The form refilled from a stored send (a refusal or "Forget it"): a correction stays a correction. */
@@ -77,11 +91,16 @@ export function draftOfSent(body: PartBody): Draft {
     modelNumber: body.model_number ?? '',
     serialNumber: body.serial_number ?? '',
     correcting: body.supersedes_installed_part_id,
+    equipmentId: body.equipment_id,
   });
 }
 
-/** Nothing typed in any field: only then may a tap fill the form (rule 5: typed words are never replaced). */
+/**
+ * Nothing typed in any field and no equipment chosen: only then may a tap fill the form (rule 5:
+ * typed words and a choice are never replaced).
+ */
 export const isEmptyDraft = (draft: Draft): boolean =>
+  draft.equipmentId === null &&
   [
     draft.description,
     draft.quantity,
@@ -127,7 +146,8 @@ export type Screen =
   | { readonly phase: 'refused' }
   /** The server answered with a body this app cannot show safely. */
   | { readonly phase: 'unreadable' }
-  | { readonly phase: 'ready'; readonly view: PartsView };
+  /** FIX-SVC-008 Part B D-3: the parts and the equipment list of one read, applied together. */
+  | { readonly phase: 'ready'; readonly view: PartsView; readonly equipment: EquipmentState };
 
 /** The device said it was offline at the tap: nothing was stored or sent (never queued). */
 export type Settled = PartSettled | { readonly kind: 'offline' };
@@ -149,6 +169,8 @@ export type Outcome =
 
 export interface PartsHandlers {
   readonly edit: (draft: Draft) => void;
+  /** "Correct this part": fills the form; `gone` when the earlier part's item is not offered now. */
+  readonly correct: (draft: Draft, gone: boolean) => void;
   readonly save: () => void;
   readonly check: () => void;
   readonly forget: () => void;
@@ -213,7 +235,19 @@ const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
   model_number: 'the model number',
   serial_number: 'the serial number',
   supersedes_installed_part_id: 'the part you were correcting',
+  equipment_id: 'the equipment it was fitted to',
 });
+
+/** FIX-SVC-008 Part B D-3: said when a re-read no longer offers the item the person chose. */
+export const EQUIPMENT_GONE =
+  'The equipment item you chose is no longer listed by Fixora. Choose again, or record the part without it.';
+
+/** The label of an item by id in the current list, or the words for an item this list cannot name. */
+function fittedWords(equipment: EquipmentState, id: string, gone: string): string {
+  const item = listedItem(equipment, id);
+  if (item !== undefined) return equipmentLabel(item);
+  return equipment.kind === 'list' ? gone : 'a home equipment item';
+}
 
 /** What the persistent live region says; empty while nothing has changed yet. */
 export function announcementOf(outcome: Outcome | undefined): string {
@@ -254,7 +288,13 @@ function Result({
   );
 }
 
-function SentPart({ body }: { readonly body: PartBody }) {
+function SentPart({
+  body,
+  equipment,
+}: {
+  readonly body: PartBody;
+  readonly equipment: EquipmentState;
+}) {
   return (
     <>
       <p>You sent:</p>
@@ -262,16 +302,26 @@ function SentPart({ body }: { readonly body: PartBody }) {
         {body.description}
       </blockquote>
       <p className="notice">Quantity {String(body.quantity)}</p>
+      <p className="notice" data-testid="part-sent-equipment">
+        Fitted to:{' '}
+        <span className="part-text">
+          {body.equipment_id === null
+            ? 'none'
+            : fittedWords(equipment, body.equipment_id, 'a home equipment item')}
+        </span>
+      </p>
     </>
   );
 }
 
 function OutcomeView({
   outcome,
+  equipment,
   handlers,
   focusRef,
 }: {
   readonly outcome: Outcome;
+  readonly equipment: EquipmentState;
   readonly handlers: PartsHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
@@ -292,7 +342,7 @@ function OutcomeView({
     return (
       <Result kind={kind} title={SETTLED_TITLES[kind]} focusRef={focusRef}>
         <p>{SETTLED_BODIES[kind]}</p>
-        <SentPart body={outcome.intent.body} />
+        <SentPart body={outcome.intent.body} equipment={equipment} />
         {outcome.reference === undefined ? null : (
           <p>
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
@@ -338,11 +388,13 @@ function Detail({ label, value }: { readonly label: string; readonly value: stri
 
 function PartItem({
   part,
+  equipment,
   corrected,
   correctable,
   onCorrect,
 }: {
   readonly part: PartView;
+  readonly equipment: EquipmentState;
   readonly corrected: boolean;
   readonly correctable: boolean;
   readonly onCorrect: () => void;
@@ -358,6 +410,18 @@ function PartItem({
       <Detail label="Maker" value={part.manufacturer} />
       <Detail label="Model number" value={part.modelNumber} />
       <Detail label="Serial number" value={part.serialNumber} />
+      {part.equipmentId === null ? null : (
+        <p className="notice" data-testid="part-equipment">
+          Fitted to:{' '}
+          <span className="part-text">
+            {fittedWords(
+              equipment,
+              part.equipmentId,
+              'a home equipment item that Fixora no longer lists',
+            )}
+          </span>
+        </p>
+      )}
       <p className="notice">
         Recorded as installed <time dateTime={part.installedAt}>{whenUtc(part.installedAt)}</time>
       </p>
@@ -452,15 +516,120 @@ function Field({
   );
 }
 
+/** Why no item radio is drawn (D-5), or nothing when the list offers at least one item. */
+function noItemsNotice(
+  equipment: EquipmentState,
+  offered: readonly EquipmentItem[],
+): { readonly id: string; readonly words: string } | undefined {
+  if (equipment.kind === 'list') {
+    return offered.length > 0
+      ? undefined
+      : {
+          id: 'part-equipment-empty',
+          words:
+            'Fixora lists no equipment item to choose for this home, so the part is recorded without naming one.',
+        };
+  }
+  if (equipment.kind === 'not_listed') {
+    return {
+      id: 'part-equipment-not-listed',
+      words:
+        "Fixora does not list this home's equipment here, so the part is recorded without naming one.",
+    };
+  }
+  return {
+    id: 'part-equipment-unavailable',
+    words:
+      "The home's equipment could not be read just now, so the part can only be recorded without naming one. Read the parts again to try again.",
+  };
+}
+
+/** FIX-SVC-008 Part B D-1: "Fitted to", one radio group; the items drawn only from the offered list. */
+function FittedTo({
+  draft,
+  equipment,
+  gone,
+  onChoose,
+}: {
+  readonly draft: Draft;
+  readonly equipment: EquipmentState;
+  readonly gone: boolean;
+  readonly onChoose: (equipmentId: string | null) => void;
+}) {
+  const offered = equipment.kind === 'list' ? offeredEquipment(equipment.items) : [];
+  const notice = noItemsNotice(equipment, offered);
+  const described = ['part-equipment-help', notice?.id, gone ? 'part-equipment-gone' : undefined]
+    .filter((id) => id !== undefined)
+    .join(' ');
+  return (
+    <fieldset data-testid="part-equipment-choice" aria-describedby={described}>
+      <legend>Fitted to</legend>
+      <p id="part-equipment-help" className="notice" data-testid="part-equipment-help">
+        Optional. Choose the home equipment item this part went on. If it is not listed here, choose
+        None of these.
+      </p>
+      <p>
+        <input
+          type="radio"
+          id="part-equipment-none"
+          name="part-equipment"
+          value=""
+          checked={draft.equipmentId === null}
+          data-testid="part-equipment-none"
+          onChange={() => {
+            onChoose(null);
+          }}
+        />{' '}
+        <label htmlFor="part-equipment-none">None of these, or not listed</label>
+      </p>
+      {offered.map((item) => {
+        const id = `part-equipment-${String(item.number)}`;
+        return (
+          <p key={item.id}>
+            <input
+              type="radio"
+              id={id}
+              name="part-equipment"
+              value={item.id}
+              checked={draft.equipmentId === item.id}
+              data-testid={id}
+              onChange={() => {
+                onChoose(item.id);
+              }}
+            />{' '}
+            <label htmlFor={id}>
+              <span className="part-text">{equipmentLabel(item)}</span>
+            </label>
+          </p>
+        );
+      })}
+      {notice === undefined ? null : (
+        <p id={notice.id} className="notice" data-testid={notice.id}>
+          {notice.words}
+        </p>
+      )}
+      {gone ? (
+        <p id="part-equipment-gone" className="notice" data-testid="part-equipment-gone">
+          {EQUIPMENT_GONE}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
 function PartForm({
   draft,
   view,
+  equipment,
+  gone,
   handlers,
   problems,
   inputRef,
 }: {
   readonly draft: Draft;
   readonly view: PartsView;
+  readonly equipment: EquipmentState;
+  readonly gone: boolean;
   readonly handlers: PartsHandlers;
   readonly problems: Problems;
   readonly inputRef?: Ref<HTMLTextAreaElement & HTMLInputElement> | undefined;
@@ -560,6 +729,14 @@ function PartForm({
             set({ serialNumber });
           }}
         />
+        <FittedTo
+          draft={draft}
+          equipment={equipment}
+          gone={gone}
+          onChoose={(equipmentId) => {
+            set({ equipmentId });
+          }}
+        />
       </fieldset>
       <p className="notice" data-testid="part-time-note">
         The installed time sent is this device&apos;s clock when you tap Record; Fixora keeps the
@@ -575,30 +752,73 @@ function PartForm({
 }
 
 /** Words the person typed that were not recorded, kept visible where no form is offered. */
-function UnsavedPart({ draft }: { readonly draft: Draft }) {
+function UnsavedPart({
+  draft,
+  equipment,
+}: {
+  readonly draft: Draft;
+  readonly equipment: EquipmentState;
+}) {
   if (isEmptyDraft(draft)) return null;
+  const words = [
+    draft.description,
+    draft.quantity,
+    draft.manufacturer,
+    draft.modelNumber,
+    draft.serialNumber,
+  ]
+    .filter((t) => t.trim() !== '')
+    .join('\n');
   return (
     <section aria-labelledby="part-unsaved-heading" data-testid="part-unsaved">
       <h3 id="part-unsaved-heading">Your part that was not recorded</h3>
       <p className="notice">It is kept on this page only, so you can copy it.</p>
-      <blockquote className="part-text" data-testid="part-unsaved-text">
-        {[
-          draft.description,
-          draft.quantity,
-          draft.manufacturer,
-          draft.modelNumber,
-          draft.serialNumber,
-        ]
-          .filter((t) => t.trim() !== '')
-          .join('\n')}
-      </blockquote>
+      {words === '' ? null : (
+        <blockquote className="part-text" data-testid="part-unsaved-text">
+          {words}
+        </blockquote>
+      )}
+      {draft.equipmentId === null ? null : (
+        <p className="notice" data-testid="part-unsaved-equipment">
+          Fitted to:{' '}
+          <span className="part-text">
+            {fittedWords(equipment, draft.equipmentId, 'a home equipment item')}
+          </span>
+        </p>
+      )}
     </section>
   );
+}
+
+/**
+ * "Correct this part" fills the form from the earlier part (FIX-TECH-011 D-5). FIX-SVC-008 Part B
+ * D-2: its equipment item is filled only when the current list offers it; otherwise the choice is
+ * none and `gone` says so (the person is told, never left to assume the item is kept).
+ */
+export function correctionOf(
+  part: PartView,
+  equipment: EquipmentState,
+): { readonly draft: Draft; readonly gone: boolean } {
+  const fitted = part.equipmentId === null ? undefined : offeredItem(equipment, part.equipmentId);
+  return {
+    draft: Object.freeze({
+      description: part.description,
+      quantity: String(part.quantity),
+      manufacturer: part.manufacturer ?? '',
+      modelNumber: part.modelNumber ?? '',
+      serialNumber: part.serialNumber ?? '',
+      correcting: part.id,
+      equipmentId: fitted?.id ?? null,
+    }),
+    gone: part.equipmentId !== null && fitted === undefined,
+  };
 }
 
 /** The parts of the job and the form, from the server's read. */
 export function PartsRegion({
   view,
+  equipment,
+  gone = false,
   draft,
   outcome,
   handlers,
@@ -607,6 +827,9 @@ export function PartsRegion({
   refreshing = false,
 }: {
   readonly view: PartsView;
+  readonly equipment: EquipmentState;
+  /** A re-read no longer offers the item the person chose (D-3): the notice is shown. */
+  readonly gone?: boolean;
   readonly draft: Draft;
   readonly outcome: Outcome | undefined;
   readonly handlers: PartsHandlers;
@@ -630,17 +853,12 @@ export function PartsRegion({
             <PartItem
               key={part.id}
               part={part}
+              equipment={equipment}
               corrected={corrected.has(part.id)}
               correctable={offerCorrect && view.correctable.includes(part.id)}
               onCorrect={() => {
-                handlers.edit({
-                  description: part.description,
-                  quantity: String(part.quantity),
-                  manufacturer: part.manufacturer ?? '',
-                  modelNumber: part.modelNumber ?? '',
-                  serialNumber: part.serialNumber ?? '',
-                  correcting: part.id,
-                });
+                const next = correctionOf(part, equipment);
+                handlers.correct(next.draft, next.gone);
               }}
             />
           ))}
@@ -650,6 +868,8 @@ export function PartsRegion({
         <PartForm
           draft={draft}
           view={view}
+          equipment={equipment}
+          gone={gone}
           handlers={handlers}
           problems={problems}
           inputRef={inputRef}
@@ -660,7 +880,7 @@ export function PartsRegion({
             Fixora does not offer recording a part on this job right now. The scope screen shows
             where the job stands.
           </p>
-          <UnsavedPart draft={draft} />
+          <UnsavedPart draft={draft} equipment={equipment} />
         </>
       )}
     </section>
@@ -708,6 +928,7 @@ export function PartsBody({
   inputRef,
   refreshing = false,
   rereadFailed = false,
+  gone = false,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -720,7 +941,11 @@ export function PartsBody({
   readonly refreshing?: boolean;
   /** A background re-read failed: the last view is kept with a small notice (rule 6). */
   readonly rereadFailed?: boolean;
+  /** FIX-SVC-008 Part B D-3: the chosen item is no longer offered. */
+  readonly gone?: boolean;
 }) {
+  const equipment: EquipmentState =
+    screen.phase === 'ready' ? screen.equipment : { kind: 'not_read' };
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
     <p>
@@ -731,7 +956,12 @@ export function PartsBody({
   );
   const result =
     outcome === undefined ? null : (
-      <OutcomeView outcome={outcome} handlers={handlers} focusRef={focusRef} />
+      <OutcomeView
+        outcome={outcome}
+        equipment={equipment}
+        handlers={handlers}
+        focusRef={focusRef}
+      />
     );
   let content: ReactNode;
   switch (screen.phase) {
@@ -748,7 +978,7 @@ export function PartsBody({
             onRetry={handlers.reload}
             alwaysRetry
           />
-          <UnsavedPart draft={draft} />
+          <UnsavedPart draft={draft} equipment={equipment} />
         </>
       );
       break;
@@ -777,7 +1007,7 @@ export function PartsBody({
             </p>
             {reread}
           </section>
-          <UnsavedPart draft={draft} />
+          <UnsavedPart draft={draft} equipment={equipment} />
         </>
       );
       break;
@@ -793,6 +1023,8 @@ export function PartsBody({
           ) : null}
           <PartsRegion
             view={screen.view}
+            equipment={screen.equipment}
+            gone={gone}
             draft={draft}
             outcome={outcome}
             handlers={handlers}
@@ -809,7 +1041,9 @@ export function PartsBody({
   return (
     <>
       <div aria-live="polite" aria-atomic="true" data-testid="parts-live" style={VISUALLY_HIDDEN}>
-        {announcementOf(outcome)}
+        {[announcementOf(outcome), gone && screen.phase === 'ready' ? EQUIPMENT_GONE : '']
+          .filter((t) => t !== '')
+          .join(' ')}
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}
@@ -845,6 +1079,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const [focusTick, setFocusTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [rereadFailed, setRereadFailed] = useState(false);
+  const [gone, setGone] = useState(false);
   const [store] = useState<PartIntentStore>(() => devicePartIntentStore());
   const [gate] = useState<ReadGate>(() => createReadGate());
   const mounted = useRef(true);
@@ -852,6 +1087,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   /** The read now running is a background re-read after an answer (its failure keeps the view). */
   const backgroundRef = useRef(false);
   const viewRef = useRef<PartsView | undefined>(undefined);
+  /** FIX-SVC-008 Part B: the equipment list of the read now shown (the choice is checked against it). */
+  const equipmentRef = useRef<EquipmentState>({ kind: 'not_read' });
+  /** The draft as last rendered, for the load effect's check of the choice (D-3). */
+  const draftRef = useRef<Draft>(EMPTY_DRAFT);
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
@@ -864,6 +1103,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       gate.close();
     };
   }, [gate]);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   /** The owner's unresolved send of this job; nothing while the owner is not known. */
   const held = useCallback((): PartIntent | undefined => {
@@ -905,7 +1148,10 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       }
       if (settled.kind === 'saved') {
         reporter.report({ kind: 'funnel', name: 'installed_part_recorded', route });
-        if (mounted.current) setDraft(EMPTY_DRAFT);
+        if (mounted.current) {
+          setDraft(EMPTY_DRAFT);
+          setGone(false);
+        }
       } else if (isRefusal(settled) && mounted.current) {
         // a refusal loses no words: what was sent is what is kept, unless the person typed since
         const sent = intent.body;
@@ -965,6 +1211,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         // another person now: nothing of the earlier person stays on the screen
         setDraft(EMPTY_DRAFT);
         setOutcome(undefined);
+        setGone(false);
       }
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself)
@@ -991,11 +1238,37 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       }
       if (read.data.kind !== 'parts') {
         viewRef.current = undefined;
+        equipmentRef.current = { kind: 'not_read' };
         apply({ phase: read.data.kind });
         return;
       }
       const { view } = read.data;
+      // FIX-SVC-008 Part B D-3: the equipment list, in the same read and under the same gate, only
+      // when the screen needs it (the form is offered, a part names an item, or an item is chosen)
+      const needed =
+        view.canRecord ||
+        view.parts.some((p) => p.equipmentId !== null) ||
+        draftRef.current.equipmentId !== null;
+      let equipment: EquipmentState = { kind: 'not_read' };
+      if (needed) {
+        const listed = await session.withRenewal(
+          () => loadEquipment(api, requestId, correlationId),
+          isExpiredAnswer,
+        );
+        if (!latest()) return;
+        equipment = listed.ok ? listed.data : { kind: 'failed' };
+      }
       viewRef.current = view;
+      equipmentRef.current = equipment;
+      // the choice is bound to the list it was made from: an item no longer offered goes back to
+      // none, and the person is told (never dropped silently)
+      const chosen = draftRef.current.equipmentId;
+      if (view.canRecord && chosen !== null && offeredItem(equipment, chosen) === undefined) {
+        setDraft((current) =>
+          current.equipmentId === chosen ? { ...current, equipmentId: null } : current,
+        );
+        setGone(true);
+      }
       // a correction whose target the server no longer offers starts over as a new part (words kept)
       setDraft((current) =>
         current.correcting !== null && !view.correctable.includes(current.correcting)
@@ -1003,7 +1276,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           : current,
       );
       reporter.report({ kind: 'funnel', name: 'parts_viewed', route });
-      apply({ phase: 'ready', view });
+      apply({ phase: 'ready', view, equipment });
     })();
   }, [api, session, reporter, requestId, attempt, store, valid, gate]);
 
@@ -1017,6 +1290,13 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
 
   const handlers: PartsHandlers = {
     edit: (next) => {
+      // a new choice answers the notice that the earlier one is no longer listed
+      if (next.equipmentId !== draft.equipmentId) setGone(false);
+      setDraft(next);
+      if (hasProblems(problems)) setProblems(problemsOf(next));
+    },
+    correct: (next, itemGone) => {
+      setGone(itemGone);
       setDraft(next);
       if (hasProblems(problems)) setProblems(problemsOf(next));
     },
@@ -1032,6 +1312,14 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         setProblems(found);
         const first = firstProblemField(found);
         if (first !== undefined) document.getElementById(first)?.focus();
+        return;
+      }
+      // FIX-SVC-008 Part B D-8: a chosen item must be one the current list offers
+      const fitted =
+        draft.equipmentId === null ? null : offeredItem(equipmentRef.current, draft.equipmentId);
+      if (fitted === undefined) {
+        setDraft({ ...draft, equipmentId: null });
+        setGone(true);
         return;
       }
       // OD-W5-12 option A: nothing is stored or sent while the device says it is offline
@@ -1052,6 +1340,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           draft.correcting !== null && view.correctable.includes(draft.correcting)
             ? draft.correcting
             : null,
+        equipment_id: fitted === null ? null : fitted.id,
       };
       const begun = store.begin(requestId, owner, view.workOrderId, 'record', body);
       if (begun.kind === 'blocked') {
@@ -1097,6 +1386,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       inputRef={inputRef}
       refreshing={refreshing}
       rereadFailed={rereadFailed}
+      gone={gone}
     />
   );
 }

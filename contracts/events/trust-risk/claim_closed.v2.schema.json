@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:trust_risk:claim_closed:v2",
+  "title": "fixora.trust_risk.claim_closed payload, version 2",
+  "description": "A claim was closed (Trust & Risk specification sections 5 and 9; FIX-RISK-009; founder round 31, OD-RISK-009-05 option A). The version 1 payload with outcome_code and policy_version_id nullable and a required closed_reason: DECIDED for a close after the decision and remediation (both codes repeat the decision), WITHDRAWN_IN_ERROR for a claim withdrawn from OPEN or EVIDENCE_GATHERING as opened in error (founder round 25, OD-RISK-009-04; neither code). One event per claim, appended in the transaction of the move to CLOSED; a replay appends none. work_order_id and service_request_id are plain references to the Service Execution records the claim is about. Identifiers, governed codes and a status only: never a description, a category, an amount, a party id, media or evidence content. Commerce releases this claim's payout hold on it, whatever the reason (FIX-COM-004).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "work_order_id",
+    "service_request_id",
+    "outcome_code",
+    "policy_version_id",
+    "closed_reason",
+    "status"
+  ],
+  "properties": {
+    "claim_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outcome_code": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "policy_version_id": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "closed_reason": {
+      "type": "string",
+      "enum": ["DECIDED", "WITHDRAWN_IN_ERROR"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["CLOSED"]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "closed_reason": { "const": "DECIDED" },
+        "outcome_code": { "type": "string" },
+        "policy_version_id": { "type": "string" }
+      }
+    },
+    {
+      "properties": {
+        "closed_reason": { "const": "WITHDRAWN_IN_ERROR" },
+        "outcome_code": { "type": "null" },
+        "policy_version_id": { "type": "null" }
+      }
+    }
+  ]
+}

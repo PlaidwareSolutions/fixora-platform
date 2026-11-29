@@ -55,7 +55,7 @@ export {
   sentCase,
   startReview,
 } from './review-flow.js';
-export type { ReviewData } from './review-flow.js';
+export type { CaseOn, ReviewData } from './review-flow.js';
 export {
   activateFixturePolicy,
   confirmServiceZone,

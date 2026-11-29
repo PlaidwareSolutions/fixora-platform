@@ -674,6 +674,12 @@ events:
   owner: trust-risk
   version: 1
   classification: business_fact
+# FIX-RISK-009 withdrawal (founder round 31, OD-RISK-009-05 option A): version 2 adds closed_reason
+- constant: CLAIM_CLOSED
+  event_type: fixora.trust_risk.claim_closed
+  owner: trust-risk
+  version: 2
+  classification: business_fact
 - constant: ELIGIBILITY_BLOCK_CREATED
   event_type: fixora.trust_risk.eligibility_block_created
   owner: trust-risk

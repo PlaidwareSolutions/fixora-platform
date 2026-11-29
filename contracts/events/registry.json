@@ -1562,6 +1562,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "CLAIM_CLOSED",
+      "event_type": "fixora.trust_risk.claim_closed",
+      "owner": "trust-risk",
+      "version": 2,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "trust-risk/claim_closed.v2.schema.json",
+      "examples": "trust-risk/claim_closed.v2.examples.json",
+      "pii_classification": "CONFIDENTIAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "ELIGIBILITY_BLOCK_CREATED",
       "event_type": "fixora.trust_risk.eligibility_block_created",
       "owner": "trust-risk",
