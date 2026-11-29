@@ -509,6 +509,17 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Engineering recommendation.** None given; for the lead with session D's Part B.
 - **Placeholder until decided (fails closed; built).** A.
 
+### OD-SVC-008-B1 Which equipment items the technician's "Fitted to" choice offers while G-SVC-008-1 is open (founder (privacy and data quality), with G-SVC-008-1; raised by the FIX-SVC-008 Part B plan, D-1; placeholder set by the lead, session A, 2026-11-29)
+
+- **Question.** Under G-SVC-008-1's placeholder C, only the case's own equipment carries a category in `listTechnicianPropertyEquipment`. Every other item is an id with `category_key: null`. Should the parts screen's "Fitted to" choice offer only the items that carry a category, or every item, the uncategorized ones by their position in the home's record ("Equipment item N")?
+- **Why.** A pick names the item Home Intelligence writes technician-confirmed facts on (make, model, serial; FIX-SVC-008 Part A D-7, D-8). Those facts supersede homeowner, template and inferred facts. A wrong pick lands on the wrong equipment, and only a person or the technician's own correction undoes it.
+- **Options.**
+  - (A) **Offer only items that carry a category** (the placeholder). Gain: no pick is blind, so no confirmed fact lands on an item the technician could not identify. Cost: under placeholder C only the case's equipment is offered. A part fitted to any other item names none, so the twin learns nothing for it.
+  - (B) **Offer every item, by position where no category is given.** Gain: every item can be named. Cost: picks among uncategorized items are blind, and a wrong pick writes confirmed facts on the wrong equipment.
+  - When G-SVC-008-1 is ruled option A, every item carries a category, A and B show the same list, and this question closes.
+- **Blocks.** Nothing of Part A. It sets which items Part B offers.
+- **Placeholder until decided (fails closed; to be built by FIX-SVC-008 Part B).** A. The client keeps only the items whose `category_key` is not null. This is a pure narrowing of the server's list: it never adds an item, never relabels one and keeps the server's order. When nothing is left, the choice shows only "None of these, or not listed", and a part can still be recorded. The server stays the authority on membership: an `equipment_id` outside the work order's property is refused with `SERVICE_REQUEST_INVALID` naming `equipment_id`. The Part A tests are `apps/api/src/svc-008-equipment.integration.test.ts` "D-1, D-2: a part records the equipment of the work order's property; another property's equipment is SERVICE_REQUEST_INVALID and writes nothing" and `domains/service-execution/src/application/commands/installed-part-equipment.integration.test.ts` "D-2: an equipment that is not one of the property's, no list read, or a malformed id is SERVICE_REQUEST_INVALID and writes nothing".
+
 ### G-HO-017-2 Preferences stored for a channel that is not switched on (lead; raised by the FIX-HO-017 Part 2 review, 2026-11-27; OD-W7-03, OD-W7-15)
 
 - **Question.** `UpdateCommunicationPreference` accepts any channel token in the key grammar (FIX-ID-002 D11; the lead ruled 2026-11-27 not to change that now), so a raw client can store preferences for a channel that is not switched on, such as `email`. The preference screen never offers one (`choices` names switched-on channels only), but such a row would take effect the day that channel is switched on. What happens to those rows then?
