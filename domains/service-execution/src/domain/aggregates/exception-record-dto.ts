@@ -32,7 +32,7 @@ export interface NeedsPersonRecordListDto {
   readonly records: readonly {
     readonly record_id: string;
     readonly kind: NeedsPersonKind;
-    readonly reason_code: string;
+    readonly error_code: string;
     /** The request of the assignment (the assignment itself is never answered, FIX-SVC-002 D-19). */
     readonly service_request_id: string;
     readonly work_order_id: string | null;

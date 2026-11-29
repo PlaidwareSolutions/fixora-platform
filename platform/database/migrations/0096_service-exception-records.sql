@@ -19,17 +19,19 @@
 --    the actor, the work order and the attempt, so a retried attempt adds nothing.
 -- Both hold ids, closed codes and instants only: no personal detail, no text, no object key.
 -- Work order, request, assignment, technician, event and decision ids are bare references. The
--- refused completion deliberately has NO foreign key to service.work_orders: it is written from a
--- second connection while the refusing request still holds the work order's row lock, and a key
--- check would wait on that lock (plan D-5). Append only and never deleted: both are under a
+-- refused completion deliberately has NO foreign key to service.work_orders: it is written on a
+-- second connection while the refusing request transaction is still open, and it must commit
+-- whatever that transaction holds or does afterwards, never blocking it or blocked by it (plan
+-- D-5). Append only and never deleted: both are under a
 -- deferred retention class until counsel and the owner name a period (OD-W8-12).
 
 CREATE TABLE service.needs_person_records (
   id uuid PRIMARY KEY,
   kind text NOT NULL CONSTRAINT needs_person_records_kind_check
     CHECK (kind IN ('CREATION_NEEDS_PERSON', 'VISIT_NOT_REACHED')),
-  reason_code text NOT NULL CONSTRAINT needs_person_records_reason_code_check
-    CHECK (reason_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
+  -- the stable code of the refusal (no `reason` column: OD-W5-06, the schema suite's rule)
+  error_code text NOT NULL CONSTRAINT needs_person_records_error_code_check
+    CHECK (error_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
   -- Marketplace Fulfillment request and assignment, by reference (the assignment is never answered
   -- to a client: staff reach it through Fulfillment's staff reads of the request)
   service_request_id uuid NOT NULL,

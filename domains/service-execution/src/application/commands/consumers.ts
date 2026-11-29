@@ -170,7 +170,7 @@ async function onTechnicianAssigned(
     await runtime.exceptions.recordNeedsPerson(tx, {
       id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, assignmentId),
       kind: 'CREATION_NEEDS_PERSON',
-      reasonCode: error.code,
+      errorCode: error.code,
       serviceRequestId: uuidField(name, event, 'service_request_id'),
       assignmentId,
       workOrderId: null,
@@ -267,7 +267,7 @@ async function onTechnicianArrived(
     await runtime.exceptions.recordNeedsPerson(tx, {
       id: derivedOperationId(NEEDS_PERSON_RECORD_SCOPE, name, eventId, workOrder.id),
       kind: 'VISIT_NOT_REACHED',
-      reasonCode: catchUp.reason,
+      errorCode: catchUp.reason,
       serviceRequestId: workOrder.serviceRequestId,
       assignmentId: workOrder.assignmentId,
       workOrderId: workOrder.id,

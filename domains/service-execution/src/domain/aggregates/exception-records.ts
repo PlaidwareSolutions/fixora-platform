@@ -22,7 +22,7 @@ export {
 export interface NeedsPersonRecord {
   readonly id: string;
   readonly kind: NeedsPersonKind;
-  readonly reasonCode: string;
+  readonly errorCode: string;
   readonly serviceRequestId: string;
   readonly assignmentId: string;
   readonly workOrderId: string | null;

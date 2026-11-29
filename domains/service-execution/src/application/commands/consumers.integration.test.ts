@@ -133,7 +133,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
     (
       await db().transaction((tx) =>
         tx.query(
-          'SELECT kind, reason_code, assignment_id, work_order_id, source_event_id FROM service.needs_person_records WHERE assignment_id = $1',
+          'SELECT kind, error_code, assignment_id, work_order_id, source_event_id FROM service.needs_person_records WHERE assignment_id = $1',
           [assignmentId],
         ),
       )
@@ -248,7 +248,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       expect(await needsPersonOf(second.assignmentId)).toEqual([
         {
           kind: 'CREATION_NEEDS_PERSON',
-          reason_code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
+          error_code: 'SERVICE_OPEN_WORK_ORDER_EXISTS',
           assignment_id: second.assignmentId,
           work_order_id: null,
           source_event_id: event.event_id,
@@ -386,7 +386,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       ).toHaveLength(1);
       // FIX-SVC-007 D-2: and one record with the code a person acts on
       expect(await needsPersonOf(ghost.assignmentId)).toMatchObject([
-        { kind: 'CREATION_NEEDS_PERSON', reason_code: 'SERVICE_ASSIGNMENT_NOT_FOUND' },
+        { kind: 'CREATION_NEEDS_PERSON', error_code: 'SERVICE_ASSIGNMENT_NOT_FOUND' },
       ]);
       const down = seedAssignment(world);
       world.failFulfillment = true;
@@ -500,7 +500,7 @@ describe('FIX-SVC-004: the Service Execution consumers', () => {
       expect(await needsPersonOf(party.assignmentId)).toEqual([
         {
           kind: 'VISIT_NOT_REACHED',
-          reason_code: 'VISIT_NOT_REACHED',
+          error_code: 'VISIT_NOT_REACHED',
           assignment_id: party.assignmentId,
           work_order_id: id,
           source_event_id: event.event_id,

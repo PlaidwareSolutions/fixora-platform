@@ -82,6 +82,29 @@ class ShapedPolicy implements ServicePolicyPort {
 }
 
 const UNCONFIGURED = 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED';
+/** D-14: the exact answer keys of each list row. */
+const REFUSED_KEYS = [
+  'attempted_at',
+  'basis',
+  'policy_decision_id',
+  'record_id',
+  'recorded_at',
+  'refusal_code',
+  'service_request_id',
+  'work_order_id',
+  'work_order_state',
+  'work_order_version',
+];
+const NEEDS_PERSON_KEYS = [
+  'error_code',
+  'kind',
+  'record_id',
+  'recorded_at',
+  'service_request_id',
+  'source_event_id',
+  'work_order_id',
+  'work_order_state',
+];
 /** A list read as a route makes it: inside a request's unit-of-work context (its audit row). */
 const asRequest = <T>(work: () => Promise<T>): Promise<T> =>
   runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
@@ -308,6 +331,10 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
       pages += 1;
       expect(page.refused_completions.length).toBeLessThanOrEqual(LIST_LIMIT);
       seen.push(...page.refused_completions.map((r) => r.record_id));
+      // D-14: exactly these keys; never the technician row, the assignment or a user
+      for (const row of page.refused_completions) {
+        expect(Object.keys(row).sort()).toEqual(REFUSED_KEYS);
+      }
       for (const row of page.refused_completions) {
         if (row.work_order_id === id) expect(row.work_order_state).toBe('IN_PROGRESS');
       }
@@ -345,7 +372,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
         await exceptionRecordRepository.recordNeedsPerson(tx, {
           id: recordId,
           kind: visit ? 'VISIT_NOT_REACHED' : 'CREATION_NEEDS_PERSON',
-          reasonCode: visit ? 'VISIT_NOT_REACHED' : 'SERVICE_ASSIGNMENT_NOT_FOUND',
+          errorCode: visit ? 'VISIT_NOT_REACHED' : 'SERVICE_ASSIGNMENT_NOT_FOUND',
           serviceRequestId: party.requestId,
           assignmentId: visit ? party.assignmentId : randomUUID(),
           workOrderId: visit ? id : null,
@@ -363,6 +390,8 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
       pages += 1;
       expect(page.records.length).toBeLessThanOrEqual(LIST_LIMIT);
       rows.push(...page.records);
+      // D-14: exactly these keys; never the assignment, the technician row or a user
+      for (const row of page.records) expect(Object.keys(row).sort()).toEqual(NEEDS_PERSON_KEYS);
       if (page.next_after === null) break;
       after = page.next_after;
     }
@@ -388,6 +417,49 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
     ).toEqual([]);
   });
 
+  test('the lists are read only: every service table and the outbox are unchanged by a read; only one audit row per page is written', async () => {
+    fresh();
+    const { party, id } = await inProgress();
+    await complete(party, id);
+    const tables = (
+      await db().transaction((tx) =>
+        tx.query(
+          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'service' ORDER BY table_name",
+        ),
+      )
+    ).rows.map((r) => String((r as { table_name: unknown }).table_name));
+    const snapshot = () =>
+      db().transaction(async (tx) => {
+        const out: Record<string, unknown> = {};
+        for (const table of tables) {
+          out[table] = (
+            await tx.query(`SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h,
+              count(*)::int AS n FROM service.${table} t`)
+          ).rows[0];
+        }
+        out.outbox = (
+          await tx.query('SELECT count(*)::int AS n FROM platform.outbox_events')
+        ).rows[0];
+        out.audit = (
+          await tx.query('SELECT count(*)::int AS n FROM platform.audit_events')
+        ).rows[0];
+        return out;
+      });
+    const before = await snapshot();
+    const viewer = randomUUID();
+    await asRequest(() => app.queries.listNeedsPersonRecords(viewer));
+    await asRequest(() => app.queries.listRefusedCompletions(viewer));
+    const after = await snapshot();
+    const { audit: auditBefore, ...restBefore } = before;
+    const { audit: auditAfter, ...restAfter } = after;
+    expect(restAfter).toEqual(restBefore);
+    expect((auditAfter as { n: number }).n - (auditBefore as { n: number }).n).toBe(2);
+    expect((await readAuditEvents(db(), { actorId: viewer })).map((r) => r.action).sort()).toEqual([
+      'work-order.needs-person.list',
+      'work-order.refused-completion.list',
+    ]);
+  });
+
   test('the needs-person record is append only, and a visit record must name a work order that exists', async () => {
     fresh();
     const { party, id } = await inProgress();
@@ -396,7 +468,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
       exceptionRecordRepository.recordNeedsPerson(tx, {
         id: recordId,
         kind: 'VISIT_NOT_REACHED',
-        reasonCode: 'VISIT_NOT_REACHED',
+        errorCode: 'VISIT_NOT_REACHED',
         serviceRequestId: party.requestId,
         assignmentId: party.assignmentId,
         workOrderId: id,
@@ -408,7 +480,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
       exceptionRecordRepository.recordNeedsPerson(tx, {
         id: recordId,
         kind: 'VISIT_NOT_REACHED',
-        reasonCode: 'VISIT_NOT_REACHED',
+        errorCode: 'VISIT_NOT_REACHED',
         serviceRequestId: party.requestId,
         assignmentId: party.assignmentId,
         workOrderId: id,
@@ -428,7 +500,7 @@ describe('FIX-SVC-007: refused completions are recorded once and change nothing 
         exceptionRecordRepository.recordNeedsPerson(tx, {
           id: randomUUID(),
           kind: 'VISIT_NOT_REACHED',
-          reasonCode: 'VISIT_NOT_REACHED',
+          errorCode: 'VISIT_NOT_REACHED',
           serviceRequestId: party.requestId,
           assignmentId: party.assignmentId,
           workOrderId: randomUUID(),

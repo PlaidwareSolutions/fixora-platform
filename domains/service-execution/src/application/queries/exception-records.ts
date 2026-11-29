@@ -47,7 +47,7 @@ export async function listNeedsPersonRecords(
         Object.freeze({
           record_id: record.id,
           kind: record.kind,
-          reason_code: record.reasonCode,
+          error_code: record.errorCode,
           service_request_id: record.serviceRequestId,
           work_order_id: record.workOrderId,
           work_order_state: workOrderState,

@@ -30,7 +30,7 @@ import { assertTransaction, write } from './sql.js';
  */
 
 const INSERT_NEEDS_PERSON_SQL = `INSERT INTO service.needs_person_records
-  (id, kind, reason_code, service_request_id, assignment_id, work_order_id, source_event_id,
+  (id, kind, error_code, service_request_id, assignment_id, work_order_id, source_event_id,
    recorded_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`;
 const INSERT_REFUSED_SQL = `INSERT INTO service.refused_completions
@@ -38,7 +38,7 @@ const INSERT_REFUSED_SQL = `INSERT INTO service.refused_completions
    policy_decision_id, attempted_at, recorded_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`;
 
-const LIST_NEEDS_PERSON_SQL = `SELECT r.id, r.kind, r.reason_code, r.service_request_id,
+const LIST_NEEDS_PERSON_SQL = `SELECT r.id, r.kind, r.error_code, r.service_request_id,
   r.assignment_id, r.work_order_id,
   r.source_event_id, r.recorded_at, w.state AS work_order_state
   FROM service.needs_person_records r
@@ -58,7 +58,7 @@ const LIST_REFUSED_SQL = `SELECT r.id, r.work_order_id, r.service_request_id, r.
 interface NeedsPersonRow extends QueryRow {
   readonly id: string;
   readonly kind: string;
-  readonly reason_code: string;
+  readonly error_code: string;
   readonly service_request_id: string;
   readonly assignment_id: string;
   readonly work_order_id: string | null;
@@ -105,7 +105,7 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
       assertThat(isRecord(record), operation, 'record', 'an object');
       assertThat(isUuid(record.id), operation, 'id', 'a lowercase uuid');
       assertThat(isKind(record.kind), operation, 'kind', 'a needs-person kind');
-      assertThat(isCode(record.reasonCode), operation, 'reasonCode', 'a code');
+      assertThat(isCode(record.errorCode), operation, 'errorCode', 'a code');
       assertThat(
         isUuid(record.serviceRequestId),
         operation,
@@ -126,7 +126,7 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
       const result = await write(tx, INSERT_NEEDS_PERSON_SQL, [
         record.id,
         record.kind,
-        record.reasonCode,
+        record.errorCode,
         record.serviceRequestId,
         record.assignmentId,
         record.workOrderId,
@@ -189,7 +189,7 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
             record: Object.freeze({
               id: row.id,
               kind: row.kind,
-              reasonCode: row.reason_code,
+              errorCode: row.error_code,
               serviceRequestId: row.service_request_id,
               assignmentId: row.assignment_id,
               workOrderId: row.work_order_id,

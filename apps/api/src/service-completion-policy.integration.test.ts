@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import { createServiceWorker } from '@fixora/domain-service-execution/application';
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
+import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
+import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
 import type { Transaction } from '@fixora/platform-database';
-import { runWithContext } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { createOutbox } from '@fixora/platform-outbox';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -338,5 +342,105 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     expect(rows).toHaveLength(1);
     // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
     expect(await refusedRecords()).toHaveLength(2);
+  });
+
+  test('FIX-SVC-007 D-2, D-14: a consumer refusal is listed for staff by its request, never by its assignment or technician row; only staff may read it', async () => {
+    const root = findRepositoryRoot(process.cwd());
+    if (root === undefined) throw new Error('no repository root');
+    // the real consumer over a Fulfillment port that does not know the assignment: a person must act
+    const worker = createServiceWorker({
+      logger: createLogger({
+        identity: {
+          service_name: 'fixora-api',
+          service_version: 'test',
+          environment: 'development',
+        },
+        sink: createMemorySink(),
+      }),
+      outbox: createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) }),
+      fulfillment: {
+        assignment: () => Promise.resolve(null),
+        request: () => Promise.resolve(null),
+      },
+    });
+    const consumer = worker.consumers.find(
+      (c) => c.name === 'service-execution.technician-assigned',
+    );
+    if (consumer === undefined) throw new Error('no consumer');
+    const requestId = randomUUID();
+    const assignmentId = randomUUID();
+    const ghostTechnicianId = randomUUID();
+    const event: Parameters<EventConsumer['handle']>[1] = {
+      event_id: randomUUID(),
+      event_type: 'fixora.marketplace_fulfillment.technician_assigned',
+      event_version: 1,
+      aggregate_type: 'Assignment',
+      aggregate_id: assignmentId,
+      occurred_at: new Date().toISOString(),
+      recorded_at: new Date().toISOString(),
+      actor_type: 'user',
+      actor_id: randomUUID(),
+      market_id: null,
+      correlation_id: randomUUID(),
+      causation_id: null,
+      payload: {
+        assignment_id: assignmentId,
+        service_request_id: requestId,
+        technician_id: ghostTechnicianId,
+        job_offer_id: null,
+        assignment_source: 'MANUAL_DISPATCH',
+        assigned_at: new Date().toISOString(),
+      },
+      metadata: { producer: 'marketplace-fulfillment', schema: 'technician_assigned.v1' },
+    };
+    await runWithContext({ correlation_id: event.correlation_id }, () =>
+      a().database.transaction((tx) =>
+        consumeOnce(tx, { consumer: consumer.name, event }, (inner) =>
+          consumer.handle(inner, event),
+        ),
+      ),
+    );
+    const listed: Record<string, unknown>[] = [];
+    let after: string | null = null;
+    do {
+      const page = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: `/api/v1/manage/needs-person-records${after === null ? '' : `?after=${after}`}`,
+        principal: staff.principal,
+      });
+      expect(page.status, JSON.stringify(page.body)).toBe(200);
+      const body = (
+        page.body as { data: { records: Record<string, unknown>[]; next_after: string | null } }
+      ).data;
+      listed.push(...body.records);
+      after = body.next_after;
+    } while (after !== null);
+    const mine = listed.filter((row) => row.service_request_id === requestId);
+    expect(mine).toEqual([
+      expect.objectContaining({
+        kind: 'CREATION_NEEDS_PERSON',
+        error_code: 'SERVICE_ASSIGNMENT_NOT_FOUND',
+        work_order_id: null,
+        work_order_state: null,
+        source_event_id: event.event_id,
+      }),
+    ]);
+    const text = JSON.stringify(listed);
+    expect(text).not.toContain(assignmentId);
+    expect(text).not.toContain(ghostTechnicianId);
+    expect(text).not.toContain(technicianId);
+    for (const row of listed) {
+      expect(Object.keys(row).some((k) => /assignment|technician|user/.test(k))).toBe(false);
+    }
+    for (const principal of [technician.principal, owner.principal]) {
+      const denied = await a().call({
+        operationId: 'listNeedsPersonRecords',
+        method: 'GET',
+        path: '/api/v1/manage/needs-person-records',
+        principal,
+      });
+      expect(denied.status).toBe(403);
+    }
   });
 });

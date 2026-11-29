@@ -27490,7 +27490,7 @@ components:
               [
                 record_id,
                 kind,
-                reason_code,
+                error_code,
                 service_request_id,
                 work_order_id,
                 work_order_state,
@@ -27504,11 +27504,11 @@ components:
                 description: 'CREATION_NEEDS_PERSON: the work order of an assignment could not be created. VISIT_NOT_REACHED: an arrival the live appointment no longer shows.'
                 type: string
                 enum: [CREATION_NEEDS_PERSON, VISIT_NOT_REACHED]
-              reason_code:
+              error_code:
                 description: 'The stable code: SERVICE_OPEN_WORK_ORDER_EXISTS or SERVICE_ASSIGNMENT_NOT_FOUND for a creation, VISIT_NOT_REACHED for an arrival.'
                 type: string
               service_request_id:
-                description: 'The request of the assignment the record is about (the assignment is reached through the Fulfillment staff reads of the request).'
+                description: 'The request of the assignment the record is about. The assignment itself is never answered (no Service Execution answer names one).'
                 type: string
                 format: uuid
               work_order_id:
