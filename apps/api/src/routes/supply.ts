@@ -350,12 +350,14 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       organization: ofContractor,
       errors: [REQUEST_INVALID, NOT_FOUND.contractor],
       handle: async (request) => {
-        pathId(request, 'contractorId', 'contractor_id');
-        const [regions, trades] = await Promise.all([
+        const contractorId = pathId(request, 'contractorId', 'contractor_id');
+        const [regions, trades, held] = await Promise.all([
           options.listServiceRegions(),
           queries.listTrades(),
+          // FIX-SUP-007: the retired trades the company's zones still name, never offered as choices
+          queries.listHeldRetiredTrades(contractorId),
         ]);
-        return ok({ regions, trades: trades.trades });
+        return ok({ regions, trades: trades.trades, held_retired_trades: held.trades });
       },
     }),
     route({

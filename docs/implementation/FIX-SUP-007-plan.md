@@ -132,3 +132,19 @@ Filtered runs only (lead instruction: no whole-repository heavy steps); integrat
 - `db:validate` and the database unit suite (403): pass with the local renumbering; with the reserved numbers both report only `MIGRATION_VERSION_GAP` (0081 to 0104), which closes when the lead renumbers at merge.
 - Integration: Supply package (20 files, 154 tests) pass; the two new Supply suites pass; api `supply-matrix` (63), `supply-reviewer-retirement` (4), `staff-routes`, `authorization-matrix`, `bootstrap`, `supply-reference-availability`, `diagnosis-trade`, `supply-routes`, `supply-audit`, `technician-onboarding`, `supply-credential-status` (69): pass; Customer & Identity seeds (5): pass; database integration: pass (the migration-gate suite timed out at its 5-second default under the shared machine's load and passed alone with a 60-second timeout).
 - Not run: the whole-repository `pnpm build`, `pnpm test`, `pnpm test:integration` and PostgreSQL 18; CI on the exact head is the full gate.
+
+## 8. Review fix round (draft PR #508, 2026-11-28; no BLOCKER or MAJOR)
+
+Lead answers: the required nullable `retired_at` on the two staff-only responses is accepted; OD-SUP-007-02 is adopted as built (A).
+
+| Item | Change | Test |
+| --- | --- | --- |
+| 1 (MINOR) a retire and an assignment at the same moment could newly assign a retired code | `retiredSkillIds` and `retiredTradeIds` read the asked rows `FOR SHARE` (a skill and its trade; every asked row is locked, the filter applied after the lock), and `CreateSkill` checks its trade through the same locked read. A retire in flight makes the assignment wait and the row is re-read as committed; a retire that starts after the check waits for the assignment's transaction | `retirement.integration.test.ts`: "race: a retire in flight makes the assignment wait ... refused", "race: an assignment in flight makes the retire wait ... committed before the retirement", "race: a trade retire in flight makes a zone write wait ... refused" |
+| 2 (MINOR) a contractor's existing zone on a retired trade showed "unknown trade" | `getServiceZoneOptions` gains `held_retired_trades` (the retired trades this company's zones still name, ids and codes, from `ListHeldRetiredTrades`); the zone list shows the code with "no longer offered"; the picker still offers `trades` (active only). Placed on the options answer, not the zones answer, because the client sends the zones answer back as the write body, whose shape is closed | `service-zones.test.tsx` (named, not "unknown", never offered); `con-007-service-zones.spec.ts` mocked state (shown, not offered, kept on save, axe); `supply-reviewer-retirement.integration.test.ts` "a zone the company held before the retirement stays ..." |
+| 3 evidence links rendered from the storage origin | every reviewer link is signed with `disposition: 'attachment'` (the store port already carries it; R2 signs `response-content-disposition`) | `reviewer-reads.integration.test.ts` "every link is signed as a download (attachment)" |
+| 4 "never undone" without a delete guard | 0104 adds `trades_no_delete`, `skills_no_delete` (row) and `trades_no_truncate`, `skills_no_truncate` (statement) over `supply.reference_reject_delete()` | `retirement.integration.test.ts` "the guard" (DELETE and TRUNCATE of retired and active rows refused, the row still there) |
+
+Notes (accepted by the lead, no change):
+
+- The gap between the status check of `GetCredentialEvidence` and the signing is accepted: the rule is "under review at read time"; a decision committed a moment later does not recall a link already issued (it lives at most 300 seconds).
+- The queue's sort (`created_at`, `id` over a status filter) has no index; adequate at pilot volume.

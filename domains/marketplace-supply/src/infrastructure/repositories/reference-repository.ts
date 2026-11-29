@@ -118,6 +118,19 @@ export function createReferenceRepository(): ReferenceRepository {
       return Object.freeze(rows.map(toTrade));
     },
 
+    async listRetiredTradesInZones(tx: Transaction, contractorId: string) {
+      assertTransaction(tx, 'listRetiredTradesInZones');
+      if (!isUuid(contractorId)) return Object.freeze([]);
+      const { rows } = await tx.query<TradeRow>(
+        `SELECT DISTINCT t.id, t.trade_code, t.retired_at
+           FROM supply.service_zones z JOIN supply.trades t ON t.id = z.trade_id
+          WHERE z.contractor_id = $1 AND t.retired_at IS NOT NULL
+          ORDER BY t.trade_code`,
+        [contractorId],
+      );
+      return Object.freeze(rows.map(toTrade));
+    },
+
     findTrade: findTradeRow,
     findSkill: findSkillRow,
 

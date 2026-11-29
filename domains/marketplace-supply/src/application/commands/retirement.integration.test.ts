@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
+import { runWithContext } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -361,10 +362,25 @@ describe('FIX-SUP-007: trade and skill retirement', () => {
       ["UPDATE supply.trades SET trade_code = 'RENAMED_X' WHERE id = $1", [trade.id]],
       ['UPDATE supply.skills SET retired_at = NULL WHERE id = $1', [skill.id]],
       ["UPDATE supply.skills SET skill_code = 'RENAMED_Y' WHERE id = $1", [skill.id]],
+      // review of 2026-11-28: nothing deletes a code either, retired or not
+      ['DELETE FROM supply.skills WHERE id = $1', [skill.id]],
+      ['DELETE FROM supply.trades WHERE id = $1', [trade.id]],
+      ['TRUNCATE supply.skills CASCADE', []],
+      ['TRUNCATE supply.trades CASCADE', []],
     ] as const) {
       expect(await refusedBy(text, [...params]), text).toBeDefined();
     }
-    // an active row can still be renamed by nothing either
+    // an active row can be renamed or deleted by nothing either
+    const activeSkillTrade = await createTrade();
+    const activeSkill = await createSkill(activeSkillTrade.id);
+    expect(
+      await refusedBy('DELETE FROM supply.skills WHERE id = $1', [activeSkill.id]),
+    ).toBeDefined();
+    expect(
+      await sql<{ n: string }>('SELECT count(*)::text AS n FROM supply.skills WHERE id = $1', [
+        activeSkill.id,
+      ]),
+    ).toEqual([{ n: '1' }]);
     const active = await createTrade();
     expect(
       await refusedBy("UPDATE supply.trades SET trade_code = 'RENAMED_Z' WHERE id = $1", [
@@ -377,5 +393,129 @@ describe('FIX-SUP-007: trade and skill retirement', () => {
         [trade.id],
       ),
     ).toEqual([{ trade_code: trade.trade_code, retired: true }]);
+  });
+  // review of 2026-11-28: a retire racing an assignment. Either the assignment is refused, or it
+  // committed before the retire; never a new assignment after the retirement committed.
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: newId(), request_id: newId() }, work);
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  /** A promise and whether it has settled yet. */
+  function watched<T>(promise: Promise<T>) {
+    const state = { settled: false };
+    const done = promise.finally(() => {
+      state.settled = true;
+    });
+    // a rejection is asserted by the caller; keep it from being reported as unhandled meanwhile
+    done.catch(() => undefined);
+    return { state, done };
+  }
+  const heldSkills = (technicianId: string) =>
+    sql<{ skill_id: string }>(
+      'SELECT skill_id FROM supply.technician_skills WHERE technician_id = $1 ORDER BY skill_id',
+      [technicianId],
+    );
+
+  test('race: a retire in flight makes the assignment wait, and once it commits the assignment is refused', async () => {
+    const trade = await createTrade();
+    const skill = await createSkill(trade.id);
+    const { technician } = await startedTechnician();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const retireWritten = new Promise<void>((resolve) => (written = resolve));
+    const retiring = inContext(() =>
+      db().transaction(async (tx) => {
+        await r().app.commands.retireSkill(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          skillId: skill.id,
+          body: { reason_code: 'FIXTURE_RACE' },
+        });
+        written();
+        await gate;
+      }),
+    );
+    await retireWritten;
+    const assigning = watched(assignSkills(technician, [skill.id]));
+    await pause(400);
+    expect(assigning.state.settled, 'the assignment waited for the retire').toBe(false);
+    release();
+    await retiring;
+    expect((await appRejection(assigning.done)).code).toBe('SUPPLY_REFERENCE_RETIRED');
+    expect(await heldSkills(technician.id)).toEqual([]);
+  });
+
+  test('race: an assignment in flight makes the retire wait, so the assignment committed before the retirement', async () => {
+    const trade = await createTrade();
+    const skill = await createSkill(trade.id);
+    const { technician } = await startedTechnician();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let checked!: () => void;
+    const assignmentChecked = new Promise<void>((resolve) => (checked = resolve));
+    const assigning = inContext(() =>
+      db().transaction(async (tx) => {
+        await r().app.commands.assignTechnicianSkills(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          technicianId: technician.id,
+          body: { expected_version: technician.version, skill_ids: [skill.id] },
+        });
+        checked();
+        await gate;
+      }),
+    );
+    await assignmentChecked;
+    const retiring = watched(retireSkill(skill.id));
+    await pause(400);
+    expect(retiring.state.settled, 'the retire waited for the assignment').toBe(false);
+    release();
+    await assigning;
+    expect((await retiring.done).outcome).toBe('changed');
+    // the assignment is history now: it committed while the skill was active, and it stays
+    expect(await heldSkills(technician.id)).toEqual([{ skill_id: skill.id }]);
+  });
+
+  test('race: a trade retire in flight makes a zone write wait, and once it commits the zone is refused', async () => {
+    const trade = await createTrade();
+    const contractorId = await contractor();
+    const version = (await r().app.queries.getServiceZones({ contractorId })).version;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let written!: () => void;
+    const retireWritten = new Promise<void>((resolve) => (written = resolve));
+    const retiring = inContext(() =>
+      db().transaction(async (tx) => {
+        await r().app.commands.retireTrade(tx, {
+          actor: user(staff),
+          operationId: newOperation(),
+          tradeId: trade.id,
+          body: { reason_code: 'FIXTURE_RACE' },
+        });
+        written();
+        await gate;
+      }),
+    );
+    await retireWritten;
+    const zoning = watched(
+      r().run((tx) =>
+        r().app.commands.setServiceZones(tx, {
+          actor: user(admin),
+          operationId: newOperation(),
+          scope: { contractorId },
+          confirmedRegionIds: [],
+          body: {
+            expected_version: version,
+            zones: [{ trade_id: trade.id, postal_code: '77406' }],
+          },
+        }),
+      ),
+    );
+    await pause(400);
+    expect(zoning.state.settled, 'the zone write waited for the retire').toBe(false);
+    release();
+    await retiring;
+    expect((await appRejection(zoning.done)).code).toBe('SUPPLY_REFERENCE_RETIRED');
+    expect((await r().app.queries.getServiceZones({ contractorId })).zones).toEqual([]);
   });
 });

@@ -1768,7 +1768,7 @@ export type TradesWithSkillsResponse = {
   readonly trades: readonly TradeResponse[];
 };
 
-/** What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). */
+/** What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). FIX-SUP-007: trades lists active trades only; held_retired_trades names the retired trades this company's zones still hold, so a zone can be read, and is never a choice. */
 export type ServiceZoneOptionsResponse = {
   readonly regions: ReadonlyArray<{
     readonly id: string;
@@ -1777,6 +1777,10 @@ export type ServiceZoneOptionsResponse = {
     readonly postal_codes: readonly string[];
   }>;
   readonly trades: ReadonlyArray<{
+    readonly id: string;
+    readonly trade_code: string;
+  }>;
+  readonly held_retired_trades: ReadonlyArray<{
     readonly id: string;
     readonly trade_code: string;
   }>;

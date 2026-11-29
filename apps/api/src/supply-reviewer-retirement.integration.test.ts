@@ -191,6 +191,59 @@ describe('FIX-SUP-007: the reviewer reads and retirement over HTTP', () => {
     );
     expect([set.status, set.code]).toEqual([422, 'SUPPLY_REFERENCE_RETIRED']);
   });
+
+  test('a zone the company held before the retirement stays, and the options name its trade as held, never as a choice', async () => {
+    const other = await world.company();
+    const tradeCode = `HELD_${randomUUID()
+      .slice(0, 6)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, 'X')}`;
+    const made = await world.post(world.reviewer, 'createTrade', '/manage/trades', {
+      trade_code: tradeCode,
+    });
+    const tradeId = String(made.data.id);
+    const zonesPath = `/contractors/${other.id}/service-zones`;
+    const version = async () =>
+      (await world.get(other.admin, 'getContractorServiceZones', zonesPath)).data.version;
+    const held = { trade_id: tradeId, service_region_id: null, postal_code: '77406' };
+    const before = await world.post(other.admin, 'setContractorServiceZones', zonesPath, {
+      expected_version: await version(),
+      zones: [held],
+    });
+    expect(before.status).toBe(200);
+    const retired = await world.post(
+      world.reviewer,
+      'retireTrade',
+      `/manage/trades/${tradeId}/retire`,
+      {
+        reason_code: 'FIXTURE_OBSOLETE',
+      },
+    );
+    expect(retired.status).toBe(200);
+    const options = await world.get(
+      other.admin,
+      'getServiceZoneOptions',
+      `/contractors/${other.id}/service-zone-options`,
+    );
+    expect(options.data.held_retired_trades).toEqual([{ id: tradeId, trade_code: tradeCode }]);
+    expect((options.data.trades as { id: string }[]).some((t) => t.id === tradeId)).toBe(false);
+    // another company holds no zone on it, so its options name none
+    const elsewhere = await world.get(
+      company.admin,
+      'getServiceZoneOptions',
+      `/contractors/${company.id}/service-zone-options`,
+    );
+    expect(
+      (elsewhere.data.held_retired_trades as { id: string }[]).some((t) => t.id === tradeId),
+    ).toBe(false);
+    // the whole set written again with one more area keeps the held zone
+    const again = await world.post(other.admin, 'setContractorServiceZones', zonesPath, {
+      expected_version: await version(),
+      zones: [held, { trade_id: null, service_region_id: null, postal_code: '77407' }],
+    });
+    expect(again.status).toBe(200);
+    expect(again.data.zones).toHaveLength(2);
+  });
 });
 
 /**

@@ -38,6 +38,9 @@ import { StateView } from './state-view';
  * latest set and never overwrites. The views are pure (props in, markup out).
  */
 
+/** A trade the zone names that Fixora no longer offers (the server's `held_retired_trades`). */
+const RETIRED_TRADE_COPY = 'no longer offered';
+
 const COVERAGE_COPY: Readonly<Record<Coverage, string>> = Object.freeze({
   covered: 'In coverage',
   closed: 'In a region that is not open yet',
@@ -66,6 +69,12 @@ export function ZoneList({
         const coverage = coverageOf(zone, options.regions);
         const region = options.regions.find((candidate) => candidate.id === zone.service_region_id);
         const trade = options.trades.find((candidate) => candidate.id === zone.trade_id);
+        // FIX-SUP-007: a trade Fixora retired that this zone still names, read from the server's
+        // answer; it is shown, never offered as a choice
+        const retired =
+          trade === undefined
+            ? options.held_retired_trades.find((candidate) => candidate.id === zone.trade_id)
+            : undefined;
         const key = zoneKey(zone);
         return (
           <li key={key} data-testid="zone-row" data-coverage={coverage}>
@@ -79,6 +88,10 @@ export function ZoneList({
             {', '}
             {zone.trade_id === null ? (
               'every trade'
+            ) : retired !== undefined ? (
+              <span data-testid="zone-trade-retired">
+                <code>{retired.trade_code}</code> ({RETIRED_TRADE_COPY})
+              </span>
             ) : trade === undefined ? (
               'unknown trade'
             ) : (

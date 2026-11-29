@@ -99,8 +99,9 @@ export async function createSkill(
     if (trade === undefined) {
       throw new AppError(SUPPLY_REFERENCE_UNKNOWN, { details: { fields: ['trade_id'] } });
     }
-    // FIX-SUP-007 (D-7 c): a retired trade is no new choice, so it gains no skill
-    if (trade.retiredAt !== null) {
+    // FIX-SUP-007 (D-7 c): a retired trade is no new choice, so it gains no skill; read FOR SHARE so
+    // the check serialises against a retire of the trade (review of 2026-11-28)
+    if ((await runtime.app.retiredTradeIds(tx, [trade.id])).has(trade.id)) {
       throw new AppError(SUPPLY_REFERENCE_RETIRED, { details: { fields: ['trade_id'] } });
     }
     const siblings = await runtime.reference.listSkills(tx, trade.id);

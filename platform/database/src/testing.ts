@@ -256,6 +256,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   // 0104_supply-reference-retirement.sql (FIX-SUP-007)
   'supply.trades_reference_guard()',
   'supply.skills_reference_guard()',
+  'supply.reference_reject_delete()',
   // 0082_commerce-consumed-facts.sql (FIX-COM-004)
   'commerce.payout_claim_holds_guard()',
   // 0078_risk-claims.sql (FIX-RISK-009)

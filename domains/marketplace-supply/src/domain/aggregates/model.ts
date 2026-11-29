@@ -47,6 +47,12 @@ export interface ReferenceRepository {
   listSkills(tx: Transaction, tradeId: string): Promise<readonly Skill[]>;
   /** The trades that are not retired, in code order: the only ones offered as new choices (D-7 a). */
   listActiveTrades(tx: Transaction): Promise<readonly Trade[]>;
+  /**
+   * The retired trades a zone of this contractor (the company's or one of its technicians') still
+   * names, in code order: so the company can read what its own zones hold, while the trade is no
+   * longer offered as a choice (FIX-SUP-007 review of 2026-11-28).
+   */
+  listRetiredTradesInZones(tx: Transaction, contractorId: string): Promise<readonly Trade[]>;
   findTrade(tx: Transaction, id: string): Promise<Trade | undefined>;
   findSkill(tx: Transaction, id: string): Promise<Skill | undefined>;
   /**

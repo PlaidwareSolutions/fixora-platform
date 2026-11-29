@@ -56,12 +56,20 @@ export const ACTIVATION_REVIEW_STATUSES: readonly TechnicianStatus[] = Object.fr
  */
 export const CREDENTIAL_EVIDENCE_LINK_SECONDS = 300;
 
-/** Signs with the lifetime above; a store that refuses it (a `TypeError`) signs with its own, shorter one. */
+/**
+ * Signs with the lifetime above; a store that refuses it (a `TypeError`) signs with its own, shorter
+ * one. Always as a download (`attachment`, review of 2026-11-28): a reviewer's browser saves the
+ * stored document and never renders uploaded content from the storage origin.
+ */
 function signWithLifetime(store: ObjectStore, key: string) {
   try {
-    return store.signRead({ key, expiresInSeconds: CREDENTIAL_EVIDENCE_LINK_SECONDS });
+    return store.signRead({
+      key,
+      expiresInSeconds: CREDENTIAL_EVIDENCE_LINK_SECONDS,
+      disposition: 'attachment',
+    });
   } catch (error) {
-    if (error instanceof TypeError) return store.signRead({ key });
+    if (error instanceof TypeError) return store.signRead({ key, disposition: 'attachment' });
     throw error;
   }
 }

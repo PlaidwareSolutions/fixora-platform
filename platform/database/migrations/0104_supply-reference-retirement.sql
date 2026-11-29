@@ -14,7 +14,10 @@
 -- 2. trades_reference_guard, skills_reference_guard (constraints trades_reference_fixed,
 --    skills_reference_fixed): the code (and a skill's trade) never changes,
 --    and retired_at, once set, never changes or clears (there is no un-retire). The only UPDATE the
---    repository issues sets retired_at on an active row. There is no DELETE path and none is added.
+--    repository issues sets retired_at on an active row.
+-- 3. trades_no_delete, skills_no_delete and the two no_truncate statement triggers (function
+--    supply.reference_reject_delete): a trade or a
+--    skill is never deleted, whatever issues the statement; retirement is the only remedy.
 
 ALTER TABLE supply.trades ADD COLUMN retired_at timestamptz;
 
@@ -61,3 +64,28 @@ CREATE TRIGGER trades_reference_guard_update
 CREATE TRIGGER skills_reference_guard_update
   BEFORE UPDATE ON supply.skills
   FOR EACH ROW EXECUTE FUNCTION supply.skills_reference_guard();
+
+CREATE FUNCTION supply.reference_reject_delete() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION '%.% rows are never deleted: retire the code instead', TG_TABLE_SCHEMA, TG_TABLE_NAME
+    USING ERRCODE = 'check_violation', CONSTRAINT = TG_TABLE_NAME || '_no_delete';
+END;
+$$;
+
+CREATE TRIGGER trades_no_delete
+  BEFORE DELETE ON supply.trades
+  FOR EACH ROW EXECUTE FUNCTION supply.reference_reject_delete();
+
+CREATE TRIGGER skills_no_delete
+  BEFORE DELETE ON supply.skills
+  FOR EACH ROW EXECUTE FUNCTION supply.reference_reject_delete();
+
+CREATE TRIGGER trades_no_truncate
+  BEFORE TRUNCATE ON supply.trades
+  FOR EACH STATEMENT EXECUTE FUNCTION supply.reference_reject_delete();
+
+CREATE TRIGGER skills_no_truncate
+  BEFORE TRUNCATE ON supply.skills
+  FOR EACH STATEMENT EXECUTE FUNCTION supply.reference_reject_delete();

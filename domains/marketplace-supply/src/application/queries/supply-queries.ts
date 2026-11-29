@@ -99,6 +99,11 @@ export interface SupplyQueries extends ReviewerReads {
    */
   listTrades(): Promise<TradesResponse>;
   /**
+   * FIX-SUP-007 (review of 2026-11-28): the retired trades this company's zones still name, ids and
+   * codes, so the zone list can name them as no longer offered. Never a choice.
+   */
+  listHeldRetiredTrades(contractorId: string): Promise<TradesResponse>;
+  /**
    * Every trade in code order with its skills in code order (FIX-SUP-006, staff), retired ones
    * included with the instant they were retired (FIX-SUP-007: history for staff).
    */
@@ -282,6 +287,11 @@ export function createSupplyQueries(
 
     listTrades: () =>
       read(async (tx) => toTradesResponse(await runtime.reference.listActiveTrades(tx))),
+
+    listHeldRetiredTrades: (contractorId) =>
+      read(async (tx) =>
+        toTradesResponse(await runtime.reference.listRetiredTradesInZones(tx, contractorId)),
+      ),
 
     listTradesWithSkills: () =>
       read(async (tx) => {

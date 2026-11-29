@@ -1,6 +1,7 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
+import type { SignReadInput } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -223,6 +224,24 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     const shortRig = buildRig(db(), shorter);
     const answer = await readEvidence(credential.id, shortRig.app);
     expect(new Date(answer.evidence[0]?.expires_at ?? 0).getTime() - NOW.getTime()).toBe(60_000);
+  });
+
+  test('every link is signed as a download (attachment), never to be rendered from the storage origin', async () => {
+    const { technician } = await submittedTechnician();
+    const credential = await credentialOf({ technicianId: technician.id });
+    await evidence(credential.id, true);
+    await evidence(credential.id, true);
+    const asked: SignReadInput[] = [];
+    const recording: TestStore = {
+      ...store,
+      signRead: (input) => {
+        asked.push(input);
+        return store.signRead(input);
+      },
+    };
+    const answer = await readEvidence(credential.id, buildRig(db(), recording).app);
+    expect(answer.evidence).toHaveLength(2);
+    expect(asked.map((input) => input.disposition)).toEqual(['attachment', 'attachment']);
   });
 
   test('the read is refused, with no link and no audit row, for an unknown credential, without a store, and once the credential is decided', async () => {

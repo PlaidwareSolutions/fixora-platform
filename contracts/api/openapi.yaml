@@ -26286,11 +26286,12 @@ components:
           items:
             $ref: '#/components/schemas/TradeResponse'
     ServiceZoneOptionsResponse:
-      description: 'What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list).'
+      description: "What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). FIX-SUP-007: trades lists active trades only; held_retired_trades names the retired trades this company's zones still hold, so a zone can be read, and is never a choice."
       type: object
       required:
         - regions
         - trades
+        - held_retired_trades
       additionalProperties: false
       properties:
         regions:
@@ -26318,6 +26319,20 @@ components:
                   type: string
                   pattern: '^[0-9]{5}$'
         trades:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - trade_code
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              trade_code:
+                type: string
+        held_retired_trades:
           type: array
           items:
             type: object
