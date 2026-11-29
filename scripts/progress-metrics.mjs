@@ -9,45 +9,60 @@
  *   node scripts/progress-metrics.mjs [--main <ref>] [--json]
  *   node scripts/progress-metrics.mjs --check [<report path>] [--main <ref>]
  *
- * Founder-facing DONE requires BOTH of the following, evaluated against the authoritative main
- * ref (default: origin/main when it exists, otherwise main):
- *   a. the requirement file as present on main has `**Status:** DONE`; and
+ * Since the owner's decision of 2026-11-29 a pull request that completes a requirement marks it
+ * DONE itself (docs/implementation/done-in-completing-pr-plan.md). The metrics are therefore a
+ * pure function of the commit being checked, `HEAD` (in CI on a pull request: GitHub's merge of
+ * the pull request into current main), so what CI validates on the pull request is exactly what
+ * lands on main. DONE requires BOTH:
+ *   a. the requirement file in the checked tree has `**Status:** DONE`; and
  *   b. an implementation commit whose subject starts with the requirement ID is reachable from
- *      main (git ancestry). Merge-commit messages are never relied upon, and a commit that exists
- *      only on a feature branch is not reachable from main and therefore never counts.
+ *      `HEAD` (git ancestry). Merge-commit messages are never evidence of DONE.
+ * On main the tree, `HEAD` and main are one commit, so this is the earlier rule word for word.
  *
- * A merged implementation commit is a discrepancy only when the requirement's status on main denies
- * it (READY): IN_PROGRESS and BLOCKED are interim states a merged requirement may legitimately hold.
+ * A requirement this change makes DONE (DONE in the tree, not DONE at the comparison point: the
+ * merge base with main on a branch, the first parent on main) must also have a bare
+ * `**Status:** DONE` (DONE_STATUS_QUALIFIED) and an implementation commit that changes something
+ * outside docs/ (DONE_WITHOUT_CODE_COMMIT). Every DONE requirement needs its plan record
+ * docs/implementation/<ID>-plan.md (DONE_WITHOUT_PLAN_RECORD).
+ *
+ * An implementation commit is a discrepancy when the tree's status denies it (READY):
+ * IN_PROGRESS and BLOCKED are interim states a requirement with implementation may hold. It fails
+ * the pull request that adds the commit, before the merge.
  *
  * A governed rollback is declared in the report's claims block as `rollbacks: <revert>=<base>`
- * (comma-separated pairs of commit SHAs). Each names a commit on main whose tree deliberately
- * reset main to an earlier commit's tree (PR #59 reverted main to de82920). Implementation commits
- * that the rollback undid (reachable from the revert's parent, not from the base) stay in history
- * but are no longer evidence. A declaration whose trees do not match, or whose revert is not on
- * main, is reported as ROLLBACK_INVALID and excludes nothing.
+ * (comma-separated pairs of commit SHAs). Each names a commit whose tree deliberately reset main
+ * to an earlier commit's tree (PR #59 reverted main to de82920). Implementation commits that the
+ * rollback undid (reachable from the revert's parent, not from the base) stay in history but are
+ * no longer evidence. A declaration whose trees do not match, or whose revert is not reachable, is
+ * reported as ROLLBACK_INVALID and excludes nothing.
  *
  * A commit whose subject starts with a requirement ID but which changed only documents (a planning
  * note, not implementation) is declared as `not_implementation: <sha>` (comma-separated full SHAs).
- * It stays in history and is no longer evidence. A declared commit that is not on main, or that
+ * It stays in history and is no longer evidence. A declared commit that is not reachable, or that
  * touched anything outside `docs/`, is reported as NOT_IMPLEMENTATION_INVALID and excludes nothing,
  * so the declaration can never hide code.
  *
- * One source for the plan, one for the evidence. The catalog, the list of requirement files, their
- * working statuses and the execution sequences are read from the working tree, which is the pull
- * request's own tree: a pull request that adds a catalog row together with its requirement file
- * is counted consistently. Everything that proves progress (the main SHA, each requirement's
- * status on main, commit reachability, rollbacks and accepted ADRs) is read from the main ref. A
- * requirement on main never disappears from the evidence by deleting its file in the tree: every
- * requirement file on main is still checked against main (merged commits, BLOCKED, IN_PROGRESS),
- * and a deleted file is itself a discrepancy unless main holds it READY with no implementation
- * commit (DONE_REQUIREMENT_FILE_MISSING when DONE on main, REQUIREMENT_FILE_MISSING otherwise).
+ * A requirement on main never disappears from the evidence by deleting its file in the tree:
+ * every requirement file on main is still checked, and a deleted file is itself a discrepancy
+ * unless main holds it READY with no implementation commit (DONE_REQUIREMENT_FILE_MISSING when
+ * DONE on main, REQUIREMENT_FILE_MISSING otherwise).
+ *
+ * Completion: for every DONE requirement, the commit on the first-parent history that set its
+ * status to DONE, computed as if the branch were merged (the branch's own completions first, then
+ * main's first-parent history from the merge base). After the merge it is the merge commit, with
+ * its date and pull request number; on a branch it is `pending`. `last_completed` is the DONE
+ * requirement completed most recently in that order.
  *
  * Next requirement: the current wave is the lowest wave that has an execution sequence
  * (docs/execution/wave-N/execution-sequence.md) and a requirement that is not DONE. `next` is the
  * first row of that sequence, in sequence order, that is NOT STARTED and whose dependencies are all
  * met: a FIX-* dependency when it is DONE, an ADR-NNNN dependency only when docs/adr/ADR-NNNN-*.md
- * exists on main with `**Status:** Accepted`. Anything else is unmet. With no such row, or no
- * current wave, `next` is none.
+ * exists at `HEAD` with `**Status:** Accepted`. Anything else is unmet.
+ *
+ * `--check` compares the report with a fresh computation. On a branch, a finding that main's own
+ * state also produces, with the same code and message, is reported as inherited from main and
+ * does not fail the run: main's push run fails on it instead, so drift on main never blocks every
+ * other pull request.
  *
  * Exit codes: 0 ok, 1 check failures or evidence discrepancies, 2 usage or git error.
  */
@@ -61,6 +76,7 @@ export const CATALOG_PATH = 'docs/06-build/master-requirements-catalog.yaml';
 export const REQUIREMENTS_DIR = 'docs/requirements';
 export const EXECUTION_DIR = 'docs/execution';
 export const ADR_DIR = 'docs/adr';
+export const IMPLEMENTATION_DIR = 'docs/implementation';
 export const REPORT_PATH = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
 
 /** Lifecycle of a requirement as seen from the repository. */
@@ -85,6 +101,7 @@ function git(root, args) {
   return execFileSync('git', args, {
     cwd: root,
     encoding: 'utf8',
+    maxBuffer: 512 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trimEnd();
 }
@@ -96,6 +113,11 @@ function tryGit(root, args) {
     return null;
   }
 }
+
+const commitOf = (root, ref) =>
+  tryGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+const isAncestor = (root, ancestor, descendant) =>
+  tryGit(root, ['merge-base', '--is-ancestor', ancestor, descendant]) !== null;
 
 /** Parses the flat catalog YAML list, including multi-line quoted scalars. */
 export function parseCatalog(text) {
@@ -138,8 +160,17 @@ export function parseRequirementStatus(text) {
   return match ? match[1].replace(/ /g, '_') : null;
 }
 
+/** Whether the status line is exactly `**Status:** DONE` (trailing spaces allowed). */
+export function isBareDone(text) {
+  const line = /^\*\*Status:\*\*.*$/m.exec(text ?? '');
+  return Boolean(line) && /^\*\*Status:\*\*\s*DONE\s*$/.test(line[0]);
+}
+
 /** The execution sequence of a wave. */
 export const sequencePath = (wave) => `${EXECUTION_DIR}/wave-${wave}/execution-sequence.md`;
+
+/** The plan record a DONE requirement must have. */
+export const planPath = (id) => `${IMPLEMENTATION_DIR}/${id}-plan.md`;
 
 /**
  * Parses an execution-sequence table (`| Seq | Requirement | Title | Dependencies |`, the same four
@@ -217,29 +248,107 @@ export function selectNext(rows, lifecycleOf, doneIds, acceptedAdrs) {
 export function resolveMainRef(root, requested) {
   const candidates = requested ? [requested] : ['origin/main', 'main'];
   for (const ref of candidates) {
-    const sha = tryGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    const sha = commitOf(root, ref);
     if (sha) return { ref, sha };
   }
   throw new Error(`no usable main ref among: ${candidates.join(', ')}`);
 }
 
+const IMPLEMENTATION_SUBJECT = /^(FIX-[A-Z]+-\d+[A-Z]?)(?![\w-])/;
+
 /**
- * Implementation commits for a requirement that are reachable from `ref`: subject starts with the
- * requirement ID (commit convention: requirement ID first). Merge commits never qualify because
- * their subjects start with "Merge".
+ * Every implementation commit reachable from `ref`, by requirement ID, in history order (newest
+ * first), from one `git log`: subject starts with the requirement ID as a whole token (commit
+ * convention: requirement ID first). Merge commits never qualify because their subjects start with
+ * "Merge". `order` maps every reachable commit to its position in that history.
  */
+export function implementationIndex(root, ref, excluded = new Set()) {
+  const out = tryGit(root, ['log', ref, '--format=%H %s']) ?? '';
+  const byId = new Map();
+  const order = new Map();
+  for (const line of out.split('\n')) {
+    if (!line) continue;
+    const space = line.indexOf(' ');
+    const sha = space === -1 ? line : line.slice(0, space);
+    const subject = space === -1 ? '' : line.slice(space + 1);
+    order.set(sha, order.size);
+    const match = IMPLEMENTATION_SUBJECT.exec(subject);
+    if (!match || excluded.has(sha)) continue;
+    if (!byId.has(match[1])) byId.set(match[1], []);
+    byId.get(match[1]).push({ sha, subject });
+  }
+  return { byId, order };
+}
+
+/** Implementation commits for one requirement reachable from `ref` (see implementationIndex). */
 export function implementationCommits(root, ref, id, excluded = new Set()) {
-  const out = tryGit(root, ['log', ref, '--format=%H %s', '--fixed-strings', `--grep=${id}`]);
-  if (!out) return [];
-  const prefix = new RegExp(`^${id}(?![\\w-])`);
-  return out
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [sha, ...rest] = line.split(' ');
-      return { sha, subject: rest.join(' ') };
-    })
-    .filter((commit) => prefix.test(commit.subject) && !excluded.has(commit.sha));
+  return implementationIndex(root, ref, excluded).byId.get(id) ?? [];
+}
+
+/**
+ * The first-parent history of `ref`, newest first, with the requirements whose status each commit
+ * set to DONE (relative to its first parent). Read from one `git log -p` over the requirement
+ * files; a file moved between wave folders (removed DONE, added DONE) is not a transition.
+ */
+export function statusTransitions(root, ref) {
+  const out =
+    tryGit(root, [
+      'log',
+      '--first-parent',
+      '--diff-merges=first-parent',
+      '--no-renames',
+      '--format=@@@%H%x09%P%x09%cI%x09%s',
+      '-p',
+      '-U0',
+      ref,
+      '--',
+      REQUIREMENTS_DIR,
+    ]) ?? '';
+  const commits = [];
+  let current = null;
+  let id = null;
+  let changes = null;
+  const close = () => {
+    if (!current) return;
+    for (const [changed, { removed, added }] of changes)
+      if (added === 'DONE' && removed !== 'DONE') current.done.add(changed);
+    commits.push(current);
+  };
+  for (const line of out.split('\n')) {
+    if (line.startsWith('@@@')) {
+      close();
+      const [sha, parents, date, ...subject] = line.slice(3).split('\t');
+      current = {
+        sha,
+        parents: parents ? parents.split(' ') : [],
+        date,
+        subject: subject.join('\t'),
+        done: new Set(),
+      };
+      changes = new Map();
+      id = null;
+      continue;
+    }
+    if (line.startsWith('diff --git ')) {
+      const match = /(FIX-[A-Z]+-\d+[A-Z]?)\.md$/.exec(line);
+      id = match ? match[1] : null;
+      if (id && !changes.has(id)) changes.set(id, { removed: null, added: null });
+      continue;
+    }
+    if (!id || line.startsWith('+++') || line.startsWith('---')) continue;
+    if (line.startsWith('-**Status:**'))
+      changes.get(id).removed = parseRequirementStatus(line.slice(1));
+    else if (line.startsWith('+**Status:**'))
+      changes.get(id).added = parseRequirementStatus(line.slice(1));
+  }
+  close();
+  return commits;
+}
+
+/** The pull request a first-parent commit merged: `Merge pull request #N ...` or `... (#N)`. */
+export function pullRequestOf(subject) {
+  const match = /^Merge pull request #(\d+)\b/.exec(subject) ?? /\(#(\d+)\)\s*$/.exec(subject);
+  return match ? Number(match[1]) : null;
 }
 
 /**
@@ -268,21 +377,22 @@ export function parseNotImplementation(value) {
   });
 }
 
+const changedFiles = (root, sha) =>
+  (tryGit(root, ['show', '--format=', '--name-only', sha]) ?? '').split('\n').filter(Boolean);
+
 /**
- * The declared commits that really are documents only and on main. Anything else is returned as
- * invalid and excludes nothing.
+ * The declared commits that really are documents only and reachable from `ref`. Anything else is
+ * returned as invalid and excludes nothing.
  */
 export function notImplementationCommits(root, ref, shas) {
   const excluded = new Set();
   const invalid = [];
   for (const sha of shas) {
-    if (tryGit(root, ['merge-base', '--is-ancestor', sha, ref]) === null) {
-      invalid.push({ sha, reason: `not reachable from ${ref}` });
+    if (!isAncestor(root, sha, ref)) {
+      invalid.push({ sha, reason: 'not reachable from the checked commit' });
       continue;
     }
-    const files = (tryGit(root, ['show', '--format=', '--name-only', sha]) ?? '')
-      .split('\n')
-      .filter(Boolean);
+    const files = changedFiles(root, sha);
     if (files.length === 0 || files.some((file) => !file.startsWith('docs/'))) {
       invalid.push({ sha, reason: 'changed something other than documents' });
       continue;
@@ -302,14 +412,18 @@ export function rolledBackCommits(root, ref, rollbacks) {
   const excluded = new Set();
   const invalid = [];
   for (const { revert, base } of rollbacks) {
-    const revertSha = tryGit(root, ['rev-parse', '--verify', '--quiet', `${revert}^{commit}`]);
-    const baseSha = tryGit(root, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]);
+    const revertSha = commitOf(root, revert);
+    const baseSha = commitOf(root, base);
     if (!revertSha || !baseSha) {
       invalid.push({ revert, base, reason: 'unknown commit' });
       continue;
     }
-    if (tryGit(root, ['merge-base', '--is-ancestor', revertSha, ref]) === null) {
-      invalid.push({ revert, base, reason: `revert commit is not reachable from ${ref}` });
+    if (!isAncestor(root, revertSha, ref)) {
+      invalid.push({
+        revert,
+        base,
+        reason: 'revert commit is not reachable from the checked commit',
+      });
       continue;
     }
     const revertTree = tryGit(root, ['rev-parse', `${revertSha}^{tree}`]);
@@ -325,66 +439,120 @@ export function rolledBackCommits(root, ref, rollbacks) {
 }
 
 /**
- * A merged implementation commit whose requirement was never closed. `IN_PROGRESS` and `BLOCKED`
- * on main are legitimate interim states for merged work (FIX-REPO-004 merged as IN_PROGRESS and was
- * closed by a later pull request; FIX-DEP-006 merged as IN_PROGRESS awaiting branch protection), so
- * only a status that denies any implementation (`READY`, or anything else) is a discrepancy.
+ * An implementation commit whose requirement's status denies it. `IN_PROGRESS` and `BLOCKED` are
+ * legitimate interim states for implemented work (FIX-REPO-004 merged as IN_PROGRESS and was
+ * closed by a later pull request; FIX-DEP-006 merged as IN_PROGRESS awaiting branch protection),
+ * so only a status that denies any implementation (`READY`, or anything else) is a discrepancy.
  */
-export function mergedWithoutClosure(mainStatus, mergedCount) {
-  if (!mainStatus || mergedCount === 0) return false;
-  return mainStatus !== 'DONE' && mainStatus !== 'IN_PROGRESS' && mainStatus !== 'BLOCKED';
+export function mergedWithoutClosure(status, mergedCount) {
+  if (!status || mergedCount === 0) return false;
+  return status !== 'DONE' && status !== 'IN_PROGRESS' && status !== 'BLOCKED';
 }
 
-/** Lifecycle classification from main status, working-tree status and reachable commits. */
-export function classify({ mainStatus, worktreeStatus, mergedCommits }) {
-  if (mainStatus === 'DONE' && mergedCommits.length > 0) return LIFECYCLE.DONE;
-  if (mainStatus === 'BLOCKED' || worktreeStatus === 'BLOCKED') return LIFECYCLE.BLOCKED;
-  if (mainStatus === 'DONE' || worktreeStatus === 'DONE') return LIFECYCLE.AWAITING_MERGE;
-  if (mainStatus === 'IN_PROGRESS' || worktreeStatus === 'IN_PROGRESS')
-    return LIFECYCLE.IN_PROGRESS;
+/** Lifecycle from the checked tree's status and the implementation commits reachable from HEAD. */
+export function classify({ status, mergedCommits }) {
+  if (status === 'DONE')
+    return mergedCommits.length > 0 ? LIFECYCLE.DONE : LIFECYCLE.AWAITING_MERGE;
+  if (status === 'BLOCKED') return LIFECYCLE.BLOCKED;
+  if (status === 'IN_PROGRESS') return LIFECYCLE.IN_PROGRESS;
   return LIFECYCLE.NOT_STARTED;
 }
 
-function listRequirementFiles(root, ref) {
-  if (ref === null) {
-    const dir = join(root, REQUIREMENTS_DIR);
-    if (!existsSync(dir)) return [];
-    const files = [];
-    for (const wave of readdirSync(dir, { withFileTypes: true })) {
-      if (!wave.isDirectory()) continue;
-      for (const name of readdirSync(join(dir, wave.name))) {
-        if (/^FIX-[A-Z]+-\d+[A-Z]?\.md$/.test(name))
-          files.push(`${REQUIREMENTS_DIR}/${wave.name}/${name}`);
-      }
-    }
-    return files.sort();
+/** Reads many `ref:path` blobs with one `git cat-file --batch`; a missing path maps to null. */
+function readBatch(root, ref, paths) {
+  const out = new Map();
+  if (paths.length === 0) return out;
+  let buffer;
+  try {
+    buffer = execFileSync('git', ['cat-file', '--batch'], {
+      cwd: root,
+      input: paths.map((path) => `${ref}:${path}`).join('\n') + '\n',
+      maxBuffer: 512 * 1024 * 1024,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch {
+    return out;
   }
-  const listing = tryGit(root, ['ls-tree', '-r', '--name-only', ref, REQUIREMENTS_DIR]);
-  return listing
-    ? listing
-        .split('\n')
-        .filter((path) => /\/FIX-[A-Z]+-\d+[A-Z]?\.md$/.test(path))
-        .sort()
-    : [];
+  let offset = 0;
+  for (const path of paths) {
+    const end = buffer.indexOf(10, offset);
+    const header = buffer.subarray(offset, end).toString('utf8');
+    offset = end + 1;
+    const match = /^[0-9a-f]+ (\w+) (\d+)$/.exec(header);
+    if (!match) {
+      out.set(path, null);
+      continue;
+    }
+    const size = Number(match[2]);
+    out.set(
+      path,
+      match[1] === 'blob' ? buffer.subarray(offset, offset + size).toString('utf8') : null,
+    );
+    offset += size + 1;
+  }
+  return out;
 }
 
-function readAt(root, ref, path) {
-  if (ref === null)
-    return existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
-  return tryGit(root, ['show', `${ref}:${path}`]);
+/** A view of one tree: the working tree (`ref` null) or a commit. */
+function treeView(root, ref) {
+  const cache = new Map();
+  const read = (path) => {
+    if (ref === null)
+      return existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
+    if (!cache.has(path)) cache.set(path, tryGit(root, ['show', `${ref}:${path}`]));
+    return cache.get(path);
+  };
+  const preload = (paths) => {
+    if (ref === null) return;
+    for (const [path, text] of readBatch(
+      root,
+      ref,
+      paths.filter((path) => !cache.has(path)),
+    ))
+      cache.set(path, text);
+  };
+  const list = (dir) => {
+    if (ref === null) {
+      const walk = (relative) => {
+        const full = join(root, relative);
+        if (!existsSync(full)) return [];
+        return readdirSync(full, { withFileTypes: true }).flatMap((entry) =>
+          entry.isDirectory() ? walk(`${relative}/${entry.name}`) : [`${relative}/${entry.name}`],
+        );
+      };
+      return walk(dir).sort();
+    }
+    const listing = tryGit(root, ['ls-tree', '-r', '--name-only', ref, dir]);
+    return listing ? listing.split('\n').filter(Boolean).sort() : [];
+  };
+  return { ref, read, list, preload };
 }
 
+const REQUIREMENT_FILE = /\/FIX-[A-Z]+-\d+[A-Z]?\.md$/;
 const idOf = (path) => /(FIX-[A-Z]+-\d+[A-Z]?)\.md$/.exec(path)[1];
 
-/** Waves with an execution sequence in the working tree, in ascending order. */
-function listSequenceWaves(root) {
-  const dir = join(root, EXECUTION_DIR);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .map((entry) => (entry.isDirectory() ? /^wave-(\d+)$/.exec(entry.name) : null))
-    .filter((match) => match && existsSync(join(root, sequencePath(Number(match[1])))))
-    .map((match) => Number(match[1]))
-    .sort((a, b) => a - b);
+const requirementFiles = (view) =>
+  view.list(REQUIREMENTS_DIR).filter((path) => REQUIREMENT_FILE.test(path));
+
+/** Waves with an execution sequence in the tree, in ascending order. */
+function sequenceWaves(view) {
+  const waves = new Set();
+  for (const path of view.list(EXECUTION_DIR)) {
+    const match = new RegExp(`^${EXECUTION_DIR}/wave-(\\d+)/execution-sequence\\.md$`).exec(path);
+    if (match) waves.add(Number(match[1]));
+  }
+  return [...waves].sort((a, b) => a - b);
+}
+
+/** Statuses by requirement ID at a commit (null ref: none). */
+function statusesAt(root, ref) {
+  const statuses = new Map();
+  if (!ref) return statuses;
+  const view = treeView(root, ref);
+  const paths = requirementFiles(view);
+  view.preload(paths);
+  for (const path of paths) statuses.set(idOf(path), parseRequirementStatus(view.read(path) ?? ''));
+  return statuses;
 }
 
 /**
@@ -401,26 +569,42 @@ export function acceptedAdrs(root, ref) {
   const accepted = new Set();
   for (const [id, paths] of files) {
     if (paths.length !== 1) continue;
-    const text = readAt(root, ref, paths[0]);
+    const text = tryGit(root, ['show', `${ref}:${paths[0]}`]);
     if (text && parseAdrStatus(text) === 'accepted') accepted.add(id);
   }
   return accepted;
 }
 
-/** Computes the full metrics view for the repository at `root`. */
+/**
+ * Computes the full metrics view. Options: `main` (the main ref), `head` (the checked commit,
+ * default HEAD), `tree` (the tree to read the plan and statuses from: null for the working tree,
+ * or a commit), `report`, `rollbacks`, `notImplementation`.
+ */
 export function compute(root, options = {}) {
   const main = resolveMainRef(root, options.main);
-  // The plan (catalog, requirement files, sequences) comes from the working tree; the evidence
-  // (status on main, reachability, rollbacks, accepted ADRs) from the main ref.
-  const catalogText = readAt(root, null, CATALOG_PATH);
-  if (!catalogText) throw new Error(`${CATALOG_PATH} not found in the working tree`);
+  const headRef = options.head ?? 'HEAD';
+  const headSha = commitOf(root, headRef);
+  if (!headSha) throw new Error(`no usable commit at ${headRef}`);
+  const head = { ref: headRef, sha: headSha };
+  const view = treeView(root, options.tree ?? null);
+  const onMain = headSha === main.sha;
+  // The sync point (`main_sha`) and the comparison point for "this change makes it DONE".
+  const mergeBase = onMain ? headSha : tryGit(root, ['merge-base', headSha, main.sha]);
+  const compareSha = onMain ? commitOf(root, `${headSha}^1`) : mergeBase;
+
+  const catalogText = view.read(CATALOG_PATH);
+  if (!catalogText) throw new Error(`${CATALOG_PATH} not found in the checked tree`);
   const catalog = parseCatalog(catalogText);
   const catalogById = new Map(catalog.map((entry) => [entry.id, entry]));
 
-  // A requirement is matched on main by its ID, so moving its file to another wave folder keeps
-  // its evidence.
-  const mainPathById = new Map(listRequirementFiles(root, main.ref).map((p) => [idOf(p), p]));
-  const paths = listRequirementFiles(root, null);
+  // A requirement on main is matched by its ID, so moving its file to another wave folder keeps
+  // its evidence; a file deleted in the tree is still checked against main.
+  const mainView = treeView(root, main.sha);
+  const mainPaths = requirementFiles(mainView);
+  mainView.preload(mainPaths);
+  const mainPathById = new Map(mainPaths.map((p) => [idOf(p), p]));
+  const paths = requirementFiles(view);
+  view.preload(paths);
   const discrepancies = [];
   const requirements = [];
   const treeIds = new Set();
@@ -434,8 +618,6 @@ export function compute(root, options = {}) {
       });
     treeIds.add(id);
   }
-  // Every requirement on main stays in the evidence even when the tree deleted its file: the IDs
-  // checked are the union of main's and the tree's, a main-only ID read from main's path.
   const checked = [
     ...paths.map((path) => ({ id: idOf(path), path, inTree: true })),
     ...[...mainPathById]
@@ -443,11 +625,11 @@ export function compute(root, options = {}) {
       .map(([id, path]) => ({ id, path, inTree: false })),
   ];
 
-  // Governed rollbacks come from the report being checked (the working tree copy, else main's).
-  const reportPath = options.report ?? REPORT_PATH;
-  const reportText = readAt(root, null, reportPath) ?? readAt(root, main.ref, REPORT_PATH) ?? '';
-  const rollbacks = options.rollbacks ?? parseRollbacks(parseReportClaims(reportText)?.rollbacks);
-  const rolledBack = rolledBackCommits(root, main.ref, rollbacks);
+  // Governed rollbacks and documents-only declarations come from the report being checked.
+  const reportText = view.read(options.report ?? REPORT_PATH) ?? '';
+  const claims = parseReportClaims(reportText);
+  const rollbacks = options.rollbacks ?? parseRollbacks(claims?.rollbacks);
+  const rolledBack = rolledBackCommits(root, headSha, rollbacks);
   for (const item of rolledBack.invalid) {
     discrepancies.push({
       code: 'ROLLBACK_INVALID',
@@ -455,12 +637,10 @@ export function compute(root, options = {}) {
       message: `rollbacks entry ${item.revert}=${item.base} rejected: ${item.reason}`,
     });
   }
-
   const declared = notImplementationCommits(
     root,
-    main.ref,
-    options.notImplementation ??
-      parseNotImplementation(parseReportClaims(reportText)?.not_implementation),
+    headSha,
+    options.notImplementation ?? parseNotImplementation(claims?.not_implementation),
   );
   for (const item of declared.invalid) {
     discrepancies.push({
@@ -470,57 +650,75 @@ export function compute(root, options = {}) {
     });
   }
   const notEvidence = new Set([...rolledBack.excluded, ...declared.excluded]);
+  const index = implementationIndex(root, headSha, notEvidence);
+  const compareStatuses = statusesAt(root, compareSha);
+  const plans = new Set(view.list(IMPLEMENTATION_DIR));
 
   const seen = new Set();
   for (const { id, path, inTree } of checked) {
     if (seen.has(id)) continue;
     seen.add(id);
     const mainPath = mainPathById.get(id);
-    const mainText = mainPath ? readAt(root, main.ref, mainPath) : null;
-    const worktreeText = inTree ? readAt(root, null, path) : null;
+    const mainText = mainPath ? mainView.read(mainPath) : null;
+    const treeText = inTree ? view.read(path) : null;
     const mainStatus = mainText ? parseRequirementStatus(mainText) : null;
-    const worktreeStatus = worktreeText ? parseRequirementStatus(worktreeText) : null;
-    const mergedCommits = implementationCommits(root, main.ref, id, notEvidence);
-    const lifecycle = classify({ mainStatus, worktreeStatus, mergedCommits });
+    const worktreeStatus = treeText ? parseRequirementStatus(treeText) : null;
+    // The checked tree decides; a requirement whose file the tree deleted keeps main's status.
+    const status = inTree ? worktreeStatus : mainStatus;
+    const mergedCommits = index.byId.get(id) ?? [];
+    const lifecycle = classify({ status, mergedCommits });
     const entry = catalogById.get(id);
+    const completedHere = status === 'DONE' && compareStatuses.get(id) !== 'DONE';
     if (!entry && inTree)
       discrepancies.push({ code: 'NOT_IN_CATALOG', id, message: `${path} has no catalog entry` });
-    // A file deleted in the tree may only drop a requirement that main holds as READY with no
-    // implementation commit; anything with progress on main is a discrepancy.
     if (!inTree && mainStatus === 'DONE')
       discrepancies.push({
         code: 'DONE_REQUIREMENT_FILE_MISSING',
         id,
-        message: `${path} is DONE on ${main.ref} but has no requirement file in the working tree`,
+        message: `${path} is DONE on ${main.ref} but has no requirement file in the checked tree`,
       });
     else if (!inTree && (mainStatus !== 'READY' || mergedCommits.length > 0))
       discrepancies.push({
         code: 'REQUIREMENT_FILE_MISSING',
         id,
-        message: `${path} is ${mainStatus ?? 'unparsed'} on ${main.ref}${mergedCommits.length ? ' with a reachable implementation commit' : ''} but has no requirement file in the working tree`,
+        message: `${path} is ${mainStatus ?? 'unparsed'} on ${main.ref}${mergedCommits.length ? ' with a reachable implementation commit' : ''} but has no requirement file in the checked tree`,
       });
-    if (mainStatus === 'DONE' && mergedCommits.length === 0) {
+    if (status === 'DONE' && mergedCommits.length === 0)
       discrepancies.push({
         code: 'DONE_WITHOUT_REACHABLE_COMMIT',
         id,
-        message: `status DONE on ${main.ref} but no implementation commit is reachable`,
+        message: 'status DONE but no implementation commit is reachable from the checked commit',
       });
-    }
-    // Closure in flight: a tree whose own status closes the requirement (DONE, IN_PROGRESS or
-    // BLOCKED) is the closing pull request, so the main-side mismatch is not reported against it —
-    // otherwise a merge that landed with READY (the FIX-FUL-004 incident of 2026-11-14) deadlocks
-    // every pull request, including the one that repairs the status. On main's own runs the tree
-    // and the ref are the same text, so the discrepancy stays fully enforced there.
-    if (
-      mergedWithoutClosure(mainStatus, mergedCommits.length) &&
-      mergedWithoutClosure(worktreeStatus ?? mainStatus, mergedCommits.length)
-    ) {
+    if (mergedWithoutClosure(status, mergedCommits.length))
       discrepancies.push({
         code: 'MERGED_COMMIT_WITHOUT_DONE_STATUS',
         id,
-        message: `implementation commit reachable from ${main.ref} but status is ${mainStatus}`,
+        message: `implementation commit reachable from the checked commit but status is ${status}`,
       });
-    }
+    if (status === 'DONE' && inTree && !plans.has(planPath(id)))
+      discrepancies.push({
+        code: 'DONE_WITHOUT_PLAN_RECORD',
+        id,
+        message: `status DONE but ${planPath(id)} does not exist`,
+      });
+    if (completedHere && inTree && !isBareDone(treeText))
+      discrepancies.push({
+        code: 'DONE_STATUS_QUALIFIED',
+        id,
+        message: `${path} becomes DONE with text after the status; a requirement made DONE reads exactly "**Status:** DONE" (a Part stays IN PROGRESS)`,
+      });
+    if (
+      completedHere &&
+      mergedCommits.length > 0 &&
+      !mergedCommits.some((commit) =>
+        changedFiles(root, commit.sha).some((file) => !file.startsWith('docs/')),
+      )
+    )
+      discrepancies.push({
+        code: 'DONE_WITHOUT_CODE_COMMIT',
+        id,
+        message: 'becomes DONE but no implementation commit for it changes anything outside docs/',
+      });
     requirements.push({
       id,
       title: entry?.title ?? null,
@@ -528,6 +726,8 @@ export function compute(root, options = {}) {
       path,
       mainStatus,
       worktreeStatus,
+      status,
+      completedHere,
       mergedCommits: mergedCommits.map((commit) => commit.sha),
       lifecycle,
       dashboard: dashboardStatus(lifecycle),
@@ -541,41 +741,70 @@ export function compute(root, options = {}) {
   }
   const byId = new Map(requirements.map((requirement) => [requirement.id, requirement]));
   for (const entry of catalog) {
-    const status = byId.get(entry.id)?.dashboard ?? 'NOT STARTED';
+    const dashboard = byId.get(entry.id)?.dashboard ?? 'NOT STARTED';
     const bucket = waves[entry.wave];
-    if (status === 'DONE') bucket.done += 1;
-    else if (status === 'IN PROGRESS') bucket.inProgress += 1;
-    else if (status === 'BLOCKED') bucket.blocked += 1;
+    if (dashboard === 'DONE') bucket.done += 1;
+    else if (dashboard === 'IN PROGRESS') bucket.inProgress += 1;
+    else if (dashboard === 'BLOCKED') bucket.blocked += 1;
     else bucket.notStarted += 1;
   }
 
-  const done = requirements.filter((requirement) => requirement.lifecycle === LIFECYCLE.DONE);
-  const awaitingMerge = requirements.filter(
-    (requirement) => requirement.lifecycle === LIFECYCLE.AWAITING_MERGE,
-  );
-  const inProgress = requirements.filter(
-    (requirement) => requirement.lifecycle === LIFECYCLE.IN_PROGRESS,
-  );
-  const blocked = requirements.filter((requirement) => requirement.lifecycle === LIFECYCLE.BLOCKED);
+  const of = (lifecycle) =>
+    requirements.filter((requirement) => requirement.lifecycle === lifecycle);
+  const done = of(LIFECYCLE.DONE);
+  const awaitingMerge = of(LIFECYCLE.AWAITING_MERGE);
+  const inProgress = of(LIFECYCLE.IN_PROGRESS);
+  const blocked = of(LIFECYCLE.BLOCKED);
 
-  // Last completed: the DONE requirement whose implementation commit is newest in main's history.
-  const order = (tryGit(root, ['rev-list', main.ref]) ?? '').split('\n');
-  const position = (requirement) =>
-    Math.min(...requirement.mergedCommits.map((sha) => order.indexOf(sha)));
+  // Completion order, as if this commit were merged into main: what the tree makes DONE beyond
+  // the chain base first (pending: no merge exists yet), then the first-parent history of the
+  // chain base, which is the checked commit itself on main and the merge base on a branch.
+  const chainBase = onMain ? headSha : mergeBase;
+  const chainStatuses = chainBase === compareSha ? compareStatuses : statusesAt(root, chainBase);
+  const chain = [
+    {
+      sha: null,
+      parents: [],
+      date: null,
+      subject: '',
+      pending: true,
+      done: new Set(done.filter((r) => chainStatuses.get(r.id) !== 'DONE').map((r) => r.id)),
+    },
+    ...(chainBase ? statusTransitions(root, chainBase) : []),
+  ];
+  const completions = {};
+  const position = new Map();
+  for (const requirement of done) {
+    const at = chain.findIndex((commit) => commit.done.has(requirement.id));
+    const newest = Math.min(
+      ...requirement.mergedCommits.map((sha) => index.order.get(sha) ?? Infinity),
+    );
+    position.set(requirement.id, [at === -1 ? Infinity : at, newest]);
+    if (at === -1) continue;
+    const commit = chain[at];
+    completions[requirement.id] = commit.pending
+      ? { pending: true, sha: null, date: null, pullRequest: null }
+      : {
+          pending: false,
+          sha: commit.sha,
+          date: utcDate(commit.date),
+          pullRequest: commit.parents.length > 1 ? pullRequestOf(commit.subject) : null,
+          subject: commit.subject,
+        };
+  }
+  const rank = (requirement) => position.get(requirement.id);
   const lastCompleted = done.length
-    ? [...done].sort((a, b) => position(a) - position(b))[0].id
+    ? [...done].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1])[0].id
     : null;
 
-  // Next: in the current wave's sequence, the first row that is not started and whose
-  // dependencies are all met (requirements DONE, ADRs accepted on main).
   const doneIds = new Set(done.map((requirement) => requirement.id));
-  const sequences = listSequenceWaves(root).map((wave) => ({
+  const sequences = sequenceWaves(view).map((wave) => ({
     wave,
-    rows: parseSequence(readAt(root, null, sequencePath(wave)) ?? ''),
+    rows: parseSequence(view.read(sequencePath(wave)) ?? ''),
   }));
   const currentWave = selectCurrentWave(sequences, catalog, doneIds);
   const currentRows = sequences.find((sequence) => sequence.wave === currentWave)?.rows ?? [];
-  const adrs = acceptedAdrs(root, main.ref);
+  const adrs = acceptedAdrs(root, headSha);
   const next = selectNext(
     currentRows,
     (id) => byId.get(id)?.lifecycle ?? LIFECYCLE.NOT_STARTED,
@@ -586,6 +815,16 @@ export function compute(root, options = {}) {
   return {
     generatedAt: new Date().toISOString(),
     main,
+    head,
+    onMain,
+    base: { sha: mergeBase },
+    compare: { sha: compareSha },
+    isValidBase: (sha) =>
+      typeof sha === 'string' &&
+      /^[0-9a-f]{40}$/.test(sha) &&
+      commitOf(root, sha) === sha &&
+      isAncestor(root, sha, headSha) &&
+      isAncestor(root, sha, main.sha),
     catalogTotal: catalog.length,
     waves,
     totals: {
@@ -599,6 +838,7 @@ export function compute(root, options = {}) {
     awaitingMerge: awaitingMerge.map((requirement) => requirement.id),
     inProgress: inProgress.map((requirement) => requirement.id),
     blocked: blocked.map((requirement) => requirement.id),
+    completions,
     lastCompleted,
     currentWave,
     next,
@@ -608,6 +848,11 @@ export function compute(root, options = {}) {
     requirements,
     discrepancies,
   };
+}
+
+/** The UTC calendar date of an ISO 8601 timestamp with offset. */
+export function utcDate(iso) {
+  return new Date(iso).toISOString().slice(0, 10);
 }
 
 /** Reads the machine-readable claims block the report carries in an HTML comment. */
@@ -625,7 +870,79 @@ export function parseReportClaims(text) {
 const listValue = (value) =>
   value === 'none' || value === '' ? [] : value.split(',').map((item) => item.trim());
 
-/** Compares the report's claims with computed metrics. Returns an array of failures. */
+/** The claims-block fields that are fully computed (written by `reconcile.mjs --sync` only). */
+export function computedClaims(metrics) {
+  const list = (ids) => (ids.length === 0 ? 'none' : ids.join(','));
+  return {
+    catalog_total: String(metrics.catalogTotal),
+    wave_totals: Object.entries(metrics.waves)
+      .map(([wave, bucket]) => `${wave}=${bucket.total}`)
+      .join(','),
+    wave_0_done: String(metrics.waves[0]?.done ?? 0),
+    total_done: String(metrics.totals.done),
+    done: list(metrics.done),
+    in_progress: list(metrics.inProgress),
+    awaiting_merge: list(metrics.awaitingMerge),
+    blocked: list(metrics.blocked),
+    next: metrics.next ?? 'none',
+    last_completed: metrics.lastCompleted ?? 'none',
+  };
+}
+
+export const AS_OF_ROW = /^\| As of `main` commit \| `([0-9a-f]{40})` \|$/m;
+
+/** Dashboard (section 3) and roadmap (section 5) wave rows: `| Wave N: ... | ... | d / t ...`. */
+export const DASHBOARD_ROW = /^(\| Wave (\d+): [^|]*\|[^|]*\| )(\d+) \/ (\d+)(\b.*)$/;
+export const ROADMAP_ROW = /^(\| (\d+) \|[^|]*\| )(\d+)( \|[^|]*?)(\d+) \/ (\d+)(\b.*)$/;
+
+/** The lines of report section `number` (`## N. ...` up to the next `## `), with line numbers. */
+export function sectionRange(lines, number) {
+  const start = lines.findIndex((line) => line.startsWith(`## ${number}. `));
+  if (start === -1) return null;
+  let end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  if (end === -1) end = lines.length;
+  return { start: start + 1, end };
+}
+
+/** Every visible wave count row of sections 3 and 5, parsed. */
+export function waveCountRows(text) {
+  const lines = text.split('\n');
+  const rows = [];
+  for (const [number, pattern, kind] of [
+    [3, DASHBOARD_ROW, 'dashboard'],
+    [5, ROADMAP_ROW, 'roadmap'],
+  ]) {
+    const range = sectionRange(lines, number);
+    if (!range) continue;
+    for (let index = range.start; index < range.end; index += 1) {
+      const match = pattern.exec(lines[index]);
+      if (!match) continue;
+      if (kind === 'dashboard')
+        rows.push({
+          kind,
+          index,
+          wave: Number(match[2]),
+          done: Number(match[3]),
+          total: Number(match[4]),
+        });
+      else
+        rows.push({
+          kind,
+          index,
+          wave: Number(match[2]),
+          count: Number(match[3]),
+          done: Number(match[5]),
+          total: Number(match[6]),
+        });
+    }
+  }
+  return rows;
+}
+
+const LEDGER_COMPLETION =
+  /^\|[^|]*\|\s*`?(FIX-[A-Z]+-\d+[A-Z]?)`?\s*\|.*\|\s*DONE\s*\|.*\bcompleted by pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/;
+
+/** Compares the report with computed metrics. Returns an array of failures. */
 export function checkReport(text, metrics) {
   const failures = [];
   const claims = parseReportClaims(text);
@@ -636,87 +953,145 @@ export function checkReport(text, metrics) {
         message: 'report has no <!-- progress-metrics --> claims block',
       },
     ];
+  const fail = (code, message) => failures.push({ code, message });
   const expect = (code, key, expected, actual) => {
     if (expected !== actual)
-      failures.push({
+      fail(
         code,
-        message: `${key}: report says ${JSON.stringify(actual)}, evidence says ${JSON.stringify(expected)}`,
-      });
+        `${key}: report says ${JSON.stringify(actual)}, evidence says ${JSON.stringify(expected)}`,
+      );
   };
-  expect('PROGRESS_REPORT_STALE', 'main_sha', metrics.main.sha, claims.main_sha);
-  expect(
-    'PROGRESS_COUNT_MISMATCH',
-    'catalog_total',
-    String(metrics.catalogTotal),
-    claims.catalog_total,
-  );
-  const waveTotals = Object.entries(metrics.waves)
-    .map(([wave, bucket]) => `${wave}=${bucket.total}`)
-    .join(',');
-  expect('PROGRESS_COUNT_MISMATCH', 'wave_totals', waveTotals, claims.wave_totals);
-  expect(
-    'PROGRESS_COUNT_MISMATCH',
-    'wave_0_done',
-    String(metrics.waves[0]?.done ?? 0),
-    claims.wave_0_done,
-  );
-  expect('PROGRESS_COUNT_MISMATCH', 'total_done', String(metrics.totals.done), claims.total_done);
-  expect(
-    'PROGRESS_DONE_MISMATCH',
-    'done',
-    metrics.done.join(','),
-    listValue(claims.done ?? '').join(','),
-  );
-  expect(
-    'PROGRESS_STATUS_MISMATCH',
-    'in_progress',
-    metrics.inProgress.join(','),
-    listValue(claims.in_progress ?? '').join(','),
-  );
-  expect(
-    'PROGRESS_STATUS_MISMATCH',
-    'awaiting_merge',
-    metrics.awaitingMerge.join(','),
-    listValue(claims.awaiting_merge ?? '').join(','),
-  );
-  expect(
-    'PROGRESS_STATUS_MISMATCH',
-    'blocked',
-    metrics.blocked.join(','),
-    listValue(claims.blocked ?? '').join(','),
-  );
-  expect('PROGRESS_NEXT_MISMATCH', 'next', metrics.next ?? 'none', claims.next);
-  expect(
-    'PROGRESS_NEXT_MISMATCH',
-    'last_completed',
-    metrics.lastCompleted ?? 'none',
-    claims.last_completed,
-  );
+
+  // The sync point: a real commit on both the checked history and main, cited by the As-of row.
+  const validBase = metrics.isValidBase
+    ? metrics.isValidBase(claims.main_sha)
+    : claims.main_sha === metrics.base?.sha;
+  if (!validBase)
+    fail(
+      'PROGRESS_BASE_INVALID',
+      `main_sha ${JSON.stringify(claims.main_sha)} is not a commit reachable from both the checked commit and main`,
+    );
+  const asOf = AS_OF_ROW.exec(text);
+  if (!asOf || asOf[1] !== claims.main_sha)
+    fail(
+      'PROGRESS_AS_OF_MISMATCH',
+      `the "As of \`main\` commit" row ${asOf ? `cites ${asOf[1]}` : 'is missing'}; it must cite main_sha ${claims.main_sha}`,
+    );
+
+  const computed = computedClaims(metrics);
+  const codeOf = {
+    catalog_total: 'PROGRESS_COUNT_MISMATCH',
+    wave_totals: 'PROGRESS_COUNT_MISMATCH',
+    wave_0_done: 'PROGRESS_COUNT_MISMATCH',
+    total_done: 'PROGRESS_COUNT_MISMATCH',
+    done: 'PROGRESS_DONE_MISMATCH',
+    in_progress: 'PROGRESS_STATUS_MISMATCH',
+    awaiting_merge: 'PROGRESS_STATUS_MISMATCH',
+    blocked: 'PROGRESS_STATUS_MISMATCH',
+    next: 'PROGRESS_NEXT_MISMATCH',
+    last_completed: 'PROGRESS_NEXT_MISMATCH',
+  };
+  for (const [key, value] of Object.entries(computed)) {
+    const actual = ['done', 'in_progress', 'awaiting_merge', 'blocked'].includes(key)
+      ? listValue(claims[key] ?? '').join(',') || 'none'
+      : claims[key];
+    expect(codeOf[key], key, value, actual);
+  }
   for (const id of listValue(claims.done ?? '')) {
     if (!metrics.done.includes(id))
-      failures.push({
-        code: 'PROGRESS_FALSE_DONE',
-        message: `${id} is claimed DONE but is not merged DONE on ${metrics.main.ref}`,
-      });
+      fail(
+        'PROGRESS_FALSE_DONE',
+        `${id} is claimed DONE but is not DONE with a reachable implementation commit in the checked commit`,
+      );
   }
-  if (!text.includes(metrics.main.sha) && !text.includes(metrics.main.sha.slice(0, 7))) {
-    failures.push({
-      code: 'PROGRESS_REPORT_STALE',
-      message: 'report header does not cite the main commit SHA',
-    });
-  }
+
+  // Visible counts: every wave row of the dashboard and the roadmap.
   const visible = `${metrics.waves[0]?.done ?? 0} / ${metrics.waves[0]?.total ?? 0}`;
   if (!text.includes(visible))
-    failures.push({
-      code: 'PROGRESS_COUNT_MISMATCH',
-      message: `dashboard does not show Wave 0 as "${visible}"`,
-    });
+    fail('PROGRESS_COUNT_MISMATCH', `dashboard does not show Wave 0 as "${visible}"`);
+  for (const row of waveCountRows(text)) {
+    const bucket = metrics.waves[row.wave];
+    const where = `${row.kind === 'dashboard' ? 'section 3' : 'section 5'} Wave ${row.wave}`;
+    if (!bucket) {
+      fail('PROGRESS_COUNT_MISMATCH', `${where} is not a catalog wave`);
+      continue;
+    }
+    if (row.done !== bucket.done || row.total !== bucket.total)
+      fail(
+        'PROGRESS_COUNT_MISMATCH',
+        `${where} shows "${row.done} / ${row.total}", evidence says "${bucket.done} / ${bucket.total}"`,
+      );
+    if (row.kind === 'roadmap' && row.count !== bucket.total)
+      fail(
+        'PROGRESS_COUNT_MISMATCH',
+        `${where} lists ${row.count} requirements, evidence says ${bucket.total}`,
+      );
+  }
+
+  // The ledger's "completed by pull request #N" against the merge that set DONE on main.
+  for (const line of text.split('\n')) {
+    const match = LEDGER_COMPLETION.exec(line);
+    if (!match) continue;
+    const completion = metrics.completions?.[match[1]];
+    if (
+      completion &&
+      completion.pullRequest !== null &&
+      completion.pullRequest !== Number(match[2])
+    )
+      fail(
+        'PROGRESS_COMPLETION_PR_MISMATCH',
+        `${match[1]} ledger row says completed by pull request #${match[2]}, but the merge that set it DONE (${completion.sha.slice(0, 8)}) is pull request #${completion.pullRequest}`,
+      );
+  }
   return failures;
+}
+
+/** The report's failures and the evidence discrepancies of one computation. */
+function findings(text, metrics) {
+  return [
+    ...checkReport(text, metrics),
+    ...metrics.discrepancies.map((d) => ({ code: d.code, message: `${d.id}: ${d.message}` })),
+  ];
+}
+
+/** The findings of a commit's own state: its tree, its history and its committed report. */
+function findingsAt(root, mainRef, sha) {
+  const metrics = compute(root, { main: mainRef, head: sha, tree: sha });
+  return findings(tryGit(root, ['show', `${sha}:${REPORT_PATH}`]) ?? '', metrics);
+}
+
+/**
+ * The full check. On a branch, a finding that main's own state, or the merge base's own state,
+ * also produces (same code and message) is inherited: it is returned apart and does not fail the
+ * branch. The push run on main has no such exception, so main enforces every finding itself.
+ */
+export function evaluate(root, options = {}) {
+  const metrics = compute(root, options);
+  const reportPath = options.report ?? REPORT_PATH;
+  const full = join(root, reportPath);
+  if (!existsSync(full))
+    return {
+      metrics,
+      failures: [{ code: 'PROGRESS_REPORT_MISSING', message: full }],
+      inherited: [],
+    };
+  const own = findings(readFileSync(full, 'utf8'), metrics);
+  if (metrics.onMain || own.length === 0) return { metrics, failures: own, inherited: [] };
+  const elsewhere = new Set();
+  for (const sha of new Set([metrics.main.sha, metrics.base.sha].filter(Boolean)))
+    for (const finding of findingsAt(root, metrics.main.ref, sha))
+      elsewhere.add(`${finding.code} ${finding.message}`);
+  const key = (finding) => `${finding.code} ${finding.message}`;
+  return {
+    metrics,
+    failures: own.filter((finding) => !elsewhere.has(key(finding))),
+    inherited: own.filter((finding) => elsewhere.has(key(finding))),
+  };
 }
 
 function summary(metrics) {
   const lines = [
-    `Fixora progress metrics (main ref ${metrics.main.ref} @ ${metrics.main.sha.slice(0, 7)})`,
+    `Fixora progress metrics (checked commit ${metrics.head.sha.slice(0, 7)}; main ref ${metrics.main.ref} @ ${metrics.main.sha.slice(0, 7)}${metrics.onMain ? '' : `; merge base ${metrics.base.sha?.slice(0, 7) ?? 'none'}`})`,
     `catalog requirements: ${metrics.catalogTotal}`,
     `DONE ${metrics.totals.done} | IN PROGRESS ${metrics.totals.inProgress} | NOT STARTED ${metrics.totals.notStarted} | BLOCKED ${metrics.totals.blocked}`,
     '',
@@ -728,12 +1103,19 @@ function summary(metrics) {
     );
   }
   lines.push('', `done: ${metrics.done.join(', ') || 'none'}`);
-  lines.push(`awaiting merge (branch-local): ${metrics.awaitingMerge.join(', ') || 'none'}`);
+  lines.push(`DONE without implementation commit: ${metrics.awaitingMerge.join(', ') || 'none'}`);
   lines.push(`in progress: ${metrics.inProgress.join(', ') || 'none'}`);
   lines.push(`blocked: ${metrics.blocked.join(', ') || 'none'}`);
   lines.push(
     `current wave: ${metrics.currentWave ?? 'none'} | last completed: ${metrics.lastCompleted ?? 'none'} | next: ${metrics.next ?? 'none'}`,
   );
+  const completion = metrics.lastCompleted ? metrics.completions[metrics.lastCompleted] : null;
+  if (completion)
+    lines.push(
+      completion.pending
+        ? `completion of ${metrics.lastCompleted}: pending (DONE in this tree; the merge records it)`
+        : `completion of ${metrics.lastCompleted}: ${completion.pullRequest ? `pull request #${completion.pullRequest}, ` : ''}commit ${completion.sha.slice(0, 8)} on ${completion.date} (UTC)`,
+    );
   lines.push(
     `rollbacks: ${
       metrics.rollbacks
@@ -759,30 +1141,32 @@ export function main(argv) {
     strict: true,
   });
   const root = resolve(values.root);
-  const metrics = compute(root, { main: values.main, report: positionals[0] });
 
   if (values.check) {
-    const reportPath = join(root, positionals[0] ?? REPORT_PATH);
-    if (!existsSync(reportPath)) {
-      console.error(`progress-metrics FAIL PROGRESS_REPORT_MISSING ${reportPath}`);
-      return 1;
-    }
-    const failures = [
-      ...checkReport(readFileSync(reportPath, 'utf8'), metrics),
-      ...metrics.discrepancies.map((d) => ({ code: d.code, message: `${d.id}: ${d.message}` })),
-    ];
+    const { metrics, failures, inherited } = evaluate(root, {
+      main: values.main,
+      report: positionals[0],
+    });
+    for (const finding of inherited)
+      console.warn(
+        `progress-metrics INHERITED ${finding.code} ${finding.message} (main's or the merge base's own state has it; main's run fails on it, this one does not)`,
+      );
     for (const failure of failures)
       console.error(`progress-metrics FAIL ${failure.code} ${failure.message}`);
     if (failures.length === 0) {
       console.log(
-        `progress-metrics OK report agrees with evidence (${metrics.main.ref} @ ${metrics.main.sha.slice(0, 7)}, ${metrics.totals.done} DONE of ${metrics.catalogTotal})`,
+        `progress-metrics OK report agrees with the checked tree (${metrics.head.sha.slice(0, 7)}, ${metrics.totals.done} DONE of ${metrics.catalogTotal}${inherited.length ? `, ${inherited.length} finding(s) inherited from main` : ''})`,
       );
     }
     return failures.length === 0 ? 0 : 1;
   }
 
-  if (values.json) console.log(JSON.stringify(metrics, null, 2));
-  else console.log(summary(metrics));
+  const metrics = compute(root, { main: values.main, report: positionals[0] });
+  if (values.json) {
+    const { isValidBase, ...plain } = metrics;
+    void isValidBase;
+    console.log(JSON.stringify(plain, null, 2));
+  } else console.log(summary(metrics));
   return metrics.discrepancies.length === 0 ? 0 : 1;
 }
 

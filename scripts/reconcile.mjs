@@ -1,16 +1,24 @@
 #!/usr/bin/env node
 /**
- * Reconciliation helper (owner speed decision of 2026-11-08): applies the MECHANICAL edits of a
- * progress-report reconciliation and verifies the result with the progress-metrics checker. All
- * narrative text (ledger evidence, change-log entry, snapshot cells) is authored by the engineer
- * in a manifest file; this script only places it and synchronises the machine-readable claims,
- * so the judgment stays human and the bookkeeping cannot drift.
+ * Progress-report helper (owner speed decision of 2026-11-08; reworked for the owner's decision of
+ * 2026-11-29 that a pull request marks its own requirement DONE,
+ * docs/implementation/done-in-completing-pr-plan.md).
  *
- * Usage: node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]
+ *   node scripts/reconcile.mjs --sync [--root <dir>]
+ *       Rewrites every computed part of the report from a fresh computation of the checked tree:
+ *       the claims block (all keys but rollbacks, not_implementation and next_step), the
+ *       "As of `main` commit" and "Last updated" rows, and the "N / M" counts of the wave rows of
+ *       sections 3 and 5. A merge conflict whose two sides consist only of computed lines is
+ *       resolved first; any other conflict is refused with its line number. This is the one
+ *       command a completing pull request runs after setting its status and its ledger row.
+ *
+ *   node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]
+ *       The same synchronisation plus the narrative edits of a batched narrative refresh, all
+ *       text used verbatim from the manifest.
  *
  * Manifest shape (every field optional except where noted; all text is used verbatim):
- *   lastUpdated          "2026-11-08" — the Last updated cell (defaults to main's commit date)
- *   preparedOn           full text of the Prepared on cell (required)
+ *   lastUpdated          "2026-11-08" — the Last updated cell
+ *   preparedOn           full text of the Prepared on cell
  *   cells                { "<row label>": "<full replacement line>" } for any `| label | ... |`
  *                        row that appears exactly once (e.g. "Last completed requirement")
  *   replacements         [ { "old": "...", "new": "..." } ] exact unique substring edits
@@ -18,36 +26,151 @@
  *   changeLogRow         one "| date | ... |" row inserted at the top of the change-log table
  *   otherFiles           [ { "path": "...", "replacements": [...], "insertAfter": [...] } ]
  *
- * The claims block (main_sha, total_done, done, in_progress, awaiting_merge, blocked, next,
- * last_completed) and the "As of `main` commit" row are synchronised from computed evidence
- * automatically and may not appear in the manifest.
+ * `main_sha` is the main commit the computed values were last synchronised from: the merge base of
+ * the checked commit and main. It is rewritten only when another computed value changes (or when
+ * the cited commit is not a valid base), so a pull request that changes no status leaves it alone.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compute, checkReport, REPORT_PATH } from './progress-metrics.mjs';
+import {
+  AS_OF_ROW,
+  DASHBOARD_ROW,
+  ROADMAP_ROW,
+  REPORT_PATH,
+  checkReport,
+  compute,
+  computedClaims,
+  sectionRange,
+} from './progress-metrics.mjs';
 
-export function syncClaims(text, metrics) {
-  const list = (ids) => (ids.length === 0 ? 'none' : ids.join(','));
-  const fields = {
-    main_sha: metrics.main.sha,
-    total_done: String(metrics.totals.done),
-    done: list(metrics.done),
-    in_progress: list(metrics.inProgress),
-    awaiting_merge: list(metrics.awaitingMerge),
-    blocked: list(metrics.blocked),
-    next: metrics.next ?? 'none',
-    last_completed: metrics.lastCompleted ?? 'none',
-  };
+const LAST_UPDATED_ROW = /^\| Last updated \| (\d{4}-\d{2}-\d{2}) \|$/m;
+const COMPUTED_KEYS = [
+  'main_sha',
+  'catalog_total',
+  'wave_totals',
+  'wave_0_done',
+  'total_done',
+  'done',
+  'in_progress',
+  'awaiting_merge',
+  'blocked',
+  'next',
+  'last_completed',
+];
+
+/** Today's UTC calendar date. */
+export const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+/** Rewrites the section 3 and section 5 wave counts. */
+export function syncWaveRows(text, metrics) {
+  const lines = text.split('\n');
+  for (const [number, pattern, kind] of [
+    [3, DASHBOARD_ROW, 'dashboard'],
+    [5, ROADMAP_ROW, 'roadmap'],
+  ]) {
+    const range = sectionRange(lines, number);
+    if (!range) continue;
+    for (let index = range.start; index < range.end; index += 1) {
+      const match = pattern.exec(lines[index]);
+      if (!match) continue;
+      const bucket = metrics.waves[Number(match[2])];
+      if (!bucket) continue;
+      lines[index] =
+        kind === 'dashboard'
+          ? `${match[1]}${bucket.done} / ${bucket.total}${match[5]}`
+          : `${match[1]}${bucket.total}${match[4]}${bucket.done} / ${bucket.total}${match[7]}`;
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Synchronises every computed part of the report. `today` is the UTC date written to "Last
+ * updated" when anything changes (never earlier than the date present).
+ */
+export function syncClaims(text, metrics, { today = todayUtc() } = {}) {
   let out = text;
-  for (const [key, value] of Object.entries(fields)) {
+  for (const [key, value] of Object.entries(computedClaims(metrics))) {
     const pattern = new RegExp(`^${key}: .*$`, 'm');
     if (!pattern.test(out)) throw new Error(`claims block has no "${key}:" line`);
     out = out.replace(pattern, `${key}: ${value}`);
   }
-  const asOf = /^\| As of `main` commit \| `[0-9a-f]{40}` \|$/m;
-  if (!asOf.test(out)) throw new Error('no "As of `main` commit" row');
-  out = out.replace(asOf, `| As of \`main\` commit | \`${metrics.main.sha}\` |`);
+  out = syncWaveRows(out, metrics);
+  const cited = /^main_sha: (.*)$/m.exec(out)?.[1];
+  if (cited === undefined) throw new Error('claims block has no "main_sha:" line');
+  const asOf = AS_OF_ROW.exec(out)?.[1];
+  if (asOf === undefined) throw new Error('no "As of `main` commit" row');
+  const changed = out !== text;
+  const base = metrics.base?.sha;
+  // The sync point moves only with a computed change, or when the cited one is not a valid base.
+  const valid = metrics.isValidBase ? metrics.isValidBase(cited) : cited === base;
+  if (base && (changed || !valid || asOf !== cited)) {
+    const sha = changed || !valid ? base : cited;
+    out = out.replace(/^main_sha: .*$/m, `main_sha: ${sha}`);
+    out = out.replace(AS_OF_ROW, `| As of \`main\` commit | \`${sha}\` |`);
+  }
+  if (changed) {
+    const row = LAST_UPDATED_ROW.exec(out);
+    if (!row) throw new Error('no "Last updated" row');
+    if (today > row[1]) out = out.replace(LAST_UPDATED_ROW, `| Last updated | ${today} |`);
+  }
   return out;
+}
+
+/** Whether a line is computed by syncClaims: its shape with the computed values removed. */
+function computedShape(line) {
+  const key = /^([a-z_0-9]+): /.exec(line)?.[1];
+  if (key && COMPUTED_KEYS.includes(key)) return `claim ${key}`;
+  if (AS_OF_ROW.test(line)) return 'as-of';
+  if (LAST_UPDATED_ROW.test(line)) return 'last-updated';
+  const dashboard = DASHBOARD_ROW.exec(line);
+  if (dashboard) return `dashboard ${dashboard[1]}#${dashboard[5]}`;
+  const roadmap = ROADMAP_ROW.exec(line);
+  if (roadmap) return `roadmap ${roadmap[1]}#${roadmap[4]}#${roadmap[7]}`;
+  return null;
+}
+
+/**
+ * Resolves merge-conflict hunks that consist only of computed lines (claims keys, the As-of and
+ * Last updated rows, wave rows that differ only in their counts) by keeping this side; the values
+ * are recomputed afterwards. Any other conflict is refused with its line number.
+ */
+export function resolveComputedConflicts(text) {
+  const lines = text.split('\n');
+  const out = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!lines[index].startsWith('<<<<<<< ')) {
+      if (/^(=======$|>>>>>>> |\|\|\|\|\|\|\| )/.test(lines[index]))
+        throw new Error(`unbalanced conflict marker at line ${index + 1}`);
+      out.push(lines[index]);
+      continue;
+    }
+    const start = index;
+    const ours = [];
+    const theirs = [];
+    let part = ours;
+    for (index += 1; index < lines.length && !lines[index].startsWith('>>>>>>> '); index += 1) {
+      if (lines[index].startsWith('||||||| ')) part = [];
+      else if (lines[index] === '=======') part = theirs;
+      else part.push(lines[index]);
+    }
+    if (index >= lines.length) throw new Error(`unterminated conflict at line ${start + 1}`);
+    const mine = ours.map(computedShape);
+    const other = theirs.map(computedShape);
+    if (mine.includes(null) || other.includes(null) || mine.join('\n') !== other.join('\n'))
+      throw new Error(
+        `conflict at line ${start + 1} is not only in computed lines; resolve it by hand, then run --sync again`,
+      );
+    // Last updated keeps the later date of the two sides; everything else is recomputed.
+    out.push(
+      ...ours.map((line, at) => {
+        const a = LAST_UPDATED_ROW.exec(line);
+        const b = LAST_UPDATED_ROW.exec(theirs[at]);
+        return a && b && b[1] > a[1] ? theirs[at] : line;
+      }),
+    );
+  }
+  return out.join('\n');
 }
 
 export function applyEdits(text, manifest, path = REPORT_PATH) {
@@ -105,13 +228,7 @@ export function insertChangeLogRow(text, row) {
   return lines.join('\n');
 }
 
-export function reconcile(root, manifest) {
-  const metrics = compute(root);
-  const reportPath = join(root, REPORT_PATH);
-  let text = readFileSync(reportPath, 'utf8');
-  text = syncClaims(text, metrics);
-  text = applyEdits(text, manifest);
-  if (manifest.changeLogRow) text = insertChangeLogRow(text, manifest.changeLogRow);
+function verified(text, metrics) {
   const failures = checkReport(text, metrics);
   if (failures.length > 0) {
     const detail = failures
@@ -119,14 +236,38 @@ export function reconcile(root, manifest) {
       .join('\n  ');
     throw new Error(`report still disagrees with evidence after edits:\n  ${detail}`);
   }
+  return text;
+}
+
+/** `--sync`: resolve computed-only conflicts, recompute, verify, write. */
+export function sync(root, options = {}) {
+  const reportPath = join(root, REPORT_PATH);
+  const before = readFileSync(reportPath, 'utf8');
+  const resolved = resolveComputedConflicts(before);
+  // Written before computing: the rollbacks and not_implementation claims are read from it.
+  if (resolved !== before) writeFileSync(reportPath, resolved);
+  const metrics = compute(root, options);
+  const text = verified(syncClaims(resolved, metrics, options), metrics);
   writeFileSync(reportPath, text);
+  return { changed: text !== before, base: metrics.base.sha, done: metrics.totals.done };
+}
+
+/** `--manifest`: the synchronisation plus a narrative refresh. */
+export function reconcile(root, manifest, options = {}) {
+  const metrics = compute(root, options);
+  const reportPath = join(root, REPORT_PATH);
+  let text = readFileSync(reportPath, 'utf8');
+  text = syncClaims(text, metrics, options);
+  text = applyEdits(text, manifest);
+  if (manifest.changeLogRow) text = insertChangeLogRow(text, manifest.changeLogRow);
+  writeFileSync(reportPath, verified(text, metrics));
   for (const other of manifest.otherFiles ?? []) {
     const otherPath = join(root, other.path);
     let otherText = readFileSync(otherPath, 'utf8');
     otherText = applyEdits(otherText, other, other.path);
     writeFileSync(otherPath, otherText);
   }
-  return { failures: [], main: metrics.main.sha, done: metrics.totals.done };
+  return { failures: [], base: metrics.base.sha, done: metrics.totals.done };
 }
 
 const invokedDirectly = process.argv[1]?.endsWith('reconcile.mjs');
@@ -136,18 +277,26 @@ if (invokedDirectly) {
     const index = args.indexOf(name);
     return index === -1 ? undefined : args[index + 1];
   };
+  const root = option('--root') ?? process.cwd();
   const manifestPath = option('--manifest');
-  if (!manifestPath) {
-    console.error('usage: node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]');
+  if (!manifestPath && !args.includes('--sync')) {
+    console.error(
+      'usage: node scripts/reconcile.mjs --sync [--root <dir>]\n       node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]',
+    );
     process.exit(2);
   }
-  const root = option('--root') ?? process.cwd();
   try {
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    const result = reconcile(root, manifest);
-    console.log(
-      `reconcile OK report at ${result.main.slice(0, 7)}, ${result.done} DONE; run prettier, format:check and the metrics/site suites before committing`,
-    );
+    if (manifestPath) {
+      const result = reconcile(root, JSON.parse(readFileSync(manifestPath, 'utf8')));
+      console.log(
+        `reconcile OK report synchronised at ${result.base.slice(0, 7)}, ${result.done} DONE; run prettier, format:check and the metrics/site suites before committing`,
+      );
+    } else {
+      const result = sync(root);
+      console.log(
+        `reconcile --sync OK ${result.changed ? 'report updated' : 'report already current'} (base ${result.base.slice(0, 7)}, ${result.done} DONE)`,
+      );
+    }
   } catch (error) {
     console.error(`reconcile FAIL ${error.message}`);
     process.exit(1);

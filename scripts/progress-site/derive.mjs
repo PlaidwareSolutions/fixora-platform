@@ -14,7 +14,12 @@ export const STATUSES = Object.freeze(['DONE', 'IN PROGRESS', 'NOT STARTED', 'BL
 const REQUIREMENT_ID = /^FIX-[A-Z]+-\d+[A-Z]?$/;
 const SEQUENCE_NUMBER = /^\d{1,3}$/;
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MERGE_EVIDENCE = /\bmerged via pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/g;
+// "merged via pull request #N on DATE" is the historic form, written after a merge; "completed by
+// pull request #N on DATE" is the form a completing pull request writes before its merge exists
+// (owner decision of 2026-11-29, docs/implementation/done-in-completing-pr-plan.md D1). Exactly
+// one of either per DONE row.
+const MERGE_EVIDENCE =
+  /\b(?:merged via|completed by) pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/g;
 const WAVE_HEADING = /\bWave (\d+)\b/;
 
 const plain = (text) =>
@@ -215,7 +220,7 @@ export function deriveDeliveryTimeline({ claims, identity, sections }, board, fa
       if (matches.length === 0) {
         fail(
           'SITE_EVIDENCE_DATE_MISSING',
-          `${id} is DONE but its Evidence cell has no "merged via pull request #N on YYYY-MM-DD"`,
+          `${id} is DONE but its Evidence cell has no "merged via pull request #N on YYYY-MM-DD" or "completed by pull request #N on YYYY-MM-DD"`,
           row.line,
         );
         ok = false;

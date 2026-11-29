@@ -18,7 +18,9 @@ import {
   compute,
   dashboardStatus,
   dependencyMet,
+  evaluate,
   implementationCommits,
+  isBareDone,
   mergedWithoutClosure,
   notImplementationCommits,
   parseAdrStatus,
@@ -28,6 +30,7 @@ import {
   parseRequirementStatus,
   parseRollbacks,
   parseSequence,
+  pullRequestOf,
   rolledBackCommits,
   selectCurrentWave,
   selectNext,
@@ -208,43 +211,31 @@ describe('next-requirement selection', () => {
 
 describe('lifecycle classification', () => {
   const commit = [{ sha: 'abc', subject: 'FIX-X-001 do it' }];
-  test('DONE needs both a DONE status on main and a reachable implementation commit', () => {
-    assert.equal(
-      classify({ mainStatus: 'DONE', worktreeStatus: 'DONE', mergedCommits: commit }),
-      LIFECYCLE.DONE,
-    );
-    assert.equal(
-      classify({ mainStatus: 'DONE', worktreeStatus: 'DONE', mergedCommits: [] }),
-      LIFECYCLE.AWAITING_MERGE,
-    );
-    assert.equal(
-      classify({ mainStatus: 'READY', worktreeStatus: 'DONE', mergedCommits: [] }),
-      LIFECYCLE.AWAITING_MERGE,
-    );
-    assert.equal(
-      classify({ mainStatus: null, worktreeStatus: 'DONE', mergedCommits: [] }),
-      LIFECYCLE.AWAITING_MERGE,
-    );
+  test('DONE needs a DONE status in the checked tree and a reachable implementation commit', () => {
+    assert.equal(classify({ status: 'DONE', mergedCommits: commit }), LIFECYCLE.DONE);
+    assert.equal(classify({ status: 'DONE', mergedCommits: [] }), LIFECYCLE.AWAITING_MERGE);
+    assert.equal(classify({ status: 'READY', mergedCommits: commit }), LIFECYCLE.NOT_STARTED);
+    assert.equal(classify({ status: null, mergedCommits: [] }), LIFECYCLE.NOT_STARTED);
   });
   test('IN_PROGRESS, BLOCKED and READY map as expected', () => {
-    assert.equal(
-      classify({ mainStatus: 'READY', worktreeStatus: 'IN_PROGRESS', mergedCommits: [] }),
-      LIFECYCLE.IN_PROGRESS,
-    );
-    assert.equal(
-      classify({ mainStatus: 'BLOCKED', worktreeStatus: 'BLOCKED', mergedCommits: [] }),
-      LIFECYCLE.BLOCKED,
-    );
-    assert.equal(
-      classify({ mainStatus: 'READY', worktreeStatus: 'READY', mergedCommits: [] }),
-      LIFECYCLE.NOT_STARTED,
-    );
+    assert.equal(classify({ status: 'IN_PROGRESS', mergedCommits: [] }), LIFECYCLE.IN_PROGRESS);
+    assert.equal(classify({ status: 'BLOCKED', mergedCommits: commit }), LIFECYCLE.BLOCKED);
+    assert.equal(classify({ status: 'READY', mergedCommits: [] }), LIFECYCLE.NOT_STARTED);
   });
   test('dashboard collapses the lifecycle to four statuses', () => {
     assert.equal(dashboardStatus(LIFECYCLE.AWAITING_MERGE), 'IN PROGRESS');
     assert.equal(dashboardStatus(LIFECYCLE.IN_PROGRESS), 'IN PROGRESS');
     assert.equal(dashboardStatus(LIFECYCLE.NOT_STARTED), 'NOT STARTED');
     assert.equal(dashboardStatus(LIFECYCLE.DONE), 'DONE');
+  });
+  test('a bare DONE status and the pull request of a merge subject', () => {
+    assert.equal(isBareDone('# X\n\n**Status:** DONE  \n**Wave:** 1'), true);
+    assert.equal(isBareDone('**Status:** DONE (Part 1 merged; Part 2 pending)'), false);
+    assert.equal(isBareDone('**Status:** IN PROGRESS'), false);
+    assert.equal(isBareDone('no status'), false);
+    assert.equal(pullRequestOf('Merge pull request #497 from org/req/FIX-PLAT-009'), 497);
+    assert.equal(pullRequestOf('FIX-A-001: squash title (#12)'), 12);
+    assert.equal(pullRequestOf('Merge origin/main into req/FIX-A-001'), null);
   });
 });
 
@@ -401,6 +392,8 @@ describe('compute reads the plan from the working tree and the evidence from mai
     );
     put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
     put('docs/execution/wave-0/execution-sequence.md', sequence([['01', 'FIX-A-001', '-']]));
+    put('docs/implementation/FIX-A-001-plan.md', '# FIX-A-001 plan\n');
+    put('src/platform.ts', 'export {};\n');
     commitAll('FIX-A-001 implement the platform');
     const metrics = compute(tmp, { rollbacks: [] });
     assert.deepEqual(metrics.discrepancies, []);
@@ -616,7 +609,7 @@ describe('real repository evidence', () => {
     // applied to every requirement in whatever state the repository is in.
     const byId = new Map(metrics.requirements.map((requirement) => [requirement.id, requirement]));
     for (const requirement of metrics.requirements) {
-      const merged = requirement.mainStatus === 'DONE' && requirement.mergedCommits.length > 0;
+      const merged = requirement.status === 'DONE' && requirement.mergedCommits.length > 0;
       assert.equal(requirement.lifecycle === LIFECYCLE.DONE, merged, requirement.id);
     }
     assert.deepEqual(
@@ -638,7 +631,11 @@ describe('real repository evidence', () => {
       assert.ok(!metrics.inProgress.includes(id), `${id} cannot be both DONE and in progress`);
       assert.ok(!metrics.blocked.includes(id), `${id} cannot be both DONE and blocked`);
     }
-    assert.deepEqual(metrics.discrepancies, [], 'main must carry no DONE/commit evidence mismatch');
+    // Since 2026-11-29 the evidence is the checked commit's own; the run on main enforces every
+    // discrepancy, and on a branch one that main's own state also has is inherited, not failed
+    // (the "committed report" test below asserts the full check).
+    if (metrics.onMain)
+      assert.deepEqual(metrics.discrepancies, [], 'main must carry no DONE/commit evidence mismatch');
     // The 2026-10-31 rollback (PR #59, revert 427a869 to de82920) is permanent history: the
     // implementation commits it undid stay reachable but are no longer evidence.
     assert.ok(metrics.rollbacks.length >= 1, 'the report declares the governed rollback');
@@ -702,7 +699,7 @@ describe('real repository evidence', () => {
     // requirement whatever the repository's current progress is.
     const list = (ids) => (ids.length ? ids.join(',') : 'none');
     const report = (claims) =>
-      `# Report\n\nAs of main commit ${metrics.main.sha}\n\n<!-- progress-metrics\n${Object.entries(
+      `# Report\n\n| As of \`main\` commit | \`${claims.main_sha}\` |\n\n<!-- progress-metrics\n${Object.entries(
         claims,
       )
         .map(([key, value]) => `${key}: ${value}`)
@@ -710,7 +707,7 @@ describe('real repository evidence', () => {
           '\n',
         )}\n-->\n\n| Wave 0 | IN PROGRESS | ${claims.wave_0_done} / ${metrics.waves[0].total} DONE |\n`;
     const truthful = {
-      main_sha: metrics.main.sha,
+      main_sha: metrics.base.sha,
       catalog_total: String(metrics.catalogTotal),
       wave_totals: Object.entries(metrics.waves)
         .map(([wave, bucket]) => `${wave}=${bucket.total}`)
@@ -745,5 +742,19 @@ describe('real repository evidence', () => {
     assert.ok(codes.includes('PROGRESS_COUNT_MISMATCH'));
     assert.ok(codes.includes('PROGRESS_NEXT_MISMATCH'));
     assert.equal(parseReportClaims(forged).last_completed, unearned);
+  });
+
+  test('the committed report agrees with a fresh computation of this tree (owner decision 2026-11-29)', () => {
+    // The CI gate of the new rule: the claims block, the As-of row and the section 3 and 5 wave
+    // counts equal a fresh computation, and no evidence discrepancy stands. On a pull request a
+    // finding that main's own state also has is inherited (main's push run fails on it); repair
+    // with `node scripts/reconcile.mjs --sync`.
+    const { failures, inherited } = evaluate(repoRoot);
+    assert.deepEqual(
+      failures.map((failure) => `${failure.code} ${failure.message}`),
+      [],
+      'run node scripts/reconcile.mjs --sync and commit the report',
+    );
+    if (metrics.onMain) assert.deepEqual(inherited, []);
   });
 });
