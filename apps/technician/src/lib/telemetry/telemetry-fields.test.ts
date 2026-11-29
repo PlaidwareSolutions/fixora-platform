@@ -170,10 +170,19 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
     expect(seen).toEqual([]);
   });
 
-  it('never delivers a sample over 5000 seeded random reports mixing valid and customer values (T-TF-5)', () => {
+  /**
+   * T-TF-5: one stream of 5000 seeded reports (seed 19, the same stream as before), checked in five
+   * slices of 1000 so each test is short under a loaded machine (it timed out at the 5 s default
+   * when run beside other suites, and passed alone in about 3 s). The reporter is stateless, so a
+   * slice through its own reporter delivers exactly what the single run delivered. Every report and
+   * every sample is still checked; the checks are collected and asserted once per slice.
+   */
+  const T_TF_5_TOTAL = 5000;
+  const T_TF_5_SLICE = 1000;
+  let stream: readonly Record<string, unknown>[] | undefined;
+  const seededReports = (): readonly Record<string, unknown>[] => {
+    if (stream !== undefined) return stream;
     const random = seeded(19);
-    const seen: ClientReport[] = [];
-    const reporter = createReporter((report) => seen.push(report));
     const valid: Readonly<Record<string, readonly string[]>> = {
       kind: ['error', 'funnel'],
       name: ['api_failed', 'load_failed', 'findings_viewed', 'offline_operation_queued'],
@@ -185,7 +194,8 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
     };
     const extraNames = ['lat', 'lng', 'description', 'address', 'notes'];
     const names = Object.keys(TELEMETRY_EVENTS) as (keyof typeof TELEMETRY_EVENTS)[];
-    for (let n = 0; n < 5000; n += 1) {
+    const all: Record<string, unknown>[] = [];
+    for (let n = 0; n < T_TF_5_TOTAL; n += 1) {
       // an event of the catalog with mostly its own fields, so that valid reports do pass
       const name = pick(random, names);
       const entry = TELEMETRY_EVENTS[name];
@@ -201,14 +211,46 @@ describe('fuzzing the reporter with customer content and coordinates (AC-3, runt
         }
       }
       if (random() < 0.1) fields[pick(random, extraNames)] = pick(random, SAMPLES);
-      reporter.report(fields);
+      all.push(fields);
     }
-    expect(seen.length).toBeGreaterThan(100); // the valid mixes do pass, so the test can see a leak
-    for (const report of seen) {
-      for (const sample of SAMPLES) expect(leaks(report, sample), sample).toBe(false);
-      expect(JSON.stringify(report)).not.toContain(JOB);
-      expect(carriesLocation(report)).toBe(false);
-      for (const field of Object.keys(report)) expect(ALLOWED).toContain(field);
+    stream = all;
+    return all;
+  };
+  /** The reports one slice delivers through a fresh reporter. */
+  const delivered = (from: number): ClientReport[] => {
+    const seen: ClientReport[] = [];
+    const reporter = createReporter((report) => seen.push(report));
+    for (const fields of seededReports().slice(from, from + T_TF_5_SLICE)) reporter.report(fields);
+    return seen;
+  };
+  /** Every problem of a delivered report, in words (empty when none leaks). */
+  const problemsOf = (report: ClientReport): string[] => {
+    const found: string[] = [];
+    for (const sample of SAMPLES) if (leaks(report, sample)) found.push(`leaks ${sample}`);
+    if (JSON.stringify(report).includes(JOB)) found.push('carries the job id');
+    if (carriesLocation(report)) found.push('carries a location');
+    for (const field of Object.keys(report)) {
+      if (!ALLOWED.includes(field)) found.push(`field ${field}`);
     }
-  });
+    return found;
+  };
+
+  it('the T-TF-5 stream is the full 5000 seeded reports and the valid mixes do pass (T-TF-5)', () => {
+    expect(seededReports()).toHaveLength(T_TF_5_TOTAL);
+    let passed = 0;
+    for (let from = 0; from < T_TF_5_TOTAL; from += T_TF_5_SLICE) passed += delivered(from).length;
+    expect(passed).toBeGreaterThan(100); // the valid mixes do pass, so the test can see a leak
+  }, 30_000);
+
+  for (let from = 0; from < T_TF_5_TOTAL; from += T_TF_5_SLICE) {
+    it(`never delivers a sample over seeded random reports ${String(from + 1)} to ${String(
+      from + T_TF_5_SLICE,
+    )} of 5000 mixing valid and customer values (T-TF-5)`, () => {
+      const seen = delivered(from);
+      const problems = seen.flatMap((report) =>
+        problemsOf(report).map((p) => `${JSON.stringify(report)}: ${p}`),
+      );
+      expect(problems).toEqual([]);
+    }, 30_000);
+  }
 });
