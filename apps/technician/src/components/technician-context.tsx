@@ -151,6 +151,8 @@ export function ContextView({
   readonly onSend?: () => void;
 }) {
   const flowProps = (contractorId: string) => ({
+    // FIX-TECH-OWNER-BIND: the flow's stored step is bound to the person the server named
+    ownerId: context.userId,
     onRefused: (action: ProfileAction) => {
       onRefused({ action, contractorId });
     },

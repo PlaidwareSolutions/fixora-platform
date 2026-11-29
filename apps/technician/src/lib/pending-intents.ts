@@ -1,4 +1,5 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
 
 /**
  * The in-flight intent of an offer response (FIX-TECH-003 D6; Client Experience Standard sections
@@ -6,16 +7,21 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
  * and reused on every retry, including after a reload. Local and non-authoritative: it only lets the
  * client resend the same key, so the server returns the prior result instead of running twice.
  * It holds the offer id, the action, the key, the correlation id and the creation time: no name,
- * address, token or answer. Entries are keyed by offer, not by user (known limitation: on a shared
- * device a stale entry for another person's offer waits for the 30-day drop; that person's request
- * is refused by the server, never resent here). Storage may be unavailable; every access is guarded and the screen
- * works from memory then.
+ * address, token or answer. Entries are keyed by offer and bound to their OWNER (FIX-TECH-OWNER-BIND,
+ * the rules of `job-intents.ts`): the signed-in person as the server names them (`user_id` of
+ * `getOrganizationMemberships`). An entry of another person, or with no owner (written before this
+ * rule), is never returned, never reused and so never sent, and is deleted when the store is read
+ * for an owner; no owner known means nothing is returned and nothing is begun. The store is emptied
+ * at every sign-out through the session's own cleanups (`clearOfferIntentsOnSignOut`). Storage may
+ * be unavailable; every access is guarded and the screen works from memory then.
  */
 
 export type OfferAction = 'accept' | 'decline';
 
 export interface PendingIntent {
   readonly offerId: string;
+  /** The signed-in person who made it, as the server names them. */
+  readonly ownerId: string;
   readonly action: OfferAction;
   readonly idempotencyKey: string;
   readonly correlationId: string;
@@ -31,20 +37,29 @@ export const INTENT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
+
+/** The signed-in person as the server names them; `undefined` (or empty) when not known: fail closed. */
+export type OwnerId = string | undefined;
+
+const known = (ownerId: OwnerId): ownerId is string =>
+  typeof ownerId === 'string' && ownerId !== '';
 
 export interface IntentStore {
-  /** The unresolved intent for an offer, if any. */
-  get(offerId: string): PendingIntent | undefined;
+  /** The owner's unresolved intent for an offer, if any; anyone else's is deleted, never returned. */
+  get(offerId: string, ownerId: OwnerId): PendingIntent | undefined;
   /**
-   * The intent to send for this offer and action: the stored one when it is the same action, a new
-   * one (persisted at once) otherwise. `undefined` when a DIFFERENT action is still unresolved.
+   * The intent to send for this offer and action: the owner's stored one when it is the same action,
+   * a new one (persisted at once) otherwise. `undefined` when a DIFFERENT action is still unresolved,
+   * or when no owner is known (nothing is stored or sent).
    */
-  begin(offerId: string, action: OfferAction): PendingIntent | undefined;
-  /** Removes the intent: the server answered definitively. */
-  resolve(offerId: string): void;
+  begin(offerId: string, ownerId: OwnerId, action: OfferAction): PendingIntent | undefined;
+  /** Removes the owner's intent: the server answered definitively. */
+  resolve(offerId: string, ownerId: OwnerId): void;
 }
 
+/** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
 function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent[] {
   if (storage === undefined) return [];
   let raw: string | null;
@@ -69,6 +84,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent
     const e = item as Record<string, unknown>;
     if (
       typeof e.offerId === 'string' &&
+      known(e.ownerId as OwnerId) &&
       (e.action === 'accept' || e.action === 'decline') &&
       isUuid(e.idempotencyKey) &&
       isUuid(e.correlationId) &&
@@ -78,6 +94,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent
     ) {
       kept.push({
         offerId: e.offerId,
+        ownerId: e.ownerId as string,
         action: e.action,
         idempotencyKey: e.idempotencyKey,
         correlationId: e.correlationId,
@@ -105,8 +122,27 @@ export function createIntentStore(
   const generateId = options.generateId ?? randomId;
   // the memory copy keeps the intent when storage refuses to hold it
   const memory = new Map<string, PendingIntent>();
-  const find = (offerId: string): PendingIntent | undefined => {
-    const stored = readAll(storage, now()).find((i) => i.offerId === offerId);
+  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
+  const ownEntries = (ownerId: string): PendingIntent[] => {
+    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
+    if (storage !== undefined) {
+      let raw: string | null;
+      try {
+        raw = storage.getItem(INTENTS_STORAGE_KEY);
+      } catch {
+        raw = null;
+      }
+      // rewrite when anything else was there (another person's entry never stays readable here)
+      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
+        writeAll(storage, own);
+      }
+    }
+    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
+    return own;
+  };
+  const find = (offerId: string, ownerId: OwnerId): PendingIntent | undefined => {
+    if (!known(ownerId)) return undefined;
+    const stored = ownEntries(ownerId).find((i) => i.offerId === offerId);
     if (stored !== undefined) return stored;
     const kept = memory.get(offerId);
     // the memory copy ages like a stored one (the server forgets the key at 30 days either way)
@@ -114,16 +150,18 @@ export function createIntentStore(
       memory.delete(offerId);
       return undefined;
     }
-    return kept;
+    return kept?.ownerId === ownerId ? kept : undefined;
   };
   return Object.freeze({
     get: find,
-    begin(offerId: string, action: OfferAction) {
-      const existing = find(offerId);
+    begin(offerId: string, ownerId: OwnerId, action: OfferAction) {
+      if (!known(ownerId)) return undefined;
+      const existing = find(offerId, ownerId);
       if (existing !== undefined) return existing.action === action ? existing : undefined;
       const made = createIntent(generateId);
       const intent: PendingIntent = Object.freeze({
         offerId,
+        ownerId,
         action,
         idempotencyKey: made.idempotencyKey,
         correlationId: made.correlationId,
@@ -131,14 +169,15 @@ export function createIntentStore(
       });
       memory.set(offerId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
-      writeAll(storage, [...readAll(storage, now()).filter((i) => i.offerId !== offerId), intent]);
+      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
       return intent;
     },
-    resolve(offerId: string) {
-      memory.delete(offerId);
+    resolve(offerId: string, ownerId: OwnerId) {
+      if (!known(ownerId)) return;
+      if (memory.get(offerId)?.ownerId === ownerId) memory.delete(offerId);
       writeAll(
         storage,
-        readAll(storage, now()).filter((i) => i.offerId !== offerId),
+        ownEntries(ownerId).filter((i) => i.offerId !== offerId),
       );
     },
   });
@@ -153,4 +192,39 @@ export function deviceIntentStore(): IntentStore {
     storage = undefined;
   }
   return createIntentStore(storage);
+}
+
+/**
+ * Every unresolved offer response on this device is removed, anyone's (FIX-TECH-OWNER-BIND;
+ * OD-W5-12 option A). It undoes nothing on the server.
+ */
+export function clearOfferIntents(storage: StorageLike | undefined): void {
+  if (storage === undefined) return;
+  try {
+    if (storage.removeItem === undefined) storage.setItem(INTENTS_STORAGE_KEY, '');
+    else storage.removeItem(INTENTS_STORAGE_KEY);
+  } catch {
+    // storage blocked: nothing could have been written either
+  }
+}
+
+/**
+ * The clear runs through the session's own sign-out cleanups, so it runs at every sign-out the
+ * session performs. Returns the unregister function.
+ */
+export function clearOfferIntentsOnSignOut(
+  session: Pick<SessionController, 'onSignOut'>,
+  storage?: StorageLike,
+): () => void {
+  return session.onSignOut(() => {
+    let target = storage;
+    if (target === undefined) {
+      try {
+        target = typeof window === 'undefined' ? undefined : window.localStorage;
+      } catch {
+        target = undefined;
+      }
+    }
+    clearOfferIntents(target);
+  });
 }

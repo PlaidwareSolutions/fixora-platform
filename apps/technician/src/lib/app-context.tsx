@@ -19,11 +19,13 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { clearActionIntentsOnSignOut } from './action-intents';
 import { clearFindingIntentsOnSignOut } from './finding-intents';
 import { clearPartIntentsOnSignOut } from './part-intents';
 import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
+import { clearOfferIntentsOnSignOut } from './pending-intents';
 import { type OfflineQueue, clearOfflineQueueOnSignOut, deviceOfflineQueue } from './offline-queue';
 import { type Replayer, createReplayer, startReplayTriggers } from './offline-replay';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
@@ -77,6 +79,10 @@ function build(settings: ClientSettings): AppServices {
   clearScopeChangeIntentsOnSignOut(session);
   // FIX-TECH-011 D-6 (OD-W5-12 option A): and so do its part sends
   clearPartIntentsOnSignOut(session);
+  // FIX-TECH-OWNER-BIND: and so do the appointment, availability, profile and visit-time sends and
+  // the offer responses (both stores are owner-bound as well)
+  clearActionIntentsOnSignOut(session);
+  clearOfferIntentsOnSignOut(session);
   const api = createApiClient({
     baseUrl: settings.apiBaseUrl,
     client: settings.client,

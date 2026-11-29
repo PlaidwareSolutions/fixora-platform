@@ -239,12 +239,15 @@ export function FlowBody({
  */
 export function ProfileOnboarding({
   initial,
+  ownerId,
   contractorName,
   onRefused,
   onSend,
   cardFor,
 }: {
   readonly initial: Exclude<Base, { kind: 'submitted' }>;
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them in the context read. */
+  readonly ownerId: string | undefined;
   readonly contractorName: string | undefined;
   readonly onRefused: (action: ProfileAction) => void;
   /** A step is being sent: an earlier screen notice no longer applies. */
@@ -277,14 +280,14 @@ export function ProfileOnboarding({
         show({ base, sending: false, notice: { kind: 'offline' } });
         return;
       }
-      const intent = beginStep(store, action, id, version);
+      const intent = beginStep(store, ownerId, action, id, version);
       if (intent === undefined) return;
       sendingRef.current = true;
       onSend?.();
       show({ base, sending: true });
       try {
         const settled = settleStep(await sendStep(api, session, id, intent));
-        if (resolvesStep(settled)) store.resolve(subjectOf(action, id));
+        if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
         const route = '/home';
         switch (settled.kind) {
           case 'done':
@@ -335,7 +338,7 @@ export function ProfileOnboarding({
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, store, show, onRefused, onSend],
+    [api, session, reporter, store, ownerId, show, onRefused, onSend],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;
