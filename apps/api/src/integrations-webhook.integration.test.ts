@@ -62,7 +62,6 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
   let server: ApiServer | undefined;
   let base = '';
   let clock = START;
-  let transactions = 0;
   const sink = createMemorySink();
   const partners = {} as Record<Partner, ScriptedPartner>;
   const adm = (): DatabaseTestAdmin => {
@@ -91,19 +90,6 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     await admin.assertDedicated();
     await admin.tearDown();
     await admin.setUp();
-    const real = database;
-    // every transaction the pipeline opens is counted: a refusal before any statement opens none
-    const counted = new Proxy(real, {
-      get(target, key, receiver) {
-        if (key === 'transaction') {
-          return (...args: Parameters<Database['transaction']>) => {
-            transactions += 1;
-            return target.transaction(...args);
-          };
-        }
-        return Reflect.get(target, key, receiver) as unknown;
-      },
-    });
     const compositions: IntegrationWebhookComposition[] = (Object.keys(SECRETS) as Partner[]).map(
       (partner) => {
         const scripted = createScriptedPartner({
@@ -136,7 +122,7 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     server = createApiServer({
       router: createRouter(integrationWebhookRoutes(compositions, 'development')),
       logger,
-      database: counted,
+      database,
       provider: UNSELECTED_PROVIDER,
       authorizer: DENY_ALL_AUTHORIZER,
       settings: { bodyLimitBytes: 4096, requestTimeoutMs: 5000 },
@@ -205,9 +191,8 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     clock = START;
   });
 
-  test('an unsigned, wrongly signed, stale or unknown-partner delivery is refused before any statement', async () => {
+  test('an unsigned, wrongly signed, stale or unknown-partner delivery is refused and records nothing (zero transactions: routes/integrations-webhook.test.ts)', async () => {
     clock = START;
-    const before = transactions;
     const signed = partners.acme.callback(event('evt_forged'));
     const unsigned = Object.fromEntries(
       Object.entries(signed.headers).filter(([name]) => name !== 'fixora-webhook-signature'),
@@ -234,7 +219,6 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     const unknown = await post('/webhooks/integrations/initech', signed.rawBody, signed.headers);
     expect(unknown.status).toBe(404);
     expect(await codeOf(unknown)).toBe('API_ROUTE_NOT_FOUND');
-    expect(transactions).toBe(before);
     expect(await rows('acme', 'evt_forged')).toEqual([]);
     expect(await markers('acme', 'evt_forged')).toEqual([]);
   });

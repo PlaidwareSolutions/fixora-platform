@@ -96,3 +96,38 @@ No new `OD-` or `G-` register entry: every value this row sets is an engineering
 ## 7. Out of scope
 
 The Ecosystem records, commands and jobs (FIX-ECO-001 to 005); choosing a partner or a secrets service; a partner pull API; composing anything in the bootstrap; Staging composition of the test receiver (FIX-VS-012 Part 2); any OpenAPI change (no route is composed).
+
+## 8. Implementation record (2026-11-28, on this worktree; not pushed)
+
+**What existed and what was added.** Existed: the webhook verifier port and namespaces (`platform/webhooks`), the pipeline's verify-then-`receiveOnce` path, the adapters conventions, the payments ingress precedent. Added:
+
+- `platform/integrations` (new package, no third-party module): `ports.ts` (`PartnerPort`), `scripted.ts` (entry `./scripted`), `signing.ts` (`fixora-v1`), `keyring.ts`, `secrets.ts`, `settings.ts`, `outcomes.ts`, `composition.ts`, `errors.ts` (`INTEGRATION_WEBHOOK_NOT_ACCEPTED`, 503, category `INTEGRATION`), `transport/addresses.ts`, `transport/guard.ts`, `transport/resolver.ts`, `transport/requester.ts`, `transport/body.ts`, `transport/transport.ts`; the Vitest no-network setup file `src/test-support/no-network.ts`; README.
+- `apps/api/src/routes/integrations-webhook.ts` (`integrationWebhookRoutes`, `testReceiverComposition`), the optional `integrations` member of `ApiDomains` and one line in `apiRoutes`; the bootstrap composes nothing.
+- `tests/architecture`: `ARCH_INTEGRATIONS_PORT_VENDOR_NEUTRAL` and `ARCH_RAW_NETWORK_IMPORT` (rules, tests, README rows, pinned code list).
+- Docs: API & Contract Specification amendment 2026-11-28 (sections 22, 23); `platform/README.md` row; requirement status IN PROGRESS.
+
+**Shared files touched (additive):** `apps/api/src/routes/index.ts`, `apps/api/package.json`, `pnpm-lock.yaml` (workspace links only), `scripts/validate-workspace.packages.test.mjs`, `tests/architecture/src/lib/{violation.ts,violation.test.ts,rules/index.ts}`, `tests/architecture/README.md`, `platform/README.md`, `docs/05-platform/api-contract-specification.md`. No OpenAPI, generated contract, event catalog or migration change.
+
+**Migrations:** none (0097 not used).
+
+**Configuration:** no key added to either Railway manifest. No owner action in this row; FIX-VS-012 Part 2 (or FIX-ECO-002) will need owner-set `INTEGRATION_SECRET_*` variables when the test receiver and the scripted partner are composed on Staging.
+
+### Break-by-hand record (each committed first, broken, the named test run, restored with `git checkout`)
+
+| # | Break | Failing test file |
+| --- | --- | --- |
+| B1 | `10.0.0.0/8` removed from the refused list | `transport/addresses.test.ts` |
+| B2 | IPv4-mapped IPv6 not judged by its IPv4 address | `transport/addresses.test.ts` |
+| B3 | ports other than 443 allowed | `transport/guard.test.ts` |
+| B4 | only the first resolved answer checked | `transport/guard.test.ts` |
+| B5 | pinned `lookup` removed (a second resolution) | `transport/requester.test.ts` (3 tests) |
+| B6 | TLS verification bound to `NODE_TLS_REJECT_UNAUTHORIZED` | `transport/requester.test.ts` |
+| B7 | signature over the body only | `signing.test.ts` |
+| B8 | rotation overlap never ends | `keyring.test.ts` |
+| B9 | Production refusal removed | `composition.test.ts` |
+| B10 | not-deliverable check dropped (guard and lookup run) | `transport/transport.test.ts` |
+| B11 | timeout reported as `ACKNOWLEDGED` | `transport/transport.test.ts` |
+| B12 | body cap ignored | `transport/transport.test.ts` |
+| B13 | secret variable pattern loosened | `secrets.test.ts` (2 tests) |
+| B14 | a redirect treated as delivered | `transport/transport.test.ts` |
+| B15 | seams not required under a test runner | `transport/transport.test.ts` |

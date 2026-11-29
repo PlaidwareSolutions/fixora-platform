@@ -4,6 +4,7 @@ import { DENY_ALL_AUTHORIZER } from '@fixora/platform-auth';
 import { SecretValue } from '@fixora/platform-config';
 import type { Database } from '@fixora/platform-database';
 import { createKeyring } from '@fixora/platform-integrations';
+import { createScriptedPartner } from '@fixora/platform-integrations/scripted';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { createTestWebhookVerifier } from '@fixora/platform-webhooks/testing';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -162,5 +163,89 @@ describe('integrationWebhookRoutes', () => {
       expect(body.error?.code).toBe('API_ROUTE_NOT_FOUND');
     }
     expect(transactions).toBe(0);
+  });
+
+  test('an unsigned, wrongly signed or stale delivery to a composed partner is refused before any statement', async () => {
+    let transactions = 0;
+    const database = {
+      transaction: () => {
+        transactions += 1;
+        return Promise.reject(new Error('no statement may run'));
+      },
+    } as unknown as Database;
+    const now = new Date('2026-11-28T12:00:00Z');
+    const ring = (value: string) =>
+      createKeyring([
+        { secret: new SecretValue(value), activeFrom: new Date('2026-11-01T00:00:00Z') },
+      ]);
+    const partner = createScriptedPartner({
+      partner: 'acme',
+      inboundKeyring: ring('eco006-route-acme-inbound-0123456789ab'),
+      now: () => now,
+    });
+    const other = createScriptedPartner({
+      partner: 'acme',
+      inboundKeyring: ring('eco006-route-other-inbound-0123456789a'),
+      now: () => now,
+    });
+    let clock = now;
+    const late = createScriptedPartner({
+      partner: 'acme',
+      inboundKeyring: ring('eco006-route-acme-inbound-0123456789ab'),
+      now: () => clock,
+    });
+    const server = createApiServer({
+      router: createRouter(
+        integrationWebhookRoutes(
+          [
+            {
+              partner: 'acme',
+              adapterKey: partner.adapterKey,
+              verifier: partner.inboundVerifier,
+              recorder,
+            },
+          ],
+          'development',
+        ),
+      ),
+      logger: createLogger({ identity, sink: createMemorySink() }),
+      provider: UNSELECTED_PROVIDER,
+      authorizer: DENY_ALL_AUTHORIZER,
+      settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
+      database,
+    });
+    const address = await server.listen(0);
+    open.push(server);
+    const event = { eventId: 'evt_1', type: 'catalog.updated', data: null };
+    const signed = partner.callback(event);
+    const unsigned = Object.fromEntries(
+      Object.entries(signed.headers).filter(([name]) => name !== 'fixora-webhook-signature'),
+    );
+    clock = new Date(now.getTime() - 3_600_000);
+    const stale = late.callback(event);
+    for (const [headers, body] of [
+      [unsigned, signed.rawBody],
+      [other.callback(event).headers, signed.rawBody],
+      [signed.headers, new TextEncoder().encode('{"type":"catalog.updated","data":1}')],
+      [stale.headers, stale.rawBody],
+    ] as const) {
+      const response = await fetch(
+        `http://127.0.0.1:${String(address.port)}/webhooks/integrations/acme`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body,
+        },
+      );
+      expect(response.status).toBe(401);
+    }
+    expect(transactions).toBe(0);
+    // the control: a correctly signed delivery does open a transaction (here refused by the stub)
+    await fetch(`http://127.0.0.1:${String(address.port)}/webhooks/integrations/acme`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...signed.headers },
+      body: signed.rawBody,
+    });
+    expect(transactions).toBe(1);
   });
 });
