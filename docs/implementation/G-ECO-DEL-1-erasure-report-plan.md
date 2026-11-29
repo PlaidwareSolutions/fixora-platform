@@ -82,4 +82,13 @@ Built as planned. No migration; no guard relaxed; no retention value or reason c
 
 **Count pins.** System-actor registry version 29 to 33, entries 73 to 74 (no test pins the entry count). Worker consumer list: `ecosystem.erasure-held-report` added to the `arrayContaining` list (no total pinned). Ecosystem public contract: events export list `[]` to `['CONSUMED_EVENT_TYPES']`, new `./application` export list. Not affected: API routes, permissions, staff routes, published operations, tables, retention classes (still eleven Ecosystem classes), migrations, port-graph edges.
 
-**Open items.** (1) `pnpm install --frozen-lockfile --offline` on the changed lockfile reports "Lockfile is up to date" and then fails the supply-chain policy re-check offline (`ERR_PNPM_NO_OFFLINE_META` for `@next/env`); the base lockfile installs offline. The four new link edges were created by hand in `node_modules` for local runs. The lead runs `pnpm install --frozen-lockfile` with network once. (2) Actor version 33 assumes 30 to 32 land first; the lead renumbers at the train if not. (3) O-3 and O-4 above stand.
+**Open items.** (1) `pnpm install --frozen-lockfile` passes on the branch, with and without `--offline`, and changes nothing in the tree (re-checked in the review fix round, 2026-11-29). The first offline attempt failed only because the supply-chain policy check had not yet verified the changed lockfile; once verified it passes offline. (2) Actor version 33 assumes 30 to 32 land first; the lead renumbers at the train if not. (3) O-3 and O-4 above stand.
+
+**Review fix round (2026-11-29; review of `53a01a34`, no blockers, four low findings).**
+
+- Finding 1: unit test "an upper-case user id is written lower-case as the audit resource id". Break by hand: removing `lower()` on `user_id` fails it.
+- Finding 2: integration test "an injected system-actor registry reaches both the consumer and the audit writer" (the key under an actor id only the injected registry holds). Break by hand: passing `{}` to `recordAuditEvent` instead of the injected registry fails it.
+- Finding 3: the import scan reads single-quoted, double-quoted and template-literal specifiers (`IMPORT_SPECIFIER`), and a parenthesis only after `import`, never after a dot or identifier character; probes cover both new forms and the non-matches (`Array.from('abc')`, `loader.import('pg')`, `reimport`, a computed template specifier, an own module). Break by hand: the old pattern fails the boundary probe test.
+- Finding 4: the runbook names the `aggregate_operations` blocker (FIX-ECO-002); FIX-ECO-004 Required reading names the manifest's `consumes`; open item (1) corrected as above.
+
+Counts after the round: unit 72 (was 71), integration file 6 (was 5), package integration 46.
