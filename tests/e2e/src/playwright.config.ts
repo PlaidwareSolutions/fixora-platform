@@ -36,6 +36,8 @@ export default defineConfig({
         /ho-018-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
+        // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
+        /svc-008-.*\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -67,6 +69,8 @@ export default defineConfig({
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-01[124]-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
+        // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
+        /svc-008-.*\.spec\.ts$/,
       ],
       // FIX-TECH-015: the worker specs run in technician-pwa (below)
       testIgnore: /tech-015-.*-pwa\.spec\.ts$/,

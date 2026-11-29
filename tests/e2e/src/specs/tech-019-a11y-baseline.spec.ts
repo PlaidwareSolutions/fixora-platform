@@ -5,6 +5,7 @@ import {
   activateFulfillmentPolicies,
   activateSchedulingFixture,
   api,
+  concludedCase,
   confirmServiceZone,
   createHouseholdFor,
   createPropertyFor,
@@ -66,7 +67,7 @@ const WAVE_5_PAGES = [
   '/schedule/[appointmentId]',
 ];
 
-type Persona = 'accepted' | 'started' | 'fresh' | 'blocked' | 'expired';
+type Persona = 'accepted' | 'started' | 'fresh' | 'blocked' | 'expired' | 'fitted';
 
 interface Screen {
   /** The page template (plan D-1). */
@@ -75,7 +76,9 @@ interface Screen {
   readonly state: string;
   /**
    * Whose screen: the accepted job, the started job, a fresh accepted job made for this row, a
-   * technician with a staff block (credential alerts), or a session that has ended.
+   * technician with a staff block (credential alerts), or a session that has ended. FIX-SVC-008
+   * Part B: `fitted` is a started job on a home with two equipment items and a published case
+   * naming one, with one part already recorded on that item through the real route.
    */
   readonly job: Persona;
   readonly path: (job: Job) => string;
@@ -194,6 +197,36 @@ const SCREENS: readonly Screen[] = [
     ready: 'main form',
     submit: '[data-testid="part-form"] button[type="submit"]',
     marker: '[data-testid="part-form"]',
+  },
+  // FIX-SVC-008 Part B (T-A-1 to T-A-3): the "Fitted to" states of the parts form
+  {
+    page: '/jobs/[requestId]/parts',
+    state: '"Fitted to" with nothing offered',
+    job: 'started',
+    path: (j) => `/jobs/${j.requestId}/parts`,
+    ready: '[data-testid="part-form"]',
+    marker:
+      '[data-testid="part-equipment-choice"]:has([data-testid="part-equipment-empty"]):has([data-testid="part-equipment-none"]:checked)',
+  },
+  {
+    page: '/jobs/[requestId]/parts',
+    state: 'a stored "Fitted to" reference shown',
+    job: 'fitted',
+    path: (j) => `/jobs/${j.requestId}/parts`,
+    ready: '[data-testid="part-form"]',
+    marker: '[data-testid="part-equipment"]',
+  },
+  {
+    page: '/jobs/[requestId]/parts',
+    state: 'an offered equipment item chosen',
+    job: 'fitted',
+    path: (j) => `/jobs/${j.requestId}/parts`,
+    ready: '[data-testid="part-form"]',
+    marker: '[data-testid="part-equipment-2"]:checked',
+    after: async (page) => {
+      await page.getByTestId('part-equipment-2').check();
+    },
+    submit: '[data-testid="part-form"] button[type="submit"]',
   },
   {
     page: '/jobs/[requestId]/complete',
@@ -397,13 +430,55 @@ async function acceptedJob(): Promise<Job> {
   return { requestId: world.requestId, technician, workOrder };
 }
 
+/**
+ * FIX-SVC-008 Part B: two equipment items on the property (real Home routes) and a case naming the
+ * second, concluded through the real review routes; the request of the visit names that case.
+ */
+async function fittedCase(owner: TestPrincipal, propertyId: string): Promise<string[]> {
+  const system = data<{ version: number; system: { system_id: string } }>(
+    await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+      expected_version: 1,
+      category_key: 'heating_cooling',
+    }),
+    201,
+    'addPropertySystem',
+  );
+  const ids: string[] = [];
+  let version = system.version;
+  for (const category of ['air_conditioner', 'furnace']) {
+    const made = data<{ version: number; equipment: { equipment_id: string } }>(
+      await api(owner, 'POST', `/properties/${propertyId}/equipment`, {
+        expected_version: version,
+        system_id: system.system.system_id,
+        category_key: category,
+      }),
+      201,
+      'addEquipment',
+    );
+    version = made.version;
+    ids.push(made.equipment.equipment_id);
+  }
+  const equipmentId = ids[1];
+  if (equipmentId === undefined) throw new Error('two items were not added');
+  const caseId = await concludedCase(owner, await mintPlatformAdmin(), undefined, {
+    propertyId,
+    equipmentId,
+  });
+  return [caseId, equipmentId];
+}
+
 /** An arrived visit, its work order accepted, the scope confirmed and the work started (tech-012's seeding). */
-async function startedJob(): Promise<Job> {
+async function startedJob(fitted = false): Promise<Job> {
   await ensureFixtureZone();
   const owner = await mintPrincipal('homeowner');
   const householdId = await createHouseholdFor(owner);
   const propertyId = await createPropertyFor(owner, householdId);
-  const visit = await seedVisit({ requester: owner, propertyId });
+  const [caseId, equipmentId] = fitted ? await fittedCase(owner, propertyId) : [];
+  const visit = await seedVisit({
+    requester: owner,
+    propertyId,
+    ...(caseId === undefined ? {} : { diagnosticCaseId: caseId }),
+  });
   const assignment = data<{ assignments: { id: string; service_request_id: string }[] }>(
     await api(visit.technician, 'GET', '/technician/assignments'),
     200,
@@ -447,6 +522,15 @@ async function startedJob(): Promise<Job> {
     },
   });
   await step('startWork', '/start');
+  if (equipmentId !== undefined) {
+    // T-A-2: one part recorded on the case's item through the real route
+    await step('recordInstalledPart', '/parts', {
+      description: `Inducer motor ${String(Date.now())}`,
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+      equipment_id: equipmentId,
+    });
+  }
   return {
     requestId: visit.requestId,
     technician: visit.technician,
@@ -562,8 +646,13 @@ async function structural(page: Page, phone: boolean): Promise<string[]> {
 
 test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician screens', () => {
   test.setTimeout(240_000);
-  const jobs: { accepted?: Job; started?: Job; blocked?: TestPrincipal; expired?: TestPrincipal } =
-    {};
+  const jobs: {
+    accepted?: Job;
+    started?: Job;
+    fitted?: Job;
+    blocked?: TestPrincipal;
+    expired?: TestPrincipal;
+  } = {};
 
   test.beforeAll(async () => {
     test.setTimeout(240_000);
@@ -571,6 +660,7 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
     await activateSchedulingFixture();
     jobs.accepted = await acceptedJob();
     jobs.started = await startedJob();
+    jobs.fitted = await startedJob(true);
     // review M-2: a technician with a staff block (tech-014's real-server seeding), and an ended session
     const company = await seedContractorAdmin(`Fixture A11y ${String(Date.now())} LLC`);
     await confirmServiceZone(company);
@@ -595,6 +685,7 @@ test.describe('FIX-TECH-019 accessibility baseline of the Wave 5 technician scre
     if (started === undefined) throw new Error('the jobs were not seeded');
     if (screen.job === 'fresh') return acceptedJob();
     if (screen.job === 'accepted') return jobs.accepted ?? started;
+    if (screen.job === 'fitted') return jobs.fitted ?? started;
     const person =
       screen.job === 'blocked' ? jobs.blocked : screen.job === 'expired' ? jobs.expired : undefined;
     return person === undefined ? started : { ...started, technician: person };

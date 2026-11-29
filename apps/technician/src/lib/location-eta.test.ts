@@ -307,7 +307,13 @@ describe('FIX-TECH-018 source scans', () => {
       // FIX-TECH-007: the finding text
       'components/findings.tsx': ['textarea type=- id="finding-input" name=-'],
       // FIX-TECH-011: a part's words (the shared field: text area or one-line text)
-      'components/parts.tsx': ['textarea type=- id=- name=-', 'input type="text" id=- name=-'],
+      // FIX-SVC-008 Part B: "Fitted to" (none, then one radio per offered equipment item)
+      'components/parts.tsx': [
+        'textarea type=- id=- name=-',
+        'input type="text" id=- name=-',
+        'input type="radio" id="part-equipment-none" name="part-equipment"',
+        'input type="radio" id={id} name="part-equipment"',
+      ],
       // FIX-TECH-021: the technician's price entry
       'components/price-fields.tsx': ['input type="text" id={id} name=-'],
       // FIX-TECH-009: the scope after the change and the path after a rejection

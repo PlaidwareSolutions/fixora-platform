@@ -1303,6 +1303,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             requester_token?: unknown;
             property_id?: unknown;
             with_region?: unknown;
+            diagnostic_case_id?: unknown;
           };
           const tokens = Array.isArray(body.tokens)
             ? body.tokens.filter((t): t is string => typeof t === 'string')
@@ -1326,6 +1327,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             send(response, 400, {});
             return;
           }
+          // FIX-SVC-008 Part B (rulings 5 and 6): an optional existing case of the seeded property
+          const caseId = body.diagnostic_case_id;
+          if (
+            caseId !== undefined &&
+            (typeof caseId !== 'string' ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(caseId))
+          ) {
+            send(response, 400, {});
+            return;
+          }
           send(
             response,
             201,
@@ -1338,6 +1349,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ...(requesterSubject === undefined ? {} : { requesterSubject }),
               ...(typeof body.property_id === 'string' ? { propertyId: body.property_id } : {}),
               ...(body.with_region === true ? { withRegion: true } : {}),
+              ...(caseId === undefined
+                ? {}
+                : {
+                    diagnosticCaseId: caseId,
+                    caseProperty: (id: string) =>
+                      diagnosis.application.queries.resolveCaseProperty(id),
+                  }),
             }),
           );
           return;

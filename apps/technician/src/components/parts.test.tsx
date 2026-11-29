@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { PartIntent } from '../lib/part-intents';
-import type { PartsView } from '../lib/parts';
+import type { EquipmentState, PartsView } from '../lib/parts';
 import {
   type Draft,
   EMPTY_DRAFT,
@@ -12,7 +12,9 @@ import {
   SETTLED_BODIES,
   SETTLED_TITLES,
   type Screen,
+  EQUIPMENT_GONE,
   announcementOf,
+  correctionOf,
   draftOfSent,
   firstProblemField,
   isEmptyDraft,
@@ -26,6 +28,7 @@ const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
 const handlers = {
   edit: () => undefined,
+  correct: () => undefined,
   save: () => undefined,
   check: () => undefined,
   forget: () => undefined,
@@ -43,6 +46,7 @@ const view = (over: Partial<PartsView> = {}): PartsView => ({
       serialNumber: null,
       installedAt: '2030-01-05T15:00:00Z',
       corrects: null,
+      equipmentId: null,
     },
     {
       id: P2,
@@ -53,6 +57,7 @@ const view = (over: Partial<PartsView> = {}): PartsView => ({
       serialNumber: 'SN-1',
       installedAt: '2030-01-05T15:10:00Z',
       corrects: P1,
+      equipmentId: null,
     },
   ],
   version: 7,
@@ -60,13 +65,16 @@ const view = (over: Partial<PartsView> = {}): PartsView => ({
   correctable: [P2],
   ...over,
 });
-const ready = (over: Partial<PartsView> = {}): Screen => ({ phase: 'ready', view: view(over) });
+const ready = (
+  over: Partial<PartsView> = {},
+  equipment: EquipmentState = { kind: 'list', items: [] },
+): Screen => ({ phase: 'ready', view: view(over), equipment });
 const render = (
   screen: Screen,
   draft: Draft = EMPTY_DRAFT,
   outcome?: Outcome,
   problems?: Problems,
-  extra: { refreshing?: boolean; rereadFailed?: boolean } = {},
+  extra: { refreshing?: boolean; rereadFailed?: boolean; gone?: boolean } = {},
 ) =>
   renderToStaticMarkup(
     <PartsBody
@@ -95,6 +103,7 @@ const intent: PartIntent = {
     model_number: null,
     serial_number: null,
     supersedes_installed_part_id: null,
+    equipment_id: null,
   },
   createdAt: 0,
 };
@@ -338,7 +347,233 @@ describe('review m3: a stored send refills the form as it was sent', () => {
       modelNumber: '',
       serialNumber: 'SN-9',
       correcting: P2,
+      equipmentId: null,
     });
     expect(draftOfSent(intent.body).correcting).toBeNull();
+  });
+});
+
+const E1 = 'eeeeeeee-1111-4111-8111-111111111111';
+const E2 = 'eeeeeeee-2222-4222-8222-222222222222';
+const E3 = 'eeeeeeee-3333-4333-8333-333333333333';
+/** Three items; only the second carries a category (OD-SVC-008-B1 offers it alone). */
+const MIXED: EquipmentState = {
+  kind: 'list',
+  items: [
+    { id: E1, number: 1, category: null },
+    { id: E2, number: 2, category: 'furnace' },
+    { id: E3, number: 3, category: null },
+  ],
+};
+const [FIRST, SECOND] = view().parts;
+if (FIRST === undefined || SECOND === undefined) throw new Error('the fixture has two parts');
+const BOTH: EquipmentState = {
+  kind: 'list',
+  items: [
+    { id: E1, number: 1, category: 'water_heater' },
+    { id: E2, number: 2, category: 'furnace' },
+  ],
+};
+const radios = (html: string) =>
+  [...html.matchAll(/<input type="radio" id="([^"]+)"/g)].map((m) => m[1] ?? '');
+
+describe('FIX-SVC-008 Part B: "Fitted to" (D-1, D-5)', () => {
+  it('C-1 only the offered items are radios, in server order with their server numbers; none checked by default; a hostile category is text', () => {
+    const html = render(ready({}, MIXED));
+    expect(radios(html)).toEqual(['part-equipment-none', 'part-equipment-2']);
+    expect(html).toContain('Equipment item 2, furnace');
+    expect(html).not.toMatch(/Equipment item 1|Equipment item 3/);
+    expect(html).toMatch(/id="part-equipment-none"[^>]*checked=""/);
+    expect(html).not.toMatch(/id="part-equipment-2"[^>]*checked=""/);
+    expect(html).toContain(`value="${E2}"`);
+    const both = render(ready({}, BOTH));
+    expect(radios(both)).toEqual(['part-equipment-none', 'part-equipment-1', 'part-equipment-2']);
+    expect(both.indexOf('Equipment item 1, water_heater')).toBeLessThan(
+      both.indexOf('Equipment item 2, furnace'),
+    );
+    const hostile = render(
+      ready({}, { kind: 'list', items: [{ id: E1, number: 1, category: '<img src=x>' }] }),
+    );
+    expect(hostile).toContain('Equipment item 1, &lt;img src=x&gt;');
+    expect(hostile).not.toContain('<img');
+    // a choice shows checked
+    expect(render(ready({}, BOTH), { ...EMPTY_DRAFT, equipmentId: E2 })).toMatch(
+      /id="part-equipment-2"[^>]*checked=""/,
+    );
+  });
+
+  it('C-2 an empty list: only the none radio and the empty sentence; the form is offered', () => {
+    const html = render(ready({}, { kind: 'list', items: [] }));
+    expect(radios(html)).toEqual(['part-equipment-none']);
+    expect(html).toContain('data-testid="part-equipment-empty"');
+    expect(html).toContain('data-testid="part-form"');
+  });
+
+  it('C-3 not listed, failed and unreadable: the form is still offered, no item radio, each its own sentence', () => {
+    for (const [equipment, id] of [
+      [{ kind: 'not_listed' }, 'part-equipment-not-listed'],
+      [{ kind: 'failed' }, 'part-equipment-unavailable'],
+      [{ kind: 'unreadable' }, 'part-equipment-unavailable'],
+    ] as const) {
+      const html = render(ready({}, equipment));
+      expect(html, id).toContain('data-testid="part-form"');
+      expect(radios(html), id).toEqual(['part-equipment-none']);
+      expect(html, id).toContain(`data-testid="${id}"`);
+      expect(html, id).toMatch(
+        new RegExp(
+          `aria-describedby="part-equipment-help ${id}"[^>]*data-testid="part-equipment-choice"|data-testid="part-equipment-choice"[^>]*aria-describedby="part-equipment-help ${id}"`,
+        ),
+      );
+    }
+  });
+
+  it('C-8 nothing offered (only null categories): only the none radio and the empty sentence; save builds no equipment', () => {
+    const allNull: EquipmentState = {
+      kind: 'list',
+      items: [
+        { id: E1, number: 1, category: null },
+        { id: E3, number: 2, category: null },
+      ],
+    };
+    const html = render(ready({}, allNull));
+    expect(radios(html)).toEqual(['part-equipment-none']);
+    expect(html).toContain('data-testid="part-equipment-empty"');
+    expect(html).toContain('data-testid="part-form"');
+    expect(html).not.toContain(E1);
+    // the stored body built from the empty choice carries equipment_id null (sendPart then omits the key)
+    expect(draftOfSent({ ...intent.body, equipment_id: null }).equipmentId).toBeNull();
+    expect(EMPTY_DRAFT.equipmentId).toBeNull();
+  });
+
+  it('C-7 accessibility structure: a fieldset with a legend, a label per radio, the help named by the group, no tabindex', () => {
+    const html = render(ready({}, BOTH));
+    const group =
+      /<fieldset[^>]*data-testid="part-equipment-choice"[\s\S]*?<\/fieldset>/.exec(html)?.[0] ?? '';
+    expect(group).not.toBe('');
+    expect(group).toContain('<legend>Fitted to</legend>');
+    expect(group).toMatch(/aria-describedby="part-equipment-help"/);
+    expect(group).toContain('id="part-equipment-help"');
+    for (const id of radios(group)) expect(group, id).toContain(`for="${id}"`);
+    expect(group).not.toContain('tabindex');
+    expect(group).not.toContain('tabIndex');
+    expect(group.match(/name="part-equipment"/g)).toHaveLength(3);
+    // nested inside "Optional details"
+    expect(html).toMatch(/<legend>Optional details<\/legend>[\s\S]*<legend>Fitted to<\/legend>/);
+    expect(group).not.toMatch(/aria-invalid/);
+  });
+
+  it('C-6 the gone notice: in the group, named by it and spoken by the live region', () => {
+    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, { gone: true });
+    expect(html).toContain('data-testid="part-equipment-gone"');
+    expect(html).toContain(EQUIPMENT_GONE.replace("'", '&#x27;'));
+    expect(html).toMatch(/aria-describedby="part-equipment-help part-equipment-gone"/);
+    const live = /data-testid="parts-live"[^>]*>([^<]*)</.exec(html)?.[1] ?? '';
+    expect(live).toContain('no longer listed by Fixora');
+    expect(render(ready({}, BOTH))).not.toContain('part-equipment-gone');
+  });
+});
+
+describe('FIX-SVC-008 Part B: one label everywhere (D-7, ruling 3)', () => {
+  const fitted = (equipmentId: string | null) => ({
+    parts: [{ ...FIRST, equipmentId }],
+    correctable: [P1],
+  });
+  const line = (html: string, id: string) =>
+    new RegExp(`data-testid="${id}">Fitted to: <span class="part-text">([^<]*)<`).exec(html)?.[1];
+
+  it('C-4 the stored reference: an offered item, an item named but not offered, an id not listed, no list; never the id', () => {
+    expect(line(render(ready(fitted(E2), MIXED)), 'part-equipment')).toBe(
+      'Equipment item 2, furnace',
+    );
+    expect(line(render(ready(fitted(E1), MIXED)), 'part-equipment')).toBe('Equipment item 1');
+    const unknown = 'eeeeeeee-9999-4999-8999-999999999999';
+    expect(line(render(ready(fitted(unknown), MIXED)), 'part-equipment')).toBe(
+      'a home equipment item that Fixora no longer lists',
+    );
+    for (const equipment of [
+      { kind: 'not_read' },
+      { kind: 'failed' },
+      { kind: 'not_listed' },
+    ] as const) {
+      expect(line(render(ready(fitted(E2), equipment)), 'part-equipment'), equipment.kind).toBe(
+        'a home equipment item',
+      );
+    }
+    expect(render(ready(fitted(null), MIXED))).not.toContain('data-testid="part-equipment"');
+    for (const html of [render(ready(fitted(E2), MIXED)), render(ready(fitted(unknown), MIXED))]) {
+      const shown = html.replace(/value="[^"]*"/g, '');
+      expect(shown).not.toContain(E2);
+      expect(shown).not.toContain(unknown);
+    }
+  });
+
+  it('C-9 the pending and the unsaved lines equal the picker label for the same item; none in the pending view; never the id', () => {
+    const named = { ...intent, body: { ...intent.body, equipment_id: E2 } };
+    const pending = render(ready({}, MIXED), EMPTY_DRAFT, { kind: 'pending', intent: named });
+    expect(line(pending, 'part-sent-equipment')).toBe('Equipment item 2, furnace');
+    expect(pending).not.toContain(E2);
+    const none = render(ready({}, MIXED), EMPTY_DRAFT, { kind: 'pending', intent });
+    expect(line(none, 'part-sent-equipment')).toBe('none');
+    const lost = render({ phase: 'unreadable' }, EMPTY_DRAFT, { kind: 'pending', intent: named });
+    expect(line(lost, 'part-sent-equipment')).toBe('a home equipment item');
+    // the unsaved view (no form offered) keeps the choice with the same label
+    const unsaved = render(ready({ canRecord: false, correctable: [] }, MIXED), {
+      ...typed,
+      equipmentId: E2,
+    });
+    expect(line(unsaved, 'part-unsaved-equipment')).toBe('Equipment item 2, furnace');
+    expect(unsaved.replace(/value="[^"]*"/g, '')).not.toContain(E2);
+    // a choice alone (no words) is still kept visible where no form is offered
+    const choiceOnly = render(ready({ canRecord: false, correctable: [] }, MIXED), {
+      ...EMPTY_DRAFT,
+      equipmentId: E2,
+    });
+    expect(choiceOnly).toContain('data-testid="part-unsaved"');
+    expect(choiceOnly).not.toContain('data-testid="part-unsaved-text"');
+  });
+
+  it('C-5 Correct fills the choice when the list offers it, else none with the notice; a chosen item hides Correct (rule 5)', () => {
+    const part = { ...SECOND, equipmentId: E2 };
+    expect(correctionOf(part, MIXED)).toEqual({
+      draft: {
+        description: 'P-trap, 1.5 inch',
+        quantity: '1',
+        manufacturer: '',
+        modelNumber: 'PT-15',
+        serialNumber: 'SN-1',
+        correcting: P2,
+        equipmentId: E2,
+      },
+      gone: false,
+    });
+    expect(correctionOf({ ...part, equipmentId: E1 }, MIXED)).toMatchObject({
+      draft: { equipmentId: null },
+      gone: true,
+    });
+    expect(correctionOf({ ...part, equipmentId: E2 }, { kind: 'failed' })).toMatchObject({
+      draft: { equipmentId: null },
+      gone: true,
+    });
+    expect(correctionOf({ ...part, equipmentId: null }, MIXED).gone).toBe(false);
+    expect(isEmptyDraft({ ...EMPTY_DRAFT, equipmentId: E2 })).toBe(false);
+    expect(render(ready({}, BOTH), { ...EMPTY_DRAFT, equipmentId: E2 })).not.toContain(
+      'data-testid="correct-part"',
+    );
+    expect(render(ready({}, BOTH))).toContain('data-testid="correct-part"');
+  });
+
+  it('a 400 naming equipment_id says "the equipment it was fitted to"', () => {
+    const html = render(ready({}, BOTH), typed, {
+      kind: 'settled',
+      settled: { kind: 'invalid', fields: ['equipment_id'] },
+    });
+    expect(html).toContain('Fixora named what it did not accept: the equipment it was fitted to.');
+  });
+
+  it('no money word and no system category on any "Fitted to" state', () => {
+    for (const equipment of [MIXED, BOTH, { kind: 'failed' }, { kind: 'not_listed' }] as const) {
+      const html = render(ready({}, equipment), { ...EMPTY_DRAFT, equipmentId: E2 });
+      expect(html).not.toMatch(/price|cost|amount|\$|currency|total|heating_cooling/i);
+    }
   });
 });
