@@ -213,6 +213,19 @@ describe('the update controller', () => {
     expect(updates.getSnapshot().stale).toBe(true);
   });
 
+  it('words held in memory only: a replaced build offers NO reload on a calm page, and apply refuses (T-UP-12, second review m-d)', async () => {
+    const { updates, container, reloads } = await setup();
+    container.controllerChanged();
+    updates.setWordsHeld(true);
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('updated_elsewhere_words');
+    expect(updates.apply()).toBe(false);
+    expect(reloads()).toBe(0);
+    updates.setWordsHeld(false);
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('updated_elsewhere');
+    expect(updates.apply()).toBe(true);
+    expect(reloads()).toBe(1);
+  });
+
   it('"Reload now" after another tab’s update is not held by the queue, only by a critical page (D6)', async () => {
     const { updates, container, reloads } = await setup();
     container.controllerChanged();
@@ -359,6 +372,7 @@ describe('updateNoticeFor', () => {
     status: 'idle',
     held: false,
     pending: false,
+    wordsHeld: false,
     dismissed: false,
     stale: false,
     ...change,

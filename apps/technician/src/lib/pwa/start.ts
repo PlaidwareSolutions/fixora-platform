@@ -23,14 +23,16 @@ export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
  * Sync Center's log of them). Recomputed whenever the queue or the gate says something changed.
  */
 export function connectPendingHold(
-  updates: Pick<UpdateController, 'setPending'>,
+  updates: Pick<UpdateController, 'setPending' | 'setWordsHeld'>,
   queue: Pick<OfflineQueue, 'hasAny' | 'subscribe'>,
   gate: Pick<ReplayGate, 'inFlight' | 'subscribe'> & {
     readonly replayer: Pick<ReplayGate['replayer'], 'holdsWords'>;
   },
 ): () => void {
   const sync = (): void => {
-    updates.setPending(queue.hasAny() || gate.inFlight() || gate.replayer.holdsWords());
+    const words = gate.replayer.holdsWords();
+    updates.setWordsHeld(words);
+    updates.setPending(queue.hasAny() || gate.inFlight() || words);
   };
   sync();
   const stopQueue = queue.subscribe(sync);

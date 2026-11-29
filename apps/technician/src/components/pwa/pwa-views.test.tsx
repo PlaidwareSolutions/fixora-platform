@@ -32,7 +32,9 @@ describe('UpdateNoticeView', () => {
       <UpdateNoticeView notice="ready_pending" onUpdate={noop} onDismiss={noop} />,
     );
     expect(html).toContain('data-pwa-state="ready_pending"');
-    expect(html).toContain('once the changes kept on this device have been sent');
+    expect(html).toContain(
+      'changes kept on this device and words Fixora did not save wait until you have sent or removed them',
+    );
     expect(html).not.toContain('Update now');
     expect(html).not.toContain('Reload now');
     expect(html).toContain('Not now');
@@ -54,12 +56,20 @@ describe('UpdateNoticeView', () => {
     expect(html).not.toContain('<button');
   });
 
-  it('the pending notice also covers words not yet handed back (review M1)', () => {
+  it('the pending notice covers queued changes and words not saved (review M1, second review m-c)', () => {
     expect(
       renderToStaticMarkup(
         <UpdateNoticeView notice="ready_pending" onUpdate={noop} onDismiss={noop} />,
       ),
-    ).toContain('any words Fixora did not save have been handed back to you or removed');
+    ).toContain('words Fixora did not save wait until you have sent or removed them');
+  });
+
+  it('a replaced build while words wait in memory: a warning and NO reload button (T-UI-3c, second review m-d)', () => {
+    const html = renderToStaticMarkup(
+      <UpdateNoticeView notice="updated_elsewhere_words" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(html).toContain('reloading it would drop them');
+    expect(html).not.toContain('<button');
   });
 
   it('applying shows no button; a held reload says it waits', () => {
@@ -83,6 +93,7 @@ describe('UpdateNoticeView', () => {
       'ready_pending',
       'updated_elsewhere',
       'updated_elsewhere_held',
+      'updated_elsewhere_words',
       'applying',
       'applying_held',
     ];

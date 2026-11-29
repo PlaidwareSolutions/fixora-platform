@@ -1,4 +1,10 @@
-import type { ReplayResult, Replayer } from '../offline-replay';
+import {
+  type ReplayResult,
+  type Replayer,
+  type ReplayerOptions,
+  createReplayer,
+} from '../offline-replay';
+import type { UpdateSnapshot } from './update-controller';
 
 /**
  * The replay gate (FIX-TECH-015 D6 and D7), wrapped around the FIX-TECH-016 replayer once, in the
@@ -92,5 +98,23 @@ export function createReplayGate(options: {
         listeners.delete(listener);
       };
     },
+  });
+}
+
+/**
+ * The app's replayer and gate, wired to the update controller (second review m-b): one notion of
+ * "this page's build was replaced" closes the gate for new rounds AND stops a running round before
+ * its next send (`mayContinue`, review m3).
+ */
+export function createAppReplayGate(options: {
+  readonly replayer: Omit<ReplayerOptions, 'mayContinue'>;
+  readonly updates: { getSnapshot(): Pick<UpdateSnapshot, 'stale'> };
+  readonly report: (name: 'offline_replay_suspended', code: 'stale_build') => void;
+}): ReplayGate {
+  const current = (): boolean => !options.updates.getSnapshot().stale;
+  return createReplayGate({
+    replayer: createReplayer({ ...options.replayer, mayContinue: current }),
+    isStale: () => !current(),
+    report: options.report,
   });
 }

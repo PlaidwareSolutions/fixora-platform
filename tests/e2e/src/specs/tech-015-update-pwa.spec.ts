@@ -357,7 +357,7 @@ test.describe.serial('the worker on a real job', () => {
     await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready_pending');
     await expect(other.getByRole('button', { name: 'Update now' })).toHaveCount(0);
     await expect(other.locator('#pwa-update-status')).toContainText(
-      'once the changes kept on this device have been sent',
+      'changes kept on this device and words Fixora did not save wait until you have sent or removed them',
     );
     await expectAccessible(other);
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OFFLINE_QUEUE_STORAGE_KEY, createOfflineQueue } from '../offline-queue';
 import { createReplayer } from '../offline-replay';
-import { createReplayGate } from './replay-gate';
+import { createAppReplayGate, createReplayGate } from './replay-gate';
 import { connectPendingHold } from './start';
 import { createUpdateController, updateNoticeFor } from './update-controller';
 
@@ -37,6 +37,18 @@ const conflict: ApiResult<never> = {
     message: 'x',
     retryable: false,
     details: { current_version: 6 },
+    correlationId: 'r',
+  },
+};
+const refused: ApiResult<never> = {
+  ok: false,
+  failure: {
+    kind: 'api',
+    status: 403,
+    code: 'FORBIDDEN',
+    message: 'x',
+    retryable: false,
+    details: {},
     correlationId: 'r',
   },
 };
@@ -135,6 +147,74 @@ describe('the pending hold', () => {
     if (w.replayer.holdsWords()) log.dismiss?.(taken?.operationId ?? '');
     expect(w.replayer.holdsWords()).toBe(false);
     expect(w.updates.getSnapshot().pending).toBe(false);
+  });
+
+  it('a refusal (403) also leaves words in memory only: held until the screen takes them (T-PH-2b, second review m-a)', async () => {
+    const w = world([refused]);
+    w.enqueue();
+    await w.gate.replayer.replay();
+    expect(w.queue.hasAny()).toBe(false);
+    expect(w.replayer.holdsWords()).toBe(true);
+    expect(w.updates.getSnapshot()).toMatchObject({ pending: true, wordsHeld: true });
+    const taken = w.gate.replayer.take(REQUEST, A);
+    expect(taken?.replay).toBe('REJECTED');
+    const log = w.gate.replayer as unknown as { dismiss?: (operationId: string) => void };
+    if (w.replayer.holdsWords()) log.dismiss?.(taken?.operationId ?? '');
+    expect(w.updates.getSnapshot()).toMatchObject({ pending: false, wordsHeld: false });
+  });
+
+  it('the app wiring stops a running round once this page’s build is replaced, and sends nothing in a new one (T-PH-5, second review m-b)', async () => {
+    let n = 0;
+    const queue = createOfflineQueue(memoryStorage(), {
+      generateId: () => `cccccccc-cccc-4ccc-8ccc-${String((n += 1)).padStart(12, '0')}`,
+    });
+    let release: (() => void) | undefined;
+    const finds: string[] = [];
+    const api = {
+      call: async (operation: string, input: { idempotencyKey?: string }) => {
+        if (operation === 'getOrganizationMemberships') {
+          return { ok: true, status: 200, data: { user_id: A, memberships: [] }, replayed: false };
+        }
+        finds.push(input.idempotencyKey ?? '');
+        await new Promise<void>((resolve) => (release = resolve));
+        return saved;
+      },
+    } as never;
+    const session = {
+      withRenewal: <T>(run: () => Promise<T>) => run(),
+      getState: () => ({ status: 'signed_in', epoch: 1 }),
+    } as never;
+    const snapshot = { stale: false };
+    const gate = createAppReplayGate({
+      replayer: { api, session, queue, command: { sleep: () => Promise.resolve(), attempts: 1 } },
+      updates: { getSnapshot: () => snapshot },
+      report: () => undefined,
+    });
+    for (const subjectId of [REQUEST, '88888888-8888-4888-8888-888888888888']) {
+      queue.enqueue({
+        type: 'service.record_finding',
+        subjectId,
+        ownerId: A,
+        entityId: WORK_ORDER,
+        payload: {
+          expected_version: 4,
+          description: 'Corroded valve',
+          observed_at: '2030-01-05T15:00:00.000Z',
+          supersedes_finding_id: null,
+        },
+      });
+    }
+    const running = gate.replayer.replay();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(finds).toHaveLength(1);
+    snapshot.stale = true;
+    release?.();
+    await running;
+    expect(finds).toHaveLength(1);
+    expect(await gate.replayer.replay()).toEqual([]);
+    expect(finds).toHaveLength(1);
+    expect(queue.list(A)).toHaveLength(1);
   });
 
   it('a commit leaves no words: nothing is held after it (T-PH-3)', async () => {

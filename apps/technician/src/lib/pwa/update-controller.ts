@@ -37,6 +37,8 @@ export interface UpdateSnapshot {
   readonly held: boolean;
   /** The device holds a pending queue or a replay is in flight (D6 `pending`). */
   readonly pending: boolean;
+  /** This tab's memory holds words the device no longer keeps (second review m-d). */
+  readonly wordsHeld: boolean;
   readonly dismissed: boolean;
   /** A newer build controls this page: this page's code is old (D7). */
   readonly stale: boolean;
@@ -98,6 +100,8 @@ export interface UpdateController {
   setHeld(held: boolean): void;
   /** True while the device holds a pending queue or a replay is in flight; a waiting build is not applied. */
   setPending(pending: boolean): void;
+  /** True while this tab holds words the device no longer keeps: no reload of any kind is offered. */
+  setWordsHeld(wordsHeld: boolean): void;
   /** Asks the browser to look for a new build now (on return to the tab). */
   check(): Promise<void>;
   /** "Not now": hides the offer until a newer build is found. */
@@ -114,6 +118,7 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     status: 'idle',
     held: false,
     pending: false,
+    wordsHeld: false,
     dismissed: false,
     stale: false,
   });
@@ -131,6 +136,7 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       next.status === snapshot.status &&
       next.held === snapshot.held &&
       next.pending === snapshot.pending &&
+      next.wordsHeld === snapshot.wordsHeld &&
       next.dismissed === snapshot.dismissed &&
       next.stale === snapshot.stale
     )
@@ -254,6 +260,9 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     setPending(pending) {
       set({ pending });
     },
+    setWordsHeld(wordsHeld) {
+      set({ wordsHeld });
+    },
     check,
     dismiss() {
       if (snapshot.status === 'ready' || snapshot.status === 'updated_elsewhere') {
@@ -265,6 +274,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       if (snapshot.status !== 'ready' && snapshot.status !== 'updated_elsewhere') return false;
       // AC-2: a waiting build is not applied while changes kept on this device wait to be sent
       if (snapshot.status === 'ready' && snapshot.pending) return false;
+      // second review m-d: a reload would drop words this tab holds and the device does not
+      if (snapshot.wordsHeld) return false;
       if (started === undefined) return false;
       const start = started;
       report('funnel', 'pwa_update_applied', 'offered');
@@ -308,6 +319,7 @@ export type UpdateNotice =
   | 'ready_pending'
   | 'updated_elsewhere'
   | 'updated_elsewhere_held'
+  | 'updated_elsewhere_words'
   | 'applying'
   | 'applying_held';
 
@@ -316,6 +328,9 @@ export function updateNoticeFor(snapshot: UpdateSnapshot): UpdateNotice {
   if (snapshot.dismissed) return 'none';
   // review m1: a stale page says so on a critical page too, without a button (nothing reloads there)
   if (snapshot.status === 'updated_elsewhere' && snapshot.held) return 'updated_elsewhere_held';
+  // second review m-d: words held in memory only; a reload would drop them, so no button
+  if (snapshot.status === 'updated_elsewhere' && snapshot.wordsHeld)
+    return 'updated_elsewhere_words';
   if (snapshot.held) return 'none';
   if (snapshot.status === 'ready') return snapshot.pending ? 'ready_pending' : 'ready';
   if (snapshot.status === 'updated_elsewhere') return 'updated_elsewhere';

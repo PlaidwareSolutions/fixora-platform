@@ -25,13 +25,13 @@ import { clearScopeChangeIntentsOnSignOut } from './scope-change-intents';
 import { clearScopeIntentsOnSignOut } from './scope-intents';
 import { type NoticeName, type NoticeStore, createNoticeStore } from './notices';
 import { type OfflineQueue, clearOfflineQueueOnSignOut, deviceOfflineQueue } from './offline-queue';
-import { type Replayer, createReplayer, startReplayTriggers } from './offline-replay';
+import { type Replayer, startReplayTriggers } from './offline-replay';
 import {
   type LocalStateNotice,
   checkDeviceLocalStateOnce,
   createLocalStateNotice,
 } from './pwa/local-state';
-import { type ReplayGate, createReplayGate } from './pwa/replay-gate';
+import { type ReplayGate, createAppReplayGate } from './pwa/replay-gate';
 import { startPwa } from './pwa/start';
 import { type UpdateController, createUpdateController } from './pwa/update-controller';
 import { type ClientReporter, consoleSink, createReporter, silentSink } from './reporting';
@@ -116,16 +116,9 @@ function build(settings: ClientSettings): AppServices {
   clearOfflineQueueOnSignOut(session);
   const queue = deviceOfflineQueue();
   // FIX-TECH-015 D6, D7: every replay goes through the gate
-  const gate = createReplayGate({
-    replayer: createReplayer({
-      api,
-      session,
-      queue,
-      reporter,
-      // review m3: a round already running stops before its next send once the build is replaced
-      mayContinue: () => !updates.getSnapshot().stale,
-    }),
-    isStale: () => updates.getSnapshot().stale,
+  const gate = createAppReplayGate({
+    replayer: { api, session, queue, reporter },
+    updates,
     report: (name, code) => {
       pwaReport('error', name, code);
     },
