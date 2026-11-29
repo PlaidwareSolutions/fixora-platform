@@ -46,7 +46,7 @@ import {
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
-import { pinnedNames, readPins, sortedNames } from '@fixora/test-utils/pins';
+import { pinMessage, pinnedNames, readPins, sortedNames } from '@fixora/test-utils/pins';
 import { describe, expect, test } from 'vitest';
 
 import { API_ERRORS } from './http/errors.js';
@@ -75,6 +75,8 @@ const identity = {
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const ROUTES = apiRoutes(identity, HEALTH, stubApiDomains());
 const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
+const UPDATE_PINS =
+  'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
 /**
  * The error catalog the API publishes (FIX-ID-002 D13): every definition a route of this process can
@@ -158,7 +160,9 @@ describe('the API and its OpenAPI contract', () => {
     expect(new Set(declared.map((route) => route.operationId)).size).toBe(declared.length);
     // Every route by name (src/pins/routes.txt): a route cannot appear or disappear unnoticed.
     const names = ROUTES.map((route) => route.operationId);
-    expect(sortedNames(names)).toEqual(pinnedNames(pin('routes'), names));
+    expect(sortedNames(names), pinMessage(pin('routes'), names, UPDATE_PINS)).toEqual(
+      pinnedNames(pin('routes'), names),
+    );
   });
 
   test('each operation publishes exactly the codes its route can answer, each in the composed catalog and answered with a declared status (FIX-ID-002 D13)', () => {
@@ -200,9 +204,10 @@ describe('the API and its OpenAPI contract', () => {
     const unpublished = ROUTES.filter((route) => route.access === undefined).map(
       (route) => route.operationId,
     );
-    expect(sortedNames(unpublished)).toEqual(
-      pinnedNames(pin('unpublished-operations'), unpublished),
-    );
+    expect(
+      sortedNames(unpublished),
+      pinMessage(pin('unpublished-operations'), unpublished, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('unpublished-operations'), unpublished));
     expect(published).toBe(
       readPins(pin('routes')).length - readPins(pin('unpublished-operations')).length,
     );

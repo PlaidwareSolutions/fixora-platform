@@ -2,3 +2,6 @@
 # output, which always writes LF; keep the contract files LF in every checkout, whatever core.autocrlf says.
 contracts/api/** text eol=lf
 contracts/generated/** text eol=lf
+# Name pins (docs/implementation/derived-count-pins-plan.md): one name per line, LF only, so a
+# CRLF checkout cannot change the comparison; readPins refuses CR with its own message.
+**/pins/*.txt text eol=lf

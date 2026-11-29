@@ -5,7 +5,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
-import { pinnedNames, sortedNames } from '@fixora/test-utils/pins';
+import { pinMessage, pinnedNames, sortedNames } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CONSENT_TYPES } from '../../domain/aggregates/consent-ledger.js';
@@ -21,6 +21,8 @@ import { roleCatalogRepository } from './role-catalog-repository.js';
  */
 
 const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
+const UPDATE_PINS =
+  'cd domains/customer-identity && FIXORA_UPDATE_PINS=1 DATABASE_URL=<your own test database> ./node_modules/.bin/vitest run --config vitest.integration.config.ts src/infrastructure/repositories/seeds.integration.test.ts';
 
 describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
   let database: Database | undefined;
@@ -85,13 +87,19 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
     const keyNames = keys.map((row) => row.key);
-    expect(sortedNames(keyNames)).toEqual(pinnedNames(pin('permission-keys'), keyNames));
+    expect(
+      sortedNames(keyNames),
+      pinMessage(pin('permission-keys'), keyNames, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('permission-keys'), keyNames));
     expect(keyNames).toContain('account.close');
     const links = await select<{ link: string }>(
       "SELECT r.key || ' ' || p.key AS link FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id",
     );
     const linkNames = links.map((row) => row.link);
-    expect(sortedNames(linkNames)).toEqual(pinnedNames(pin('role-permission-links'), linkNames));
+    expect(
+      sortedNames(linkNames),
+      pinMessage(pin('role-permission-links'), linkNames, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('role-permission-links'), linkNames));
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {

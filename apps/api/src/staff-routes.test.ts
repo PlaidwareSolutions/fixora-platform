@@ -7,8 +7,11 @@ import {
 } from '@fixora/platform-auth';
 import { createFakeAuthenticationProvider } from '@fixora/platform-auth/testing';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
-import { pinnedNames, sortedNames } from '@fixora/test-utils/pins';
+import { pinMessage, pinnedNames, sortedNames } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+const UPDATE_PINS =
+  'cd apps/api && FIXORA_UPDATE_PINS=1 ./node_modules/.bin/vitest run src/api.contract.test.ts src/staff-routes.test.ts';
 
 import { createRouter, defineRoute } from './http/router.js';
 import { type ApiServer, createApiServer } from './http/server.js';
@@ -110,8 +113,9 @@ describe('the staff-route declaration (AC-01)', () => {
   test('the staff routes are the pinned routes under /manage, every one authenticated', () => {
     // Pinned by name, one per line (src/pins/staff-routes.txt, derived-count-pins-plan.md).
     const names = staff.map((route) => route.operationId);
-    expect(sortedNames(names)).toEqual(
-      pinnedNames(new URL('./pins/staff-routes.txt', import.meta.url), names),
+    const file = new URL('./pins/staff-routes.txt', import.meta.url);
+    expect(sortedNames(names), pinMessage(file, names, UPDATE_PINS)).toEqual(
+      pinnedNames(file, names),
     );
     for (const route of staff) expect(route.auth, route.operationId).toBe('authenticated');
   });
