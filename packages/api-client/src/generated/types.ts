@@ -4696,11 +4696,23 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: CustomerApprovalStatusResponse;
   };
+  readonly getTechnicianFindingsAsHomeowner: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: TechnicianFindingsResponse;
+  };
   readonly getServiceOutcome: {
     readonly params: { readonly workOrderId: string; };
     readonly query: undefined;
     readonly body: undefined;
     readonly data: ServiceOutcomeViewResponse;
+  };
+  readonly getInstalledPartsAsHomeowner: {
+    readonly params: { readonly workOrderId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: InstalledPartsResponse;
   };
   readonly getPaymentStatus: {
     readonly params: { readonly workOrderId: string; };
