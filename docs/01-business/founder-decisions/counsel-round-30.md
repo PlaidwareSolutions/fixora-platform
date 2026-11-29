@@ -13,7 +13,7 @@ The owner sent the two documents as PDFs. Each question came with the approach a
 
 ## What the professionals approved
 
-The owner reports that all the professionals approved the approaches taken, as they stand. The owner confirmed in the interview that this covers four items, and that nobody supplied any concrete value or list:
+The owner's words, in chat on 2026-11-29 (the owner's own report; the professionals' replies themselves are not in the repository): "all professionals have ok the approaches taken. we can proceed." Asked which gates that covers, the owner selected the four items below, and answered "No, approach and defaults only" to the question whether any of them gave concrete values or lists. Everything the owner did not explicitly select or answer is still fail-closed:
 
 - **Audience facts (OD-W9-07, annex MA-3).** Equipment type and past service may be used as audience facts for a campaign, beside the open service region, marketing consent and communication preference chosen in founder round 27.
 - **Withdrawn consent and evaluation records (OD-W9-14, annex MA-6).** After a withdrawal of the AI-evaluation consent, the existing evaluation records may be kept de-identified instead of deleted.
