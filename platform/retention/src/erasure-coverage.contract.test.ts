@@ -57,7 +57,7 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   commerce: { role: 'exempt', reason: GAP('G-COM-DEL-1') },
   ecosystem: { role: 'exempt', reason: GAP('G-ECO-DEL-1') },
   'marketplace-fulfillment': { role: 'exempt', reason: GAP('G-FUL-DEL-1') },
-  'marketplace-supply': { role: 'exempt', reason: GAP('G-SUP-DEL-1') },
+  'marketplace-supply': { role: 'held-report' },
   operations: { role: 'held-report' },
   growth: { role: 'no-tables' },
   intelligence: { role: 'no-tables' },

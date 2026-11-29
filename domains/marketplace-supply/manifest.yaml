@@ -115,6 +115,9 @@ consumes:
   - CLAIM_OPENED
   - ELIGIBILITY_BLOCK_CREATED
   - ELIGIBILITY_BLOCK_CLEARED
+  # G-SUP-DEL-1 (reporting half, 2026-11-29): the held report of the ADR-0017 account-deletion run
+  # (docs/04-domains/04-marketplace-supply.md section 10 and the dated amendment)
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

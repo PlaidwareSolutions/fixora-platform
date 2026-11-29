@@ -11,7 +11,8 @@
  * Twelve are appended by the commands of FIX-SUP-002 in the transaction of their state change;
  * `CREDENTIAL_EXPIRING` and `CREDENTIAL_EXPIRED` by the expiration scans (decision D-7). Supply
  * consumes `POLICY_VERSION_ACTIVATED`, `ELIGIBILITY_BLOCK_CREATED` and `ELIGIBILITY_BLOCK_CLEARED`
- * (decision D-8); `CLAIM_OPENED` is consumed from FIX-RISK-009 on and records nothing (W6-C6).
+ * (decision D-8); `CLAIM_OPENED` is consumed from FIX-RISK-009 on and records nothing (W6-C6);
+ * `ACCOUNT_ERASURE_REQUESTED` since G-SUP-DEL-1, for the held report of the account-deletion run.
  */
 
 export type {
@@ -97,3 +98,9 @@ export const POLICY_VERSION_ACTIVATED_EVENT_TYPE = 'fixora.trust_risk.policy_ver
 export const ELIGIBILITY_BLOCK_CREATED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_created';
 export const ELIGIBILITY_BLOCK_CLEARED_EVENT_TYPE = 'fixora.trust_risk.eligibility_block_cleared';
 export const CLAIM_OPENED_EVENT_TYPE = 'fixora.trust_risk.claim_opened';
+/**
+ * Consumed since G-SUP-DEL-1 (reporting half): the account's erasure intent, on which the held
+ * report of the ADR-0017 account-deletion run writes one audit row and nothing else.
+ */
+export const ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE =
+  'fixora.customer_identity.account_erasure_requested';

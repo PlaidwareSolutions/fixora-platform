@@ -124,6 +124,11 @@ the licence, insurance and background-check records (`credentials`, `licenses`,
 record (the eligibility decisions and recalculation requests included) by OD-SUP-RET-01 (Wave 3
 register). No retention job purges them and an account erasure erases nothing in them;
 `src/infrastructure/repositories/retention.test.ts` and the schema suite require one class per table.
+The held report of the ADR-0017 account-deletion run (G-SUP-DEL-1, reporting half):
+`marketplace-supply.erasure-held-report` consumes `ACCOUNT_ERASURE_REQUESTED` and writes, once per
+account intent and generation, one `account-erasure.held` audit row that lists every `supply` table
+held under its class (built from the registry at run time); it reads and writes no `supply` row and
+erases nothing. The erasure half stays open and blocks real customers.
 
 ## What is deliberately absent
 

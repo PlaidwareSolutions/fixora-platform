@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 29,
+  version: 30,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -716,6 +716,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 29,
       description:
         'The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.',
+    }),
+    // G-SUP-DEL-1 (reporting half): version 30 (reserved by the lead; after G-SVC-DEL-1 28 and G-OPS-001-1 29)
+    Object.freeze({
+      key: 'marketplace-supply.erasure-held-report',
+      actor_id: '72f91f3e-6661-4f91-9a0c-cfdcd16a0db2',
+      kind: 'consumer',
+      owner: 'marketplace-supply',
+      since: 30,
+      description:
+        'The Marketplace Supply held report of the ADR-0017 account-deletion run (G-SUP-DEL-1, reporting half): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every supply table as held under its retention class from the registry (or expiring under an active one); it reads and writes no supply row, publishes no event and erases nothing.',
     }),
   ]),
 });
