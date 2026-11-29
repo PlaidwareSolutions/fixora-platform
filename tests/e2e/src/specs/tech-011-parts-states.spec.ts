@@ -137,6 +137,10 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === `${base}/parts` && method === 'POST') {
       return (mocks.record ?? ((r) => answer(r, 200, recorded(NEW_PART))))(route);
     }
+    // FIX-SVC-008 Part B: the parts screen reads the home's equipment list; here it lists none
+    if (path === `/technician/service-requests/${REQUEST}/equipment` && method === 'GET') {
+      return answer(route, 200, { data: { request_id: REQUEST, equipment: [], systems: [] } });
+    }
     return answer(route, 500, error('INTERNAL_UNEXPECTED'));
   });
 }
