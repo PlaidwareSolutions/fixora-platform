@@ -24,6 +24,7 @@ import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
 import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
 import { isSubjectReference, isUuid } from '../../domain/value-objects/identifiers.js';
 import { assertSubjectPath } from '../../domain/value-objects/subject-path.js';
+import { transitionReason } from '../../domain/state-machines/transition-reason.js';
 
 /**
  * The closed request readers of the Trust & Risk authoring routes (FIX-RISK-005 decision D7). Each
@@ -264,17 +265,20 @@ export function readBlockSubjectQuery(query: URLSearchParams): BlockSubjectReque
 /** The body of `POST /manage/eligibility-blocks` (FIX-RISK-014 D-2, D-3). */
 export interface CreateBlockRequest {
   readonly subject: BlockSubjectRequest;
-  /** Its presence, length and content are the command's (`RISK_TRANSITION_REASON_REQUIRED`). */
-  readonly reason: unknown;
+  /** Checked here and again by the command (`RISK_TRANSITION_REASON_REQUIRED`). */
+  readonly reason: string;
 }
 
+/**
+ * The body of the block create route. The reason is checked here, after the subject's form and
+ * before the route reads the subject from Supply (review item 1: D-3 "before any read or write"); the
+ * command checks it again for its other callers.
+ */
 export function readCreateBlock(body: unknown): CreateBlockRequest {
   if (body === undefined) throw requestInvalid(['body']);
   const fields = readBody(body, ['subject_type', 'subject_id', 'reason']);
-  return Object.freeze({
-    subject: readBlockSubject(fields.subject_type, fields.subject_id),
-    reason: fields.reason,
-  });
+  const subject = readBlockSubject(fields.subject_type, fields.subject_id);
+  return Object.freeze({ subject, reason: transitionReason(fields.reason) });
 }
 
 /** The path of `GET /manage/policies/{policyName}/versions` (FIX-RISK-014 D-7). */

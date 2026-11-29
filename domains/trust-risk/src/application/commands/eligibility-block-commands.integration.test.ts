@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createTrustRiskApplication } from '../../contracts/application.js';
 import {
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
@@ -287,6 +288,70 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
       expect(error.code).toBe(RISK_WRITE_REJECTED.code);
       expect(await rowsOf(subjectId)).toHaveLength(1);
       expect(await readAuditEvents(db(), { actorId: other.id })).toEqual([]);
+    });
+
+    // FIX-RISK-014 review item 2: one ACTIVE manual staff block per subject, held by the index of 0101
+    test('a second manual block on a subject with one ACTIVE is ELIGIBILITY_BLOCK_ALREADY_ACTIVE; nothing written', async () => {
+      const subjectId = randomUUID();
+      const first = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      const audits = (await readAuditEvents(db(), { actorId: USER.id })).length;
+      const error = await appRejection(
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+      );
+      expect(error.code).toBe(ELIGIBILITY_BLOCK_ALREADY_ACTIVE.code);
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+      expect(await readAuditEvents(db(), { actorId: USER.id })).toHaveLength(audits);
+      expect(await outboxOf(first.block.id)).toHaveLength(1);
+      // the same operation id again is still a replay of the first create
+      const input = manual(randomUUID());
+      const made = await inTx((tx) => ops().createBlock.handle(tx, input));
+      const again = await inTx((tx) => ops().createBlock.handle(tx, input));
+      expect([again.replayed, again.block.id]).toEqual([true, made.block.id]);
+    });
+
+    test('two simultaneous manual creates on one subject: exactly one succeeds', async () => {
+      const subjectId = randomUUID();
+      const results = await Promise.allSettled([
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+        inTx((tx) => ops().createBlock.handle(tx, manual(subjectId))),
+      ]);
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const refused = results.find((result) => result.status === 'rejected');
+      expect(refused?.status === 'rejected' && (refused.reason as { code?: string }).code).toBe(
+        ELIGIBILITY_BLOCK_ALREADY_ACTIVE.code,
+      );
+      expect(await rowsOf(subjectId)).toHaveLength(1);
+    });
+
+    test('a credential block does not stop a manual one, and a cleared manual block allows a new one', async () => {
+      const subjectId = randomUUID();
+      await inTx((tx) =>
+        ops().createBlock.handle(
+          tx,
+          manual(subjectId, {
+            reasonCode: 'CREDENTIAL_EXPIRED',
+            causeId: randomUUID(),
+            actor: CONSUMER,
+            reason: undefined,
+          }) as never,
+        ),
+      );
+      const { block } = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      await inTx((tx) =>
+        ops().clearBlock.handle(tx, {
+          blockId: block.id,
+          reasonCode: 'ISSUED_IN_ERROR',
+          operationId: randomUUID(),
+          actor: USER,
+        }),
+      );
+      const again = await inTx((tx) => ops().createBlock.handle(tx, manual(subjectId)));
+      expect(again.replayed).toBe(false);
+      expect((await rowsOf(subjectId)).map((row) => row.status).sort()).toEqual([
+        'ACTIVE',
+        'ACTIVE',
+        'CLEARED',
+      ]);
     });
 
     test('a failing audit write or outbox append rolls the block back', async () => {

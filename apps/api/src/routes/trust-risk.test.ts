@@ -1347,10 +1347,21 @@ describe('FIX-RISK-014 the staff block, history, version list and preview routes
     }
   });
 
-  test('a missing reason reaches the command for it to refuse (the command holds the rule)', async () => {
-    const calls: Calls = { log: [], inputs: [] };
-    await create(calls, counting([]), { subject_type: 'contractor', subject_id: TECHNICIAN });
-    expect((calls.inputs[0] as Record<string, unknown>).reason).toBeUndefined();
+  test('review item 1: a missing or blank reason is refused before the subject is read or the command runs', async () => {
+    for (const reason of [undefined, '   ']) {
+      const calls: Calls = { log: [], inputs: [] };
+      const reads: unknown[] = [];
+      expect(
+        await codeOf(
+          create(calls, counting(reads), {
+            subject_type: 'contractor',
+            subject_id: TECHNICIAN,
+            ...(reason === undefined ? {} : { reason }),
+          }),
+        ),
+      ).toBe('RISK_TRANSITION_REASON_REQUIRED');
+      expect([reads, calls.log]).toEqual([[], []]);
+    }
   });
 
   test('D-6: the block and history reads pass the subject and the user; another subject type is refused', async () => {

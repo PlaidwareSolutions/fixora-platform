@@ -327,6 +327,21 @@ export const ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN = defineError({
 });
 
 /**
+ * The subject already has an ACTIVE manual staff block (FIX-RISK-014 review item 2, lead-adopted):
+ * one person's block on a technician or contractor stands until it is cleared through the override,
+ * so a second is refused with nothing written. The database enforces it (the partial unique index
+ * `eligibility_blocks_active_manual_key`); a retry of the same request is a replay, not this error.
+ */
+export const ELIGIBILITY_BLOCK_ALREADY_ACTIVE = defineError({
+  code: 'ELIGIBILITY_BLOCK_ALREADY_ACTIVE',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The technician or contractor already has an active staff block.',
+  owner: STAFF_ROUTES,
+});
+
+/**
  * The clear reason does not fit the block's reason (FIX-RISK-012 decision D-3, closing FIX-RISK-010
  * N-2): `CREDENTIAL_RENEWED` clears only a credential block. `details` holds the two closed codes.
  */
@@ -659,6 +674,7 @@ export const RISK_ERRORS = Object.freeze([
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_TRANSITION_INVALID,
   ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
   OVERRIDE_CONTRACTOR_PERSON_REFUSED,
   OVERRIDE_SCOPE_UNKNOWN,

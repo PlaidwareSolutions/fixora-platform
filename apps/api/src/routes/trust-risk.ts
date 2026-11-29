@@ -22,6 +22,7 @@ import {
   CLAIM_TRANSITION_INVALID,
   CLAIM_WORK_ORDER_UNKNOWN,
   ELIGIBILITY_BLOCK_CLEAR_REASON_MISMATCH,
+  ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
   ELIGIBILITY_BLOCK_CREATE,
   ELIGIBILITY_BLOCK_NOT_FOUND,
   ELIGIBILITY_BLOCK_READ,
@@ -662,12 +663,15 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         errors: [
           RISK_REQUEST_INVALID,
           ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN,
+          // review item 2: one ACTIVE manual staff block per subject (migration 0101)
+          ELIGIBILITY_BLOCK_ALREADY_ACTIVE,
           RISK_TRANSITION_REASON_REQUIRED,
           RISK_INPUT_SOURCE_UNAVAILABLE,
           RISK_ACTOR_NOT_PERMITTED,
           RISK_WRITE_REJECTED,
         ],
         handle: async (request) => {
+          // the body's form and the reason first (review item 1, D-3): a refusal reads nothing
           const body = requests.createBlock(request.body);
           // D-4 (ADR-0011 S4, S6, P1): the subject is read from Supply on the decision pool; unknown is
           // refused, a failed or malformed read fails closed, nothing is written

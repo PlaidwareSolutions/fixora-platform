@@ -60,10 +60,17 @@ describe('readCreateBlock (D-2, D-3)', () => {
     expect(
       readCreateBlock({ subject_type: 'technician', subject_id: TECHNICIAN, reason: 'r' }),
     ).toEqual({ subject: { type: 'technician', id: TECHNICIAN.toLowerCase() }, reason: 'r' });
-    // an absent reason passes here and is refused by the command (RISK_TRANSITION_REASON_REQUIRED)
-    expect(readCreateBlock({ subject_type: 'contractor', subject_id: TECHNICIAN }).reason).toBe(
-      undefined,
-    );
+    // review item 1: the reason is checked here, before the route reads the subject
+    for (const reason of [undefined, '', '  ', 7, 'x'.repeat(1001)]) {
+      try {
+        readCreateBlock({ subject_type: 'contractor', subject_id: TECHNICIAN, reason });
+        throw new Error('expected a refusal');
+      } catch (error) {
+        expect(isAppError(error) && error.code, String(reason)).toBe(
+          'RISK_TRANSITION_REASON_REQUIRED',
+        );
+      }
+    }
   });
 
   test.each([

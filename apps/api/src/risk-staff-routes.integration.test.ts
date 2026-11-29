@@ -265,6 +265,32 @@ describe('FIX-RISK-014 the staff routes for blocks, override history, version li
       expect(await rowCounts(a().admin)).toEqual(before);
     });
 
+    test('review item 1: a blank reason with an unknown subject is RISK_TRANSITION_REASON_REQUIRED: Supply is not read and nothing is written', async () => {
+      const unknown = randomUUID();
+      const reads = a().blockSubject.reads;
+      const before = await rowCounts(a().admin);
+      const response = await create(staff.principal, {
+        subject_type: 'technician',
+        subject_id: unknown,
+        reason: '  ',
+      });
+      expect([response.status, response.code]).toEqual([400, 'RISK_TRANSITION_REASON_REQUIRED']);
+      expect(a().blockSubject.reads).toBe(reads);
+      expect(await rowCounts(a().admin)).toEqual(before);
+    });
+
+    test('review item 2: a second create on a subject with an ACTIVE staff block is 409 ELIGIBILITY_BLOCK_ALREADY_ACTIVE', async () => {
+      const { technicianId } = await technicianRow();
+      const body = { subject_type: 'technician', subject_id: technicianId, reason: REASON };
+      expect((await create(staff.principal, body)).status).toBe(201);
+      const before = await rowCounts(a().admin);
+      const second = await create(approver, body);
+      expect([second.status, second.code]).toEqual([409, 'ELIGIBILITY_BLOCK_ALREADY_ACTIVE']);
+      expect(await blockRows(technicianId)).toHaveLength(1);
+      // the refusal rolled back with its request: no block, audit, outbox or idempotency row
+      expect(await rowCounts(a().admin)).toEqual(before);
+    });
+
     test('an unknown technician is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed subject read fails closed; nothing is written', async () => {
       const unknown = randomUUID();
       const before = await rowCounts(a().admin);

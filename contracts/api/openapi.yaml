@@ -7497,7 +7497,7 @@ paths:
     post:
       operationId: createEligibilityBlock
       summary: 'Create a staff eligibility block'
-      description: 'CreateEligibilityBlock (FIX-RISK-014; FIX-RISK-010): a staff member blocks a technician or contractor that Marketplace Supply knows (an unknown one is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed read RISK_INPUT_SOURCE_UNAVAILABLE; nothing written), with the reason code MANUAL_STAFF_BLOCK and a reason of their own (1 to 1,000 characters, no control character), which is recorded in the audit row with the actor and never returned, published or logged. Publishes ELIGIBILITY_BLOCK_CREATED. A block is cleared only through overrideEligibilityBlock. A staff power action: two factors and a sign-in within 15 minutes (ADR-0014; OD-W8-24 A). Permission risk.eligibility-block.create.'
+      description: 'CreateEligibilityBlock (FIX-RISK-014; FIX-RISK-010): a staff member blocks a technician or contractor that Marketplace Supply knows (an unknown one is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed read RISK_INPUT_SOURCE_UNAVAILABLE; nothing written), with the reason code MANUAL_STAFF_BLOCK and a reason of their own (1 to 1,000 characters, no control character), which is recorded in the audit row with the actor and never returned, published or logged. Publishes ELIGIBILITY_BLOCK_CREATED. A subject with an ACTIVE staff block already is refused with ELIGIBILITY_BLOCK_ALREADY_ACTIVE (409), enforced by the database. A block is cleared only through overrideEligibilityBlock. A staff power action: two factors and a sign-in within 15 minutes (ADR-0014; OD-W8-24 A). Permission risk.eligibility-block.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -7562,6 +7562,7 @@ paths:
         - DATABASE_SERIALIZATION_FAILURE
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
+        - ELIGIBILITY_BLOCK_ALREADY_ACTIVE
         - ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN
         - IDEMPOTENCY_KEY_INVALID
         - IDEMPOTENCY_KEY_REQUIRED
