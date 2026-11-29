@@ -36,6 +36,7 @@ import {
   selectNext,
   sequencePath,
 } from './progress-metrics.mjs';
+import { sync } from './reconcile.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -581,6 +582,284 @@ describe('a requirement file deleted in the tree is still checked against main',
   });
 });
 
+describe('a pull request that completes its own requirement (owner decision 2026-11-29)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-completing-'));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+  const TODAY = '2026-11-29';
+  const put = (file, text) => {
+    mkdirSync(dirname(join(tmp, file)), { recursive: true });
+    writeFileSync(join(tmp, file), text);
+  };
+  const read = (file) => readFileSync(join(tmp, file), 'utf8');
+  const git = (...args) => gitIn(tmp, ...args);
+  const commitAll = (message) => {
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const REPORT = 'docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md';
+  const requirementPath = (id) =>
+    `docs/requirements/wave-${id.startsWith('FIX-B') ? 1 : 0}/${id}.md`;
+  const setStatus = (id, status) =>
+    put(requirementPath(id), `# ${id}\n\n**Status:** ${status}\n**Wave:** x\n`);
+  const setLedger = (id, status, evidence) => {
+    const text = read(REPORT).replace(
+      new RegExp(`^\\| (\\d+) \\| ${id} \\| ([^|]*) \\| [^|]* \\| [^|]* \\|$`, 'm'),
+      (_, seq, title) => `| ${seq} | ${id} | ${title.trim()} | ${status} | ${evidence} |`,
+    );
+    put(REPORT, text);
+  };
+  const failing = () => evaluate(tmp).failures.map((failure) => failure.code);
+  const codes = (metrics) => metrics.discrepancies.map((item) => `${item.code} ${item.id}`).sort();
+  let beforeA;
+
+  test('setup: a consistent report on main', () => {
+    git('init', '-q', '-b', 'main');
+    put(
+      'docs/06-build/master-requirements-catalog.yaml',
+      [
+        'requirements:',
+        ...['FIX-A-001', 'FIX-A-002', 'FIX-B-001'].map(
+          (id) => `- id: ${id}\n  title: ${id} title\n  wave: ${id.startsWith('FIX-B') ? 1 : 0}`,
+        ),
+        '',
+      ].join('\n'),
+    );
+    for (const id of ['FIX-A-001', 'FIX-A-002', 'FIX-B-001']) {
+      setStatus(id, 'READY');
+      put(`docs/implementation/${id}-plan.md`, `# ${id} plan\n`);
+    }
+    put(
+      'docs/execution/wave-0/execution-sequence.md',
+      '| Seq | Requirement | Title | Dependencies |\n|---:|---|---|---|\n| 01 | `FIX-A-001` | one | - |\n| 02 | `FIX-A-002` | two | - |\n',
+    );
+    put(
+      REPORT,
+      [
+        '# Report',
+        '',
+        '| Report identity | |',
+        '|---|---|',
+        '| Last updated | 2026-11-01 |',
+        `| As of \`main\` commit | \`${'0'.repeat(40)}\` |`,
+        '',
+        '<!-- progress-metrics',
+        `main_sha: ${'0'.repeat(40)}`,
+        ...[
+          'catalog_total',
+          'wave_totals',
+          'wave_0_done',
+          'total_done',
+          'done',
+          'in_progress',
+          'awaiting_merge',
+          'blocked',
+          'next',
+          'last_completed',
+        ].map((key) => `${key}: none`),
+        'rollbacks: none',
+        'not_implementation: none',
+        '-->',
+        '',
+        '## 3. Executive Development Dashboard',
+        '',
+        '| Area / Wave | Status | Progress | Current Focus | Next Milestone |',
+        '|---|---|---|---|---|',
+        '| Wave 0: Foundation | IN PROGRESS | 9 / 9 | a | b |',
+        '| Wave 1: Identity | NOT STARTED | 9 / 9 | a | b |',
+        '',
+        '## 5. Full Development Roadmap',
+        '',
+        '| Wave | Scope | Requirements | Status | What |',
+        '|---|---|---|---|---|',
+        '| 0 | Foundation | 9 | IN PROGRESS, 9 / 9 | base |',
+        '| 1 | Identity | 9 | NOT STARTED, 9 / 9 | accounts |',
+        '',
+        '## 6. Current Wave Detail',
+        '',
+        '| Seq | Requirement | Title | Status | Evidence |',
+        '|---:|---|---|---|---|',
+        '| 01 | FIX-A-001 | one | NOT STARTED | - |',
+        '| 02 | FIX-A-002 | two | NOT STARTED | - |',
+        '',
+      ].join('\n'),
+    );
+    commitAll('plan');
+    // A placeholder SHA is never a valid base.
+    assert.ok(failing().includes('PROGRESS_BASE_INVALID'));
+    sync(tmp, { today: TODAY });
+    assert.match(read(REPORT), /\| Wave 0: Foundation \| IN PROGRESS \| 0 \/ 2 \|/);
+    assert.match(read(REPORT), /\| 1 \| Identity \| 1 \| NOT STARTED, 0 \/ 1 \|/);
+    beforeA = commitAll('docs: report synchronised');
+    assert.deepEqual(failing(), []);
+  });
+
+  test('the completing branch is DONE in its own tree, and the merge needs no reconciliation', () => {
+    git('checkout', '-q', '-b', 'feat-a');
+    put('src/a.ts', 'export const a = 1;\n');
+    commitAll('FIX-A-001 implement');
+    // Implementation without the status: the branch itself fails, before any merge.
+    assert.deepEqual(codes(compute(tmp)), ['MERGED_COMMIT_WITHOUT_DONE_STATUS FIX-A-001']);
+    setStatus('FIX-A-001', 'DONE');
+    setLedger('FIX-A-001', 'DONE', `completed by pull request #11 on ${TODAY}`);
+    // Status flipped, report not synced: the check names exactly what to run.
+    assert.ok(failing().includes('PROGRESS_DONE_MISMATCH'));
+    sync(tmp, { today: TODAY });
+    commitAll('FIX-A-001: DONE in the completing pull request');
+    let metrics = compute(tmp);
+    assert.deepEqual(metrics.done, ['FIX-A-001']);
+    assert.equal(metrics.lastCompleted, 'FIX-A-001');
+    assert.equal(metrics.completions['FIX-A-001'].pending, true, 'no merge commit exists yet');
+    assert.equal(metrics.completions['FIX-A-001'].sha, null, 'and none is invented');
+    assert.deepEqual(failing(), []);
+    const branchReport = read(REPORT);
+
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #11 from org/feat-a', 'feat-a');
+    assert.equal(read(REPORT), branchReport, 'the merge carries the report unchanged');
+    metrics = compute(tmp);
+    assert.equal(metrics.onMain, true);
+    assert.deepEqual(failing(), [], 'main is consistent at the merge: no reconciliation step');
+    assert.equal(metrics.completions['FIX-A-001'].pullRequest, 11);
+    assert.equal(metrics.completions['FIX-A-001'].sha, git('rev-parse', 'HEAD'));
+    assert.match(metrics.completions['FIX-A-001'].date, /^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test('a pull request that changes no status passes after a completing merge, untouched', () => {
+    git('checkout', '-q', '-b', 'feat-unrelated');
+    put('src/unrelated.ts', 'export {};\n');
+    commitAll('chore: unrelated code');
+    assert.deepEqual(failing(), []);
+    git('checkout', '-q', 'main');
+  });
+
+  test('two completing pull requests in a row: the second conflicts, --sync resolves it', () => {
+    git('checkout', '-q', '-b', 'feat-b', beforeA);
+    put('src/b.ts', 'export const b = 2;\n');
+    commitAll('FIX-A-002 implement');
+    setStatus('FIX-A-002', 'DONE');
+    setLedger('FIX-A-002', 'DONE', `completed by pull request #12 on ${TODAY}`);
+    sync(tmp, { today: TODAY });
+    commitAll('FIX-A-002: DONE in the completing pull request');
+    assert.deepEqual(failing(), [], 'consistent with its own base');
+    // Main moved: the report conflicts, so the stale block cannot merge silently.
+    assert.throws(() => git('merge', '-q', '--no-edit', 'main'));
+    assert.match(read(REPORT), /^<<<<<<< /m);
+    sync(tmp, { today: TODAY });
+    const text = read(REPORT);
+    assert.doesNotMatch(text, /^(<{7}|={7}|>{7})/m);
+    assert.match(text, /^done: FIX-A-001,FIX-A-002$/m);
+    assert.match(text, /^total_done: 2$/m);
+    assert.match(text, /\| 01 \| FIX-A-001 \| one \| DONE \| completed by pull request #11 on /);
+    assert.match(text, /\| 02 \| FIX-A-002 \| two \| DONE \| completed by pull request #12 on /);
+    commitAll('Merge main into feat-b; report resynchronised');
+    assert.deepEqual(failing(), []);
+    assert.equal(compute(tmp).lastCompleted, 'FIX-A-002');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #12 from org/feat-b', 'feat-b');
+    assert.deepEqual(failing(), []);
+    const metrics = compute(tmp);
+    assert.equal(metrics.lastCompleted, 'FIX-A-002');
+    assert.equal(metrics.completions['FIX-A-002'].pullRequest, 12);
+    assert.equal(metrics.completions['FIX-A-001'].pullRequest, 11);
+  });
+
+  test('drift on main fails main, is inherited by other branches, and --sync repairs it', () => {
+    put(
+      REPORT,
+      read(REPORT).replace(
+        '| Wave 1: Identity | NOT STARTED | 0 / 1 |',
+        '| Wave 1: Identity | NOT STARTED | 1 / 1 |',
+      ),
+    );
+    const drift = commitAll('docs: a hand edit of a count');
+    assert.deepEqual(failing(), ['PROGRESS_COUNT_MISMATCH'], 'main fails on its own drift');
+    git('checkout', '-q', '-b', 'feat-c');
+    put('src/c.ts', 'export {};\n');
+    commitAll('chore: more unrelated code');
+    let result = evaluate(tmp);
+    assert.deepEqual(result.failures, [], "not this branch's finding");
+    assert.deepEqual(
+      result.inherited.map((finding) => finding.code),
+      ['PROGRESS_COUNT_MISMATCH'],
+    );
+    // A fresh finding of its own still fails the branch.
+    setStatus('FIX-B-001', 'IN_PROGRESS');
+    assert.deepEqual(failing(), ['PROGRESS_STATUS_MISMATCH']);
+    sync(tmp, { today: TODAY });
+    result = evaluate(tmp);
+    assert.deepEqual(result.failures, []);
+    assert.deepEqual(result.inherited, [], "the sync repaired main's drift too");
+    setStatus('FIX-B-001', 'READY');
+    sync(tmp, { today: TODAY });
+    git('checkout', '-q', '--', '.');
+    git('checkout', '-q', 'main');
+    git('reset', '-q', '--hard', `${drift}^`);
+    assert.deepEqual(failing(), []);
+  });
+
+  test('what still refuses a false DONE on a branch', () => {
+    git('checkout', '-q', '-b', 'feat-guards');
+    setStatus('FIX-B-001', 'DONE');
+    assert.deepEqual(codes(compute(tmp)), ['DONE_WITHOUT_REACHABLE_COMMIT FIX-B-001']);
+    commitAll('FIX-B-001 a note that touches only documents');
+    assert.deepEqual(codes(compute(tmp)), ['DONE_WITHOUT_CODE_COMMIT FIX-B-001']);
+    put('src/b1.ts', 'export {};\n');
+    commitAll('FIX-B-001 implement');
+    assert.deepEqual(codes(compute(tmp)), []);
+    setStatus('FIX-B-001', 'DONE (Part 1 merged; Part 2 pending)');
+    assert.deepEqual(codes(compute(tmp)), ['DONE_STATUS_QUALIFIED FIX-B-001']);
+    setStatus('FIX-B-001', 'DONE');
+    rmSync(join(tmp, 'docs/implementation/FIX-B-001-plan.md'));
+    assert.deepEqual(codes(compute(tmp)), ['DONE_WITHOUT_PLAN_RECORD FIX-B-001']);
+    git('checkout', '-q', '--', '.');
+    // Historic DONE rows are not re-judged: on main FIX-A-001's DONE is not "this change".
+    assert.ok(!compute(tmp).requirements.find((r) => r.id === 'FIX-A-001').completedHere);
+    git('checkout', '-q', 'main');
+    git('branch', '-q', '-D', 'feat-guards');
+    // A closed, unmerged pull request leaves nothing on main.
+    assert.equal(compute(tmp).requirements.find((r) => r.id === 'FIX-B-001').status, 'READY');
+  });
+
+  test('the report-level rules: base, As-of row, visible counts and the ledger pull request', () => {
+    const text = read(REPORT);
+    const metrics = compute(tmp);
+    assert.deepEqual(checkReport(text, metrics), []);
+    git('checkout', '-q', '-b', 'side');
+    put('side.txt', 'x');
+    const side = commitAll('side commit never merged');
+    git('checkout', '-q', 'main');
+    const swap = (from, to) => text.split(from).join(to);
+    const base = parseReportClaims(text).main_sha;
+    const only = (report) => checkReport(report, metrics).map((failure) => failure.code);
+    assert.deepEqual(only(swap(base, side)), ['PROGRESS_BASE_INVALID']);
+    assert.deepEqual(
+      only(
+        text.replace(
+          `| As of \`main\` commit | \`${base}\` |`,
+          `| As of \`main\` commit | \`${beforeA}\` |`,
+        ),
+      ),
+      ['PROGRESS_AS_OF_MISMATCH'],
+    );
+    assert.deepEqual(
+      only(
+        text
+          .replace('| 0 | Foundation | 2 | DONE, 2 / 2 |', '| 0 | Foundation | 2 | DONE, 1 / 2 |')
+          .replace(
+            '| 0 | Foundation | 2 | IN PROGRESS, 2 / 2 |',
+            '| 0 | Foundation | 2 | IN PROGRESS, 1 / 2 |',
+          ),
+      ),
+      ['PROGRESS_COUNT_MISMATCH'],
+    );
+    assert.deepEqual(
+      only(text.replace('completed by pull request #12 on', 'completed by pull request #13 on')),
+      ['PROGRESS_COMPLETION_PR_MISMATCH'],
+    );
+  });
+});
+
 describe('real repository evidence', () => {
   const metrics = compute(repoRoot);
 
@@ -635,7 +914,11 @@ describe('real repository evidence', () => {
     // discrepancy, and on a branch one that main's own state also has is inherited, not failed
     // (the "committed report" test below asserts the full check).
     if (metrics.onMain)
-      assert.deepEqual(metrics.discrepancies, [], 'main must carry no DONE/commit evidence mismatch');
+      assert.deepEqual(
+        metrics.discrepancies,
+        [],
+        'main must carry no DONE/commit evidence mismatch',
+      );
     // The 2026-10-31 rollback (PR #59, revert 427a869 to de82920) is permanent history: the
     // implementation commits it undid stay reachable but are no longer evidence.
     assert.ok(metrics.rollbacks.length >= 1, 'the report declares the governed rollback');

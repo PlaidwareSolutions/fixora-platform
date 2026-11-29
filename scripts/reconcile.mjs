@@ -127,13 +127,49 @@ function computedShape(line) {
   if (dashboard) return `dashboard ${dashboard[1]}#${dashboard[5]}`;
   const roadmap = ROADMAP_ROW.exec(line);
   if (roadmap) return `roadmap ${roadmap[1]}#${roadmap[4]}#${roadmap[7]}`;
+  const ledger = ledgerRow(line);
+  if (ledger) return `ledger ${ledger.seq}|${ledger.id}|${ledger.title}`;
   return null;
+}
+
+/** A wave-ledger row: `| Seq | Requirement | Title | Status | Evidence |`. */
+function ledgerRow(line) {
+  const cells = line.split('|').map((cell) => cell.trim());
+  if (cells.length !== 7 || cells[0] !== '' || cells[6] !== '') return null;
+  const [, seq, requirement, title, status] = cells;
+  const id = /^`?(FIX-[A-Z]+-\d+[A-Z]?)`?$/.exec(requirement)?.[1];
+  if (!/^(\d+|-)$/.test(seq) || !id) return null;
+  if (!['DONE', 'IN PROGRESS', 'NOT STARTED', 'BLOCKED'].includes(status)) return null;
+  return { seq, id, title, status };
+}
+
+/**
+ * One line of a computed-only conflict: Last updated keeps the later date; a ledger row keeps the
+ * side that is DONE when exactly one is (each completing pull request flips its own row); a
+ * ledger row both sides changed differently is refused; anything else keeps this side, and the
+ * computed values are rewritten afterwards.
+ */
+function resolveLine(ours, theirs, where) {
+  const a = LAST_UPDATED_ROW.exec(ours);
+  const b = LAST_UPDATED_ROW.exec(theirs);
+  if (a && b) return b[1] > a[1] ? theirs : ours;
+  const mine = ledgerRow(ours);
+  const other = ledgerRow(theirs);
+  if (mine && other && ours !== theirs) {
+    if (mine.status === 'DONE' && other.status !== 'DONE') return ours;
+    if (other.status === 'DONE' && mine.status !== 'DONE') return theirs;
+    throw new Error(
+      `conflict at line ${where}: both sides changed the ledger row of ${mine.id}; resolve it by hand, then run --sync again`,
+    );
+  }
+  return ours;
 }
 
 /**
  * Resolves merge-conflict hunks that consist only of computed lines (claims keys, the As-of and
- * Last updated rows, wave rows that differ only in their counts) by keeping this side; the values
- * are recomputed afterwards. Any other conflict is refused with its line number.
+ * Last updated rows, wave rows that differ only in their counts) and of wave-ledger rows where one
+ * side made the row DONE (resolveLine); the computed values are recomputed afterwards. Any other
+ * conflict is refused with its line number.
  */
 export function resolveComputedConflicts(text) {
   const lines = text.split('\n');
@@ -161,14 +197,7 @@ export function resolveComputedConflicts(text) {
       throw new Error(
         `conflict at line ${start + 1} is not only in computed lines; resolve it by hand, then run --sync again`,
       );
-    // Last updated keeps the later date of the two sides; everything else is recomputed.
-    out.push(
-      ...ours.map((line, at) => {
-        const a = LAST_UPDATED_ROW.exec(line);
-        const b = LAST_UPDATED_ROW.exec(theirs[at]);
-        return a && b && b[1] > a[1] ? theirs[at] : line;
-      }),
-    );
+    out.push(...ours.map((line, at) => resolveLine(line, theirs[at], start + 1)));
   }
   return out.join('\n');
 }

@@ -263,7 +263,7 @@ const IMPLEMENTATION_SUBJECT = /^(FIX-[A-Z]+-\d+[A-Z]?)(?![\w-])/;
  * "Merge". `order` maps every reachable commit to its position in that history.
  */
 export function implementationIndex(root, ref, excluded = new Set()) {
-  const out = tryGit(root, ['log', ref, '--format=%H %s']) ?? '';
+  const out = tryGit(root, ['log', ...[ref].flat(), '--format=%H %s']) ?? '';
   const byId = new Map();
   const order = new Map();
   for (const line of out.split('\n')) {
@@ -587,9 +587,13 @@ export function compute(root, options = {}) {
   if (!headSha) throw new Error(`no usable commit at ${headRef}`);
   const head = { ref: headRef, sha: headSha };
   const view = treeView(root, options.tree ?? null);
+  // A merge in progress in the working tree (`git merge origin/main` with a conflict to resolve)
+  // is checked as the merge it will commit: its history is HEAD's and MERGE_HEAD's.
+  const mergeHead = (options.tree ?? null) === null ? commitOf(root, 'MERGE_HEAD') : null;
+  const heads = [headSha, ...(mergeHead ? [mergeHead] : [])];
   const onMain = headSha === main.sha;
   // The sync point (`main_sha`) and the comparison point for "this change makes it DONE".
-  const mergeBase = onMain ? headSha : tryGit(root, ['merge-base', headSha, main.sha]);
+  const mergeBase = onMain ? headSha : tryGit(root, ['merge-base', main.sha, ...heads]);
   const compareSha = onMain ? commitOf(root, `${headSha}^1`) : mergeBase;
 
   const catalogText = view.read(CATALOG_PATH);
@@ -650,7 +654,7 @@ export function compute(root, options = {}) {
     });
   }
   const notEvidence = new Set([...rolledBack.excluded, ...declared.excluded]);
-  const index = implementationIndex(root, headSha, notEvidence);
+  const index = implementationIndex(root, heads, notEvidence);
   const compareStatuses = statusesAt(root, compareSha);
   const plans = new Set(view.list(IMPLEMENTATION_DIR));
 
@@ -804,7 +808,7 @@ export function compute(root, options = {}) {
   }));
   const currentWave = selectCurrentWave(sequences, catalog, doneIds);
   const currentRows = sequences.find((sequence) => sequence.wave === currentWave)?.rows ?? [];
-  const adrs = acceptedAdrs(root, headSha);
+  const adrs = new Set(heads.flatMap((sha) => [...acceptedAdrs(root, sha)]));
   const next = selectNext(
     currentRows,
     (id) => byId.get(id)?.lifecycle ?? LIFECYCLE.NOT_STARTED,
@@ -823,7 +827,7 @@ export function compute(root, options = {}) {
       typeof sha === 'string' &&
       /^[0-9a-f]{40}$/.test(sha) &&
       commitOf(root, sha) === sha &&
-      isAncestor(root, sha, headSha) &&
+      heads.some((head) => isAncestor(root, sha, head)) &&
       isAncestor(root, sha, main.sha),
     catalogTotal: catalog.length,
     waves,
