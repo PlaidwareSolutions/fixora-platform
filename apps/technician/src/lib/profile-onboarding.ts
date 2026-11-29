@@ -11,7 +11,7 @@ import {
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import type { ActionIntent, ActionIntentStore } from './action-intents';
+import type { ActionIntent, ActionIntentStore, OwnerId } from './action-intents';
 
 /**
  * The technician's own first two onboarding steps (FIX-VS-003 section 7.5): start the profile on an
@@ -45,20 +45,22 @@ export const subjectOf = (action: ProfileAction, technicianId: string): string =
  * Begins (or takes up again) the intent of one step at the version the server just showed. A stored
  * intent of the same step for another version is moot, so it is dropped: had it reached the server,
  * the slot would no longer be open (start) or the record no longer started (submit), and the screen
- * would not offer this step at this version.
+ * would not offer this step at this version. Only the owner's intent is ever taken up or dropped
+ * (FIX-TECH-OWNER-BIND); with no owner known nothing is begun.
  */
 export function beginStep(
   store: ActionIntentStore,
+  ownerId: OwnerId,
   action: ProfileAction,
   technicianId: string,
   version: number,
 ): ActionIntent | undefined {
   const subject = subjectOf(action, technicianId);
   const payload = { expected_version: version };
-  let begun = store.begin(subject, action, payload);
+  let begun = store.begin(subject, ownerId, action, payload);
   if (begun.kind === 'blocked') {
-    store.resolve(subject);
-    begun = store.begin(subject, action, payload);
+    store.resolve(subject, ownerId);
+    begun = store.begin(subject, ownerId, action, payload);
   }
   return begun.kind === 'intent' ? begun.intent : undefined;
 }

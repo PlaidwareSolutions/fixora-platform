@@ -1,4 +1,5 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
 
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
@@ -10,6 +11,13 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
  * token or answer. Entries are keyed by subject (an appointment id, a technician id, or a profile
  * step and a technician id, or a request id for a visit time). Storage may
  * be unavailable; every access is guarded and the screen works from memory then.
+ *
+ * Owner-bound (FIX-TECH-OWNER-BIND, the rules of `job-intents.ts`): every entry names its OWNER, the
+ * signed-in person as the server names them (`user_id` of `getOrganizationMemberships`). An entry of
+ * another person, or with no owner (written before this rule), is never returned, never reused and
+ * so never sent, and is deleted when the store is read for an owner. No owner known means nothing is
+ * returned and nothing is begun. The store is emptied at every sign-out through the session's own
+ * cleanups (`clearActionIntentsOnSignOut`).
  */
 export type ActionKind =
   | 'reschedule'
@@ -25,6 +33,8 @@ export type Payload = Readonly<Record<string, unknown>>;
 
 export interface ActionIntent {
   readonly subjectId: string;
+  /** The signed-in person who made it, as the server names them. */
+  readonly ownerId: string;
   readonly action: ActionKind;
   readonly idempotencyKey: string;
   readonly correlationId: string;
@@ -67,7 +77,14 @@ const ACTIONS: readonly string[] = [
 interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
+
+/** The signed-in person as the server names them; `undefined` (or empty) when not known: fail closed. */
+export type OwnerId = string | undefined;
+
+const known = (ownerId: OwnerId): ownerId is string =>
+  typeof ownerId === 'string' && ownerId !== '';
 
 /** A Wave 4 queued tap found for a subject: its action, and whether the device let it be deleted. */
 export interface DroppedTap {
@@ -77,21 +94,28 @@ export interface DroppedTap {
 
 export type Begun =
   | { readonly kind: 'intent'; readonly intent: ActionIntent }
-  /** A DIFFERENT action or payload for this subject is still unresolved: nothing is started. */
+  /**
+   * A DIFFERENT action or payload for this subject is still unresolved, or no owner is known:
+   * nothing is started.
+   */
   | { readonly kind: 'blocked' };
 
 export interface ActionIntentStore {
-  get(subjectId: string): ActionIntent | undefined;
-  /** The stored intent when it is the same action and payload; a new one (persisted at once) when none; else blocked. */
-  begin(subjectId: string, action: ActionKind, payload: Payload): Begun;
+  /** The owner's unresolved send for the subject; entries of anyone else are deleted, never returned. */
+  get(subjectId: string, ownerId: OwnerId): ActionIntent | undefined;
+  /**
+   * The owner's stored intent when it is the same action and payload; a new one (persisted at once)
+   * when none; else blocked (blocked too when no owner is known: nothing is stored or sent).
+   */
+  begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun;
   /**
    * Deletes, unsent, a tap the Wave 4 build queued offline for this subject (FIX-TECH-016 Part 2) and
    * says which and whether the delete was written (review MINOR-3: a refused write leaves it stored,
    * still never returned and never sent); undefined when there is none.
    */
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
-  /** Removes the intent: the server answered definitively. */
-  resolve(subjectId: string): void;
+  /** Removes the owner's intent for the subject: the server answered definitively. */
+  resolve(subjectId: string, ownerId: OwnerId): void;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -109,6 +133,7 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
 function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[] {
   if (storage === undefined) return [];
   let parsed: unknown;
@@ -125,6 +150,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
     if (!isPlain(item) || isQueuedTap(item)) continue;
     if (
       typeof item.subjectId === 'string' &&
+      known(item.ownerId as OwnerId) &&
       typeof item.action === 'string' &&
       ACTIONS.includes(item.action) &&
       isUuid(item.idempotencyKey) &&
@@ -136,6 +162,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
     ) {
       kept.push({
         subjectId: item.subjectId,
+        ownerId: item.ownerId as string,
         action: item.action as ActionKind,
         idempotencyKey: item.idempotencyKey,
         correlationId: item.correlationId,
@@ -192,20 +219,40 @@ export function createActionIntentStore(
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
   const memory = new Map<string, ActionIntent>();
-  const find = (subjectId: string): ActionIntent | undefined => {
-    const stored = readAll(storage, now()).find((i) => i.subjectId === subjectId);
+  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
+  const ownEntries = (ownerId: string): ActionIntent[] => {
+    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
+    if (storage !== undefined) {
+      let raw: string | null;
+      try {
+        raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
+      } catch {
+        raw = null;
+      }
+      // rewrite when anything else was there (another person's entry never stays readable here)
+      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
+        writeAll(storage, own);
+      }
+    }
+    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
+    return own;
+  };
+  const find = (subjectId: string, ownerId: OwnerId): ActionIntent | undefined => {
+    if (!known(ownerId)) return undefined;
+    const stored = ownEntries(ownerId).find((i) => i.subjectId === subjectId);
     if (stored !== undefined) return stored;
     const kept = memory.get(subjectId);
     if (kept !== undefined && now() - kept.createdAt > ACTION_INTENT_MAX_AGE_MS) {
       memory.delete(subjectId);
       return undefined;
     }
-    return kept;
+    return kept?.ownerId === ownerId ? kept : undefined;
   };
   return Object.freeze({
     get: find,
-    begin(subjectId: string, action: ActionKind, payload: Payload): Begun {
-      const existing = find(subjectId);
+    begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun {
+      if (!known(ownerId)) return { kind: 'blocked' };
+      const existing = find(subjectId, ownerId);
       if (existing !== undefined) {
         return existing.action === action && canonical(existing.payload) === canonical(payload)
           ? { kind: 'intent', intent: existing }
@@ -214,6 +261,7 @@ export function createActionIntentStore(
       const made = createIntent(generateId);
       const intent: ActionIntent = Object.freeze({
         subjectId,
+        ownerId,
         action,
         idempotencyKey: made.idempotencyKey,
         correlationId: made.correlationId,
@@ -222,10 +270,7 @@ export function createActionIntentStore(
       });
       memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
-      writeAll(storage, [
-        ...readAll(storage, now()).filter((i) => i.subjectId !== subjectId),
-        intent,
-      ]);
+      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId), intent]);
       return { kind: 'intent', intent };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
@@ -235,11 +280,12 @@ export function createActionIntentStore(
       const written = writeAll(storage, readAll(storage, now()));
       return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
-    resolve(subjectId: string) {
-      memory.delete(subjectId);
+    resolve(subjectId: string, ownerId: OwnerId) {
+      if (!known(ownerId)) return;
+      if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
       writeAll(
         storage,
-        readAll(storage, now()).filter((i) => i.subjectId !== subjectId),
+        ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
       );
     },
   });
@@ -254,4 +300,40 @@ export function deviceActionIntentStore(): ActionIntentStore {
     storage = undefined;
   }
   return createActionIntentStore(storage);
+}
+
+/**
+ * Every unresolved send on this device is removed, anyone's (FIX-TECH-OWNER-BIND; OD-W5-12 option A:
+ * local job data clears on sign-out). It undoes nothing on the server.
+ */
+export function clearActionIntents(storage: StorageLike | undefined): void {
+  if (storage === undefined) return;
+  try {
+    if (storage.removeItem === undefined) storage.setItem(ACTION_INTENTS_STORAGE_KEY, '');
+    else storage.removeItem(ACTION_INTENTS_STORAGE_KEY);
+  } catch {
+    // storage blocked: nothing could have been written either
+  }
+}
+
+/**
+ * The clear runs through the session's own sign-out cleanups, so it runs at every sign-out the
+ * session performs (the button, and a different person signing in over an expired session).
+ * Returns the unregister function.
+ */
+export function clearActionIntentsOnSignOut(
+  session: Pick<SessionController, 'onSignOut'>,
+  storage?: StorageLike,
+): () => void {
+  return session.onSignOut(() => {
+    let target = storage;
+    if (target === undefined) {
+      try {
+        target = typeof window === 'undefined' ? undefined : window.localStorage;
+      } catch {
+        target = undefined;
+      }
+    }
+    clearActionIntents(target);
+  });
 }

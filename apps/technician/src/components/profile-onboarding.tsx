@@ -1,11 +1,17 @@
 'use client';
 
-import type { ClientState, TechnicianResponse } from '@fixora/api-client';
+import {
+  type ClientState,
+  type TechnicianResponse,
+  classifyFailure,
+  createCorrelation,
+} from '@fixora/api-client';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
+import { type OwnerRefusal, ownerAllows } from '../lib/owner';
 import {
   type ProfileAction,
   beginStep,
@@ -233,22 +239,55 @@ export function FlowBody({
 }
 
 /**
+ * FIX-TECH-OWNER-BIND review: what the flow does when the owner check stops a stored step. Another
+ * person: the context is read again (`onOwnerChanged`); no answer: the failed notice. Nothing is sent.
+ */
+export function stepRefusal(
+  base: Base,
+  show: (next: Flow) => void,
+  onOwnerChanged: (() => void) | undefined,
+): OwnerRefusal {
+  return {
+    failed: (failure) => {
+      show({
+        base,
+        sending: false,
+        notice: {
+          kind: 'failed',
+          state: classifyFailure(failure),
+          reference: failure.correlationId,
+        },
+      });
+    },
+    other: () => {
+      onOwnerChanged?.();
+    },
+  };
+}
+
+/**
  * One company's flow. `onRefused` is called when the server refused the step as a conflict (the
  * slot went to someone else, the version moved on): the screen then reads the state again once and
  * says the step could not be done.
  */
 export function ProfileOnboarding({
   initial,
+  ownerId,
   contractorName,
   onRefused,
   onSend,
+  onOwnerChanged,
   cardFor,
 }: {
   readonly initial: Exclude<Base, { kind: 'submitted' }>;
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them in the context read. */
+  readonly ownerId: string | undefined;
   readonly contractorName: string | undefined;
   readonly onRefused: (action: ProfileAction) => void;
   /** A step is being sent: an earlier screen notice no longer applies. */
   readonly onSend?: () => void;
+  /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
+  readonly onOwnerChanged?: () => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
 }) {
   const { api, session, reporter } = useServices();
@@ -277,14 +316,23 @@ export function ProfileOnboarding({
         show({ base, sending: false, notice: { kind: 'offline' } });
         return;
       }
-      const intent = beginStep(store, action, id, version);
+      const intent = beginStep(store, ownerId, action, id, version);
       if (intent === undefined) return;
       sendingRef.current = true;
-      onSend?.();
-      show({ base, sending: true });
       try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out
+        const allowed = await ownerAllows(
+          api,
+          session,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          stepRefusal(base, show, onOwnerChanged),
+        );
+        if (!allowed) return;
+        onSend?.();
+        show({ base, sending: true });
         const settled = settleStep(await sendStep(api, session, id, intent));
-        if (resolvesStep(settled)) store.resolve(subjectOf(action, id));
+        if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
         const route = '/home';
         switch (settled.kind) {
           case 'done':
@@ -335,7 +383,7 @@ export function ProfileOnboarding({
         sendingRef.current = false;
       }
     },
-    [api, session, reporter, store, show, onRefused, onSend],
+    [api, session, reporter, store, ownerId, show, onRefused, onSend, onOwnerChanged],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;
