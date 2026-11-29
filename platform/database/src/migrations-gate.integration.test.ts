@@ -517,8 +517,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
            FROM information_schema.tables WHERE table_schema = 'service'`,
         ),
         // twelve from the service foundation, one from FIX-SVC-002's rejection-path migration, two
-        // from FIX-SVC-006's scope-price migration (nothing backfilled: no version gains a price)
-      ).toEqual([{ tables: '15', rows: '0' }]);
+        // from FIX-SVC-006's scope-price migration (nothing backfilled: no version gains a price),
+        // two from FIX-SVC-007's exception-records migration
+      ).toEqual([{ tables: '17', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
