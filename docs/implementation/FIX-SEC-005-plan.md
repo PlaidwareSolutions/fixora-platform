@@ -337,4 +337,27 @@ to the server-side email-code and authenticator checks; a session check without 
 extend the provider session (`expires_at` unchanged); an authenticator check without a duration
 attaches the factor to the session and does not extend it.
 
-**Break by hand, this round** (each after a commit, restored with `git checkout`): see section 10.1.
+### 10.1 Break by hand, this round (after `af7d49bd`, each restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| R1 the store indexed by the raw cookie value | store test 1 failed |
+| R2 the JSON content-type check always true | layer test 1 failed |
+| R3 the pending bound changed to 15 minutes | layer tests 2 failed (the literal 600 seconds) |
+| R4 the forwarder follows redirects | layer test 1 failed |
+| R5 the provider calls follow redirects | adapter test 1 failed |
+| R6 the provider host override allowed on a deployed Development service | composition test 1 failed |
+| R7 pending sends share the session bound | store test 1 failed |
+| R8 the newest pending sign-in evicted instead of the oldest | 2 failed |
+| R9 a settled renewal is never removed from the map | 2 failed (the synchronous-throw test) |
+| R10 the API answer read without a bound | layer test 1 failed |
+
+### 10.2 Checks, this round
+
+Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/auth-client`,
+`@fixora/api-client` and `@fixora/operations-web` (`--concurrency=2`): `build` 10/10, `typecheck`
+14/14, `lint` 14/14, `test` 13 tasks with one `platform-auth` failure in the untouched
+`credential.test.ts` under load, which passed on rerun (220/220); `test:architecture` passed;
+`prettier --check` on every changed file passed. The operations browser project passed 60/60 (a first
+run spanned a five-hour machine sleep and lost 16 tests to it; the rerun is the evidence). No touched
+package has an integration suite, so none was run.
