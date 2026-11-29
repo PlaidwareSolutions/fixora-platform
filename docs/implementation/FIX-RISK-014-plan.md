@@ -114,3 +114,17 @@ Each mutation was applied after a commit, the named test run and the file restor
 | 4 | H-4 done: the staff-script runbook no longer says no API operation places a staff block. |
 
 Migrations of the lane are now `0100` (identity, `policy.preview`) and `0101` (risk, the index). Main's lockfile needs a package this machine lacks offline, so `pnpm install` was not run; the round used the installed `node_modules`.
+
+### 11.1 Break-by-hand (review round)
+
+Applied after a commit, the named test run, restored (database runs on `fixora_test_risk014` with `0100` and `0101` renamed to `0082` and `0083` for the run only). Three of three failed as they must.
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-8 | the body reader no longer checks the reason | `routes/trust-risk.test.ts`: review item 1, a missing or blank reason is refused before the subject is read; `risk-staff-routes.integration.test.ts`: a blank reason with an unknown subject is RISK_TRANSITION_REASON_REQUIRED, Supply not read |
+| BH-9 | `0101` builds a plain (not unique) index | `eligibility-block-commands.integration.test.ts`: the second create refused; two simultaneous creates, exactly one succeeds; 0101 fails safely |
+| BH-10 | the repository no longer names the violation | `eligibility-block-commands.integration.test.ts`: the second create refused; two simultaneous creates |
+
+### 11.2 Results of the round
+
+`pnpm install` was not run (main's lockfile needs a package this machine lacks offline); the installed `node_modules` were used. Scoped at `--concurrency=2`: typecheck, lint and `test:architecture` of `@fixora/api` and `@fixora/domain-trust-risk` (39 of 39 tasks); unit `@fixora/api` 1245, `@fixora/domain-trust-risk` 1095, `@fixora/platform-database` 403 (with the renamed migrations; with the reserved numbers its four gap tests fail as before). `contracts:validate` against the merged main `5126fd33`: OK, 271 operations (against the newer local `origin/main` ref it reports two breaking changes in `listEndedAssignmentWorkOrders`, which this branch does not touch: they come from main moving after the merge). `db:validate` (renamed): OK, 83 migrations. `check-planning-docs`: OK. `staff-call.test.mjs` and `scan-secrets.test.mjs`: 49 of 49. Integration through the slot script: `@fixora/domain-trust-risk` 39 files (686 of 689 before the three tests that made two ACTIVE manual blocks on one subject were adjusted; those four block files then 113 of 113); API `risk-staff-routes` (17), `risk-override-routes`, `risk-permissions`, `supply-audit`, `supply-policy-versions`, `technician-onboarding`, `vs-004-book-match-dispatch`, `composition/supply-blocks` (95 of 95); worker 8 of 8; seeds 5 of 5.
