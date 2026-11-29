@@ -111,7 +111,7 @@ describe('the server codes of a report (T-SC-*)', () => {
       for (const m of readFileSync(file, 'utf8').matchAll(
         /[\w.()\s]*?\.call\(\s*([^'\s][^)]*)\)/g,
       )) {
-        const call = (m[0] ?? '').trim();
+        const call = m[0].trim();
         if (allowed.some((pattern) => pattern.test(call))) continue;
         found.push(`${file.slice(SRC.length + 1)}: ${call}`);
       }

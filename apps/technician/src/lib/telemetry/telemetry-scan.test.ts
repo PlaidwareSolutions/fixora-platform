@@ -256,7 +256,7 @@ describe('the event catalog against the source (D-3)', () => {
       )) {
         const value = (m[2] ?? '').trim();
         seen += 1;
-        if (/^createCorrelation\(/.test(value)) continue;
+        if (value.startsWith('createCorrelation(')) continue;
         if (bindings[`${where(file)}|${value}`] === undefined)
           found.push(`${where(file)}: = ${value}`);
       }
