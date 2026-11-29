@@ -1,14 +1,20 @@
-import { defineFixoraTestConfig } from '@fixora/test-utils/vitest';
+import { defineFixoraIntegrationConfig } from '@fixora/test-utils/vitest';
 
 /**
  * Integration tests against a real Redis named by `REDIS_URL`. The suite fails closed when the
  * variable is absent or the server is unreachable, writes only keys under its own run-specific
  * entity and deletes exactly those (never `FLUSHDB`). Run it on its own:
  * `REDIS_URL=redis://... pnpm --filter @fixora/platform-queues test:integration`.
+ *
+ * Isolation (CI run time): since 2026-11 any note above about one shared database or running alone
+ * holds within this package only: `defineFixoraIntegrationConfig` gives this package its own
+ * logical Redis database (under `FIXORA_INTEGRATION_REDIS_ISOLATION=1`), so packages may run at
+ * the same time; files still run one at a time within the package. See
+ * docs/implementation/ci-run-time-2026-11.md.
  */
-const base = defineFixoraTestConfig({ test: { testTimeout: 60_000 } });
-
-export default {
-  ...base,
-  test: { ...base.test, include: ['src/**/*.integration.test.ts'], fileParallelism: false },
-};
+export default defineFixoraIntegrationConfig({
+  configUrl: import.meta.url,
+  database: false,
+  redis: true,
+  overrides: { test: { testTimeout: 60_000 } },
+});
