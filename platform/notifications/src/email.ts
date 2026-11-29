@@ -110,7 +110,7 @@ const isKind = (value: unknown): value is EmailDeliveryKind =>
  */
 export function readEmailDeliveryFact(event: unknown): EmailDeliveryFact {
   if (!isVerifiedWebhook(event)) {
-    throw new TypeError('readEmailDeliveryFact: the event was not produced by verifyDelivery');
+    throw new TypeError('readEmailDeliveryFact: the event was not verified by @fixora/platform-webhooks');
   }
   const payload: unknown = event.payload;
   if (!isRecord(payload) || !isKind(payload.kind)) throw new AppError(WEBHOOK_PAYLOAD_INVALID);
