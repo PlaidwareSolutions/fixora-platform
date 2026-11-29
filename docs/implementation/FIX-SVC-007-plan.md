@@ -72,3 +72,22 @@ Break-by-hand (commit before each, restore after): drop the record write; record
 ## 5. Out of scope
 
 The staff close, its list of frozen work orders and the `CANCELLED` edge (the Wave 5 follow-up, pull request #462, and session A's lane); the installed-part record (FIX-SVC-008); the `platform.job_failures` read (FIX-PLAT-009); any screen (FIX-OPSW-011); any reminder or prompt; any fee or refund consequence (round 21).
+
+## 6. Implementation record
+
+### What changed
+
+- **Migration** `platform/database/migrations/0096_service-exception-records.sql` (reserved number; `main` ends at `0081`, so `db:validate` reports the reserved gap on this branch until the lead renumbers it at merge): `service.needs_person_records` (foreign key to `service.work_orders` for a visit record; a CHECK ties the kind to the presence of the work order) and `service.refused_completions` (no work-order key, D-5), both append only through `service.reject_append_only_change`, indexes `(recorded_at, id)`.
+- **Domain** (`domains/service-execution`): `domain/aggregates/exception-record-dto.ts` (vocabularies and list DTOs, re-exported by `contracts/public.ts`; kept free of `Transaction` for the ADR-0011 T2 architecture rule), `domain/aggregates/exception-records.ts` (records and the repository interface), `infrastructure/repositories/exception-record-repository.ts`, `application/commands/refused-completion.ts` (the marks, the attempt facts, the record in its own transaction), `application/queries/exception-records.ts` (the two audited lists). Edits: `consumers.ts` (one record beside each needs-person audit row), `technician-commands.ts` (each `unconfigured` throw site names its basis; `completeWorkCommand` attaches the attempt), `runtime.ts` (`exceptions`), `contracts/application.ts` (`refusalDatabase`, `CompleteWorkInput.attemptKey`, the wrapper, the two queries), `manifest.yaml` (two entities, two queries).
+- **API** (`apps/api`): the two routes after `listPendingScopeChanges`; `completeWork` passes the `Idempotency-Key` as the attempt key; `refusalDatabase` is the decision pool in `bootstrap.ts`, `test-support/e2e-server.ts` and `test-support/identity-api.ts`.
+- **Contract**: two operations and `NeedsPersonRecordListResponse`, `RefusedCompletionListResponse` in `contracts/api/openapi.yaml`; generated artefacts regenerated with `pnpm contracts:generate`.
+- **Retention**: two deferred classes in `platform/retention/src/registry.ts` (blocked by OD-W8-12). **Test teardown**: the two tables in `BUNDLED_MIGRATION_TABLES` (`platform/database/src/testing.ts`).
+- **Docs**: the specification amendment of 2026-11-28; the Wave 8 register section 5 (G-SVC-007-1); the Wave 5 register note under OD-W5-02; the staff-script runbook section "Records a person must look at".
+
+### Pinned inventories moved
+
+Routes 266 -> 268 (`bootstrap.integration.test.ts`); published operations 263 -> 265 (`api.contract.test.ts`); staff routes 96 -> 98 (`staff-routes.test.ts`); Service Execution routes 38 -> 40 and `/manage` routes 10 -> 12 (`routes/service-execution.test.ts`); matrix rows 38 -> 40 (`service-matrix.integration.test.ts`); repository methods 41 -> 45 and five repositories (`transaction-required.test.ts`); service tables 15 -> 17 (`retention.test.ts`); the application query list (`application.contract.test.ts`); the registry pins (`registry.contract.test.ts`).
+
+### Tests added
+
+`refused-completion.test.ts` (unit, 5); `exception-records.integration.test.ts` (PostgreSQL, 11: each basis leaves one record and nothing else, attempt keys, what is not recorded, a failing record database, append only, both lists with paging, cursor and audit rows); `consumers.integration.test.ts` (the records beside the audit rows, none on a redelivery or a nothing-to-do refusal); `service-completion-policy.integration.test.ts` (HTTP: the record of a `NO_ACTIVE_VERSION` refusal, one more for a retried `Idempotency-Key`, a technician and a homeowner refused 403, nothing more after the shortfall and the completion); `service-matrix.integration.test.ts` (two matrix rows, the stale staff session passes both lists); `routes/service-execution.test.ts` (route shape, cursor validation, the attempt key).
