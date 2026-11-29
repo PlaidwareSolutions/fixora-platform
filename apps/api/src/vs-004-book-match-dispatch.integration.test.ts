@@ -776,6 +776,8 @@ describe('FIX-VS-004 part 1: Book + Match + Dispatch end to end (server side)', 
       a().risk.commands.createEligibilityBlock(tx, {
         subject: { type: 'technician', id: blockedTech },
         reasonCode: 'MANUAL_STAFF_BLOCK',
+        // FIX-RISK-014 D-3: a person's block records a reason
+        reason: 'Blocked by staff for this test',
         operationId: randomUUID(),
         actor: { type: 'user', id: staff.userId },
       }),

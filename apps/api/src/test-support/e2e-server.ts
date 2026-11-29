@@ -98,6 +98,7 @@ import { composeOrganizationConfirmation } from '../composition/organization.js'
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import { createIncidentWorkOrderReader } from '../composition/incident-work-order.js';
+import { createBlockSubjectReader } from '../composition/block-subject.js';
 import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createDeciderScopeAdapter,
@@ -813,6 +814,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.createEligibilityBlock(tx, {
           subject: { type: 'technician', id: technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: { type: 'user', id: staffUserId },
         }),
@@ -929,6 +932,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             // FIX-RISK-007 D-7: as the bootstrap, Service Execution's facade on the decision pool
             incidentWorkOrder: createIncidentWorkOrderReader(
               createServiceExecutionFacade({ database: decisionDatabase }),
+            ),
+            // FIX-RISK-014 D-4: as the bootstrap, Supply's facade on the decision pool
+            blockSubject: createBlockSubjectReader(
+              createMarketplaceSupplyFacade({ database: decisionDatabase }),
             ),
             environment: 'development',
             telemetry: NOOP_TELEMETRY,

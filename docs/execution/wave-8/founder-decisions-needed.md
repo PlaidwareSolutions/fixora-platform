@@ -371,6 +371,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** A.
 - **Placeholder (superseded by the adoption; kept for the record).** B for FIX-MGMT-001's build; no deployable is added.
 
+### (e) Engineering gaps raised by requirement plans
+
 ### G-SEC-005-1 The staff session layer's provider calls are unverified against a live project (lead; raised by the FIX-SEC-005 plan, 2026-11-28)
 
 - **Question.** The backend-for-frontend's server adapter (`platform/auth-stytch`, FIX-SEC-005 D10) calls the identity provider's backend API: the login-only email send, the code check, the session check without a duration, revocation, the user read and the authenticator calls. Their field names, the answer to an unknown address, the error types of a project without the authenticator setting, and whether a session check without a duration leaves the session's expiry alone are taken from the vendor's public reference. Do they hold on the real project?
@@ -428,6 +430,12 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) A second Playwright project (WebKit or Firefox) in both staff suites, installed in CI, at the baseline rows. (B) Earlier, with each screen row.
 - **Engineering recommendation.** A.
 - **Placeholder until decided.** Chromium only.
+
+### G-RISK-014-1 The policy preview cannot simulate a draft version (lead item; raised by the FIX-RISK-014 plan; links OD-W8-21, FIX-MGMT-005)
+
+- **Gap.** `previewPolicy` (OD-W8-21 A, the staff route `previewPolicy` of FIX-RISK-014) evaluates the version in force for a subject path; it never evaluates the values of a DRAFT or VALIDATED version. FIX-MGMT-005's "simulate" therefore shows what the current policy answers, beside `ValidatePolicyVersion`'s check of the draft.
+- **What would close it.** A query that evaluates a named unactivated version's values without persistence: a specification amendment (section 8) and a requirement. Nothing is built for it.
+- **Placeholder.** The preview answers for the version in force only.
 
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 

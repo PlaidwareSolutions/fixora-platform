@@ -8,7 +8,12 @@ import {
   isClaimOutcomeCode,
   isClaimStatus,
 } from '../../domain/aggregates/claim.js';
-import { isEligibilityBlockClearReasonCode } from '../../domain/aggregates/eligibility-block.js';
+import {
+  type EligibilityBlockSubjectType,
+  isEligibilityBlockClearReasonCode,
+  isEligibilityBlockSubjectType,
+} from '../../domain/aggregates/eligibility-block.js';
+import { policySnapshot } from '../../domain/aggregates/policy-decision.js';
 import {
   isComplaintCategoryCode,
   isComplaintSubjectKind,
@@ -18,6 +23,8 @@ import { policyConditions } from '../../domain/aggregates/policy-version.js';
 import { isRetentionHoldKind } from '../../domain/aggregates/retention-hold.js';
 import { RISK_REQUEST_INVALID } from '../../domain/errors/risk-errors.js';
 import { isSubjectReference, isUuid } from '../../domain/value-objects/identifiers.js';
+import { assertSubjectPath } from '../../domain/value-objects/subject-path.js';
+import { transitionReason } from '../../domain/state-machines/transition-reason.js';
 
 /**
  * The closed request readers of the Trust & Risk authoring routes (FIX-RISK-005 decision D7). Each
@@ -220,6 +227,141 @@ export function readOverrideBlock(body: unknown): OverrideBlockRequest {
     throw requestInvalid(['clear_reason_code']);
   }
   return Object.freeze({ clearReasonCode: fields.clear_reason_code, reason: fields.reason });
+}
+
+/** A technician or contractor named by a staff block route (FIX-RISK-014 D-2, D-6). */
+export interface BlockSubjectRequest {
+  readonly type: EligibilityBlockSubjectType;
+  readonly id: string;
+}
+
+function readBlockSubject(type: unknown, id: unknown): BlockSubjectRequest {
+  const faults: string[] = [];
+  if (!isEligibilityBlockSubjectType(type)) faults.push('subject_type');
+  if (!isUuid(id)) faults.push('subject_id');
+  if (faults.length > 0) throw requestInvalid(faults);
+  return Object.freeze({
+    type: type as EligibilityBlockSubjectType,
+    id: (id as string).toLowerCase(),
+  });
+}
+
+/**
+ * The query of `GET /manage/eligibility-blocks` and `GET /manage/manual-overrides` (FIX-RISK-014
+ * D-6): exactly `subject_type` (`technician` or `contractor`) and `subject_id` (a uuid), each once.
+ */
+export function readBlockSubjectQuery(query: URLSearchParams): BlockSubjectRequest {
+  const unknown = [...query.keys()].some((key) => key !== 'subject_type' && key !== 'subject_id');
+  if (unknown) throw requestInvalid(['query']);
+  if (query.getAll('subject_type').length > 1 || query.getAll('subject_id').length > 1) {
+    throw requestInvalid(['query']);
+  }
+  return readBlockSubject(
+    query.get('subject_type') ?? undefined,
+    query.get('subject_id') ?? undefined,
+  );
+}
+
+/** The body of `POST /manage/eligibility-blocks` (FIX-RISK-014 D-2, D-3). */
+export interface CreateBlockRequest {
+  readonly subject: BlockSubjectRequest;
+  /** Checked here and again by the command (`RISK_TRANSITION_REASON_REQUIRED`). */
+  readonly reason: string;
+}
+
+/**
+ * The body of the block create route. The reason is checked here, after the subject's form and
+ * before the route reads the subject from Supply (review item 1: D-3 "before any read or write"); the
+ * command checks it again for its other callers.
+ */
+export function readCreateBlock(body: unknown): CreateBlockRequest {
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['subject_type', 'subject_id', 'reason']);
+  const subject = readBlockSubject(fields.subject_type, fields.subject_id);
+  return Object.freeze({ subject, reason: transitionReason(fields.reason) });
+}
+
+/** The path of `GET /manage/policies/{policyName}/versions` (FIX-RISK-014 D-7). */
+export function readPolicyVersionsPath(policyName: unknown): string {
+  return readPolicyName(policyName);
+}
+
+/** The body of `POST /manage/policies/{policyName}/preview` as `previewPolicy` takes it (D-8). */
+export interface PreviewPolicyRequest {
+  readonly policyName: string;
+  readonly subject: SubjectRequest;
+  /** The subject path of ADR-0010 PE-3: `{ geography: { country?, state?, market?, serviceRegion? }, trade? }`. */
+  readonly scope: {
+    readonly geography: Readonly<Record<string, string>>;
+    readonly trade?: string;
+  };
+  readonly context: unknown;
+}
+
+const PREVIEW_SCOPE_KEYS: Readonly<Record<string, string>> = Object.freeze({
+  country: 'country',
+  state: 'state',
+  market: 'market',
+  service_region: 'serviceRegion',
+});
+
+/**
+ * Reads a preview body (FIX-RISK-014 D-8): `subject_type` and `subject_id` (a subject reference),
+ * `scope` (an object of `country`, `state`, `market`, `service_region` and `trade`, each optional
+ * text, checked as a PE-3 subject path) and `context` (plain JSON within the snapshot bound; whether
+ * it fits the policy's schema is the query's `POLICY_CONTEXT_INVALID`). Every fault is
+ * `RISK_REQUEST_INVALID` naming the field, never its value, so the query's `TypeError`s stay
+ * programming errors.
+ */
+export function readPreviewPolicy(policyName: unknown, body: unknown): PreviewPolicyRequest {
+  const name = readPolicyName(policyName);
+  if (body === undefined) throw requestInvalid(['body']);
+  const fields = readBody(body, ['subject_type', 'subject_id', 'scope', 'context']);
+  const faults: string[] = [];
+  let subject: SubjectRequest | undefined;
+  try {
+    subject = readSubject(fields.subject_type, fields.subject_id);
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    const named: unknown = error.details?.fields;
+    faults.push(...(Array.isArray(named) ? named.map(String) : ['subject_type', 'subject_id']));
+  }
+  let scope: PreviewPolicyRequest['scope'] | undefined;
+  const raw: unknown = fields.scope;
+  if (isRecord(raw) && !Array.isArray(raw)) {
+    const geography: Record<string, string> = {};
+    let trade: string | undefined;
+    let valid = true;
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof value !== 'string') valid = false;
+      else if (key === 'trade') trade = value;
+      else if (PREVIEW_SCOPE_KEYS[key] !== undefined) geography[PREVIEW_SCOPE_KEYS[key]] = value;
+      else valid = false;
+    }
+    const candidate = Object.freeze({
+      geography: Object.freeze(geography),
+      ...(trade === undefined ? {} : { trade }),
+    });
+    try {
+      if (valid) {
+        assertSubjectPath(candidate, 'readPreviewPolicy');
+        scope = candidate;
+      }
+    } catch {
+      // a malformed path is a request fault, named below
+    }
+  }
+  if (scope === undefined) faults.push('scope');
+  try {
+    if (fields.context === undefined) throw new TypeError('context is required');
+    policySnapshot(fields.context, 'context');
+  } catch {
+    faults.push('context');
+  }
+  if (faults.length > 0 || subject === undefined || scope === undefined) {
+    throw requestInvalid(faults);
+  }
+  return Object.freeze({ policyName: name, subject, scope, context: fields.context });
 }
 
 /** The body of `POST /manage/incidents` (FIX-RISK-007 D-8): every field required. */

@@ -27,6 +27,9 @@ import type { IncidentListResult } from './list-incidents.js';
 import type { ComplaintListResult } from './list-complaints.js';
 import type { RiskQueueResult } from './list-risk-queue.js';
 import type { ListPoliciesResult } from './list-policies.js';
+import type { ListPolicyVersionsResult } from './list-policy-versions.js';
+import type { PolicyPreview } from './preview-policy.js';
+import type { CreateEligibilityBlockResult } from '../commands/create-eligibility-block.js';
 
 /**
  * The response bodies of the Trust & Risk authoring routes (FIX-RISK-005 decisions D1 and D13):
@@ -294,6 +297,81 @@ export function eligibilityBlocksResponse(
         }),
       ),
     ),
+  });
+}
+
+/** The answer of `createEligibilityBlock` (FIX-RISK-014 D-2): the block as the staff read shows it. */
+export function eligibilityBlockCreatedResponse(
+  result: CreateEligibilityBlockResult,
+): EligibilityBlockResponse {
+  const block = result.block;
+  return Object.freeze({
+    eligibility_block_id: block.id,
+    subject: Object.freeze({ type: block.subject.type, id: block.subject.id }),
+    reason_code: block.reasonCode,
+    status: block.status,
+    clear_reason_code: block.clearReasonCode,
+    cleared_at: block.clearedAt,
+    version: block.version,
+    created_at: block.createdAt,
+  });
+}
+
+/** The answer of `listPolicyVersions` (FIX-RISK-014 D-7): every version of one policy, no values. */
+export interface PolicyVersionListResponse {
+  readonly policy_name: string;
+  readonly versions: readonly {
+    readonly policy_version_id: string;
+    readonly policy_version: string;
+    readonly state: string;
+    readonly version: number;
+    readonly scope: ScopeResponse;
+    readonly effective_from: string | null;
+    readonly effective_to: string | null;
+    readonly state_changed_at: string;
+    readonly activated_at: string | null;
+    readonly retired_at: string | null;
+  }[];
+}
+
+export function policyVersionListResponse(
+  result: ListPolicyVersionsResult,
+): PolicyVersionListResponse {
+  return Object.freeze({
+    policy_name: result.policyName,
+    versions: Object.freeze(
+      result.versions.map((version) =>
+        Object.freeze({
+          policy_version_id: version.id,
+          policy_version: version.policyVersion,
+          state: version.state,
+          version: version.version,
+          scope: scopeResponse(version.scope),
+          effective_from: version.effectiveFrom,
+          effective_to: version.effectiveTo,
+          state_changed_at: version.stateChangedAt,
+          activated_at: version.activatedAt,
+          retired_at: version.retiredAt,
+        }),
+      ),
+    ),
+  });
+}
+
+/** The answer of `previewPolicy` (FIX-RISK-014 D-8): the evaluation, nothing recorded. */
+export interface PolicyPreviewResponse {
+  readonly policy_name: string;
+  readonly policy_version: string;
+  readonly outcome: 'allow' | 'deny' | 'review';
+  readonly reason_codes: readonly string[];
+}
+
+export function policyPreviewResponse(preview: PolicyPreview): PolicyPreviewResponse {
+  return Object.freeze({
+    policy_name: preview.policyName,
+    policy_version: preview.policyVersion,
+    outcome: preview.outcome,
+    reason_codes: Object.freeze([...preview.reasonCodes]),
   });
 }
 
