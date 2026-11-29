@@ -1,4 +1,4 @@
--- 0102_platform-record-read-indexes.sql (FIX-PLAT-009)
+-- 0083_platform-record-read-indexes.sql (FIX-PLAT-009)
 -- owner: platform
 --
 -- The read indexes of the staff reads of platform.audit_events and platform.job_failures (plan

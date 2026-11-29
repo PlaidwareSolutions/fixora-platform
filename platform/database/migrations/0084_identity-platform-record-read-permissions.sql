@@ -1,4 +1,4 @@
--- 0103_identity-platform-record-read-permissions.sql (FIX-PLAT-009)
+-- 0084_identity-platform-record-read-permissions.sql (FIX-PLAT-009)
 -- owner: customer-identity
 --
 -- The two permissions of the staff reads of platform records (founder round 23, OD-W8-08 option A:
