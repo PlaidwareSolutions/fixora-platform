@@ -185,6 +185,41 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       },
     });
     await step('startWork', '/start');
+    // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed
+    // review MINOR-1: a first finding the technician then corrects; the household reads the correction only
+    const loose = await step('recordTechnicianFinding', '/findings', {
+      description: 'The trap looked loose.',
+      observed_at: new Date().toISOString(),
+    });
+    await step('recordTechnicianFinding', '/findings', {
+      description: 'The trap was cracked.',
+      observed_at: new Date().toISOString(),
+      supersedes_finding_id: (data(loose) as unknown as { finding: { id: string } }).finding.id,
+    });
+    await step('recordInstalledPart', '/parts', {
+      description: 'P-trap',
+      quantity: 1,
+      installed_at: new Date().toISOString(),
+    });
+    const read = (operationId: string, suffix: string, principal: Principal) =>
+      a().call({
+        operationId,
+        method: 'GET',
+        path: `/api/v1/work-orders/${id}${suffix}`,
+        principal,
+      });
+    const completedWork = [
+      ['getTechnicianFindingsAsHomeowner', '/findings'],
+      ['getInstalledPartsAsHomeowner', '/parts'],
+    ] as const;
+    // before completion even the creator is refused, as a caller who may not view the property
+    for (const [operationId, suffix] of completedWork) {
+      const early = await read(operationId, suffix, owner.principal);
+      expect([early.status, (early.body as { error: { code: string } }).error.code]).toEqual([
+        403,
+        'AUTH_FORBIDDEN',
+      ]);
+    }
     const complete = () =>
       call('completeWork', `/technician/work-orders/${id}/complete`, technician.principal, {
         expected_version: version,
@@ -341,6 +376,78 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       [id],
     );
     expect(rows).toHaveLength(1);
+
+    // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the creator reads the completed work; a co-owner
+    // and a member of the same household who did not book are refused alike, as is a stranger
+    const findings = await read('getTechnicianFindingsAsHomeowner', '/findings', owner.principal);
+    expect(findings.status, JSON.stringify(findings.body)).toBe(200);
+    // review MINOR-1: exactly the current finding, not the one it corrects
+    expect(
+      (findings.body as { data: { findings: { description: string }[] } }).data.findings.map(
+        (f) => f.description,
+      ),
+    ).toEqual(['The trap was cracked.']);
+    expect(findings.body).toMatchObject({
+      data: {
+        work_order_id: id,
+        findings: [{ description: 'The trap was cracked.', source_type: 'TECHNICIAN_CONFIRMED' }],
+        can_record_finding: false,
+        can_accept_work_order: false,
+      },
+    });
+    const parts = await read('getInstalledPartsAsHomeowner', '/parts', owner.principal);
+    expect(parts.status, JSON.stringify(parts.body)).toBe(200);
+    expect(parts.body).toMatchObject({
+      data: { parts: [{ description: 'P-trap', quantity: 1 }], can_record_part: false },
+    });
+    const outcome = await read('getServiceOutcome', '/outcome', owner.principal);
+    expect(outcome.status).toBe(200);
+    expect(outcome.body).toMatchObject({ data: { work_order_id: id, outcome: null } });
+    const coOwner = await world.user();
+    const member = await world.user();
+    for (const [who, role] of [
+      [coOwner, 'owner'],
+      [member, 'member'],
+    ] as const) {
+      await world.sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [owner.householdId, who.userId, role],
+      );
+    }
+    const stranger = await world.user();
+    // review MINOR-3: a former member, the work order's own technician and staff. A membership row
+    // is never deleted and ends only when its account closes (migration 0012 guards), so the former
+    // member is one whose account closed and whose membership then ended
+    const former = await world.user();
+    await world.sql(
+      'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+      [owner.householdId, former.userId, 'member'],
+    );
+    await world.sql("UPDATE identity.users SET status = 'CLOSED' WHERE id = $1", [former.userId]);
+    await world.sql(
+      'UPDATE identity.household_members SET ended_at = now() WHERE household_id = $1 AND user_id = $2',
+      [owner.householdId, former.userId],
+    );
+    for (const principal of [
+      coOwner.principal,
+      member.principal,
+      stranger.principal,
+      former.principal,
+      technician.principal,
+      staff.principal,
+    ]) {
+      for (const [operationId, suffix] of [
+        ...completedWork,
+        ['getServiceOutcome', '/outcome'],
+      ] as const) {
+        const refused = await read(operationId, suffix, principal);
+        expect([
+          operationId,
+          refused.status,
+          (refused.body as { error: { code: string } }).error.code,
+        ]).toEqual([operationId, 403, 'AUTH_FORBIDDEN']);
+      }
+    }
     // FIX-SVC-007 D-4: the shortfall and the completion recorded nothing more
     expect(await refusedRecords()).toHaveLength(2);
   });

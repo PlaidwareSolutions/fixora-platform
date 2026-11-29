@@ -28,6 +28,7 @@ export type {
   PropertyCreatedPayloadV1,
   PropertyFactDisputedPayloadV1,
   PropertyFactSupersededPayloadV1,
+  PropertyFactConfirmedPayloadV1,
   PropertyStatusV1,
   PropertySystemAddedPayloadV1,
   PropertyUpdatedPayloadV1,
@@ -61,6 +62,13 @@ export const EQUIPMENT_IDENTIFIED = identity('EQUIPMENT_IDENTIFIED');
 export const PROPERTY_FACT_DISPUTED = identity('PROPERTY_FACT_DISPUTED');
 /** `SupersedePropertyFact`. */
 export const PROPERTY_FACT_SUPERSEDED = identity('PROPERTY_FACT_SUPERSEDED');
+
+/**
+ * FIX-SVC-008 (D-13; FIX-HOME-008 Part 2): a confirmed fact was recorded, today the
+ * technician-confirmed equipment facts of `PART_INSTALLED` version 2. Not in
+ * `HOME_INTELLIGENCE_EVENTS` (the seven Wave 1 events of FIX-HOME-004).
+ */
+export const PROPERTY_FACT_CONFIRMED = identity('PROPERTY_FACT_CONFIRMED');
 
 /** FIX-HOME-007 (ADR-0017): the waitlist deletion intent (phase 1; nothing is deleted yet). */
 export const HOME_WAITLIST_DELETION_REQUESTED = identity('HOME_WAITLIST_DELETION_REQUESTED');

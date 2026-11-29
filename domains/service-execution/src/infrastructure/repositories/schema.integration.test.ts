@@ -217,6 +217,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'work_tasks.description',
         'installed_parts.description',
         'installed_parts.serial_number',
+        // FIX-SVC-008 D-1: the home equipment item the part was fitted to
+        'installed_parts.equipment_id',
         'completion_evidence.object_key',
         'customer_signoffs.signed_off_by_user_id',
         'customer_signoffs.recorded_by_user_id',
@@ -315,6 +317,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'installed_at',
         'supersedes_installed_part_id',
         'created_at',
+        // FIX-SVC-008 D-1 (expand-only, appended)
+        'equipment_id',
       ],
       completion_evidence: [
         'id',

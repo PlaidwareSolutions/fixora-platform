@@ -19,6 +19,7 @@ export type {
   CompletionEvidenceAttachedPayloadV1,
   CustomerSignedOffPayloadV1,
   PartInstalledPayloadV1,
+  PartInstalledPayloadV2,
   ScopeChangeApprovedPayloadV1,
   ScopeChangeApprovedPayloadV2,
   ScopeChangeRejectedPayloadV1,
@@ -65,7 +66,13 @@ export const SCOPE_CHANGE_APPROVED = identity('SCOPE_CHANGE_APPROVED', 2);
 export const SCOPE_CHANGE_REJECTED = identity('SCOPE_CHANGE_REJECTED');
 export const WORK_STARTED = identity('WORK_STARTED');
 export const WORK_TASK_COMPLETED = identity('WORK_TASK_COMPLETED');
-export const PART_INSTALLED = identity('PART_INSTALLED');
+/**
+ * FIX-SVC-008 (G-HOME-008-1 remedy (a), founder round 22): `PART_INSTALLED` is published at version
+ * 2, which adds the work order's request, the equipment the part was fitted to and the part's make,
+ * model and serial number (each nullable; `CONFIDENTIAL`). Version 1 stays registered and is no
+ * longer published (`RETIRED_SERVICE_EVENTS`); Home Intelligence lists both (plan D-3, D-5).
+ */
+export const PART_INSTALLED = identity('PART_INSTALLED', 2);
 export const COMPLETION_EVIDENCE_ATTACHED = identity('COMPLETION_EVIDENCE_ATTACHED');
 export const WORK_COMPLETED = identity('WORK_COMPLETED');
 export const CUSTOMER_SIGNED_OFF = identity('CUSTOMER_SIGNED_OFF');
@@ -91,10 +98,14 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   WORK_ORDER_CLOSED,
 ]);
 
-/** FIX-SVC-006: the versions registered but no longer published (superseded by version 2). */
+/**
+ * The versions registered but no longer published (superseded by version 2): FIX-SVC-006's two
+ * scope events and FIX-SVC-008's `PART_INSTALLED`.
+ */
 export const RETIRED_SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   identity('SCOPE_CONFIRMED', 1),
   identity('SCOPE_CHANGE_APPROVED', 1),
+  identity('PART_INSTALLED', 1),
 ]);
 
 /** The `producer` and registry owner of every Service Execution event. */

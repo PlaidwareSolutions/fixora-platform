@@ -212,6 +212,7 @@ function ServiceWork({
           onRetry={retry}
           scopeHref={ROUTES.serviceScope(requestId)}
           changeHref={ROUTES.serviceScopeChange(requestId)}
+          completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
     </>

@@ -1,0 +1,66 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005100",
+    "event_type": "fixora.service_execution.part_installed",
+    "event_version": 2,
+    "aggregate_type": "InstalledPart",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000080",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006090",
+    "causation_id": null,
+    "payload": {
+      "installed_part_id": "7a3b5c10-4d2e-4f60-8a1b-000000000080",
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "work_task_id": "7a3b5c10-4d2e-4f60-8a1b-000000000070",
+      "quantity": 1,
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "installed_at": "2026-11-24T15:30:00.000Z",
+      "supersedes_installed_part_id": null,
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "equipment_id": "7a3b5c10-4d2e-4f60-8a1b-000000000090",
+      "manufacturer": "Example Heating Co",
+      "model_number": "EXM-40-T",
+      "serial_number": "SN-0000-0001"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.part_installed.v2"
+    }
+  },
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005101",
+    "event_type": "fixora.service_execution.part_installed",
+    "event_version": 2,
+    "aggregate_type": "InstalledPart",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000081",
+    "occurred_at": "2026-11-24T15:30:00.000Z",
+    "recorded_at": "2026-11-24T15:30:00.120Z",
+    "actor_type": "user",
+    "actor_id": "7a3b5c10-4d2e-4f60-8a1b-000000000021",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006091",
+    "causation_id": null,
+    "payload": {
+      "installed_part_id": "7a3b5c10-4d2e-4f60-8a1b-000000000081",
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000030",
+      "work_task_id": null,
+      "quantity": 2,
+      "technician_id": "7a3b5c10-4d2e-4f60-8a1b-000000000007",
+      "installed_at": "2026-11-24T15:30:00.000Z",
+      "supersedes_installed_part_id": "7a3b5c10-4d2e-4f60-8a1b-000000000080",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "equipment_id": null,
+      "manufacturer": null,
+      "model_number": null,
+      "serial_number": null
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.part_installed.v2"
+    }
+  }
+]

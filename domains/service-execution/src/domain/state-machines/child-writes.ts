@@ -539,6 +539,7 @@ export function prepareInstalledPart(
     manufacturer: input.manufacturer ?? null,
     modelNumber: input.modelNumber ?? null,
     serialNumber: input.serialNumber ?? null,
+    equipmentId: input.equipmentId ?? null,
     quantity: input.quantity,
     installedByTechnicianId: technicianId,
     installedAt: input.installedAt,

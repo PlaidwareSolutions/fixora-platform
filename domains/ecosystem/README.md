@@ -7,7 +7,7 @@ Ecosystem Platform domain module. Owning PostgreSQL schema: `ecosystem`. Specifi
 
 ## Status
 
-**FIX-ECO-001 (schema foundation).** Migration `0088_ecosystem-foundation.sql` creates the ten
+**FIX-ECO-001 (schema foundation).** Migration `0094_ecosystem-foundation.sql` creates the ten
 entity tables of specification section 3 and `ecosystem.aggregate_operations`; this package holds
 the aggregates, the domain-private repositories, the closed vocabularies and the stable errors, all
 tested against real PostgreSQL. There is no command, query, route, event, consumer or job yet:

@@ -49,6 +49,9 @@ const EXPECTED: Record<string, string> = {
   getScopeHistory: 'work-order.read',
   getCustomerApprovalStatus: 'work-order.read',
   getServiceOutcome: 'work-order.read',
+  // FIX-HO-014 D-2 (OD-W7-09 placeholder C): the creator's reads of completed work
+  getTechnicianFindingsAsHomeowner: 'work-order.read',
+  getInstalledPartsAsHomeowner: 'work-order.read',
   approveScopeChange: 'scope-change.decide',
   rejectScopeChange: 'scope-change.decide',
   // staff
@@ -73,14 +76,15 @@ const EXPECTED: Record<string, string> = {
 };
 
 describe('serviceExecutionRoutes', () => {
-  test('the forty operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
+  test('the forty-two operations, each authenticated with the permission the plan names; no staff outcome or close route (review M5)', () => {
     expect([...byId.keys()].sort()).toEqual(Object.keys(EXPECTED).sort());
     // FIX-SVC-005 F-4: 31 -> 32 (listPendingScopeChanges); FIX-TECH-011 D-3: 32 -> 33 (getInstalledPartsAsTechnician)
     // G-TECH-009-1: 33 -> 34 (listUnconfirmedRejectionPaths)
     // OD-SVC-003-02: 34 -> 36 (listEndedAssignmentWorkOrders, closeWorkOrderAfterAssignmentEnded)
     // FIX-TECH-021 D-2: 36 -> 38 (confirmScopeV2, requestScopeChangeV2)
-    // FIX-SVC-007: 38 -> 40 (listNeedsPersonRecords, listRefusedCompletions)
-    expect(ROUTES).toHaveLength(40);
+    // FIX-HO-014 D-2: 38 -> 40 (getTechnicianFindingsAsHomeowner, getInstalledPartsAsHomeowner)
+    // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
+    expect(ROUTES).toHaveLength(42);
     expect(byId.has('recordServiceOutcome')).toBe(false);
     expect(byId.has('closeWorkOrder')).toBe(false);
     for (const route of ROUTES) {

@@ -46,7 +46,12 @@ import {
   setServiceZones,
   updateContractorProfile,
 } from '../application/commands/contractor-commands.js';
-import { createSkill, createTrade } from '../application/commands/reference-commands.js';
+import {
+  createSkill,
+  createTrade,
+  retireSkill,
+  retireTrade,
+} from '../application/commands/reference-commands.js';
 import {
   confirmCredentialEvidenceUpload,
   recordInsurance,
@@ -111,6 +116,7 @@ export {
   CREDENTIAL_EVIDENCE_UPLOAD,
   CREDENTIAL_READ,
   CREDENTIAL_REJECT,
+  CREDENTIAL_REVIEW_READ,
   CREDENTIAL_SUBMIT,
   CREDENTIAL_VERIFY,
   SERVICE_ZONE_SET,
@@ -137,6 +143,11 @@ export {
   TECHNICIAN_SUSPEND,
   TRADE_MANAGE,
 } from '../application/commands/runtime.js';
+export {
+  ACTIVATION_REVIEW_STATUSES,
+  CREDENTIAL_EVIDENCE_LINK_SECONDS,
+  CREDENTIAL_REVIEW_STATUSES,
+} from '../application/queries/reviewer-reads.js';
 export {
   ONBOARDING_STEPS,
   SELF_AVAILABILITY_CLOSED,
@@ -341,6 +352,8 @@ export function createSupplyApplication(options: SupplyApplicationOptions) {
     setMyAvailability: bind(runtime, setMyAvailability),
     createTrade: bind(runtime, createTrade),
     createSkill: bind(runtime, createSkill),
+    retireTrade: bind(runtime, retireTrade),
+    retireSkill: bind(runtime, retireSkill),
     setServiceZones: bind(runtime, setServiceZones),
     recordBackgroundCheck: bind(runtime, recordBackgroundCheck),
     submitCredential: bind(runtime, submitCredential),

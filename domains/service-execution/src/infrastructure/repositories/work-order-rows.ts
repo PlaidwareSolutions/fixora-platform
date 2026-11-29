@@ -189,7 +189,7 @@ export const toWorkTask = (row: WorkTaskRow): WorkTask =>
   });
 
 export const INSTALLED_PART_COLUMNS = `id, work_order_id, work_task_id, description, manufacturer,
-  model_number, serial_number, quantity, installed_by_technician_id, installed_at,
+  model_number, serial_number, equipment_id, quantity, installed_by_technician_id, installed_at,
   supersedes_installed_part_id, created_at`;
 
 export interface InstalledPartRow extends QueryRow {
@@ -200,6 +200,7 @@ export interface InstalledPartRow extends QueryRow {
   readonly manufacturer: string | null;
   readonly model_number: string | null;
   readonly serial_number: string | null;
+  readonly equipment_id: string | null;
   readonly quantity: number;
   readonly installed_by_technician_id: string;
   readonly installed_at: Date;
@@ -216,6 +217,7 @@ export const toInstalledPart = (row: InstalledPartRow): InstalledPart =>
     manufacturer: row.manufacturer,
     modelNumber: row.model_number,
     serialNumber: row.serial_number,
+    equipmentId: row.equipment_id,
     quantity: row.quantity,
     installedByTechnicianId: row.installed_by_technician_id,
     installedAt: row.installed_at,

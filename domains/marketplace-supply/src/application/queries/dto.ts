@@ -159,16 +159,23 @@ export const toTradesResponse = (
     ),
   });
 
-/** A skill as staff read it (FIX-SUP-006): its id, its code and the trade it belongs to. */
+/**
+ * A skill as staff read it (FIX-SUP-006): its id, its code and the trade it belongs to. FIX-SUP-007:
+ * `retired_at` is the skill's own flag (null while active); a skill of a retired trade is not offered
+ * either, which the trade's own `retired_at` states.
+ */
 export interface SkillView {
   readonly id: string;
   readonly trade_id: string;
   readonly trade_code: string;
   readonly skill_code: string;
+  readonly retired_at: string | null;
 }
 
+const instant = (value: Date | null): string | null => value?.toISOString() ?? null;
+
 export const toSkillView = (
-  skill: { readonly id: string; readonly skillCode: string },
+  skill: { readonly id: string; readonly skillCode: string; readonly retiredAt: Date | null },
   trade: { readonly id: string; readonly tradeCode: string },
 ): SkillView =>
   Object.freeze({
@@ -176,24 +183,44 @@ export const toSkillView = (
     trade_id: trade.id,
     trade_code: trade.tradeCode,
     skill_code: skill.skillCode,
+    retired_at: instant(skill.retiredAt),
   });
 
-/** A trade with its skills in code order (FIX-SUP-006): ids and opaque codes only. */
+/**
+ * A trade with its skills in code order (FIX-SUP-006): ids and opaque codes only. FIX-SUP-007: staff
+ * see retired trades and skills with the instant they were retired (null while active), as history.
+ */
 export interface TradeView {
   readonly id: string;
   readonly trade_code: string;
-  readonly skills: readonly { readonly id: string; readonly skill_code: string }[];
+  readonly retired_at: string | null;
+  readonly skills: readonly {
+    readonly id: string;
+    readonly skill_code: string;
+    readonly retired_at: string | null;
+  }[];
 }
 
 export const toTradeView = (
-  trade: { readonly id: string; readonly tradeCode: string },
-  skills: readonly { readonly id: string; readonly skillCode: string }[],
+  trade: { readonly id: string; readonly tradeCode: string; readonly retiredAt: Date | null },
+  skills: readonly {
+    readonly id: string;
+    readonly skillCode: string;
+    readonly retiredAt: Date | null;
+  }[],
 ): TradeView =>
   Object.freeze({
     id: trade.id,
     trade_code: trade.tradeCode,
+    retired_at: instant(trade.retiredAt),
     skills: Object.freeze(
-      skills.map((skill) => Object.freeze({ id: skill.id, skill_code: skill.skillCode })),
+      skills.map((skill) =>
+        Object.freeze({
+          id: skill.id,
+          skill_code: skill.skillCode,
+          retired_at: instant(skill.retiredAt),
+        }),
+      ),
     ),
   });
 
@@ -336,3 +363,52 @@ export const toAgreementResponse = (
             accepted_at: latest.acceptedAt.toISOString(),
           }),
   });
+
+// the reviewer's reads (FIX-SUP-007) -------------------------------------------------------------
+
+/**
+ * One confirmed evidence document of a credential, as a reviewer is given it (FIX-SUP-007 plan D-2):
+ * metadata and a short-lived signed read link. Never the object key, the bucket or the checksum.
+ */
+export interface CredentialEvidenceItem {
+  readonly evidence_id: string;
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly uploaded_at: string | null;
+  /** A bearer link: revealed only into this response, never logged, cached or stored. */
+  readonly read_url: string;
+  readonly expires_at: string;
+}
+
+/** `GetCredentialEvidence`: the restricted credential view and its documents' links. */
+export interface CredentialEvidenceResponse {
+  readonly credential: CredentialDto;
+  readonly evidence: readonly CredentialEvidenceItem[];
+}
+
+/** A technician-held credential in the review queue: the restricted view and its evidence count. */
+export interface ReviewQueueCredentialView extends CredentialDto {
+  readonly evidence_count: number;
+}
+
+/**
+ * One row of `TechnicianActivationReviewProjection` (FIX-SUP-007 plan D-4): identifiers, closed
+ * statuses, server timestamps and counts. It decides nothing: no eligibility, no priority, no age band.
+ */
+export interface TechnicianActivationReviewItem {
+  readonly technician_id: string;
+  readonly contractor_id: string;
+  readonly status: TechnicianStatus;
+  readonly status_changed_at: string;
+  readonly version: number;
+  readonly service_profile_approved: boolean;
+  readonly background_check_recorded: boolean;
+  readonly credentials: readonly ReviewQueueCredentialView[];
+  readonly contractor_credentials_under_review: number;
+}
+
+export interface TechnicianActivationReviewResponse {
+  readonly items: readonly TechnicianActivationReviewItem[];
+  /** The last technician id of this page when another page exists, else null. */
+  readonly next_after: string | null;
+}

@@ -87,4 +87,21 @@ describe('D-18: the fact builder reads Customer & Identity through its port only
       /projection\.projectPreference\(/,
     );
   });
+
+  test('FIX-ENG-006 D-12: the one narrowing read of a preference change is made by switch-on-basis.ts alone, after the live answer', () => {
+    for (const { name, code } of sources) {
+      if (name === 'commands/switch-on-basis.ts' || name === 'commands/runtime.ts') continue;
+      expect(code, name).not.toMatch(/preferenceChangedAt/);
+    }
+    const basis = sources.find((s) => s.name === 'commands/switch-on-basis.ts')?.code ?? '';
+    // it only ever sets the preference to "not set": no `enabled: true` is written anywhere in it
+    expect(basis).toMatch(/enabled: null/);
+    expect(basis).not.toMatch(/enabled:\s*true/);
+    // and it runs on the fact the fact builder returned, after it
+    const commands =
+      sources.find((s) => s.name === 'commands/notification-commands.ts')?.code ?? '';
+    expect(commands.indexOf('readContactFacts(')).toBeLessThan(
+      commands.indexOf('honouredPreference('),
+    );
+  });
 });

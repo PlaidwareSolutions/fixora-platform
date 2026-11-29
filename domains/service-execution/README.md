@@ -60,6 +60,15 @@ both prices and their signed change. The cross-domain facade `createServiceExecu
 version and its price as `Money`, for Commerce. `SCOPE_CONFIRMED` and `SCOPE_CHANGE_APPROVED` are
 published at version 2 with the approved price total (correction W6-C4); version 1 is retired.
 
+**FIX-SVC-008 Part A: the equipment a part was fitted to** (implementation record
+`docs/implementation/FIX-SVC-008-plan.md`; owner round 22, G-HOME-008-1 remedy (a)). An installed
+part may name the Home Intelligence equipment item it was fitted to (`equipment_id`, migration
+`_service-installed-part-equipment.sql`); the route reads the work order's property's equipment ids
+from the owners and `RecordInstalledPart` refuses any other (`SERVICE_REQUEST_INVALID`
+`equipment_id`). `PART_INSTALLED` is published at version 2 with the request, the equipment and the
+part's make, model and serial number (`CONFIDENTIAL`); version 1 is retired. Home Intelligence reads
+them from the payload (FIX-SVC-004 hand-off H-3 withdrawn); the audit row names the equipment only.
+
 ## The schema
 
 | Table                       | Aggregate                            | Shape                                                                                                                                                                                                                                 | Class        |

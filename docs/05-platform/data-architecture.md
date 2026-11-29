@@ -563,7 +563,7 @@ Recorded as ADR-0018's consequence ("The Data Architecture Specification gains a
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03) and correction W10-C8 (founder round 24, 2026-11-27); outline G-9 notes that this specification had no Ecosystem section although the Ecosystem specification defers its columns here. The text above is unchanged and reads together with this note.
 
-- **Where the contract is.** The columns, keys, indexes and classifications of the eleven `ecosystem` tables are those of migration `0088_ecosystem-foundation.sql` (number allotted by the lead at merge) and decisions D-4 to D-17 of `docs/implementation/FIX-ECO-001-plan.md`.
+- **Where the contract is.** The columns, keys, indexes and classifications of the eleven `ecosystem` tables are those of migration `0094_ecosystem-foundation.sql` (number allotted by the lead at merge) and decisions D-4 to D-17 of `docs/implementation/FIX-ECO-001-plan.md`.
 - **Secrets (section 9).** No `ecosystem` column holds a credential, key or signing secret, and none is `bytea`, `json` or `jsonb`. A credential reference holds the name of a Railway variable in a fixed `INTEGRATION_SECRET_` format and is classified CONFIDENTIAL; the secret itself stays a runtime variable (OD-W10-06 A).
 - **Provider ids (section 5; Constitution section 14).** Partner-specific ids are metadata columns: an external id is unique only together with its partner and its source, and is never a primary or foreign key of an internal record.
 - **Cross-domain references (section 10).** The only ids of other domains are the granting and revoking staff users on an entitlement and the canonical event a delivery carries, as bare identifiers with no foreign key.

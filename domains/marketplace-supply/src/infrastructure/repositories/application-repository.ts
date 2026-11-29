@@ -38,6 +38,13 @@ export interface ApplicationRepository {
   /** The subset of the ids that exist. */
   existingSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   existingTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
+  /**
+   * FIX-SUP-007 (OD-W8-23 A): the subset of the ids that are retired. A skill is retired when its
+   * own row or its trade's row is; an id that does not exist is not in the answer (the caller's
+   * `existing*` check refuses it first).
+   */
+  retiredSkillIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
+  retiredTradeIds(tx: Transaction, ids: readonly string[]): Promise<ReadonlySet<string>>;
   /** Sets `approved_at` and `approved_by_user_id` once; a profile already approved is left as it is. */
   approveServiceProfile(
     tx: Transaction,
@@ -49,6 +56,11 @@ export interface ApplicationRepository {
     technicianId: string,
     step: 'PAYMENT_READINESS',
   ): Promise<ManualConfirmation | undefined>;
+}
+
+interface FlagRow extends QueryRow {
+  readonly id: string;
+  readonly retired: boolean;
 }
 
 export interface ClaimableTechnician {
@@ -143,6 +155,39 @@ export function createApplicationRepository(): ApplicationRepository {
         [unique],
       );
       return new Set(rows.map((row) => row.id));
+    },
+
+    async retiredSkillIds(tx, ids) {
+      assertTransaction(tx, 'retiredSkillIds');
+      const unique = idList(ids, 'retiredSkillIds');
+      if (unique.length === 0) return new Set();
+      // FOR SHARE on the skill and its trade (review of 2026-11-28): the check serialises against a
+      // retire of either row. A retire still in flight makes this wait, and the row is then read again
+      // as committed; a retire that starts after this check waits for this transaction. So a code is
+      // never newly assigned after its retirement committed. Every asked row is locked, not only the
+      // retired ones, so the filter is applied after the lock.
+      const { rows } = await tx.query<FlagRow>(
+        `SELECT s.id, (s.retired_at IS NOT NULL OR t.retired_at IS NOT NULL) AS retired
+           FROM supply.skills s JOIN supply.trades t ON t.id = s.trade_id
+          WHERE s.id = ANY($1::uuid[])
+          ORDER BY s.id
+          FOR SHARE OF s, t`,
+        [unique],
+      );
+      return new Set(rows.filter((row) => row.retired).map((row) => row.id));
+    },
+
+    async retiredTradeIds(tx, ids) {
+      assertTransaction(tx, 'retiredTradeIds');
+      const unique = idList(ids, 'retiredTradeIds');
+      if (unique.length === 0) return new Set();
+      // FOR SHARE, as above: the check serialises against a retire of the trade
+      const { rows } = await tx.query<FlagRow>(
+        `SELECT id, retired_at IS NOT NULL AS retired FROM supply.trades
+          WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
+        [unique],
+      );
+      return new Set(rows.filter((row) => row.retired).map((row) => row.id));
     },
 
     async approveServiceProfile(tx, input) {

@@ -377,6 +377,7 @@
         "INTERNAL_UNEXPECTED",
         "SUPPLY_CREDENTIAL_NOT_FOUND",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_WRITE_CONFLICT",
@@ -592,6 +593,7 @@
         "INTERNAL_UNEXPECTED",
         "SUPPLY_CONTRACTOR_NOT_FOUND",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_WRITE_CONFLICT",
@@ -2275,6 +2277,38 @@
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_WRITE_CONFLICT",
         "SUPPLY_WRITE_REJECTED"
+      ]
+    },
+    {
+      "operationId": "getCredentialEvidence",
+      "method": "GET",
+      "path": "/api/v1/manage/credentials/{credentialId}/evidence",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_CREDENTIAL_NOT_FOUND",
+        "SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_STORAGE_UNAVAILABLE"
       ]
     },
     {
@@ -4676,6 +4710,46 @@
       ]
     },
     {
+      "operationId": "retireSkill",
+      "method": "POST",
+      "path": "/api/v1/manage/skills/{skillId}/retire",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_REFERENCE_UNKNOWN",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_WRITE_CONFLICT",
+        "SUPPLY_WRITE_REJECTED"
+      ]
+    },
+    {
       "operationId": "createSuppression",
       "method": "POST",
       "path": "/api/v1/manage/suppressions",
@@ -4713,6 +4787,35 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
+      "operationId": "listTechnicianActivationReview",
+      "method": "GET",
+      "path": "/api/v1/manage/technician-activation-reviews",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_REQUEST_INVALID"
       ]
     },
     {
@@ -5026,6 +5129,7 @@
         "SUPPLY_DECIDER_SCOPE_UNKNOWN",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
         "SUPPLY_INVALID_STATE_TRANSITION",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_SELF_APPROVAL_REFUSED",
@@ -5195,6 +5299,46 @@
       ]
     },
     {
+      "operationId": "retireTrade",
+      "method": "POST",
+      "path": "/api/v1/manage/trades/{tradeId}/retire",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": true,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_BODY_INVALID_JSON",
+        "API_BODY_TOO_LARGE",
+        "API_REQUEST_TIMEOUT",
+        "API_UNSUPPORTED_MEDIA_TYPE",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_RECENT_SIGN_IN_REQUIRED",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "IDEMPOTENCY_KEY_INVALID",
+        "IDEMPOTENCY_KEY_REQUIRED",
+        "IDEMPOTENCY_KEY_REUSED",
+        "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+        "INTERNAL_UNEXPECTED",
+        "SUPPLY_REFERENCE_UNKNOWN",
+        "SUPPLY_REQUEST_INVALID",
+        "SUPPLY_WRITE_CONFLICT",
+        "SUPPLY_WRITE_REJECTED"
+      ]
+    },
+    {
       "operationId": "createSkill",
       "method": "POST",
       "path": "/api/v1/manage/trades/{tradeId}/skills",
@@ -5228,6 +5372,7 @@
         "IDEMPOTENCY_KEY_REUSED",
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_WRITE_CONFLICT",
@@ -8731,6 +8876,38 @@
       ]
     },
     {
+      "operationId": "listTechnicianPropertyEquipment",
+      "method": "GET",
+      "path": "/api/v1/technician/service-requests/{requestId}/equipment",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "DIAGNOSIS_RESULT_NOT_READY",
+        "FULFILLMENT_ACTOR_NOT_PERMITTED",
+        "FULFILLMENT_PORT_UNAVAILABLE",
+        "FULFILLMENT_REQUEST_INVALID",
+        "INTERNAL_UNEXPECTED"
+      ]
+    },
+    {
       "operationId": "getWorkOrderAsTechnician",
       "method": "GET",
       "path": "/api/v1/technician/work-orders/{workOrderId}",
@@ -9728,6 +9905,7 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_TECHNICIAN_NOT_FOUND",
@@ -10071,6 +10249,7 @@
         "INTERNAL_UNEXPECTED",
         "SUPPLY_CONTRACTOR_NOT_FOUND",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_TECHNICIAN_NOT_FOUND",
@@ -10145,6 +10324,7 @@
         "IDEMPOTENCY_REQUEST_IN_PROGRESS",
         "INTERNAL_UNEXPECTED",
         "SUPPLY_IDEMPOTENCY_MISMATCH",
+        "SUPPLY_REFERENCE_RETIRED",
         "SUPPLY_REFERENCE_UNKNOWN",
         "SUPPLY_REQUEST_INVALID",
         "SUPPLY_SKILLS_LOCKED",
@@ -10318,9 +10498,69 @@
       ]
     },
     {
+      "operationId": "getTechnicianFindingsAsHomeowner",
+      "method": "GET",
+      "path": "/api/v1/work-orders/{workOrderId}/findings",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SERVICE_PORT_UNAVAILABLE",
+        "SERVICE_REQUEST_INVALID"
+      ]
+    },
+    {
       "operationId": "getServiceOutcome",
       "method": "GET",
       "path": "/api/v1/work-orders/{workOrderId}/outcome",
+      "security": [
+        "bearerAuth"
+      ],
+      "idempotent": false,
+      "versioned": false,
+      "stream": false,
+      "errorCodes": [
+        "API_ACTOR_NOT_REGISTERED",
+        "API_REQUEST_TIMEOUT",
+        "AUTH_AUTHORIZER_UNAVAILABLE",
+        "AUTH_CREDENTIAL_EXPIRED",
+        "AUTH_CREDENTIAL_INVALID",
+        "AUTH_FORBIDDEN",
+        "AUTH_MULTI_FACTOR_REQUIRED",
+        "AUTH_PROVIDER_UNAVAILABLE",
+        "AUTH_REQUIRED",
+        "AUTH_SESSION_TOO_OLD",
+        "DATABASE_COMMIT_UNKNOWN",
+        "DATABASE_SERIALIZATION_FAILURE",
+        "DATABASE_STATEMENT_FAILED",
+        "DATABASE_UNAVAILABLE",
+        "INTERNAL_UNEXPECTED",
+        "SERVICE_PORT_UNAVAILABLE",
+        "SERVICE_REQUEST_INVALID"
+      ]
+    },
+    {
+      "operationId": "getInstalledPartsAsHomeowner",
+      "method": "GET",
+      "path": "/api/v1/work-orders/{workOrderId}/parts",
       "security": [
         "bearerAuth"
       ],

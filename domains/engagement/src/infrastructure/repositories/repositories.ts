@@ -5,3 +5,4 @@ export { preferenceProjectionRepository } from './preference-projection-reposito
 export { reviewRepository } from './review-repository.js';
 export { suppressionRepository } from './suppression-repository.js';
 export { templateRepository } from './template-repository.js';
+export { emailSendClaimRepository } from './email-send-claim-repository.js';

@@ -11631,6 +11631,7 @@ paths:
         - INTERNAL_UNEXPECTED
         - SUPPLY_CREDENTIAL_NOT_FOUND
         - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
@@ -11988,6 +11989,7 @@ paths:
         - INTERNAL_UNEXPECTED
         - SUPPLY_CONTRACTOR_NOT_FOUND
         - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
@@ -13066,10 +13068,328 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
+  /api/v1/manage/trades/{tradeId}/retire:
+    post:
+      operationId: retireTrade
+      summary: 'Retire a trade (staff)'
+      description: 'RetireTrade (FIX-SUP-007, OD-W8-23 A): the trade is hidden from new choices (listTrades, the service-zone options, the cross-domain trade list) and refused for new results (SUPPLY_REFERENCE_RETIRED), and kept on every record that holds it; its skills are retired with it by derivation. No rename, no delete, no un-retire. Retiring a retired trade answers 200 with the current view and writes nothing. Audited with the reason code; no event. Permission trade.manage, a staff power action (a sign-in within 15 minutes). An unknown trade is SUPPLY_REFERENCE_UNKNOWN.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tradeId
+          in: path
+          required: true
+          description: 'The trade id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetireReferenceRequest'
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TradeResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REFERENCE_UNKNOWN
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+  /api/v1/manage/skills/{skillId}/retire:
+    post:
+      operationId: retireSkill
+      summary: 'Retire a skill (staff)'
+      description: 'RetireSkill (FIX-SUP-007, OD-W8-23 A): the skill is refused as a new choice for a technician (SUPPLY_REFERENCE_RETIRED) and kept on every technician who holds it. No rename, no delete, no un-retire. Retiring a retired skill answers 200 with the current view and writes nothing. Audited with the reason code; no event. Permission trade.manage, a staff power action (a sign-in within 15 minutes). An unknown skill is SUPPLY_REFERENCE_UNKNOWN.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          description: 'The skill id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days replays the stored result; another body is refused 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetireReferenceRequest'
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SkillResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REFERENCE_UNKNOWN
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_WRITE_CONFLICT
+        - SUPPLY_WRITE_REJECTED
+  /api/v1/manage/technician-activation-reviews:
+    get:
+      operationId: listTechnicianActivationReview
+      summary: 'The technician activation review queue (staff)'
+      description: "ListTechnicianActivationReview (FIX-SUP-007), the read model TechnicianActivationReviewProjection computed on each request: one page of the technicians a staff step is open for (IDENTITY_PENDING to SANDBOX_TEST, REVIEW, APPROVED), oldest record first, each with its own credentials (status and dates, no number, no decider, no document key) and evidence counts, and the count of its company's own credentials under review. Identifiers, statuses, server timestamps and counts only; it decides nothing (no eligibility, no priority). Permission credential.review.read, a staff route."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 'Page size, 1 to 50; 50 when absent.'
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: after
+          in: query
+          required: false
+          description: 'The next_after of the previous page: the last technician id it listed.'
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: 'Only the technicians in this queue status.'
+          schema:
+            type: string
+            enum:
+              [
+                IDENTITY_PENDING,
+                DOCUMENTS_PENDING,
+                PAYMENT_PENDING,
+                TRAINING_PENDING,
+                SANDBOX_TEST,
+                REVIEW,
+                APPROVED,
+              ]
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianActivationReviewResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_REQUEST_INVALID
+  /api/v1/manage/credentials/{credentialId}/evidence:
+    get:
+      operationId: getCredentialEvidence
+      summary: 'The evidence of a credential under review (staff)'
+      description: 'GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          description: 'The credential id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'Done.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CredentialEvidenceReadResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SUPPLY_CREDENTIAL_NOT_FOUND
+        - SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW
+        - SUPPLY_REQUEST_INVALID
+        - SUPPLY_STORAGE_UNAVAILABLE
   /api/v1/manage/technicians/{technicianId}/availability:
     post:
       operationId: overrideTechnicianAvailability
@@ -13246,6 +13566,7 @@ paths:
         - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_INVALID_STATE_TRANSITION
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_SELF_APPROVAL_REFUSED
@@ -14464,6 +14785,7 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_TECHNICIAN_NOT_FOUND
@@ -14946,6 +15268,7 @@ paths:
         - INTERNAL_UNEXPECTED
         - SUPPLY_CONTRACTOR_NOT_FOUND
         - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_TECHNICIAN_NOT_FOUND
@@ -15097,6 +15420,7 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - SUPPLY_IDEMPOTENCY_MISMATCH
+        - SUPPLY_REFERENCE_RETIRED
         - SUPPLY_REFERENCE_UNKNOWN
         - SUPPLY_REQUEST_INVALID
         - SUPPLY_SKILLS_LOCKED
@@ -16757,6 +17081,69 @@ paths:
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_RESULT_NOT_READY
         - DIAGNOSIS_STORAGE_UNAVAILABLE
+        - FULFILLMENT_ACTOR_NOT_PERMITTED
+        - FULFILLMENT_PORT_UNAVAILABLE
+        - FULFILLMENT_REQUEST_INVALID
+        - INTERNAL_UNEXPECTED
+  /api/v1/technician/service-requests/{requestId}/equipment:
+    get:
+      operationId: listTechnicianPropertyEquipment
+      summary: 'The equipment a part of my request may be fitted to'
+      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): every equipment item of the request property by id, the category key of the case own equipment only (null for every other item) and the categories of the property systems as the brief shows them (none for an unknown or stopped case), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          description: The request id.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The equipment list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianPropertyEquipmentResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - DIAGNOSIS_RESULT_NOT_READY
         - FULFILLMENT_ACTOR_NOT_PERMITTED
         - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID
@@ -19408,11 +19795,70 @@ paths:
         - INTERNAL_UNEXPECTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
+  /api/v1/work-orders/{workOrderId}/findings:
+    get:
+      operationId: getTechnicianFindingsAsHomeowner
+      summary: 'Get the technician findings of completed work (homeowner)'
+      description: "GetTechnicianFindings for the household: the technician's current findings of the work order (a finding another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianFindingsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/outcome:
     get:
       operationId: getServiceOutcome
       summary: 'Get the service outcome'
-      description: 'GetServiceOutcome: the outcome nothing supersedes, or null. Permission work-order.read.'
+      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.read."
       security:
         - bearerAuth: []
       parameters:
@@ -19437,6 +19883,65 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/ServiceOutcomeViewResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
+  /api/v1/work-orders/{workOrderId}/parts:
+    get:
+      operationId: getInstalledPartsAsHomeowner
+      summary: 'Get the installed parts of completed work (homeowner)'
+      description: "GetInstalledParts for the household: the current parts installed on the work order (a part another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InstalledPartsResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':
@@ -26737,11 +27242,12 @@ components:
         service_profile_approved:
           type: boolean
     TradeResponse:
-      description: A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only.
+      description: A trade with its skills in code order (FIX-SUP-006); ids and opaque codes only. FIX-SUP-007 adds retired_at (null while active), so staff see retired codes as history.
       type: object
       required:
         - id
         - trade_code
+        - retired_at
         - skills
       additionalProperties: false
       properties:
@@ -26750,6 +27256,9 @@ components:
           format: uuid
         trade_code:
           type: string
+        retired_at:
+          type: [string, 'null']
+          format: date-time
         skills:
           type: array
           items:
@@ -26757,6 +27266,7 @@ components:
             required:
               - id
               - skill_code
+              - retired_at
             additionalProperties: false
             properties:
               id:
@@ -26764,14 +27274,18 @@ components:
                 format: uuid
               skill_code:
                 type: string
+              retired_at:
+                type: [string, 'null']
+                format: date-time
     SkillResponse:
-      description: A skill with the trade it belongs to (FIX-SUP-006).
+      description: A skill with the trade it belongs to (FIX-SUP-006). retired_at is the skill's own flag (FIX-SUP-007); a skill of a retired trade is not offered either.
       type: object
       required:
         - id
         - trade_id
         - trade_code
         - skill_code
+        - retired_at
       additionalProperties: false
       properties:
         id:
@@ -26784,6 +27298,156 @@ components:
           type: string
         skill_code:
           type: string
+        retired_at:
+          type: [string, 'null']
+          format: date-time
+    RetireReferenceRequest:
+      description: The reason staff retire a trade or a skill (FIX-SUP-007), an opaque upper-case code; no list is defined.
+      type: object
+      required:
+        - reason_code
+      additionalProperties: false
+      properties:
+        reason_code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+    CredentialEvidenceReadResponse:
+      description: 'The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.'
+      type: object
+      required:
+        - credential
+        - evidence
+      additionalProperties: false
+      properties:
+        credential:
+          $ref: '#/components/schemas/SupplyCredentialResponse'
+        evidence:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - evidence_id
+              - content_type
+              - size_bytes
+              - uploaded_at
+              - read_url
+              - expires_at
+            properties:
+              evidence_id:
+                type: string
+                format: uuid
+              content_type:
+                type: string
+              size_bytes:
+                type: integer
+              uploaded_at:
+                type: [string, 'null']
+                format: date-time
+              read_url:
+                type: string
+              expires_at:
+                type: string
+                format: date-time
+    TechnicianActivationReviewResponse:
+      description: 'One page of the technician activation review queue (FIX-SUP-007): identifiers, statuses, server timestamps and counts. It decides nothing.'
+      type: object
+      required:
+        - items
+        - next_after
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - technician_id
+              - contractor_id
+              - status
+              - status_changed_at
+              - version
+              - service_profile_approved
+              - background_check_recorded
+              - credentials
+              - contractor_credentials_under_review
+            properties:
+              technician_id:
+                type: string
+                format: uuid
+              contractor_id:
+                type: string
+                format: uuid
+              status:
+                type: string
+                enum:
+                  [
+                    IDENTITY_PENDING,
+                    DOCUMENTS_PENDING,
+                    PAYMENT_PENDING,
+                    TRAINING_PENDING,
+                    SANDBOX_TEST,
+                    REVIEW,
+                    APPROVED,
+                  ]
+              status_changed_at:
+                type: string
+                format: date-time
+              version:
+                type: integer
+              service_profile_approved:
+                type: boolean
+              background_check_recorded:
+                type: boolean
+              credentials:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - id
+                    - contractor_id
+                    - technician_id
+                    - kind
+                    - credential_code
+                    - status
+                    - expires_at
+                    - decision_reason_code
+                    - version
+                    - evidence_count
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    contractor_id:
+                      type: string
+                      format: uuid
+                    technician_id:
+                      type: [string, 'null']
+                      format: uuid
+                    kind:
+                      type: string
+                      enum: [LICENSE, INSURANCE, OTHER]
+                    credential_code:
+                      type: string
+                    status:
+                      type: string
+                      enum: [SUBMITTED, VERIFYING, VERIFIED, REJECTED, EXPIRING, EXPIRED]
+                    expires_at:
+                      type: [string, 'null']
+                      format: date-time
+                    decision_reason_code:
+                      type: [string, 'null']
+                    version:
+                      type: integer
+                    evidence_count:
+                      type: integer
+              contractor_credentials_under_review:
+                type: integer
+        next_after:
+          type: [string, 'null']
+          format: uuid
     TradesWithSkillsResponse:
       description: Every trade in code order with its skills (FIX-SUP-006); empty until staff create them.
       type: object
@@ -26796,11 +27460,12 @@ components:
           items:
             $ref: '#/components/schemas/TradeResponse'
     ServiceZoneOptionsResponse:
-      description: 'What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list).'
+      description: "What a contractor can choose a service area from: the service regions with their current ZIP coverage, and the trades held as data (empty until the founder loads the list). FIX-SUP-007: trades lists active trades only; held_retired_trades names the retired trades this company's zones still hold, so a zone can be read, and is never a choice."
       type: object
       required:
         - regions
         - trades
+        - held_retired_trades
       additionalProperties: false
       properties:
         regions:
@@ -26828,6 +27493,20 @@ components:
                   type: string
                   pattern: '^[0-9]{5}$'
         trades:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - trade_code
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                format: uuid
+              trade_code:
+                type: string
+        held_retired_trades:
           type: array
           items:
             type: object
@@ -28243,6 +28922,30 @@ components:
         scope_version_id: { type: string, format: uuid }
         description: { type: string, minLength: 1, maxLength: 4000 }
         completed_at: { type: string, format: date-time }
+    TechnicianPropertyEquipmentResponse:
+      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items of an assigned request property in recording order: every id, the category key of the case own equipment only (null for every other item), and the systems categories.'
+      type: object
+      required: [request_id, equipment, systems]
+      additionalProperties: false
+      properties:
+        request_id: { type: string, format: uuid }
+        equipment:
+          type: array
+          items:
+            type: object
+            required: [equipment_id, category_key]
+            additionalProperties: false
+            properties:
+              equipment_id: { type: string, format: uuid }
+              category_key: { type: [string, 'null'], minLength: 1, maxLength: 64 }
+        systems:
+          type: array
+          items:
+            type: object
+            required: [category_key]
+            additionalProperties: false
+            properties:
+              category_key: { type: string, minLength: 1, maxLength: 64 }
     InstalledPartRequest:
       description: 'A part installed (invariants 3 and 6); a task is optional; no price (OD-W5-04).'
       type: object
@@ -28258,6 +28961,10 @@ components:
         model_number: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         serial_number: { type: [string, 'null'], minLength: 1, maxLength: 200 }
         supersedes_installed_part_id: { type: [string, 'null'], format: uuid }
+        equipment_id:
+          description: "FIX-SVC-008 D-1, D-2: the home equipment item the part was fitted to, one of the work order's property (listTechnicianPropertyEquipment); absent or null for none. Any other id is SERVICE_REQUEST_INVALID naming equipment_id."
+          type: [string, 'null']
+          format: uuid
     EvidenceUploadRequest:
       description: 'The object a technician is about to upload: its kind, media type and exact size (checked against the configured limits, OD-SVC-001-01).'
       type: object
@@ -28751,12 +29458,17 @@ components:
           manufacturer,
           model_number,
           serial_number,
+          equipment_id,
           quantity,
           installed_at,
           supersedes_installed_part_id,
         ]
       additionalProperties: false
       properties:
+        equipment_id:
+          description: 'FIX-SVC-008 D-1: the home equipment item the part was fitted to, or null.'
+          type: [string, 'null']
+          format: uuid
         id: { type: string, format: uuid }
         work_order_id: { type: string, format: uuid }
         work_task_id: { type: [string, 'null'], format: uuid }

@@ -157,6 +157,16 @@ stays `CONFIDENTIAL`. These are the first second-version entries of the catalog:
 (a constant appears once per version, every version with the same owner) came with them, as the rule
 above asks. Every other payload, `SCOPE_CHANGE_REJECTED` included, still carries no amount.
 
+**Version 2 of `PART_INSTALLED` and `PROPERTY_FACT_CONFIRMED` (FIX-SVC-008; owner round 22, G-HOME-008-1
+remedy (a)).** `PART_INSTALLED` version 2 is version 1 plus `service_request_id`, `equipment_id` and the
+part's `manufacturer`, `model_number` and `serial_number` as stored (each nullable): `CONFIDENTIAL`, so a
+consumer never logs them. It is published for every part; version 1 stays `registered` and is no longer
+published. Its consumers (Home Intelligence's `home-intelligence.part-installed` and
+`home-intelligence.part-installed-equipment-facts`) list both versions in the same change.
+`PROPERTY_FACT_CONFIRMED` v1 (`home-intelligence`) is registered from `pending`: the confirmed fact, its
+status and source, subject and attribute key, and the fact it superseded with its previous status;
+`INTERNAL`, never a value.
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer

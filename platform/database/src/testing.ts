@@ -41,7 +41,7 @@ const QUALIFIED_FUNCTION =
  * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0089_operations-foundation.sql (FIX-OPS-001), referencing tables before the tables they reference
+  // 0095_operations-foundation.sql (FIX-OPS-001), referencing tables before the tables they reference
   'operations.internal_notes',
   'operations.ops_escalations',
   'operations.ops_assignments',
@@ -50,7 +50,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'operations.runbook_references',
   'operations.ops_cases',
   'operations.ops_queues',
-  // 0088_ecosystem-foundation.sql (FIX-ECO-001), referencing tables before the tables they reference
+  // 0094_ecosystem-foundation.sql (FIX-ECO-001), referencing tables before the tables they reference
   'ecosystem.aggregate_operations',
   'ecosystem.sync_checkpoints',
   'ecosystem.external_catalog_refs',
@@ -62,9 +62,17 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'ecosystem.integrations',
   'ecosystem.partner_organizations',
   'ecosystem.partners',
-  // 0087_service-exception-records.sql (FIX-SVC-007), the needs-person record before service.work_orders
+  // 0093_service-exception-records.sql (FIX-SVC-007), the needs-person record before service.work_orders
   'service.needs_person_records',
   'service.refused_completions',
+  // 0092_commerce-provider-event-facts.sql (FIX-COM-004 Part 2)
+  'commerce.reconciliation_item_operations',
+  'commerce.provider_event_fact_amounts',
+  'commerce.provider_event_facts',
+  // 0089_engagement-delivery-channels.sql (FIX-ENG-006)
+  'engagement.email_send_claims',
+  // 0088_home-equipment-fact-records.sql (FIX-SVC-008)
+  'home.part_equipment_fact_records',
   // 0082_commerce-consumed-facts.sql (FIX-COM-004)
   'commerce.work_order_service_facts',
   'commerce.payout_claim_holds',
@@ -277,14 +285,14 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 
 /** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0089_operations-foundation.sql (FIX-OPS-001)
+  // 0095_operations-foundation.sql (FIX-OPS-001)
   'operations.runbook_references_guard()',
   'operations.manual_actions_guard()',
   'operations.ops_assignments_guard()',
   'operations.ops_cases_guard()',
   'operations.reject_delete()',
   'operations.reject_append_only_change()',
-  // 0088_ecosystem-foundation.sql (FIX-ECO-001)
+  // 0094_ecosystem-foundation.sql (FIX-ECO-001)
   'ecosystem.sync_checkpoints_guard()',
   'ecosystem.external_catalog_refs_guard()',
   'ecosystem.external_identifiers_guard()',
@@ -294,6 +302,10 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'ecosystem.integrations_guard()',
   'ecosystem.reject_delete()',
   'ecosystem.reject_append_only_change()',
+  // 0090_supply-reference-retirement.sql (FIX-SUP-007)
+  'supply.trades_reference_guard()',
+  'supply.skills_reference_guard()',
+  'supply.reference_reject_delete()',
   // 0082_commerce-consumed-facts.sql (FIX-COM-004)
   'commerce.payout_claim_holds_guard()',
   // 0078_risk-claims.sql (FIX-RISK-009)
@@ -349,13 +361,13 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'service.work_orders_guard()',
   'service.reject_delete()',
   'service.reject_append_only_change()',
-  // 0051 (FIX-ID-006 Part C; provisional number)
+  // 0051 (FIX-ID-006 Part C)
   'identity.export_requests_guard()',
-  // 0050 (FIX-ID-006 Part B; provisional number)
+  // 0050 (FIX-ID-006 Part B)
   'identity.deletion_intents_guard()',
-  // 0049 (FIX-ID-006 Part A; provisional number)
+  // 0049 (FIX-ID-006 Part A)
   'identity.deletion_requests_guard()',
-  // 0046 (FIX-HOME-007; provisional number)
+  // 0046 (FIX-HOME-007)
   'home.waitlist_deletion_intents_guard()',
   // 0044 and 0045 (FIX-DIAG-008)
   'diagnosis.deletion_intents_guard()',

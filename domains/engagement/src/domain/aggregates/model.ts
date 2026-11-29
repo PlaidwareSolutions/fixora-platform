@@ -268,6 +268,25 @@ export interface NotificationRepository {
     flaggedAt: Date,
   ): Promise<boolean>;
   /**
+   * FIX-ENG-006 plan D-6: writes the provider's message id once on an attempt that has none, under
+   * the notification's expected version (compared and bumped). No outcome is written: the attempt
+   * stays open until the provider's delivery fact. Adapter metadata only (invariant 5).
+   */
+  recordProviderReference(
+    tx: Transaction,
+    notificationId: string,
+    expectedVersion: number,
+    input: { readonly deliveryAttemptId: string; readonly providerReference: string },
+  ): Promise<NotificationChildWrite<DeliveryAttempt>>;
+  /**
+   * FIX-ENG-006 plan D-8: the `EMAIL` notifications whose attempt holds this provider reference,
+   * each with that attempt (the delivery webhook's join; the reference is not unique by schema).
+   */
+  findEmailAttemptsByProviderReference(
+    tx: Transaction,
+    providerReference: string,
+  ): Promise<readonly { readonly notification: Notification; readonly attempt: DeliveryAttempt }[]>;
+  /**
    * FIX-ENG-004 D-9: notices in `state` never marked stale whose latest attempt is open and was made
    * at or before `before`.
    */
@@ -402,6 +421,23 @@ export interface OperationRepository {
   expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
   /** FIX-ENG-004 D-13: the oldest key recorded at or before `cutoff`, or `null`. */
   oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
+}
+
+// the email spend guard (FIX-ENG-006 plan D-9) ---------------------------------------------------
+
+export type EmailSendClaimResult =
+  'CLAIMED' | 'ALREADY_CLAIMED' | 'DAILY_LIMIT_REACHED' | 'MONTHLY_LIMIT_REACHED';
+
+export interface EmailSendClaimRepository {
+  /** Claims one send under the owner's limits of the UTC day and month of `at` (advisory lock). */
+  claim(
+    tx: Transaction,
+    input: {
+      readonly idempotencyKey: string;
+      readonly at: Date;
+      readonly limits: { readonly daily: number; readonly monthly: number };
+    },
+  ): Promise<EmailSendClaimResult>;
 }
 
 // erasure intent and the user's records (FIX-ENG-004 D-11, D-12; ADR-0017) ---------------------

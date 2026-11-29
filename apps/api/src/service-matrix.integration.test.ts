@@ -18,7 +18,7 @@ import { type Company, type Person, SupplyWorld } from './test-support/supply-wo
 /**
  * FIX-SVC-005 (plan D-1 to D-5, D-10 to D-12; section 3): every Service Execution route against
  * every actor kind over the real HTTP pipeline, the real PostgreSQL and the real Customer & Identity
- * `Authorizer` with the migrated seeds (migration 0056). One row per route (40; FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
+ * `Authorizer` with the migrated seeds (migration 0056). One row per route (42; FIX-HO-014 added getTechnicianFindingsAsHomeowner and getInstalledPartsAsHomeowner, FIX-SVC-007 added listNeedsPersonRecords and listRefusedCompletions, FIX-TECH-011 added getInstalledPartsAsTechnician, G-TECH-009-1 listUnconfirmedRejectionPaths, OD-SVC-003-02 listEndedAssignmentWorkOrders and closeWorkOrderAfterAssignmentEnded, FIX-TECH-021 confirmScopeV2 and requestScopeChangeV2). Every actor kind
  * meets every route: the row names who is ALLOWED and what an allowed call answers; every other kind
  * is DENIED (401 anonymous, the staff session codes on the staff routes for a weak staff session,
  * otherwise the one non-participant block) and no denial may write anything. Within a row every 403
@@ -171,7 +171,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-SVC-005 the Service Execution authorization matrix (40 routes x 14 actor kinds)', () => {
+describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -699,7 +699,6 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (40 routes x 14
         ['getCurrentScope', '/scope'],
         ['getScopeHistory', '/scope-history'],
         ['getCustomerApprovalStatus', '/approval-status'],
-        ['getServiceOutcome', '/outcome'],
       ] as const
     ).map(([operationId, suffix]): Row => ({
       operationId,
@@ -709,6 +708,33 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (40 routes x 14
       stage: 'CREATED',
       path: (s) => `${ho(s)}${suffix}`,
       allow: { who: HOUSEHOLD, status: 200 },
+    })),
+    // FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household only the request's creator reads
+    // the outcome; the findings and parts only once the work is completed, which this composition
+    // cannot reach (no completion policy), so here every caller meets the one refusal (the creator's
+    // read of completed work: service-completion-policy.integration.test.ts)
+    {
+      operationId: 'getServiceOutcome',
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'CREATED',
+      path: (s) => `${ho(s)}/outcome`,
+      allow: { who: ['owner'], status: 200 },
+    },
+    ...(
+      [
+        ['getTechnicianFindingsAsHomeowner', '/findings'],
+        ['getInstalledPartsAsHomeowner', '/parts'],
+      ] as const
+    ).map(([operationId, suffix]): Row => ({
+      operationId,
+      permission: 'work-order.read',
+      staff: false,
+      method: 'GET',
+      stage: 'IN_PROGRESS',
+      path: (s) => `${ho(s)}${suffix}`,
+      allow: { who: [], status: 200 },
     })),
     ...(['approve', 'reject'] as const).map((verb): Row => ({
       operationId: `${verb}ScopeChange`,
@@ -860,7 +886,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (40 routes x 14
     return [403, 'AUTH_FORBIDDEN'];
   }
 
-  test('the inventory: the matrix covers exactly the 40 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 42 Service Execution routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = serviceExecutionRoutes(stubServiceExecutionRoutes());
     const declared = new Map(
       routes.map((r) => [
@@ -869,8 +895,9 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (40 routes x 14
       ]),
     );
     // FIX-TECH-011 D-3: 32 -> 33; G-TECH-009-1: 33 -> 34; OD-SVC-003-02: 34 -> 36; FIX-TECH-021 D-2: 36 -> 38
-    // FIX-SVC-007: 38 -> 40 (listNeedsPersonRecords, listRefusedCompletions)
-    expect(ROWS).toHaveLength(40);
+    // FIX-HO-014 D-2: 38 -> 40
+    // FIX-SVC-007: 40 -> 42 (listNeedsPersonRecords, listRefusedCompletions)
+    expect(ROWS).toHaveLength(42);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     for (const route of routes) {
       const row = ROWS.find((r) => r.operationId === route.operationId);

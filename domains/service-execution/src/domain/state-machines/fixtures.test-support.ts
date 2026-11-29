@@ -234,6 +234,7 @@ export const part = (n: number, supersedes: string | null = null): InstalledPart
     manufacturer: null,
     modelNumber: null,
     serialNumber: null,
+    equipmentId: null,
     quantity: 1,
     installedByTechnicianId: TECH_ID,
     installedAt: T1,

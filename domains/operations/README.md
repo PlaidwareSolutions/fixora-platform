@@ -8,8 +8,8 @@ Operations domain module. Owning PostgreSQL schema: `operations`. Specification:
 ## Status
 
 **FIX-OPS-001 (schema, aggregate and repository foundation).** Migration
-`platform/database/migrations/0089_operations-foundation.sql` (reserved as `0090`, numbered
-`0089` by the lead at merge, 2026-11-28) creates the eight tables of specification section 3 in the `operations` schema.
+`platform/database/migrations/0095_operations-foundation.sql` (reserved as `0090`, numbered
+`0089` by the lead at merge, 2026-11-28, renumbered `0095` at the batch merge of 2026-11-29) creates the eight tables of specification section 3 in the `operations` schema.
 The aggregates and their domain-private repositories live in `src/domain/aggregates/model.ts` and
 `src/infrastructure/repositories/`. The record is `docs/implementation/FIX-OPS-001-plan.md`.
 

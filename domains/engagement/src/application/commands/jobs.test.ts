@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { MAX_RETRY_ATTEMPTS, backoffMs, validateDeliverySettings } from './jobs.js';
+import { MAX_RETRY_ATTEMPTS, backoffMs, retryPolicyOf, validateDeliverySettings } from './jobs.js';
 
 /**
  * FIX-ENG-004 D-10 (FIX-ENG-003 review m6; FIX-ENG-002 D-16): the retry configuration is engineering
@@ -62,5 +62,15 @@ describe('FIX-ENG-004 D-10: the delivery settings', () => {
     expect([1, 2, 3, 4, 5, 6].map((n) => backoffMs(settings, n))).toEqual([
       60_000, 120_000, 240_000, 480_000, 900_000, 900_000,
     ]);
+  });
+});
+
+describe('FIX-ENG-006 D-7: no email retry setting exists', () => {
+  test('an EMAIL notice is decided with no policy; IN_APP keeps the in-app settings', () => {
+    const settings = validateDeliverySettings(jobs, retry);
+    const of = (channel: 'EMAIL' | 'IN_APP') =>
+      retryPolicyOf({ channel } as Parameters<typeof retryPolicyOf>[0], settings.retry);
+    expect(of('EMAIL')).toBeNull();
+    expect(of('IN_APP')).toBe(settings.retry.retryPolicy);
   });
 });

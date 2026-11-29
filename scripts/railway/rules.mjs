@@ -223,6 +223,8 @@ export const SECTION_SOURCES = Object.freeze({
   accountDeletionSection: 'apps/worker/src/event-consumer-config.ts',
   organizationInvitationsSection: 'apps/worker/src/event-consumer-config.ts',
   fulfillmentMatchingSection: 'apps/worker/src/fulfillment-config.ts',
+  // FIX-ENG-006 (plan D-14): composed by fixora-api (the webhook) and fixora-worker (sending)
+  emailProviderSection: 'platform/notifications/src/resend/config.ts',
 });
 
 /**
@@ -241,6 +243,13 @@ export const SEALED_SELECTORS = Object.freeze([
     key: 'DIAGNOSIS_AI_PROVIDER',
     value: 'anthropic',
     names: Object.freeze(['DIAGNOSIS_ANTHROPIC_API_KEY']),
+  }),
+  // FIX-ENG-006 (plan D-14): with EMAIL_PROVIDER=resend the API's webhook secret and the worker's
+  // API key must be sealed live (each service seals only its own); with none they may be absent
+  Object.freeze({
+    key: 'EMAIL_PROVIDER',
+    value: 'resend',
+    names: Object.freeze(['EMAIL_PROVIDER_SECRET', 'EMAIL_PROVIDER_WEBHOOK_SECRET']),
   }),
   // FIX-DIAG-009 (plan D-15, security review M5): only with processing switched on does the AI
   // worker read storage, so only then are the two R2 credentials required live, and only those two
@@ -585,6 +594,8 @@ export function loadContext(
     edge: edgeContext(root, environment, declared, edge),
     fileName: fileName ?? `${environment}.json`,
     manifests: manifests ?? loadManifests(root),
+    // FIX-ENG-006 review M-2: the caps the cross-environment email budget is held to
+    emailSendCaps: emailSendCapsOf(root),
     servesPath: (service, path) => {
       const deployable = deployables.get(service);
       return deployable !== undefined && servesPath(root, deployable, path);
@@ -1448,6 +1459,62 @@ export function checkManifestSet(entries) {
   return findings;
 }
 
+/** The email limits one account budget is shared by (FIX-ENG-006 review M-2). */
+export const EMAIL_SEND_LIMIT_KEYS = Object.freeze({
+  daily: 'EMAIL_PROVIDER_DAILY_SEND_LIMIT',
+  monthly: 'EMAIL_PROVIDER_MONTHLY_SEND_LIMIT',
+});
+
+/**
+ * The caps of the email limits, read from the section's own `max` literals (the vendor's free-tier
+ * limits, `platform/notifications/src/resend/config.ts`), so the source is the one place they live.
+ */
+export function emailSendCapsOf(root) {
+  const fields = parseSectionFields(readRepo(root, SECTION_SOURCES.emailProviderSection));
+  const max = (key) => fields.find((field) => field.key === key)?.max;
+  const caps = {
+    daily: max(EMAIL_SEND_LIMIT_KEYS.daily),
+    monthly: max(EMAIL_SEND_LIMIT_KEYS.monthly),
+  };
+  if (!Number.isSafeInteger(caps.daily) || !Number.isSafeInteger(caps.monthly)) {
+    throw new Error('the email provider section declares no daily and monthly send-limit caps');
+  }
+  return caps;
+}
+
+/**
+ * `RAILWAY_EMAIL_BUDGET` (FIX-ENG-006 review M-2; ADR-0020): every environment sends through ONE
+ * provider account, so each environment's limits are its share of one budget. The sum of the daily,
+ * and of the monthly, limits of every service of every manifest stays at or below the caps; a limit
+ * that is not a whole number counts as over. Findings name the files and the key, never a value.
+ */
+export function checkEmailSendBudget(entries, caps) {
+  const findings = [];
+  for (const [period, key] of Object.entries(EMAIL_SEND_LIMIT_KEYS)) {
+    let sum = 0;
+    const files = [];
+    for (const { fileName, manifest } of entries) {
+      for (const service of Array.isArray(manifest?.services) ? manifest.services : []) {
+        const raw = service?.variables?.[key];
+        if (raw === undefined) continue;
+        files.push(fileName);
+        const value = /^\d+$/.test(String(raw)) ? Number(raw) : Number.POSITIVE_INFINITY;
+        sum += value;
+      }
+    }
+    if (sum > caps[period]) {
+      findings.push(
+        finding(
+          'RAILWAY_EMAIL_BUDGET',
+          [...new Set(files)].sort().join(', '),
+          `${key} summed over every environment exceeds the ${period} cap of the one provider account (ADR-0020)`,
+        ),
+      );
+    }
+  }
+  return findings;
+}
+
 /**
  * Every rule against the manifest itself (D13), the edge configuration's own (FIX-DEP-004), and the
  * cross-file rules over `context.manifests` with this manifest as `context.fileName` (FIX-DEP-002).
@@ -1469,6 +1536,11 @@ export function checkManifest(manifest, context) {
     const fileName = context.fileName ?? `${String(manifest?.environment?.name)}.json`;
     const others = context.manifests.filter((entry) => entry.fileName !== fileName);
     findings.push(...checkManifestSet([...others, { fileName, manifest }]));
+    if (context.emailSendCaps !== undefined) {
+      findings.push(
+        ...checkEmailSendBudget([...others, { fileName, manifest }], context.emailSendCaps),
+      );
+    }
   }
   const services = Array.isArray(manifest?.services) ? manifest.services : [];
   const scoped = { ...context, environment: manifest?.environment?.name };

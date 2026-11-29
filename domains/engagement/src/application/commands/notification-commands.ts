@@ -31,6 +31,7 @@ import {
 } from '../../domain/state-machines/notification-operations.js';
 import { NOTIFICATION_MACHINE } from '../../domain/state-machines/transitions.js';
 import { catalogueEntry } from '../../domain/value-objects/catalogue.js';
+import { isEmailChannelReason } from '../../domain/value-objects/email-channel-reasons.js';
 import { isProviderReference, isUuid } from '../../domain/value-objects/checks.js';
 import {
   INBOX_STATE,
@@ -38,6 +39,7 @@ import {
   isDeliveryOutcome,
 } from '../../domain/value-objects/vocabulary.js';
 import { readContactFacts } from './delivery-facts.js';
+import { honouredPreference } from './switch-on-basis.js';
 import {
   type CommandActor,
   type CommandResult,
@@ -265,10 +267,12 @@ async function deliveryFactsOf(
   n: Notification,
   topic: string,
 ): Promise<DeliveryFacts> {
-  const { consent, preference } = await readContactFacts(runtime.contactFacts, n, topic, {
+  const { consent, preference: stored } = await readContactFacts(runtime.contactFacts, n, topic, {
     logger: runtime.logger,
     operation: 'SendMessage',
   });
+  // FIX-ENG-006 D-12 (G-HO-017-2): an EMAIL preference from before the switch-on is ignored
+  const preference = await honouredPreference(runtime, tx, n, stored);
   const suppressions = await runtime.suppressions.listSuppressions(tx, n.recipientUserId);
   let quietHours;
   try {
@@ -364,6 +368,11 @@ export interface DeliveryStatusInput extends NotificationCommandInput {
   readonly outcome: unknown;
   /** Opaque adapter metadata (invariant 5); never returned, logged or audited. */
   readonly providerReference?: unknown;
+  /**
+   * FIX-ENG-006 plan D-6: why the email channel recorded this outcome itself (a closed code of
+   * `EMAIL_CHANNEL_REASONS`), written to the audit row as `channel_reason`; absent otherwise.
+   */
+  readonly channelReason?: unknown;
 }
 
 export function recordDeliveryStatusCommand(
@@ -380,7 +389,12 @@ export function recordDeliveryStatusCommand(
     if (!isDeliveryOutcome(input.outcome)) invalid.push('outcome');
     const reference = input.providerReference ?? null;
     if (reference !== null && !isProviderReference(reference)) invalid.push('provider_reference');
+    const channelReason = input.channelReason ?? null;
+    if (channelReason !== null && !isEmailChannelReason(channelReason)) {
+      invalid.push('channel_reason');
+    }
     if (invalid.length > 0) throw requestInvalid(invalid);
+    const reasonField = channelReason === null ? {} : { channel_reason: channelReason as string };
     const n = await loadForSystem(runtime, tx, id);
     if (
       !(await claimOperation(runtime, tx, { type: 'Notification', id }, input.operationId, name))
@@ -405,6 +419,7 @@ export function recordDeliveryStatusCommand(
       await handOver(runtime, tx, name, [transition], actor);
       await auditMove(runtime, tx, actor, 'engagement.notification.delivery-recorded', n, saved, {
         outcome,
+        ...reasonField,
       });
       return resultOf('changed', saved);
     }
@@ -429,6 +444,7 @@ export function recordDeliveryStatusCommand(
     await auditMove(runtime, tx, actor, 'engagement.notification.delivery-recorded', n, recorded, {
       outcome,
       needs_person: needsPerson,
+      ...reasonField,
     });
     return resultOf('changed', recorded, needsPerson ? { needs_person: true } : {});
   });

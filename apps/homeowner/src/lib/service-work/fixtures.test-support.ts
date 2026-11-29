@@ -93,3 +93,59 @@ export const approvalStatus = (
   can_approve_scope_change: options.canApprove ?? false,
   can_reject_scope_change: options.canReject ?? false,
 });
+
+/** FIX-HO-014: contract-shaped completed-work bodies (`TechnicianFindingsResponse` and the others). */
+export const FINDING = '99999999-1111-4111-8111-111111111111';
+export const FINDING_FIX = '99999999-1111-4111-8111-111111111112';
+export const PART = '99999999-2222-4222-8222-222222222221';
+export const OUTCOME = '99999999-3333-4333-8333-333333333331';
+export const finding = (id: string, words: string, supersedes: string | null = null) => ({
+  id,
+  work_order_id: WO,
+  source_type: 'TECHNICIAN_CONFIRMED',
+  description: words,
+  observed_at: AT,
+  supersedes_finding_id: supersedes,
+  recorded_at: AT,
+});
+export const findings = (rows: unknown[]) => ({
+  work_order_id: WO,
+  findings: rows,
+  work_order_version: 3,
+  can_record_finding: false,
+  correctable_finding_ids: [],
+  can_accept_work_order: false,
+});
+export const part = (id: string, words: string, supersedes: string | null = null) => ({
+  id,
+  work_order_id: WO,
+  work_task_id: null,
+  description: words,
+  manufacturer: 'Acme',
+  model_number: null,
+  serial_number: 'SN-1',
+  quantity: 2,
+  installed_at: AT,
+  supersedes_installed_part_id: supersedes,
+});
+export const parts = (rows: unknown[]) => ({
+  work_order_id: WO,
+  parts: rows,
+  work_order_version: 3,
+  can_record_part: false,
+  correctable_part_ids: [],
+});
+export const outcome = (summary: string | null | undefined) => ({
+  work_order_id: WO,
+  outcome:
+    summary === undefined
+      ? null
+      : {
+          id: OUTCOME,
+          work_order_id: WO,
+          outcome_code: 'TEST_RESOLVED',
+          summary,
+          recorded_at: AT,
+          supersedes_outcome_id: null,
+        },
+});

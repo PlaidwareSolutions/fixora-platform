@@ -338,6 +338,28 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce.work_order_service_facts',
         'INTERNAL',
       ],
+      // FIX-COM-004 Part 2 (migration 0092)
+      [
+        'commerce-provider-event-fact',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_facts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-provider-event-fact-amount',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.provider_event_fact_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'commerce-reconciliation-item-operation',
+        'deferred',
+        '@fixora/domain-commerce',
+        'commerce.reconciliation_item_operations',
+        'INTERNAL',
+      ],
       [
         'commerce-aggregate-operation',
         'deferred',
@@ -402,6 +424,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-engagement',
         'engagement.erasure_intents',
         'CONFIDENTIAL',
+      ],
+      // FIX-ENG-006 D-9: the email spend guard's claims, deferred
+      [
+        'engagement-email-send-claim',
+        'deferred',
+        '@fixora/domain-engagement',
+        'engagement.email_send_claims',
+        'INTERNAL',
       ],
       [
         'engagement-aggregate-operation',
@@ -492,6 +522,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-home-intelligence',
         'home.service_history_outcomes',
+        'CONFIDENTIAL',
+      ],
+      // FIX-SVC-008 D-15: the equipment-fact consumer's ledger, deferred with the history
+      [
+        'home-part-equipment-fact-record',
+        'deferred',
+        '@fixora/domain-home-intelligence',
+        'home.part_equipment_fact_records',
         'CONFIDENTIAL',
       ],
       // FIX-HOME-009 D-16: the homeowner's records, deferred to the OD-W7-14 period
@@ -745,6 +783,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'commerce-provider-call-intent',
         'commerce-payout-claim-hold',
         'commerce-work-order-service-fact',
+        'commerce-provider-event-fact',
+        'commerce-provider-event-fact-amount',
+        'commerce-reconciliation-item-operation',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W6-14') as unknown]),
       ['commerce-aggregate-operation', expect.stringContaining('FIX-COM-004')],
       // FIX-ENG-001 D-13: the engagement records wait for OD-W7-14's period (the key class is active since FIX-ENG-004)
@@ -758,6 +799,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'engagement-review',
         // FIX-ENG-004 D-12: the erasure tombstones
         'engagement-erasure-intent',
+        // FIX-ENG-006 D-9: the email spend guard's claims
+        'engagement-email-send-claim',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-RISK-007 D-12: the incident record waits for OD-RISK-007-01
       ['risk-incident', expect.stringContaining('OD-RISK-007-01')],
@@ -778,6 +821,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'home-service-history-finding',
         'home-installed-part-projection',
         'home-service-history-outcome',
+        // FIX-SVC-008 D-15
+        'home-part-equipment-fact-record',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W7-14') as unknown]),
       // FIX-HOME-009 D-16: the homeowner's records stay with the house until a period is named
       ...['home-warranty', 'home-maintenance-record'].map((id): [string, unknown] => [

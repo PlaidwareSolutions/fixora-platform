@@ -32,7 +32,7 @@ Nothing stops the work. No ADR is needed: the schema is approved, no technology 
 | invariants | Shaped, not enforced as state logic: 1 by D-2 (references only, no copied state), 3 by D-8 (actor, reason, authorization and result columns, each written once), 5 by D-5 (no permission or role column on an assignment). 2, 4 and 6 are FIX-OPS-002 and 003 |
 | authorization | None: no route |
 | policy | None evaluated; no policy value or threshold stored (D-9, D-14) |
-| persistence owner | `operations`, schema `operations`, migration `0089` (built as `0090`, D-23) |
+| persistence owner | `operations`, schema `operations`, migration `0095` (built as `0090`, numbered `0089`, renumbered `0095` at the batch merge of 2026-11-29, D-23) |
 | sync dependencies | None called. Subjects, targets and staff users are bare references (D-2) |
 | published events | None (FIX-OPS-004). `events.ts` stays empty |
 | consumed events | None (FIX-OPS-004) |
@@ -45,7 +45,7 @@ Nothing stops the work. No ADR is needed: the schema is approved, no technology 
 
 | Flow step | Work |
 | --- | --- |
-| 1 migration | `platform/database/migrations/0089_operations-foundation.sql` (built as `0090`, D-23), `-- owner: operations`: the eight tables of specification section 3 |
+| 1 migration | `platform/database/migrations/0095_operations-foundation.sql` (built as `0090`, D-23), `-- owner: operations`: the eight tables of specification section 3 |
 | 2 references | Subject, target and user columns are bare uuids with a type code where the kind of record varies; no foreign key leaves the schema (D-2) |
 | 3 aggregates and repositories | `domains/operations/src/domain/aggregates/model.ts` (types and repository interfaces) and `src/infrastructure/repositories/`: five repository objects (D-1), each method taking the caller's `Transaction` |
 | 4 retention | Eight deferred classes in `platform/retention/src/registry.ts`, one per table (D-13) |
@@ -218,4 +218,4 @@ On the branch head, local PostgreSQL 16 (`fixora_test_ops001`), Redis database 6
 
 ## 10. Completion
 
-Built under founder round 23. Review tier HIGH. DONE only by the reconciliation after merge to `main`. **Numbered `0089` at the stacking merge onto FIX-ECO-001 (2026-11-28; D-23); if the merge order changes again, the same places move.** Migration `0089` then applies on Development and Staging before the workers start; the domain sources name it by slug); migration then applies on Development and Staging before the workers start; the worker logs eight more deferred classes at start-up. No route, Railway variable, permission, event or provider.
+Built under founder round 23. Review tier HIGH. DONE only by the reconciliation after merge to `main`. **Renumbered `0095` at the batch merge of 2026-11-29 (after `0094`).** **Numbered `0089` at the stacking merge onto FIX-ECO-001 (2026-11-28; D-23); if the merge order changes again, the same places move.** Migration `0089` then applies on Development and Staging before the workers start; the domain sources name it by slug); migration then applies on Development and Staging before the workers start; the worker logs eight more deferred classes at start-up. No route, Railway variable, permission, event or provider.
