@@ -113,3 +113,42 @@ None of D1 to D16 is a Constitution section 31 trigger: a client-side worker and
 ## 7. Out of scope
 
 Push notifications (Wave 7); offline caching of job data or the brief (G-TECH-015-3); background sync; the homeowner PWA (FIX-HO-018); any server, contract or configuration change; FIX-TECH-016 Parts 3 and 4 (section 0).
+
+## 8. Implementation record (2026-11-29)
+
+**Built as planned**, with one addition found by the browser battery: a browser or harness that blocks service workers can resolve `register` with no registration; the update controller now reports `pwa_registration_failed` (`no_registration`) instead of throwing (the `tech-005` lone-surrogate spec, which counts page errors, caught it with workers blocked).
+
+**New files:** `apps/technician/public/icons/` (four placeholder PNGs); `src/app/manifest.ts`, `src/app/sw.js/route.ts`, `src/app/version/route.ts`; `src/lib/pwa/` `identity.ts`, `server-identity.ts`, `manifest.ts`, `sw-script.ts`, `update-controller.ts`, `critical.ts` (copies of FIX-HO-018's, adapted; the update controller gains the `pending` hold and `stale`), `local-state.ts`, `replay-gate.ts`, `start.ts`, and their tests (`identity`, `manifest`, `sw-script`, `update-controller`, `critical`, `local-state`, `replay-gate`, `pwa-scan`); `src/components/pwa/pwa-notices.tsx`, `pwa-views.tsx`, `pwa-views.test.tsx`; `tests/e2e/src/specs/tech-015-update-pwa.spec.ts` (unmocked, `technician-pwa`), `tech-015-update-states.spec.ts` (mocked, `technician`).
+**Changed (small, localized):** `src/lib/app-context.tsx` (the `pwa` services; the replayer wrapped by the gate; the local-state check; the `startPwa` effect before the replay triggers), `src/components/app-shell.tsx` (the notices at the top of `main`, a `footer` with "About this app"), `src/app/layout.tsx` (icons, Apple tags, theme colour), `src/app/globals.css`, `src/proxy.ts` and its test (matcher skips `/sw.js`), `src/lib/security-headers.ts` and its test (`worker-src`, `manifest-src`), `src/lib/settings.ts`, `src/lib/server-settings.ts` (build identity), `src/lib/reporting.ts` and its test (two funnel names), `src/lib/offline-queue.ts` (one additive export, `checkStoredQueue`), `tests/e2e/src/playwright.config.ts` (`technician` blocks workers and ignores `tech-015-*-pwa`; new `technician-pwa` project), READMEs, the technician specification amendment, the register (OD-TECH-015-01 and 02, G-TECH-015-1 to 4), a dated note in `FIX-TECH-016-plan.md` 10.7, the requirement status. No server, contract, generated file, Railway manifest, migration, event, permission or API route changed; no dependency added.
+
+### 8.1 Checks (scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`vitest run` in `apps/technician`) | 70 files, 1222 passed, 1 todo |
+| `tsc --noEmit` and `eslint .` (technician), `tsc` and `eslint` on the changed e2e files | exit 0 |
+| `prettier --check` on every changed path | clean |
+| `turbo run test:architecture contracts:validate events:validate db:validate test:contract --concurrency=2` | 73 of 73 tasks successful |
+| `turbo run build --filter=@fixora/technician-web` (and its dependencies; homeowner, contractor and the API E2E build for the browser servers) | successful |
+| `node --test scripts/*.test.mjs` | 231 tests, 230 pass, 1 skipped, 0 fail |
+| `check-planning-docs.mjs` | OK (189 files) |
+| Browser, `technician` and `technician-pwa` projects in full, `--no-deps` (ports 5920 to 5926, `fixora_test_tech015_e2e`) | 283 of 283 passed; after the browser break was restored and the app rebuilt, `technician-pwa` 7 of 7 again |
+| Not run | whole-repository `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm typecheck`, `pnpm test:integration` (no server change; CI); `pnpm run bundles:check` (needs every app built; the management and operations apps were not built here) |
+
+### 8.2 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 a pending queue blocks applying a build | the pending check removed from `apply` | `update-controller.test.ts` (1) |
+| B2 the findings page is critical | its entry removed from `CRITICAL_PAGES` | `critical.test.ts` T-CR-0, T-CR-1 (2) |
+| B3 unreadable queue entries are removed and counted | `checkStoredQueue` always "compatible" | `local-state.test.ts` T-LS-3 (1) |
+| B3b an unknown store is reported | the `unknown_key` report removed | `local-state.test.ts` T-LS-4 (1) |
+| B4 a stale page sends nothing | the gate never closes | `replay-gate.test.ts` T-RG-2 (1) |
+| B5 navigations are never stored | navigation answers put in the cache | `sw-script.test.ts` never-cache test and T-SW-6 (2) |
+| B6 no cross-origin interception | the origin check removed | `sw-script.test.ts` T-SW-4 (1) |
+| B7 a new build waits | `skipWaiting` on every install | `sw-script.test.ts` T-SW-2 (1) |
+| B8 (browser) the queue holds the update | `startPwa` sets the pending hold to false, app rebuilt | `tech-015-update-pwa.spec.ts` AC-2 (the calm tab showed `ready` with a button instead of `ready_pending`) |
+
+### 8.3 Shared files touched (sibling lane FIX-TECH-017)
+
+`apps/technician/src/lib/app-context.tsx`, `src/components/app-shell.tsx`, `src/app/layout.tsx`, `src/app/globals.css` (appended), `src/lib/offline-queue.ts` (appended export), `src/lib/reporting.ts` and its test, `tests/e2e/src/playwright.config.ts`. FIX-TECH-017's `/sync` page must be classified in `src/lib/pwa/critical.ts` (H-3), or `critical.test.ts` fails once both are merged.
