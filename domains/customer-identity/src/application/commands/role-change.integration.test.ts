@@ -8,6 +8,8 @@ import {
 } from '@fixora/platform-database/testing';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
+import { runWithContext } from '@fixora/platform-observability';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
@@ -458,5 +460,155 @@ describe('FIX-ID-009 a second person for staff role changes', () => {
         ),
       ),
     ).toBe('role_change_requests_decided_once');
+  });
+
+  test('review round N-1: the schema refuses an approved assignment decided by its subject', async () => {
+    const proposer = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    const requestId = valueOf(
+      await propose(proposer, {
+        kind: 'assign',
+        user_id: subject,
+        role_key: 'ops_agent',
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const [assignment] = await sql<{ id: string }>(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'ops_agent' RETURNING id",
+      [subject],
+    );
+    expect(
+      constraintOf(
+        await appRejection(
+          sql(
+            "UPDATE identity.role_change_requests SET status = 'APPROVED', decided_by = user_id, decided_at = now(), role_assignment_id = $2, version = 2 WHERE id = $1",
+            [requestId, assignment?.id],
+          ),
+        ),
+      ),
+    ).toBe('role_change_requests_assignment_subject_check');
+  });
+
+  test('review round m-B: a proposer holding role-change.propose only through a non-staff role is ineligible', async () => {
+    const second = await administrator();
+    const proposer = await administrator();
+    const subject = (await userAt(h(), 'ACTIVE')).userId;
+    const requestId = valueOf(
+      await propose(proposer, {
+        kind: 'assign',
+        user_id: subject,
+        role_key: 'ops_agent',
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    // test-only: the proposer keeps the permission only through a customer role
+    await sql(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('fixture_customer_proposer', 'customer', 'platform') RETURNING id",
+    );
+    await sql(
+      "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r, identity.permissions p WHERE r.key = 'fixture_customer_proposer' AND p.key = 'role-change.propose' RETURNING role_id",
+    );
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'fixture_customer_proposer' RETURNING id",
+      [proposer],
+    );
+    await sql(
+      'UPDATE identity.role_assignments SET revoked_at = now() WHERE id = $1 RETURNING id',
+      [await adminAssignment(proposer)],
+    );
+    const refused = await approve(second, requestId);
+    expect(codeOf(refused)).toBe('IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE');
+    expect(refused.tables).toEqual([]);
+  });
+
+  test('review round m-A: two administrators approving the revocation of each other at once leave one administrator', async () => {
+    const a = await administrator();
+    const b = await administrator();
+    const revokeB = valueOf(
+      await propose(a, {
+        kind: 'revoke',
+        role_assignment_id: await adminAssignment(b),
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const revokeA = valueOf(
+      await propose(b, {
+        kind: 'revoke',
+        role_assignment_id: await adminAssignment(a),
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const approveIn = (actor: string, requestId: string, hold?: Promise<void>, done?: () => void) =>
+      runWithContext({ correlation_id: randomUUID(), request_id: `request-${randomUUID()}` }, () =>
+        db().transaction(async (tx) => {
+          const result = await h().app.commands.approveRoleChange(tx, {
+            actor: as(actor),
+            requestId,
+            body: { reason: 'Race' },
+          });
+          done?.();
+          await hold;
+          return result;
+        }),
+      );
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let firstDone: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      firstDone = resolve;
+    });
+    // B approves A's proposal to revoke B and holds its transaction open
+    const first = approveIn(b, revokeB, gate, firstDone);
+    await reached;
+    // meanwhile A approves B's proposal to revoke A; unfixed, it completes before the release
+    const second = approveIn(a, revokeA);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    release();
+    const [one, two] = await Promise.allSettled([first, second]);
+    expect(one.status).toBe('fulfilled');
+    expect(two.status).toBe('rejected');
+    expect((two.status === 'rejected' ? (two.reason as { code?: string }) : {}).code).toBe(
+      'IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE',
+    );
+    expect((await activeStaffAssignments(a)) + (await activeStaffAssignments(b))).toBe(1);
+  });
+
+  // last: it ends every other staff assignment of the suite's database
+  test('review round m-A: a revocation that would leave no ACTIVE holder of role-change.decide is refused', async () => {
+    await sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE revoked_at IS NULL AND role_id IN (SELECT id FROM identity.roles WHERE kind = 'staff') RETURNING id",
+    );
+    const last = await administrator();
+    // a test-only staff role that may propose but not decide
+    await sql(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('fixture_proposer_only', 'staff', 'platform') RETURNING id",
+    );
+    await sql(
+      "INSERT INTO identity.role_permissions (role_id, permission_id) SELECT r.id, p.id FROM identity.roles r, identity.permissions p WHERE r.key = 'fixture_proposer_only' AND p.key = 'role-change.propose' RETURNING role_id",
+    );
+    const proposer = (await userAt(h(), 'ACTIVE')).userId;
+    await sql(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, id, 'platform' FROM identity.roles WHERE key = 'fixture_proposer_only' RETURNING id",
+      [proposer],
+    );
+    const requestId = valueOf(
+      await propose(proposer, {
+        kind: 'revoke',
+        role_assignment_id: await adminAssignment(last),
+        reason: 'r',
+      }),
+    ).data.role_change_request_id;
+    const refused = await approve(last, requestId);
+    expect(codeOf(refused)).toBe('IDENTITY_LAST_ROLE_CHANGE_DECIDER');
+    expect(refused.tables).toEqual([]);
+    expect(await activeStaffAssignments(last)).toBe(1);
+    expect(
+      await count(
+        "SELECT count(*)::text AS n FROM identity.role_change_requests WHERE id = $1 AND status = 'PROPOSED'",
+        [requestId],
+      ),
+    ).toBe(1);
   });
 });

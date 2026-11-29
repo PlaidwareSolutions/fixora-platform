@@ -28,7 +28,7 @@ import {
 } from './identity-errors.js';
 
 describe('FIX-ID-001 identity errors', () => {
-  test('the thirty-six definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006, four of FIX-ID-009', () => {
+  test('the thirty-seven definitions compose into one catalog: seven of FIX-ID-001, ten of FIX-ID-003, four of FIX-ID-002, seven of FIX-ID-007, four of FIX-ID-006, five of FIX-ID-009', () => {
     const catalog = createErrorCatalog(IDENTITY_ERRORS);
     expect(IDENTITY_ERRORS.map((definition) => definition.code)).toEqual([
       'IDENTITY_ALREADY_MAPPED',
@@ -67,6 +67,7 @@ describe('FIX-ID-001 identity errors', () => {
       'IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND',
       'IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED',
       'IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE',
+      'IDENTITY_LAST_ROLE_CHANGE_DECIDER',
     ]);
     IDENTITY_ERRORS.forEach((definition, index) => {
       expect(catalog.get(definition.code)).toBe(definition);

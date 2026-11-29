@@ -156,3 +156,14 @@ Break by hand (each after commit `8829571d`, restored with `git checkout` after;
 
 Checks of the round: filtered `typecheck`, `lint` and `test` (`@fixora/domain-customer-identity` 217, `@fixora/api` 1246; 37 tasks each) pass; the remaining checks are listed in the round's report. Integration under the slot script with the local rename to `0083`/`0084` (never committed): the five touched identity files (one order-sensitive assertion fixed, then `role-change` 8 of 8) and the three identity API files (24 of 24).
 
+### 6.7 Second review round (2026-11-28, lead rulings on the second HIGH pass)
+
+| # | Item | Change |
+| --- | --- | --- |
+| m-A | Two administrators approving each other's revocation at once could leave none | The approval locks `FOR SHARE` the approver's own active staff grant of `role-change.decide` and the proposer's active staff grant of `role-change.propose` (`LOCK_STAFF_GRANT_SQL`, a `SELECT ... FOR SHARE OF ra`, not inside `EXISTS`), so the racing pair serialises: the second waits, then finds its proposer's grant revoked and is refused `IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE` (or a deadlock refuses one side). A last-holder guard after a revocation refuses a change that would leave no `ACTIVE` holder of `role-change.decide` through a platform staff role: new closed code `IDENTITY_LAST_ROLE_CHANGE_DECIDER` (409), fail closed, the approval rolls back and the request stays `PROPOSED`. G-ID-009-1 states it |
+| m-B | The eligibility check could drift from the Authorizer | The query joins `identity.roles` with `r.kind = 'staff'`, the grant the Authorizer's R17 (b) reads. N-3: it requires an `ACTIVE`, not erased account, stricter than the Authorizer, which also lets a `PENDING_VERIFICATION` account act; accepted as stricter |
+| N-1 | Defence in depth for the assignment subject | `role_change_requests_assignment_subject_check`: an approved `ASSIGN` is never decided by its subject (expand only, in the unmerged migration) |
+| Pins | The bootstrap suite pins the started routes | `apps/api/src/bootstrap.integration.test.ts` `routes` 266 to 275 (main's value plus this lane's nine); `api.contract.test.ts` (272) and `staff-routes.test.ts` (105) already counted them |
+
+Tests: `role-change.integration.test.ts` gains the race (B's approval holds its transaction open while A's runs; unfixed, A's completes and both commit), the last-holder guard (a test-only staff role that may propose but not decide; the last administrator approves the revocation of their own grant), the non-staff proposer (a test-only customer role carrying `role-change.propose`) and the schema refusal.
+

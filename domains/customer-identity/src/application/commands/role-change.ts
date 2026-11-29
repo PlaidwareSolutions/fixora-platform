@@ -3,6 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
 
 import {
+  IDENTITY_LAST_ROLE_CHANGE_DECIDER,
   IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
   IDENTITY_ROLE_NOT_FOUND,
   IDENTITY_SECOND_PERSON_REQUIRED,
@@ -204,6 +205,9 @@ export function approveRoleChange(
       }
       // review m-2: the proposer must still be an ACTIVE account allowed to propose; otherwise the
       // request stays PROPOSED for a decline (no expiry period is set: none is decided)
+      // review round m-A: the approver's own grant is share-locked too, so two approvals that
+      // revoke each other's grants serialise (the second then finds its proposer ineligible)
+      await roleChangeRepository.lockApproverGrant(tx, actor.userId);
       if (!(await roleChangeRepository.proposerStillEligible(tx, request.proposedBy))) {
         throw new AppError(IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE);
       }
@@ -226,6 +230,11 @@ export function approveRoleChange(
           reason,
           existing: await runtime.store.loadAssignmentFacts(tx, assignmentId),
         });
+        // review round m-A: never the last ACTIVE holder of role-change.decide (fail closed; the
+        // whole approval rolls back and the request stays PROPOSED)
+        if ((await roleChangeRepository.countDeciders(tx)) === 0) {
+          throw new AppError(IDENTITY_LAST_ROLE_CHANGE_DECIDER);
+        }
       }
       const decided = await roleChangeRepository.decide(tx, {
         requestId,

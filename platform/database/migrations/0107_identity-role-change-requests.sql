@@ -43,6 +43,10 @@ CREATE TABLE identity.role_change_requests (
   -- OD-W8-04 B: the person who approves is not the person who proposed
   CONSTRAINT role_change_requests_second_person_check
     CHECK (status <> 'APPROVED' OR decided_by <> proposed_by),
+  -- review round N-1, defence in depth: an approved assignment is never decided by its subject
+  -- (a revocation's subject may approve it, lead ruling M-1)
+  CONSTRAINT role_change_requests_assignment_subject_check
+    CHECK (NOT (kind = 'ASSIGN' AND status = 'APPROVED' AND decided_by = user_id)),
   -- a revocation names its assignment from the start; an assignment names it once approved
   CONSTRAINT role_change_requests_assignment_check CHECK (
     (kind = 'REVOKE' AND role_assignment_id IS NOT NULL)

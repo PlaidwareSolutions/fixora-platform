@@ -451,6 +451,19 @@ export const IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE = defineError({
   owner: 'FIX-ID-009',
 });
 
+/**
+ * A revocation would leave no ACTIVE holder of `role-change.decide` (FIX-ID-009 review round m-A).
+ * Fail closed: nothing is written and the request stays PROPOSED. Raised with no details.
+ */
+export const IDENTITY_LAST_ROLE_CHANGE_DECIDER = defineError({
+  code: 'IDENTITY_LAST_ROLE_CHANGE_DECIDER',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'This would leave no one who can approve staff role changes.',
+  owner: 'FIX-ID-009',
+});
+
 /** Every error definition of this domain, for a bootstrap's or tool's catalog composition. */
 export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ALREADY_MAPPED,
@@ -489,4 +502,5 @@ export const IDENTITY_ERRORS = Object.freeze([
   IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND,
   IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED,
   IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE,
+  IDENTITY_LAST_ROLE_CHANGE_DECIDER,
 ] as const);

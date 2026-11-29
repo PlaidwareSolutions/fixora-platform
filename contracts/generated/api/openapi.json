@@ -6097,7 +6097,7 @@
       "post": {
         "operationId": "approveRoleChange",
         "summary": "Approve a staff role change (privileged)",
-        "description": "ApproveRoleChange (FIX-ID-009 D-12, D-13; OD-W8-04 B): applies a PROPOSED change, with a reason, through the AssignRole or RevokeRole rules, in one transaction with their audit rows and the ROLE_ASSIGNED or ROLE_REVOKED event, the approver as actor; the request becomes APPROVED. Refused IDENTITY_SECOND_PERSON_REQUIRED (409) for the proposer, and for the subject of an assignment (the subject of a revocation may approve it); IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE (409) when the proposer is no longer an ACTIVE account holding role-change.propose (the request stays PROPOSED and can be declined); a decided request is 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.decide (platform_admin only).",
+        "description": "ApproveRoleChange (FIX-ID-009 D-12, D-13; OD-W8-04 B): applies a PROPOSED change, with a reason, through the AssignRole or RevokeRole rules, in one transaction with their audit rows and the ROLE_ASSIGNED or ROLE_REVOKED event, the approver as actor; the request becomes APPROVED. Refused IDENTITY_SECOND_PERSON_REQUIRED (409) for the proposer, and for the subject of an assignment (the subject of a revocation may approve it); IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE (409) when the proposer is no longer an ACTIVE account holding role-change.propose (the request stays PROPOSED and can be declined); IDENTITY_LAST_ROLE_CHANGE_DECIDER (409) when a revocation would leave no ACTIVE holder of role-change.decide; a decided request is 409. A power action: two factors, the staff session and a sign-in within 15 minutes. Permission role-change.decide (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
@@ -6207,6 +6207,7 @@
           "IDEMPOTENCY_KEY_REUSED",
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "IDENTITY_ACCOUNT_RESTRICTED",
+          "IDENTITY_LAST_ROLE_CHANGE_DECIDER",
           "IDENTITY_REASON_REQUIRED",
           "IDENTITY_REQUEST_INVALID",
           "IDENTITY_ROLE_CHANGE_PROPOSER_INELIGIBLE",

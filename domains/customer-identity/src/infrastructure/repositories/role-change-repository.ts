@@ -58,10 +58,29 @@ export const LOCK_ROLE_CHANGE_SQL = `SELECT ${COLUMNS} FROM identity.role_change
 export const DECIDE_ROLE_CHANGE_SQL = `WITH updated AS (UPDATE identity.role_change_requests SET status = $2, decided_by = $3, decided_at = GREATEST(now(), proposed_at), role_assignment_id = COALESCE($4, role_assignment_id), version = version + 1, updated_at = now() WHERE id = $1 AND status = 'PROPOSED' RETURNING *) SELECT ${COLUMNS} FROM updated q JOIN identity.roles r ON r.id = q.role_id`;
 export const LIST_ROLE_CHANGES_SQL = `SELECT ${COLUMNS} FROM identity.role_change_requests q JOIN identity.roles r ON r.id = q.role_id WHERE ($1::text IS NULL OR q.status = $1) AND ($2::uuid IS NULL OR q.id > $2) ORDER BY q.id LIMIT $3`;
 
-export const PROPOSER_ELIGIBLE_SQL =
-  "SELECT EXISTS (SELECT 1 FROM identity.users u JOIN identity.role_assignments ra ON ra.user_id = u.id AND ra.revoked_at IS NULL AND ra.scope_type = 'platform' JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id WHERE u.id = $1 AND u.status = 'ACTIVE' AND u.erased_at IS NULL AND p.key = 'role-change.propose') AS eligible";
+/**
+ * The user's active platform `staff` assignments that carry the permission, locked `FOR SHARE`
+ * (review rounds m-2, m-A, m-B): the rows the Authorizer's R17 (b) staff grant reads, so the check
+ * cannot drift from it, and a share lock so a racing revocation of the same row waits for this
+ * transaction (or deadlocks and one side is refused) instead of both committing. An `ACTIVE`, not
+ * erased account only: stricter than the Authorizer, which also lets a `PENDING_VERIFICATION`
+ * account act (N-3).
+ */
+export const LOCK_STAFF_GRANT_SQL =
+  "SELECT ra.id FROM identity.role_assignments ra JOIN identity.roles r ON r.id = ra.role_id AND r.kind = 'staff' JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id JOIN identity.users u ON u.id = ra.user_id WHERE ra.user_id = $1 AND ra.revoked_at IS NULL AND ra.scope_type = 'platform' AND u.status = 'ACTIVE' AND u.erased_at IS NULL AND p.key = $2 ORDER BY ra.id FOR SHARE OF ra";
+/** Review round m-A: the ACTIVE holders of `role-change.decide` through a platform staff role. */
+export const COUNT_DECIDERS_SQL =
+  "SELECT count(DISTINCT ra.user_id)::int AS holders FROM identity.role_assignments ra JOIN identity.roles r ON r.id = ra.role_id AND r.kind = 'staff' JOIN identity.role_permissions rp ON rp.role_id = ra.role_id JOIN identity.permissions p ON p.id = rp.permission_id JOIN identity.users u ON u.id = ra.user_id WHERE ra.revoked_at IS NULL AND ra.scope_type = 'platform' AND u.status = 'ACTIVE' AND u.erased_at IS NULL AND p.key = 'role-change.decide'";
 export const ACTIVE_ASSIGNMENT_SQL =
   'SELECT revoked_at IS NULL AS active FROM identity.role_assignments WHERE id = $1';
+
+async function lockStaffGrant(tx: Transaction, userId: string, key: string): Promise<number> {
+  const result = await tx.query<{ id: string }>(LOCK_STAFF_GRANT_SQL, [
+    assertUuid(userId, 'ApproveRoleChange', 'userId'),
+    key,
+  ]);
+  return result.rows.length;
+}
 
 function toRequest(row: RequestRow): RoleChangeRequest {
   if (
@@ -177,10 +196,22 @@ export const roleChangeRepository = Object.freeze({
    * not erased account holding `role-change.propose` through an active platform role now.
    */
   async proposerStillEligible(tx: Transaction, proposerId: string): Promise<boolean> {
-    const result = await tx.query<{ eligible: boolean }>(PROPOSER_ELIGIBLE_SQL, [
-      assertUuid(proposerId, 'ApproveRoleChange', 'proposedBy'),
-    ]);
-    return result.rows[0]?.eligible === true;
+    return (await lockStaffGrant(tx, proposerId, 'role-change.propose')) > 0;
+  },
+
+  /**
+   * Locks the approver's own active staff grant of `role-change.decide` `FOR SHARE` (review round
+   * m-A), so two approvals that revoke each other's grants serialise. Answers how many rows it
+   * locked; the route has already authorised the approver.
+   */
+  async lockApproverGrant(tx: Transaction, approverId: string): Promise<number> {
+    return lockStaffGrant(tx, approverId, 'role-change.decide');
+  },
+
+  /** The ACTIVE holders of `role-change.decide` now, in this transaction (review round m-A). */
+  async countDeciders(tx: Transaction): Promise<number> {
+    const result = await tx.query<{ holders: number }>(COUNT_DECIDERS_SQL, []);
+    return result.rows[0]?.holders ?? 0;
   },
 
   /** Whether the assignment exists and has not ended. */
