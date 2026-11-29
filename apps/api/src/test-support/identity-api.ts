@@ -529,7 +529,16 @@ export interface StartIdentityApiOptions {
    */
   readonly serviceExecution?: Partial<
     Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
-  > & { readonly policy?: 'real' };
+  > & {
+    readonly policy?: 'real';
+    /**
+     * FIX-SVC-008 review MAJOR-1 (ADR-0011 P1): the Fulfillment and Supply ports of the Service
+     * Execution commands on the decision pool, exactly as the bootstrap composes them, instead of
+     * this harness's single request pool, so a suite can saturate the request pool and prove a
+     * command reads nothing else on it.
+     */
+    readonly portsOnDecisionPool?: boolean;
+  };
   /**
    * FIX-COM-002: the Commerce routes, composed as the bootstrap composes them (the real ports over
    * Service Execution, Fulfillment, Supply, Customer & Identity and Trust & Risk with the suite's
@@ -969,8 +978,17 @@ export async function startIdentityApi(
       logger,
       telemetry: riskTelemetry,
       outbox, // FIX-SVC-004 D-4: the same real outbox, so a route's events are validated
-      fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
-      technicians: createServiceTechnicianAdapter(serviceSupply),
+      ...(options.serviceExecution?.portsOnDecisionPool === true
+        ? {
+            fulfillment: createServiceFulfillmentAdapter(decisionFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(
+              createMarketplaceSupplyFacade({ database: decision }),
+            ),
+          }
+        : {
+            fulfillment: createServiceFulfillmentAdapter(serviceFulfillment.lookups),
+            technicians: createServiceTechnicianAdapter(serviceSupply),
+          }),
       ...(options.serviceExecution?.objectStore === undefined
         ? {}
         : { objectStore: options.serviceExecution.objectStore }),

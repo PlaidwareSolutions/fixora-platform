@@ -125,6 +125,8 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       serviceExecution: {
         objectStore: store,
         evidenceLimits: { allowedContentTypes: ['image/jpeg'], maxSizeBytes: 20_971_520 },
+        // the command's own ports on the decision pool, as the bootstrap (P1)
+        portsOnDecisionPool: true,
       },
     });
     world = new SupplyWorld(a());
