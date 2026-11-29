@@ -79,4 +79,48 @@ describe('ARCH_RAW_NETWORK_IMPORT (FIX-ECO-006 plan D-14)', () => {
       'platform/integrations/src/transport/transport.ts',
     ]);
   });
+
+  test('global clients and loaders that need no import are refused in the governed paths (review R-4)', () => {
+    const scan = scanOf({
+      'domains/ecosystem/src/a.ts': "export const a = () => fetch('https://x.co');\n",
+      'domains/ecosystem/src/b.ts': "export const b = () => new WebSocket('wss://x.co');\n",
+      'domains/ecosystem/src/c.ts': "export const c = () => new EventSource('https://x.co');\n",
+      'domains/ecosystem/src/d.ts': 'export const d = () => new XMLHttpRequest();\n',
+      'domains/ecosystem/src/e.ts':
+        "import { createRequire } from 'node:module';\nexport const e = createRequire;\n",
+      'domains/ecosystem/src/f.ts':
+        "export const f = () => process.getBuiltinModule('node:https');\n",
+      'domains/ecosystem/src/g.ts': "export const g = () => globalThis.fetch('https://x.co');\n",
+      'domains/ecosystem/src/h.ts': "export const h = () => globalThis['fetch']('https://x.co');\n",
+      'platform/integrations/src/transport/transport.ts':
+        "export const t = () => fetch('https://x.co');\n",
+    });
+    expect(scan.failures).toEqual([]);
+    const paths = [...new Set(rawNetworkImportRule(scan).map((v) => v.path))].sort();
+    expect(paths).toEqual([
+      'domains/ecosystem/src/a.ts',
+      'domains/ecosystem/src/b.ts',
+      'domains/ecosystem/src/c.ts',
+      'domains/ecosystem/src/d.ts',
+      'domains/ecosystem/src/e.ts',
+      'domains/ecosystem/src/f.ts',
+      'domains/ecosystem/src/g.ts',
+      'domains/ecosystem/src/h.ts',
+      'platform/integrations/src/transport/transport.ts',
+    ]);
+  });
+
+  test('a member or key that only shares a name, a test file, and ungoverned packages pass', () => {
+    const scan = scanOf({
+      'domains/ecosystem/src/a.ts':
+        'export interface Port { fetch(): void }\nexport const o = { fetch: 1 };\nexport const p = (port: { fetch(): void }) => port.fetch();\nexport interface HomeEventSource { id: string }\n',
+      'domains/ecosystem/src/a.test.ts': "export const t = () => fetch('http://127.0.0.1');\n",
+      'platform/integrations/src/transport/requester.ts':
+        "export const r = () => fetch('https://x.co');\n",
+      'apps/ai-worker/package.json': pkg('@fixora/ai-worker'),
+      'apps/ai-worker/src/anthropic.ts':
+        "export const a = () => fetch('https://api.example.co');\n",
+    });
+    expect(rawNetworkImportRule(scan)).toEqual([]);
+  });
 });
