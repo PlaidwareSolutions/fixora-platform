@@ -248,3 +248,26 @@ The second independent pass found one new MAJOR, caused by the MINOR-2 fix. The 
 - Home Intelligence integration, 16 files: 271 passed.
 - api `svc-008-equipment`: 5 passed.
 - Filtered checks: the round's report.
+
+### 9.2 Third review pass (2026-11-28, PR #495, head `db2277dd`)
+
+The third pass approved with two MINORs and a NIT; the lead's rulings are applied after `db2277dd` (`main` not merged again).
+
+| Item | Ruling | Change |
+| --- | --- | --- |
+| MINOR-1 | Lead ruling, fail closed: a current fact that is `DISPUTED` and carries a different value goes to a person (`CONFIRMED_FACT_DIFFERS`) even when the chain wrote it | `planTechnicianConfirmation`'s correction exception now also requires that the current fact is not `DISPUTED`. Reviewer's repro: P1 writes serial X, the homeowner disputes it, P2 corrects P1 with Y. Now `NEEDS_PERSON`, and the disputed fact stays current. An undisputed chain correction still applies |
+| MINOR-2 | The chain reached back only one part, so a `NEEDS_PERSON` part in the middle cut it | The consumer walks the ledger up `supersedes_installed_part_id` through every ancestor of the same work order, guarded against a loop. The chain's fact ids are the union over every ancestor. `moved` is true when any ancestor holding facts is on another equipment item. **Expected result, stated in the test:** P1 writes make, model and serial; P2 corrects P1 stating nothing (`NEEDS_PERSON`, `CORRECTION_IDENTIFIER_CLEARED`, holds no fact); P3 corrects P2 with a new serial. P3 is judged against P1's facts, which the chain wrote, so it is `APPLIED` exactly as without P2: make and model unchanged, serial superseded. Another P3 that corrects P2 but names a different equipment item is `NEEDS_PERSON`, `CORRECTION_EQUIPMENT_CHANGED` |
+| NIT-1 | The technician check was untested | Unit case: a chain fact of this work order created by another user lends no exception (`CONFIRMED_FACT_DIFFERS`) |
+
+**Break-by-hand (each committed first, broken, run, restored with `git checkout`):**
+
+| # | Rule broken | Suite and test that failed |
+| ---: | --- | --- |
+| 19 | The `DISPUTED` check removed | unit: "a disputed fact the chain wrote is never corrected without a person"; Home: "lead ruling, third review pass (MINOR-1)" |
+| 20 | The chain walk stops after one part | Home: "third review pass MINOR-2" (P3 answered `skipped`, not `applied`) |
+| 21 | `moved` looks at the direct predecessor only | Home: "third review pass MINOR-2" (the other-equipment P3 recorded `APPLIED`, not `CORRECTION_EQUIPMENT_CHANGED`) |
+| 22 | The technician check removed from `chainWrote` | unit: "a fact of this work order created by another user does not lend the exception" |
+
+4 of 4 caught; 22 of 22 over the four rounds.
+
+**Validation:** Home `equipment-facts` integration: 20 passed. api `svc-008-equipment`: 5 passed. Both ran through `with-int-slot.sh` with the migrations renamed locally to 0083 and 0084 and restored. Filtered checks: see the round's report.
