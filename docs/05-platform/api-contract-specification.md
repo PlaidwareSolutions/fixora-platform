@@ -626,6 +626,15 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 14, Technician API Surface.** The technician reads their own credential status at `GET /api/v1/technicians/{technicianId}/my-credential-status` (`getMyCredentialStatus`, query `GetMyCredentialStatus`, permission `technician.self.credentials.read`, the technician role only): in one READ COMMITTED transaction, the account status, the credentials the technician holds (status and dates, never a number or a document) and the eligibility answer of `GetTechnicianEligibility`. The organization is resolved only when the record named is the caller's own, in any status; every other record is refused alike. Server-held states only: the client computes no date or window. The paths of section 14 stay illustrative; the published contract is `contracts/api/openapi.yaml`.
 
+# Amendment 2026-11-28: FIX-PLAT-009 (the staff reads of platform records)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 23 (OD-W8-08 option A) and OD-W5-02 option B. The text above is unchanged and reads together with this note (`docs/implementation/FIX-PLAT-009-plan.md`, D-7, D-8).
+
+- **Section 18, `GET /api/v1/manage/audit`.** Built as `listAuditEvents`: permission `audit-event.read` (`platform_admin` only), the staff session rules, query parameters `resource_type` with `resource_id`, `actor_id`, `action`, `occurred_from`, `occurred_before` and `after`; one keyset page; every read audited. Never a reason or a summary.
+- **Section 18, new route `GET /api/v1/manage/job-failures`.** `listJobFailures`: permission `job-failure.read` (`platform_admin` only), the staff session rules, query parameters `status`, `job_type`, `entity_type` with `entity_id`, `failed_from`, `failed_before` and `after`; one keyset page; every read audited. Read only: no route resolves, retries, edits or deletes a failure.
+- **Error code.** `PLATFORM_RECORD_QUERY_INVALID` (400, VALIDATION): an unknown, repeated or malformed query parameter, named in `details.fields`; nothing is read.
+
+
 # Amendment 2026-11-28: FIX-ECO-006 (partner webhooks both ways)
 
 Recorded under the delegated authority of the engineering lead for spec amendments, under founder round 24 (OD-W10-09 A, OD-W10-10 A adopted); the text above is unchanged and reads together with this note (`docs/implementation/FIX-ECO-006-plan.md`, decisions D-4 to D-13).

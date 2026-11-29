@@ -353,6 +353,9 @@ importers:
       '@fixora/domain-trust-risk':
         specifier: workspace:*
         version: link:../../domains/trust-risk
+      '@fixora/platform-audit':
+        specifier: workspace:*
+        version: link:../../platform/audit
       '@fixora/platform-auth':
         specifier: workspace:*
         version: link:../../platform/auth
@@ -414,9 +417,6 @@ importers:
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
-      '@fixora/platform-audit':
-        specifier: workspace:*
-        version: link:../../platform/audit
       '@fixora/platform-policy':
         specifier: workspace:*
         version: link:../../platform/policy
