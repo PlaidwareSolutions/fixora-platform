@@ -19,20 +19,19 @@ the 8-hour staff session, and the shell every later Management screen sits insid
 > The shell is built and proven on stubs only. Since FIX-SEC-005 Part 2 the session transport is the
 > staff backend-for-frontend (ADR-0013 option C): see "The backend-for-frontend" below.
 
-## The shell is a copy of the Operations shell (OD-W8-28)
+## The shared staff shell (OD-W8-28 A, FIX-SEC-005 Part 2b)
 
-The gate, the second-factor screens, the settings, the draft store and the headers are copied from
-`apps/operations` (FIX-OPSW-001, FIX-SEC-004 Part 3). OD-W8-28 A (adopted) puts them in one shared
-staff-shell package; this copy is the interim state under A until FIX-SEC-005 does the extraction for both
-applications (its primary flow step 2). The copy differs only where the plan's section 3.2 says: the
-entry permission, the second admission read, the one navigation entry, the online-only notice and
-`actionsAllowed`, the recent sign-in helper, and no evidence origin.
+The gate, the second-factor screens, the sign-in form, the draft store, the notices, the reporter, the
+headers and the client services are the shared `@fixora/staff-shell`, which Operations uses too. This
+app passes its profile (`src/lib/app-context.tsx`: brand, home path, its sentences of the access copy,
+its admission reads, its shell frame and notice) and keeps its own entry permission, navigation, the
+online-only notice and `actionsAllowed`, the recent sign-in helper and its settings.
 
 ## The access gate
 
 Every page, including a path that does not exist, is inside one gate in the root layout
-(`src/components/access-gate.tsx`). Nothing of the application renders until the server has said yes.
-The decision is `gate()` in `src/lib/gate.ts`, a pure function of whether sign-in is configured, the
+(`@fixora/staff-shell` `access-gate.tsx`). Nothing of the application renders until the server has said yes.
+The decision is `gate()` in `@fixora/staff-shell` `gate.ts`, a pure function of whether sign-in is configured, the
 session state and the server's answer. The screens (`data-state`) are those of the Operations shell:
 `not_available`, `sign_in_required`, `signed_out`, `session_expired`, `provider_unavailable`,
 `forbidden`, `not_registered`, `account_restricted`, `second_factor_required`, `unavailable`, `offline`,
@@ -44,7 +43,7 @@ registered, `ACTIVE`, the entry permission in the server's list), then `GET /api
 (`listPolicies`, data discarded): `/me` declares no staff rule, and the staff-grant rule of
 `platform/auth` applies the second factor and the 8-hour session to every `/manage` read. Its
 `AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; `AUTH_SESSION_TOO_OLD` (from any call,
-`src/lib/session-limit.ts`) signs the person out and says why. `GET /me/permissions` is not read: its
+`@fixora/staff-shell` `session-limit.ts`) signs the person out and says why. `GET /me/permissions` is not read: its
 permission is a homeowner key (plan D3).
 
 **The entry permission** (`src/lib/access.ts`) is `policy-version.read`: no Management key exists, and
@@ -55,7 +54,7 @@ the navigation follows the server's permission list (ADR-0012 R19).
 
 ## Drafts, connectivity and the recent sign-in
 
-- What an administrator types belongs in the in-memory draft store above the gate (`src/lib/drafts.ts`;
+- What an administrator types belongs in the in-memory draft store above the gate (`@fixora/staff-shell` `drafts.ts`;
   Operations amendment A-43): cleared on sign-out, when a different or unknown person signs in after
   an ended session, and when access is refused for the person. A failure of the server or network
   keeps the last grant with a notice.

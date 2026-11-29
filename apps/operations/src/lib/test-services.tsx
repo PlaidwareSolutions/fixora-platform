@@ -3,10 +3,10 @@ import { createSessionController } from '@fixora/auth-client';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { createDraftStore } from './drafts';
-import { AppContext, type AppServices } from './app-context';
-import { createNoticeStore } from './notices';
-import { type ClientReport, createReporter } from './reporting';
+import { createDraftStore } from '@fixora/staff-shell';
+import { AppContext, type AppServices, PROFILE } from './app-context';
+import { createNoticeStore } from '@fixora/staff-shell';
+import { type ClientReport, createReporter } from '@fixora/staff-shell';
 import type { ClientSettings } from './settings';
 
 /**
@@ -45,6 +45,7 @@ export function testServices(
   const session = createSessionController({ provider });
   const services: AppServices = {
     settings,
+    profile: PROFILE,
     provider,
     session,
     api: undefined,

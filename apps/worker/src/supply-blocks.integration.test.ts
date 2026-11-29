@@ -114,6 +114,8 @@ describe('FIX-RISK-010 the worker block port on a decision pool of one connectio
         trustRisk.commands.createEligibilityBlock(tx, {
           subject: { type: 'technician', id: ref.technicianId },
           reasonCode: 'MANUAL_STAFF_BLOCK',
+          // FIX-RISK-014 D-3: a person's block records a reason
+          reason: 'Blocked by staff for this test',
           operationId: randomUUID(),
           actor: { type: 'user', id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' },
         }),
