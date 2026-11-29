@@ -705,7 +705,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'FIX-OPS-001',
       since: 29,
       description:
-        "The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.",
+        'The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.',
     }),
   ]),
 });
