@@ -16,11 +16,13 @@ import type {
 } from '../aggregates/policy-version-repository.js';
 import {
   POLICY_NOT_DECLARED,
+  POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_VERSION_IMMUTABLE,
   POLICY_VERSION_TRANSITION_INVALID,
   RISK_ACTOR_NOT_PERMITTED,
 } from '../errors/risk-errors.js';
 import type { ActorReference } from '../value-objects/actor-reference.js';
+import { holdsTestValue, relaxesProductionRules } from '../value-objects/deployment-environment.js';
 import { validDate } from '../value-objects/identifiers.js';
 import { type LifecycleActorOptions, permittedActor } from './actor-permissions.js';
 import { activationWindow, predecessorClose } from './effective-window.js';
@@ -309,7 +311,10 @@ export interface ApproveInput {
 
 /**
  * `VALIDATED -approve-> APPROVED` (PE-19; D6): separation of duties with the OD-0010-1
- * Development exception (`separationOfDuties`) and a reason; the approval pair is written.
+ * Development exception (`separationOfDuties`) and a reason; then, founder round 25 (2026-11-28,
+ * the TEST lists), a version holding a value that begins `TEST_` is refused outside Development and
+ * Staging (`POLICY_TEST_VALUES_NOT_PERMITTED`; an unset or unknown environment is Production); the
+ * approval pair is written.
  */
 export function approve(
   version: PolicyVersionAggregate,
@@ -324,6 +329,9 @@ export function approve(
     approverIsSoleHolder: input.approverIsSoleHolder,
     reason: input.reason,
   });
+  if (!relaxesProductionRules(input.environment) && holdsTestValue(version.conditions)) {
+    throw new AppError(POLICY_TEST_VALUES_NOT_PERMITTED);
+  }
   const approval = policyVersionApproval({ approvedBy: actor, approvedAt: at }, options.registry);
   return transition(
     [{ ...unchanged(version), state: after, approval, stateChangedAt: at }],
@@ -349,13 +357,17 @@ export interface ActivateInput {
   readonly effectiveTo?: Date | null | undefined;
   /** The `ACTIVE` versions of the policy, read after serialisation (D9); the target is ignored. */
   readonly active: readonly PolicyVersionAggregate[];
+  /** The deployment environment (`APP_ENV`, route input): TEST_ values only in Development and Staging. */
+  readonly environment: AppEnvironment;
 }
 
 /**
  * `APPROVED -activate-> ACTIVE` (PE-16, PE-7; D7, D8): a reason, a window that is not back-dated
  * and ends after it starts, the predecessor close at the same exact scope, and no new PE-7
- * violation among the `ACTIVE` versions from `at` onward. The changes are ordered: the closed
- * predecessor first, then the target.
+ * violation among the `ACTIVE` versions from `at` onward. A version holding a value that begins
+ * `TEST_` is refused outside Development and Staging (`POLICY_TEST_VALUES_NOT_PERMITTED`, founder
+ * round 25, review of pull request #494: the same rule as `approve`, repeated here). The changes
+ * are ordered: the closed predecessor first, then the target.
  */
 export function activate(
   version: PolicyVersionAggregate,
@@ -364,6 +376,9 @@ export function activate(
 ): PolicyVersionTransition {
   const { actor, after, at } = begin('activate', version, input.actor, input.at, options);
   const reason = transitionReason(input.reason);
+  if (!relaxesProductionRules(input.environment) && holdsTestValue(version.conditions)) {
+    throw new AppError(POLICY_TEST_VALUES_NOT_PERMITTED);
+  }
   const window = activationWindow({
     stored: version,
     at,

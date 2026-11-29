@@ -117,6 +117,7 @@ describe('FIX-SUP-005 invariant 4 end to end: every decision class is attributab
     );
     await inTx((tx) =>
       risk.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: 'Reviewed at the policy board',

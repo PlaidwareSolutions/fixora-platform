@@ -75,6 +75,7 @@ describe('FIX-VS-003 the onboarding step policies behind the real step gate (OD-
     );
     const active = await inTx((tx) =>
       risk().activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,

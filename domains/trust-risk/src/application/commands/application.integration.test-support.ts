@@ -228,6 +228,7 @@ export async function walk(
   if (until === 'APPROVED') return version;
   return inRequest(database, (tx) =>
     ops.activate.handle(tx, {
+      environment: 'development' as const,
       versionId: version.id,
       expectedVersion: version.version,
       reason: REASON,

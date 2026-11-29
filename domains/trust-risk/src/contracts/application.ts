@@ -224,6 +224,7 @@ export {
   OVERRIDE_REINSTATEMENT_STATE_INVALID,
   OVERRIDE_SCOPE_UNKNOWN,
   POLICY_APPROVAL_SEPARATION_REQUIRED,
+  POLICY_TEST_VALUES_NOT_PERMITTED,
   POLICY_DECISION_NOT_FOUND,
   POLICY_EFFECTIVE_WINDOW_INVALID,
   POLICY_NOT_DECLARED,
@@ -331,6 +332,8 @@ export interface ApprovePolicyVersionCommand extends ReasonedTransitionCommand {
 export interface ActivatePolicyVersionCommand extends ReasonedTransitionCommand {
   readonly effectiveFrom?: Date;
   readonly effectiveTo?: Date | null;
+  /** The deployment environment, from configuration (founder round 25: TEST_ values). */
+  readonly environment: AppEnvironment;
 }
 
 export interface PlaceRetentionHoldCommand {

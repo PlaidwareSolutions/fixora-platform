@@ -125,7 +125,8 @@
         "@fixora/homeowner-web#build",
         "@fixora/technician-web#build",
         "@fixora/contractor-web#build",
-        "@fixora/operations-web#build"
+        "@fixora/operations-web#build",
+        "@fixora/management-web#build"
       ],
       "cache": false,
       "passThroughEnv": [
