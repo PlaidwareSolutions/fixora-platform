@@ -16410,7 +16410,7 @@ paths:
     get:
       operationId: listTechnicianPropertyEquipment
       summary: 'The equipment a part of my request may be fitted to'
-      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): every equipment item of the request property by id, the category key of the case own equipment only (null for every other item) and the categories of the property systems, as the brief shows them, for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
+      description: 'FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): every equipment item of the request property by id, the category key of the case own equipment only (null for every other item) and the categories of the property systems as the brief shows them (none for an unknown or stopped case), for the technician who names the item an installed part was fitted to (recordInstalledPart equipment_id). The access rule of the diagnostic brief (FIX-TECH-006): the assigned technician only, while the assignment is live and the technician row ACTIVE; permission technician.diagnostic-brief.read, then the assignment itself, proved again at read time. Every request that is not the caller live assignment, and an archived property, answers the same 403. Nothing here is a model, a serial, a fact, a price, an address, a name, a contact or a property id.'
       security:
         - bearerAuth: []
       parameters:
@@ -16465,7 +16465,6 @@ paths:
         - DATABASE_STATEMENT_FAILED
         - DATABASE_UNAVAILABLE
         - DIAGNOSIS_RESULT_NOT_READY
-        - DIAGNOSIS_STORAGE_UNAVAILABLE
         - FULFILLMENT_ACTOR_NOT_PERMITTED
         - FULFILLMENT_PORT_UNAVAILABLE
         - FULFILLMENT_REQUEST_INVALID

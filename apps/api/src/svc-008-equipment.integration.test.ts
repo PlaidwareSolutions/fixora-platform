@@ -38,6 +38,8 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let foreignEquipmentId = '';
   /** A published case whose equipment is the furnace (the brief names it). */
   let furnaceCaseId = '';
+  /** A published case of the furnace that a safety escalation stops (review MINOR-A). */
+  let stoppedCaseId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
   const DEADLINE_MS = 4000;
 
@@ -155,10 +157,17 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     [foreignEquipmentId = ''] = (await homeWith(neighbour, ['furnace'])).equipment;
     const fixtures = await setUpDiagnosisActors(a());
     furnaceCaseId = (await publishedCase(a(), fixtures)).caseId;
-    await sql('UPDATE diagnosis.diagnostic_cases SET equipment_id = $2 WHERE id = $1', [
-      furnaceCaseId,
-      furnaceId,
-    ]);
+    stoppedCaseId = (await publishedCase(a(), fixtures)).caseId;
+    for (const id of [furnaceCaseId, stoppedCaseId]) {
+      await sql('UPDATE diagnosis.diagnostic_cases SET equipment_id = $2 WHERE id = $1', [
+        id,
+        furnaceId,
+      ]);
+    }
+    await sql(
+      "UPDATE diagnosis.human_reviews SET outcome = 'SAFETY_ESCALATION' WHERE diagnostic_case_id = $1",
+      [stoppedCaseId],
+    );
   }, 180_000);
   afterAll(async () => {
     await api?.close();
@@ -255,6 +264,22 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
       { equipment_id: furnaceId, category_key: null },
       { equipment_id: coilId, category_key: null },
     ]);
+    // review MINOR-A: an unknown case shows no property context either, as the brief
+    expect(none.data.systems).toEqual([]);
+  });
+
+  test('review MINOR-A: a stopped case shows the equipment ids (the record check needs them) and no category or system, as the brief', async () => {
+    const { requestId } = await seedAssigned(technicianId, stoppedCaseId);
+    const got = await equipmentList(requestId, company.tech);
+    expect(got.status, JSON.stringify(got.body)).toBe(200);
+    expect(got.data).toEqual({
+      request_id: requestId,
+      equipment: [
+        { equipment_id: furnaceId, category_key: null },
+        { equipment_id: coilId, category_key: null },
+      ],
+      systems: [],
+    });
   });
 
   test('D-11: anyone but the live assignee answers the same 403: a colleague, another company, an unknown request, an ended assignment', async () => {
