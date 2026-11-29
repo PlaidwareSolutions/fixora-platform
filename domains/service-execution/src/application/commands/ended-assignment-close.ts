@@ -39,11 +39,12 @@ import {
 } from './runtime.js';
 
 /**
- * OD-SVC-003-02 (founder round 21; `docs/implementation/OD-SVC-003-02-staff-close-plan.md`): the
- * audited staff action that closes a work order stranded in `CUSTOMER_REJECTED` because Fulfillment
- * ended its assignment during the visit, with a recorded reason, by a person independent of the job.
- * No general cancel (OD-SVC-003-01 option N is otherwise unchanged): the pure
- * `closeAfterAssignmentEnded` takes only the existing arrow `CUSTOMER_REJECTED -> CANCELLED`.
+ * OD-SVC-003-02 (founder round 21; `docs/implementation/OD-SVC-003-02-staff-close-plan.md`), widened
+ * by founder round 25 (2026-11-28; plan section 8): the audited staff action that closes a work order
+ * in any state before completion whose Fulfillment assignment has ended (OD-SVC-003-05 option A),
+ * with a reason from the provisional closed list (OD-SVC-003-03 option D), by a person independent of
+ * the job (OD-SVC-003-04 option D adds the request's household). No general cancel: the pure
+ * `closeAfterAssignmentEnded` refuses a live assignment and every state from `COMPLETED` on.
  */
 
 export const CLOSE_AFTER_ASSIGNMENT_ENDED = 'CloseWorkOrderAfterAssignmentEnded';
@@ -53,7 +54,7 @@ export interface CloseAfterAssignmentEndedCommandInput {
   readonly operationId: unknown;
   readonly workOrderId: unknown;
   readonly expectedVersion?: number;
-  /** A code of the governed list (OD-SVC-003-03); refused while no list is configured. */
+  /** A code of the close-reason list (OD-SVC-003-03 option D: the provisional list). */
   readonly reasonCode: unknown;
 }
 
@@ -61,10 +62,13 @@ export interface CloseAfterAssignmentEndedCommandInput {
  * D-5: "a staff member independent of the job", from the facts the ports state, each refused with
  * the one non-participant answer: (b) the user of the work order's own technician row (whatever its
  * status) and a row Supply does not know (`requireIndependentOf`); (c) the request's creator, and a
- * request Fulfillment does not know; (d) a holder of a technician row of any status at the
+ * request Fulfillment does not know; (e) OD-SVC-003-04 option D (founder round 25; plan D-R2): a
+ * user who may access the request's property through Customer & Identity (an owner or member of the
+ * household holding it, `getPropertyAccess`); (d) a holder of a technician row of any status at the
  * contractor of that row (Supply's `isTechnicianOfContractor`, review MAJOR-1: never the
- * working-rows read, which omits INACTIVE, REMOVED and BLOCKED rows). Contractor organization membership without a technician row is not stated by any port of
- * this domain (OD-SVC-003-04, registered). A failed read is the retryable port error, never a pass.
+ * working-rows read, which omits every status but ACTIVE and SUSPENDED). Contractor organization
+ * membership without a technician row is not stated by any port of this domain (a recorded limit of
+ * OD-SVC-003-04). A failed read is the retryable port error, never a pass.
  */
 export async function requireIndependentOfJob(
   runtime: ServiceRuntime,
@@ -74,6 +78,17 @@ export async function requireIndependentOfJob(
   const owner = await requireIndependentOf(runtime, actor.userId, workOrder);
   const parties = await requestParties(runtime, workOrder.serviceRequestId);
   if (parties === null || parties.requesterUserId === actor.userId) throw notParticipant();
+  // (e) the request's household, refused like a stranger; a failed read is never a pass
+  if (runtime.propertyAccess === undefined) throw portUnavailable();
+  let accessible: unknown;
+  try {
+    accessible = await runtime.propertyAccess.propertyIdsOfUser(actor.userId);
+  } catch {
+    throw portUnavailable();
+  }
+  if (!Array.isArray(accessible) || accessible.includes(parties.propertyId)) {
+    throw notParticipant();
+  }
   if (runtime.technicians === undefined) throw portUnavailable();
   let colleague: unknown;
   try {
@@ -88,7 +103,7 @@ export async function requireIndependentOfJob(
   if (colleague !== false) throw notParticipant();
 }
 
-/** D-4: the governed reasons; a failed read is unavailable, never "no list". */
+/** D-4, D-R1: the close reasons (the provisional list); a failed read is unavailable, never "no list". */
 export async function closeReasonsOf(runtime: ServiceRuntime): Promise<ServiceCloseReasons | null> {
   try {
     return await runtime.closeReasons.current();
@@ -142,7 +157,8 @@ export async function closeWorkOrderAfterAssignmentEndedCommand(
     // (8) the Fulfillment fact
     const assignment = await assignmentContext(runtime, workOrder.assignmentId);
     if (assignment === null) throw new AppError(SERVICE_ASSIGNMENT_NOT_FOUND);
-    // (9) the pure rule decides: the state (the table), the assignment ended, no CANCEL awaiting
+    // (9) the pure rule decides: the state (the table's row into CANCELLED from any state before
+    // completion), the assignment ended, no CANCEL awaiting
     const closed = closeAfterAssignmentEnded(workOrder, {
       assignment: {
         assignmentId: assignment.assignmentId,
@@ -151,7 +167,7 @@ export async function closeWorkOrderAfterAssignmentEndedCommand(
       },
       awaiting,
     });
-    // (10) D-4: the governed reason; none is configured in production (OD-SVC-003-03)
+    // (10) D-4, D-R1: the reason is on the list the composition passes (the provisional list)
     const reasons = await closeReasonsOf(runtime);
     if (!reasons?.codes.includes(reasonCode)) {
       throw new AppError(SERVICE_CLOSE_REASONS_UNCONFIGURED, { details: { ops_review: true } });

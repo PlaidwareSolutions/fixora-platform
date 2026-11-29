@@ -13,6 +13,9 @@ import {
   type CommercePolicyPort,
   type FollowUp,
   type PaymentParties,
+  type CommerceEventActor,
+  type CommerceFact,
+  type CommerceOutbox,
   type TransitionSink,
   PLATFORM_FEE_POLICY_NAME,
   REFUND_POLICY_NAME,
@@ -53,7 +56,12 @@ export interface World {
     string,
     { readonly version: number; readonly values: Record<string, unknown> }
   >;
-  readonly recorded: { records: readonly TransitionRecord[]; operation: string }[];
+  readonly recorded: {
+    records: readonly TransitionRecord[];
+    operation: string;
+    actor: CommerceEventActor;
+    facts: readonly CommerceFact[];
+  }[];
   readonly portCalls: { inTransaction: boolean }[];
   failScope: boolean;
   /** The clock every command and advance reads; tests move it. */
@@ -103,8 +111,14 @@ function policyOf(world: World): CommercePolicyPort {
 
 export function recordingSink(world: World): TransitionSink {
   return {
+    kind: 'TEST',
     record: (_tx, records, context) => {
-      world.recorded.push({ records, operation: context.operation });
+      world.recorded.push({
+        records,
+        operation: context.operation,
+        actor: context.actor,
+        facts: context.facts,
+      });
       return Promise.resolve();
     },
   };
@@ -114,7 +128,11 @@ export function composeFor(
   database: Database,
   world: World,
   providers: RegisteredPaymentProviders | undefined,
-  options: { readonly insideTransaction?: () => boolean } = {},
+  options: {
+    readonly insideTransaction?: () => boolean;
+    /** FIX-COM-004: the real outbox writer over this outbox instead of the recording sink. */
+    readonly outbox?: CommerceOutbox;
+  } = {},
 ): CommerceApplication {
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
@@ -147,7 +165,9 @@ export function composeFor(
       },
     },
     policy: policyOf(world),
-    transitions: recordingSink(world),
+    ...(options.outbox === undefined
+      ? { transitions: recordingSink(world) }
+      : { outbox: options.outbox }),
     clock: () => new Date(world.now.getTime()),
   });
 }
@@ -174,6 +194,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
   world.scopes.set(job.workOrderId, {
     workOrderId: job.workOrderId,
     serviceRequestId: job.serviceRequestId,
+    workOrderState: 'SCOPE_CONFIRMED',
     current: { scopeVersionId: job.scopeVersionId, total: price },
     changePending: false,
   });
@@ -191,6 +212,7 @@ export function approveChange(world: World, job: Job, price: Money): string {
   world.scopes.set(job.workOrderId, {
     workOrderId: job.workOrderId,
     serviceRequestId: job.serviceRequestId,
+    workOrderState: 'IN_PROGRESS',
     current: { scopeVersionId, total: price },
     changePending: false,
   });

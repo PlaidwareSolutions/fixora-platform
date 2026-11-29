@@ -358,3 +358,28 @@ internal `actor_id` enters once the identity mapping exists.
 An `authenticated` verdict may carry the closed `authentication` facts `{ authenticatedAt, factors, emailVerified }` (factors from `AUTH_FACTORS`); `readVerdict` refuses any other shape, so a malformed report is `AUTH_PROVIDER_UNAVAILABLE`, never a guess. `AuthenticatedPrincipal.authentication` carries them (metadata only, never identity or authority). `requireRecentAuthentication(principal, { now })` (window `RECENT_AUTHENTICATION_WINDOW_MS`, 15 minutes, OD-HO-001-04 item 6) throws `AUTH_RECENT_SIGN_IN_REQUIRED`; `requireMultiFactor(principal)` throws `AUTH_MULTI_FACTOR_REQUIRED` unless two distinct known factor kinds are shown, at least one an authenticator kind (`AUTHENTICATOR_FACTORS`: `totp`, `passkey`); `other` never counts (`COUNTED_FACTORS`; ADR-0014 decision 3 note of 2026-11-07, FIX-SEC-004 HIGH review M-A and M-B). Both fail closed when the provider reported nothing. Routes opt in through `access.recentAuthentication` and `access.requiredFactors` in `apps/api`.
 
 **Session age (ADR-0014 amendment of 2026-11-07, FIX-SEC-004).** The facts may also carry `sessionStartedAt`, the time the provider session began (the Stytch adapter maps `session.started_at`); a later factor does not move it. `requireSessionWithin(principal, { now, maxAgeMs })` throws `AUTH_SESSION_TOO_OLD` (401, not retryable) when the session began longer ago than the limit, began in the future beyond `CLOCK_SKEW_TOLERANCE_MS`, or the provider did not say. The limits are the rule table `SESSION_AGE_RULES`, whose staff entry is `STAFF_SESSION_MAX_AGE_MS` (8 hours, OD-HO-001-04 item 7), declared next to the 15-minute window and named by the closed rule set `SESSION_AGE_RULES` (`staff`); a staff route declares `access.sessionAge: 'staff'` beside `requiredFactors: 'multi'`. A second rule, `technician`, uses `TECHNICIAN_SESSION_MAX_AGE_MS` (12 hours, OD-HO-001-04 item 7; ADR-0014 note of 2026-11-09), with the same refusal and fail-closed reading; the technician self routes declare it.
+
+## The staff session layer (`@fixora/platform-auth/staff-session`, FIX-SEC-005)
+
+The backend-for-frontend of ADR-0013 option C for the staff applications, framework-neutral (Web
+`Request` in, `Response` out) and vendor-neutral. A staff application's Next.js route handlers hand
+their requests to `createStaffSessionLayer({ provider, origin, cookieName, apiOrigin, operations })`:
+
+- `session(request)` serves `/session` (state), `/session/email-code`, `/session/email-code/confirm`,
+  `/session/second-factor`, `/session/second-factor/enrolment`, `.../enrolment/confirm`,
+  `.../challenge` and `/session/sign-out` against a `ServerSignInProvider` adapter (the Stytch one is
+  in `@fixora/platform-auth-stytch`).
+- `forward(request)` sends only the declared contract operations to the API server to server, with
+  `Authorization: Bearer <session JWT>` added from the server-held session; it forwards a fixed list of
+  request headers (never `cookie` or a browser `authorization`) and returns a fixed list of response
+  headers. The JWT is renewed through the provider when older than four minutes, one renewal at a time.
+  The API's `AUTH_SESSION_TOO_OLD` ends the session, revokes it and removes the cookie.
+- The cookie (`__Host-` name, `Secure`, `HttpOnly`, `SameSite=Strict`, host-only) holds a random
+  32-byte key of an in-memory store indexed by its SHA-256; it lives as long as the staff session has
+  left (`STAFF_SESSION_MAX_AGE_MS` from the provider's start), ten minutes for a pending sign-in, and
+  gets a new value at sign-in.
+- CSRF: every non-`GET` request needs `Origin` equal to the configured application origin and, when
+  sent, `Sec-Fetch-Site: same-origin`; a `POST` body must be JSON. Refusals use the API's own transport
+  codes (`API_CORS_ORIGIN_NOT_ALLOWED`, `API_ROUTE_NOT_FOUND`, `API_BODY_TOO_LARGE`,
+  `API_UNSUPPORTED_MEDIA_TYPE`, `API_NOT_READY`). Every answer is `Cache-Control: no-store`.
+- It grants nothing and logs nothing: the API decides every factor, age and recency rule.

@@ -43,6 +43,9 @@ const QUALIFIED_FUNCTION =
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   // FIX-ID-009's identity-role-change-requests migration, before the assignments it references
   'identity.role_change_requests',
+  // 0082_commerce-consumed-facts.sql (FIX-COM-004)
+  'commerce.work_order_service_facts',
+  'commerce.payout_claim_holds',
   // 0081_home-warranty-maintenance.sql (FIX-HOME-009), before the tables they reference
   'home.maintenance_records',
   'home.warranties',
@@ -254,6 +257,8 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   // FIX-ID-009's identity-role-change-requests migration
   'identity.role_change_requests_guard()',
+  // 0082_commerce-consumed-facts.sql (FIX-COM-004)
+  'commerce.payout_claim_holds_guard()',
   // 0078_risk-claims.sql (FIX-RISK-009)
   'risk.guard_claim_insert()',
   'risk.guard_claim_update()',
