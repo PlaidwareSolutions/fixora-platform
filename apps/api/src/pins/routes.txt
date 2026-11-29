@@ -179,6 +179,7 @@ listMyWaitlistEntries
 listMyWorkOrders
 listNeedsPersonRecords
 listNotifications
+listOpenCustomerConcerns
 listOpenDispatchExceptions
 listOrganizationMembers
 listPendingScopeChanges
@@ -212,7 +213,9 @@ proposeComplaintResolution
 reconcilePayment
 recordBackgroundCheck
 recordClaimEvidence
+recordCustomerConcern
 recordCustomerSignoff
+recordCustomerSignoffAsHomeowner
 recordInstalledPart
 recordInsurance
 recordIntakeAnswer

@@ -141,6 +141,15 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Recommendation.** A, because it matches the recorded interim intent and keeps the decision reversible. No period is proposed.
 - **Placeholder until decided (fails closed).** Records are retained and never purged automatically (retention class deferred); no technician access to customer data after completion; nothing is deleted by a job.
 
+### G-SVC-DEL-1 Service Execution has no ADR-0017 deletion participant (counsel through the founder; raised by the FIX-HO-014 Part 3 review, 2026-11-29)
+
+- **Gap.** Service Execution has no ADR-0017 deletion participant. An account deletion neither erases nor reports as held any Service Execution table, including the homeowner's free text in `service.customer_concerns` (FIX-HO-014 Part 3) and `technician_findings`. The tables are retained under the OD-W5-11 deferred class and the schema refuses DELETE, but the deletion run is silent about them.
+- **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
+- **Resolved by.** The counsel answer on FD-14 and OD-W5-11 (a period and a rule), then a Service Execution participant that at minimum REPORTS each table as held under its class in the deletion run. Reporting the tables as held needs no counsel answer and is engineering-recommended work.
+- **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
+- **Decided 2026-11-29 (founder, round 31): build the reporting half now** (`docs/01-business/founder-decisions/founder-round-31.md`): a Service Execution participant in the ADR-0017 deletion run that reports each Service Execution table as held and under which class. Nothing is erased and no period is named. The gap stays open and blocking real customers for the erasure half, which waits for counsel on FD-14 and OD-W5-11.
+- **See also.** OD-HO-014-02 (`docs/execution/wave-7/founder-decisions-needed.md`).
+
 ### OD-W5-12 Offline queue allowlist, conflict handling and data kept on the device (founder (privacy; engineering proposes))
 
 **Decided 2026-11-16 (founder, round 17): option A. Only the specification's four operation types queue offline; conflicts on scope, payment, assignment, safety or eligibility always go to review and are never merged silently; local job data clears on sign-out and when the server says the assignment ended; the brief is never cached. The device retention window stays the founder's (FD-14 F-4).**

@@ -72,7 +72,7 @@ const PEOPLE: readonly Kind[] = ['colleague', 'otherTech', 'otherUser', 'staff']
 interface Row {
   readonly command: keyof ServiceApplication['commands'];
   readonly stage: Stage | 'ASSIGNMENT';
-  readonly input: (s: Staged) => Record<string, unknown>;
+  readonly input: (s: Staged) => Record<string, unknown> | Promise<Record<string, unknown>>;
   /** The kinds the command admits and what each admitted call answers ('OK' or a stable code). */
   readonly allow: Readonly<Partial<Record<Kind, string>>>;
   /** The answer of every other kind; `SERVICE_ACTOR_NOT_PERMITTED` unless named. */
@@ -97,7 +97,7 @@ const SUPPLY_STATUSES = [
   'INACTIVE',
 ] as const;
 
-describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 queries + 1, 9 actor kinds)', () => {
+describe('FIX-SVC-005: the command-level authorization matrix (21 commands, 10 queries + 1, 9 actor kinds)', () => {
   const handle = useTestDatabase(testing, { beforeAll, afterAll });
   const db = handle.db;
   const inTx = inTxOf(db);
@@ -279,6 +279,30 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
       },
     },
     {
+      // FIX-HO-014 Part 2 (OD-W5-05): only the request's creator signs off their own completed work
+      command: 'recordCustomerSignoffAsHomeowner',
+      stage: 'COMPLETED',
+      // the command requires the version the homeowner read (review MINOR 2026-11-29)
+      input: async (s) => ({
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
+      allow: { creator: 'OK' },
+    },
+    {
+      // FIX-HO-014 Part 3 (OD-W5-05): only the request's creator reports a problem with their completed work
+      command: 'recordCustomerConcern',
+      stage: 'COMPLETED',
+      input: async (s) => ({
+        statement: 'The drain still leaks under the sink.',
+        expectedVersion: (
+          await app.queries.getWorkOrder({ kind: 'STAFF', userId: STAFF }, s.workOrderId)
+        ).version,
+      }),
+      allow: { creator: 'OK' },
+    },
+    {
       command: 'recordServiceOutcome',
       stage: 'COMPLETED',
       input: () => ({ outcomeCode: 'TEST_RESOLVED' }),
@@ -335,6 +359,8 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
     // FIX-SVC-007 (the staff lists; who may read them is the route's, held by the API matrix)
     'listNeedsPersonRecords',
     'listRefusedCompletions',
+    // FIX-HO-014 Part 3 (the staff list of open statements; who may read it is the route's)
+    'listOpenCustomerConcerns',
   ] as const;
 
   test('the inventory: every command and every query of the application has a row, and every row names one (D-3)', () => {
@@ -366,13 +392,14 @@ describe('FIX-SVC-005: the command-level authorization matrix (19 commands, 10 q
       );
     }
     try {
+      const extra = await row.input(s);
       return await codeOf(
         inTx((tx) =>
           command(tx as never, {
             actor: actorOf(kind, s.party),
             operationId: op(),
             workOrderId: s.workOrderId,
-            ...row.input(s),
+            ...extra,
           }),
         ),
       );

@@ -214,6 +214,9 @@ export function workerFor(world: World, outbox: Outbox): ServiceWorker {
   return createServiceWorker({ logger: TEST_LOGGER(), outbox, fulfillment: fulfillmentOf(world) });
 }
 
+/** FIX-HO-014 Part 2: the sign-off statement label the suites serve by default (not production's). */
+export const SIGNOFF_STATEMENT_TEST_VERSION = 'INTERIM_TEST';
+
 export function composeFor(
   database: Database,
   world: World,
@@ -228,6 +231,11 @@ export function composeFor(
     readonly refusalDatabase?: Pick<Database, 'transaction'>;
     /** A logger of the suite's own, to read what was logged. */
     readonly logger?: Logger;
+    /**
+     * FIX-HO-014 Part 2 (OD-W7-13): the sign-off statement served; the interim test label unless a
+     * suite passes `null` (the production composition, which serves none).
+     */
+    readonly signoffStatementVersion?: string | null;
   } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
@@ -323,6 +331,10 @@ export function composeFor(
     },
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
     closeReasons: { current: () => Promise.resolve(world.closeReasons) },
+    signoffStatementVersion:
+      options.signoffStatementVersion === undefined
+        ? SIGNOFF_STATEMENT_TEST_VERSION
+        : options.signoffStatementVersion,
     propertyAccess: {
       propertyIdsOfUser: (userId: string) =>
         world.failPropertyAccess

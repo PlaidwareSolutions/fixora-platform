@@ -404,6 +404,8 @@ describe('fixora-worker bootstrap against real services', () => {
         // FIX-SVC-006 D-13 (migration `_service-scope-price.sql`)
         'service-scope-version-price',
         'service-scope-version-price-line',
+        // FIX-HO-014 Part 3: the homeowner's statements of a problem (OD-W5-11)
+        'service-customer-concern',
         // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): deferred (OD-W8-12)
         'service-needs-person-record',
         'service-refused-completion',

@@ -148,3 +148,116 @@ The brief's breaks for the stale version and the double submit have no subject i
 | R1 | the household reads superseded rows again (`currentForHousehold` returns every row) | domain integration "the creator reads the findings, parts and outcome of completed work ..." and "the creator keeps reading in CUSTOMER_REVIEW and CLOSED ..."; HTTP `service-completion-policy` "no active version refuses ... " (the household listed the corrected finding) |
 | R2 | `const { total } = item` in `completion.ts` | `source-scan.test.ts` "review NIT-1 ..." (the earlier scans missed it: the gap the nit named) |
 | R3 | a destructured parameter `({ currency }) => currency` in `completion.ts` | `source-scan.test.ts` "FIX-HO-014 D-6 ..." and "review NIT-1 ..." |
+
+## 9. Part 2 (homeowner sign-off, server): plan and record (2026-11-29)
+
+**Branch / worktree:** `req/FIX-HO-014-part2-signoff`, `/Users/nawaz/projects/fixora-wt-ho014p2`, from `origin/train/2026-12-01` at `47a323b3`. Not pushed. Review tier proposed: **HIGH** (a permission, a household command route, a migration, an authorization read).
+
+### 9.1 Decisions (lead-adopted under G-HO-014-2 option A; each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P2-1 | Command shape | The homeowner's own path of `RecordCustomerSignoff` (application key `recordCustomerSignoffAsHomeowner`), no new section 7 name; the manifest is unchanged | A new section 7 command (the specification already names the command; only the actor path is new) |
+| P2-2 | Permission | `work-order.signoff`, property-typed, household owner role only, migration `0096` (next free after `0095` on the train); the command narrows to the creator | Reusing `scope-change.decide` (F2); granting the member role (the command would still refuse, but the key would widen for nothing) |
+| P2-3 | Order of refusals | A missing `expected_version` first (`EXPECTED_VERSION_REQUIRED`, in the command itself, review MINOR 2026-11-29), then the creator (Fulfillment port at the command), independence from the technician (`requireIndependentOf`), the served statement, the operation id, `expected_version`, then the pure steps | Statement first (a non-creator household owner would learn the production state) |
+| P2-4 | Live assignment | Not checked: Fulfillment's `WORK_COMPLETED` consumer ends the assignment at completion (FIX-SVC-004 amendment, OD-W5-11 A; `domains/marketplace-fulfillment/src/application/commands/consumers.ts`), so the check would refuse every sign-off; the OD-W5-09 person path does not check it either | `requireLiveAssignment` (section 4 condition: stated from the consumer, not assumed) |
+| P2-5 | OD-W7-13 | `signoffStatementVersion` composition value; `fixora-api` passes `interimSignoffStatementVersion(APP_ENV)` (`INTERIM_2026_11`, null in production, the `interimAgreementVersion` precedent); null refuses with `SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED` (422) and the read states `can_sign_off` false. The audit row records the version served (a closed code, D-19) | A per-request statement version in the body (no governed statement record exists yet) |
+| P2-6 | `can_sign_off` | On `GetServiceOutcome` (the creator-only household read the completion page already makes), with `work_order_version`; computed by the command's own pure steps in the read's transaction (`customerSignoffOptions`) and the independence check after it closed (`withSignoffRight`); a failed port read is the retryable port error | On `GetWorkOrder` (shared by every viewer and every command answer); a new read operation |
+| P2-7 | Signer and recorder | Signed by the creator, recorder null (the 0053 check forbids recorder = signer; null means the homeowner signed); `CUSTOMER_SIGNED_OFF` carries `recorded_for_homeowner` false; audit `work-order.signoff.record` | "Signed and recorded by the creator" literally (refused by the 0053 constraint) |
+
+Limits stated, not built: the read cannot see the route's key, so a creator who is no longer a household owner would read `can_sign_off` true and be refused by the route (unreachable today: only owners create requests, and the only role move is member to owner). No client control: the completion page still shows the OD-W7-07 placeholder; the sign-off button, its interim label "INTERIM - pending counsel review" and focus handling are a later client part.
+
+### 9.2 Tests
+
+Domain integration `homeowner-signoff.integration.test.ts` (9 tests: the creator's sign-off with records, audit and the read before and after; replay; stale version; non-creators and an unknown id; a creator who is the technician; before completion; after the person path; no statement; port failures; technician and staff read false) and the command matrix row (`authorization-matrix.integration.test.ts`). API integration: `service-completion-policy.integration.test.ts` (over HTTP: the read states it, co-owner, member and stranger 403, stale 409, the creator 200 to `CUSTOMER_REVIEW`, the real outbox row), `service-matrix.integration.test.ts` (the 43rd row; the recent sign-in refusal), `authorization-matrix.integration.test.ts` (owner link). Unit: routes, staff routes, composition (production null), application contract.
+
+### 9.3 Pins (old -> new)
+
+Service Execution routes 42 -> 43; `apps/api/src/pins/routes.txt` +1 (`recordCustomerSignoffAsHomeowner`; published operations derived); permission keys pin +1 (`work-order.signoff`); household role links 34 -> 35; household owner matrix +1; application commands 19 -> 20; application errors 13 -> 14; Service Execution permissions 11 -> 12; homeowner recent-sign-in routes +1. Migrations: `0096`. No table, function, event, job, retention class, system actor or port edge.
+
+### 9.4 Break-by-hand (committed first at `8492dce7`; each restored with `git checkout`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | the command skips the creator check | matrix "recordCustomerSignoffAsHomeowner: 9 kinds, admitted creator"; "anyone but the creator meets the one refusal ..."; "OD-W7-13: ... a non-creator still meets the one refusal first"; "S6: ..." |
+| B2 | the command skips the independence check | "OD-SVC-005-01: a creator who is the work order technician is refused ..."; "S6: ..." |
+| B3 | the statement gate never refuses | "OD-W7-13: a composition that serves no statement (production) refuses the creator ..." |
+| B4 | the route authorises `work-order.read` | route unit "the forty-three operations, each authenticated with the permission the plan names ..." |
+| B5 | the route drops the recent sign-in | route unit "the creator decision routes need a recent sign-in ..."; staff-routes "no route outside /manage declares a staff rule ..." |
+| B6 | `can_sign_off` skips the independence check | "OD-SVC-005-01: ..."; "S6: ..." |
+| B7 | `0096` grants the member role too | identity "D6: migration 0019 adds household_role_permissions ..." (35 links); API "the seeded household-role links equal the section 1.2.1 matrix exactly"; the service matrix still passed (the command refuses a member: defense in depth) |
+| B8 | production serves the interim statement | composition unit "founder round 25: the bootstrap composes ..." (`interimSignoffStatementVersion('production')`) |
+| B9 | the command skips `expected_version` | "a stale version conflicts and writes nothing" |
+
+### 9.5 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-6 | The completion page's sign-off control (read `can_sign_off` and `work_order_version`, send `expected_version` with one idempotency key, recent sign-in step-up, the interim label, the server's answer only, offline never commits) | this lane, Part 2b |
+| H-7 | Lead ruling 2026-11-29 (process deviation from the 2026-11-28 ruling of one shared migration; not a founder matter): the report-a-problem key takes its OWN Customer & Identity migration when Part 3 is built, at the next free number then; `0096` holds `work-order.signoff` only | this lane, Part 3 |
+
+## 10. Part 3 (homeowner "report a problem", server): plan and record (2026-11-29)
+
+**Branch / worktree:** `req/FIX-HO-014-part3-problem`, `/Users/nawaz/projects/fixora-wt-ho014p3`, from Part 2's head `f2d5e77c`. Not pushed. Review tier proposed: **HIGH** (a new command and a household command route, a permission, two migrations, a table holding personal free text, a staff read of that text).
+
+**Migrations (both numbers provisional, renumbered at merge; session A confirmed 0096 to 0098 for this lane).** `0097_identity-work-order-concern-permission.sql` (Customer & Identity: the key and its one household link, plan H-7) and `0098_service-customer-concerns.sql` (Service Execution: the table `service.customer_concerns`). The owner rule of `db:validate` allows one owner per file, so the table cannot share `0097`.
+
+**For the reviewer: `service.customer_concerns` holds personal data.** The `statement` column is the homeowner's own free text and `reported_by_user_id` names them; both are CONFIDENTIAL column comments marked "never logged". The table is append only (UPDATE, DELETE and TRUNCATE refused by trigger), under the deferred work-order retention class `service-customer-concern` (blockedBy OD-W5-11, the `serviceRecord` pattern of section 4; no new class or period), and is in every coverage list the other service personal-data tables are in: the retention registry and its contract test, the service retention test (17 -> 18 tables), the schema suite (classification, marked columns, exact columns, delete and truncate guard), the bundled table list of `platform/database/src/testing.ts`, the migration gate's table count, the proving fingerprint (`CHILD_TABLES`) and the API matrix fingerprint. Service Execution has no ADR-0017 erasure path for any of its tables (OD-W5-11 keeps them until a period is named), so none is added here; the gap is the same as for `technician_findings`.
+
+### 10.1 Decisions (lead-adopted under G-HO-014-1 option A; each the recommended option)
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| P3-1 | Command shape | A new section 7 command `RecordCustomerConcern` (application key `recordCustomerConcern`), with the Service Execution specification amendment of 2026-11-29 (Part 3) and the manifest entry | A path of an existing command (none records a homeowner statement); `OpenComplaint` (FIX-RISK-008 owns complaints; staff only under OD-W6-15) |
+| P3-2 | Permission | `work-order.concern.record`, property-typed, household owner role only, its own migration `0097` (H-7); the command narrows to the creator | Reusing `work-order.signoff` or `scope-change.decide` (keys whose meaning is another act); the member role |
+| P3-3 | Order of refusals | As Part 2: a missing `expected_version` (`EXPECTED_VERSION_REQUIRED`) and an unbounded statement (`SERVICE_REQUEST_INVALID`) before any read; the creator (Fulfillment port at the command, ADR-0011 P1 decision pool as in Part 2); independence from the technician; the operation id; `expected_version`; then the state rule | The state first (a non-creator would learn the work order's state) |
+| P3-4 | Recent sign-in | Required on the route (register option A text; OD-W5-05; ADR-0014 decision 2), as the sign-off | No step-up (the statement is a decision-grade act on the creator's own request) |
+| P3-5 | Record and version | A work-order child row, append only, several per work order, written under the work-order version (compared and bumped, FIX-SVC-001 D-7), states `COMPLETED` and `CUSTOMER_REVIEW` only (`CHILD_WRITE_STATES.customerConcern`); the work order's state does not change | A column on the work order (one statement only, an UPDATE of the root); a new state (OD-W7-07 A: the work order stays `COMPLETED` until a person acts) |
+| P3-6 | Text bound | 1 to 4000 characters, something other than white space, no control character other than tab, line feed and carriage return: the domain's existing `isText` bound, the same CHECK as `technician_findings.description` (an engineering contract value, not a founder value) | A new bound |
+| P3-7 | Event | None (section 4 condition): nothing is handed to the transition sink; the outbox is unchanged | A concern event (none in the canonical registry) |
+| P3-8 | Reaching a person | `ListOpenCustomerConcerns` (`GET /api/v1/manage/customer-concerns`, `work-order.staff-read`, staff session rules, not a power action): open means the work order is still `COMPLETED` or `CUSTOMER_REVIEW`; oldest first, keyset on `(reported_at, id)`, `LIST_LIMIT` per page, one audit row per page naming the page size only. Answers the statement (the case fact, OD-W8-06 A) and never the homeowner's id | A resolve command or a handled flag (no source names one; registered as an open point); omitting the text (the person could not act) |
+| P3-9 | Audit | `work-order.concern.record`: actor, state and version before and after, the concern id; never the text | The text or its length in the audit row |
+| P3-10 | Retention | `serviceRecord('service-customer-concern', ...)`, CONFIDENTIAL, deferred, blockedBy OD-W5-11 (lead correction 2026-11-29: not OD-0011-2) | A new class or a period |
+
+Limits stated, not built: no `can_report_problem` on a read (the client part will need one, H-8); a statement does not hold the sign-off or a payout (OD-W7-07 A names no such effect).
+
+### 10.2 Tests
+
+Domain integration `homeowner-concern.integration.test.ts` (9 tests: the creator's statement with the row, the version bump, no event, the audit row without the text, replay and a second statement; after a sign-off in `CUSTOMER_REVIEW`; no version, a stale version and six unbounded statements, the 4000 bound inclusive; non-creators and an unknown id; a creator who is the technician; before completion and after a person closed; port failures; the staff list's order, paging, cursor, audit, open rule and no user id; append only and the state CHECK), the command and query rows of `authorization-matrix.integration.test.ts`, the schema suite. Domain unit: `CHILD_WRITE_STATES` (the state table and every state through the real rule), the application contract (21 commands, the new query, 13 keys), transaction-required walk (47 methods), retention (18 tables). API integration: `service-completion-policy.integration.test.ts` (over HTTP: co-owner, member and stranger 403, stale 409, the creator 200 with `COMPLETED` at the next version, no outbox row, the staff list shows it, technician and homeowner 403 on the list), `service-matrix.integration.test.ts` (two rows; the recent sign-in refusal; the list a routine staff read), `authorization-matrix.integration.test.ts` (owner link). API unit: the route table (45 routes, 13 under `/manage`, the recent-sign-in list, the route shape and body handling), staff routes. Identity: household links 35 -> 36; permission-key pin. Migration gate: service tables 17 -> 18.
+
+### 10.3 Pins (old -> new)
+
+Service Execution routes 43 -> 45; routes under `/manage` 12 -> 13; `apps/api/src/pins/routes.txt` +2 (`listOpenCustomerConcerns`, `recordCustomerConcern`); `apps/api/src/pins/staff-routes.txt` +1 (`listOpenCustomerConcerns`); API matrix rows 43 -> 45; homeowner recent-sign-in routes +1 (`recordCustomerConcern`); permission keys pin +1 (`work-order.concern.record`); household role links 35 -> 36; household owner matrix +1; application commands 20 -> 21; application queries +1; Service Execution permissions 12 -> 13; command matrix 20 -> 21 commands; repository methods 45 -> 47 (repositories 5 -> 6); service tables 17 -> 18 (schema comments, retention test, migration gate); retention classes +1 (registry contract test, the worker start-up list of deferred classes); `CHILD_WRITE_STATES` +1 row; published operations +2 (generated contract and client). Application errors unchanged (14). No event, job, system actor or port edge.
+
+### 10.4 Break-by-hand (committed first at `71d726ab`; each restored with `git checkout`)
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| B1 | the command skips the creator check | matrix "recordCustomerConcern: 9 kinds, admitted creator" and "the matrix ran every cell"; "anyone but the creator meets the one refusal ..."; "S6: ..." |
+| B2 | the command skips the independence check | "OD-SVC-005-01: a creator who is the work order technician is refused"; "S6: ..." |
+| B3 | the command skips the missing `expected_version` refusal | "fail closed: no expected_version, a stale version, and a statement that is not bounded text are refused, and write nothing" |
+| B4 | the command skips the text bound | the same "fail closed: ..." |
+| B5 | the command skips `requireExpectedVersion` | the same "fail closed: ..." (the stale version passes: the bump compares the version read now) |
+| B6 | `prepareCustomerConcern` skips the state rule | "the state rule: before completion and after a person closed ..."; unit "each child record is written only in its listed states > customerConcern" |
+| B7 | the staff list drops the open-state filter | "ListOpenCustomerConcerns: ... a closed work order drops out ..." |
+| B8 | the audit row carries the statement | "the creator reports a problem: ... one audit row without the text ..." |
+| B9 | the route authorises `work-order.read` | route unit "the forty-five operations, each authenticated with the permission the plan names ..."; "a property-typed homeowner POST ..." |
+| B10 | the route drops the recent sign-in | route unit "the creator decision routes need a recent sign-in ..."; "a property-typed homeowner POST ..."; staff-routes "no route outside /manage declares a staff rule ..." |
+| B11 | the route admits another body field | route unit "the route hands the statement and the version to the command ...; any other body field is refused before the command" |
+| B12 | `0097` grants the member role too | identity "D6: migration 0019 adds household_role_permissions ..." (36 links) |
+
+### 10.5 Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-8 | The completion page's "report a problem" control (a read stating whether the creator may report now, `expected_version`, one idempotency key, recent sign-in step-up, bounded text, the server's answer only, offline never commits) | this lane, a later client part |
+| H-9 | Open points under G-HO-014-1 (register note 2026-11-29): a handled mark other than the close; whether a statement holds the sign-off or a payout; the OD-W8-06 A reading of the staff list; the client wording | lead / owner |
+
+### 10.6 Review fix round (2026-11-29; independent HIGH review: no blocker or major)
+
+| Finding | Change |
+| --- | --- |
+| m1 | Each staff page's audit row (`work-order.customer-concern.list`) now names the page's `concern_ids` (identifiers only, never the text) beside `rows` and `after`; the list test checks that the audit rows together name exactly the concerns listed. Break-by-hand B13: the audit row without `concern_ids` fails "ListOpenCustomerConcerns: ..." |
+| m2 | Registered, not built: no cap on statements per work order or per user; an owner threshold with no number proposed (register note under G-HO-014-1, point 5) |
+| m3 | Documented, response unchanged: the `200` answer of `recordCustomerConcern` carries the statement, so the HTTP idempotency record keeps a copy for 30 days (FD-14 statement 8), the precedent of the technician's finding answer. Retention record: the table's class `service-customer-concern` (OD-W5-11) covers the table only; the key-store copy follows the active `http-idempotency-key` class. Registered under G-HO-014-1 (point 6) as a counsel and retention follow-up |
+| Owner questions | OD-HO-014-01 (full text by default or a logged reveal; recommendation: full text with per-concern audit), OD-HO-014-02 (the never-deleted table and account deletion; added to the counsel tracker as a dated note), and the domain-wide gap G-SVC-DEL-1 (Service Execution has no ADR-0017 deletion participant; `docs/execution/wave-5/founder-decisions-needed.md`), OD-HO-014-03 (a statement blocks neither the close nor the sign-off; owner to confirm for the pilot) |

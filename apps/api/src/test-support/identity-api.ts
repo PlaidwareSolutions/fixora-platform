@@ -539,7 +539,10 @@ export interface StartIdentityApiOptions {
    * Trust & Risk facade with the suite's `declared` policies.
    */
   readonly serviceExecution?: Partial<
-    Pick<ServiceApplicationDeps, 'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons'>
+    Pick<
+      ServiceApplicationDeps,
+      'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons' | 'signoffStatementVersion'
+    >
   > & {
     readonly policy?: 'real';
     /**
@@ -1036,6 +1039,11 @@ export async function startIdentityApi(
       ...(options.serviceExecution?.closeReasons === undefined
         ? {}
         : { closeReasons: options.serviceExecution.closeReasons }),
+      // FIX-HO-014 Part 2 (OD-W7-13): the sign-off statement a suite serves (absent: none, as in
+      // production)
+      ...(options.serviceExecution?.signoffStatementVersion === undefined
+        ? {}
+        : { signoffStatementVersion: options.serviceExecution.signoffStatementVersion }),
       // review M4: the production policy adapter over a real Trust & Risk facade, when asked for
       ...(options.serviceExecution?.policy === 'real'
         ? {

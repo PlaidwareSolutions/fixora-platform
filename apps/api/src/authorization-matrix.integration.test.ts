@@ -287,6 +287,10 @@ const HOUSEHOLD_MATRIX: Readonly<Record<string, readonly string[]>> = Object.fre
     // FIX-SVC-002 (0056): an owner reads work orders and decides scope changes (the creator only)
     'work-order.read',
     'scope-change.decide',
+    // FIX-HO-014 Part 2 (0096): an owner signs off completed work (the creator only)
+    'work-order.signoff',
+    // FIX-HO-014 Part 3 (0097): an owner reports a problem with completed work (the creator only)
+    'work-order.concern.record',
   ],
   // OD-ID-005-01; OD-HOME-002-01 keeps create, activate and archive denied
   member: [

@@ -148,4 +148,7 @@ export const outcome = (summary: string | null | undefined) => ({
           recorded_at: AT,
           supersedes_outcome_id: null,
         },
+  // FIX-HO-014 Part 2: the version and the server's sign-off statement (no control reads it yet)
+  work_order_version: 3,
+  can_sign_off: false,
 });

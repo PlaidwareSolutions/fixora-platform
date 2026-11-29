@@ -41,6 +41,7 @@ import {
   type ScopeChangeOptions,
   type ScopeCommandOptions,
   type ScopeDecisionOptions,
+  customerSignoffOptions,
   evidenceWriteOptions,
   findingWriteOptions,
   installedPartWriteOptions,
@@ -470,23 +471,70 @@ const NOT_NOW_FOR_OTHERS = Object.freeze({
 /**
  * `GetServiceOutcome`: the outcome nothing supersedes (invariant 6), or null. FIX-HO-014 D-2
  * (OD-W7-09 placeholder C): a household viewer reads it only as the request's creator, completed by
- * `forRequestCreator` (no state rule: an outcome is written only once the work is completed).
+ * `withSignoffRight` (no state rule: an outcome is written only once the work is completed).
+ * FIX-HO-014 Part 2: for a household viewer, and only while this composition serves a sign-off
+ * statement (OD-W7-13), the sign-off command's own pure steps are run in this transaction
+ * (`customerSignoffOptions`); the actor steps are asked after it closed.
  */
 export async function getServiceOutcome(
   runtime: ServiceRuntime,
   tx: Transaction,
   viewer: WorkOrderViewer,
   workOrderId: string,
-): Promise<CreatorRead<ServiceOutcomeViewDto>> {
+): Promise<SignoffRead> {
   const workOrder = await visibleWorkOrder(runtime, tx, viewer, workOrderId);
   const outcomes = await runtime.workOrders.listServiceOutcomes(tx, workOrder.id);
   const superseded = new Set(outcomes.map((o) => o.supersedesOutcomeId));
   const current = outcomes.filter((o) => !superseded.has(o.id)).at(-1);
-  const dto: ServiceOutcomeViewDto = Object.freeze({
+  const dto = Object.freeze({
     work_order_id: workOrder.id,
     outcome: current === undefined ? null : toServiceOutcomeDto(current),
+    work_order_version: workOrder.version,
   });
-  return Object.freeze({ dto, viewer, workOrder });
+  const signoffNow =
+    viewer.kind === 'HOMEOWNER' &&
+    runtime.signoffStatementVersion !== null &&
+    customerSignoffOptions(workOrder, {
+      completion: await runtime.workOrders.loadTechnicianCompletion(tx, workOrder.id),
+      existing: await runtime.workOrders.loadCustomerSignoff(tx, workOrder.id),
+      signerUserId: viewer.userId,
+      at: runtime.clock(),
+    }).canSignOff;
+  return Object.freeze({ dto, viewer, workOrder, signoffNow });
+}
+
+/** The outcome as read inside its transaction, before the creator and sign-off steps. */
+export interface SignoffRead extends CreatorRead<Omit<ServiceOutcomeViewDto, 'can_sign_off'>> {
+  /** What the sign-off command's pure steps accept now (household viewer, statement served). */
+  readonly signoffNow: boolean;
+}
+
+/**
+ * FIX-HO-014 Part 2: completes `GetServiceOutcome` AFTER its transaction closed (lesson 8). First
+ * the creator step of D-2 (`forRequestCreator`: any other household viewer is refused, a failed read
+ * is the retryable port error). Then, only when the pure steps accept a sign-off, the command's
+ * remaining actor step through the port: independent of the work order's technician
+ * (OD-SVC-005-01, fail closed). A non-participant answer is false; a failed port read propagates as
+ * the retryable port error, never a pass (S6). The recent sign-in is the route's check and is not
+ * stated here. Technician and staff viewers read false.
+ */
+export async function withSignoffRight(
+  runtime: ServiceRuntime,
+  read: SignoffRead,
+): Promise<ServiceOutcomeViewDto> {
+  const dto = await forRequestCreator(runtime, read);
+  let allowed = false;
+  if (read.viewer.kind === 'HOMEOWNER' && read.signoffNow) {
+    try {
+      await requireIndependentOf(runtime, read.viewer.userId, read.workOrder);
+      allowed = true;
+    } catch (failure) {
+      if (!(isAppError(failure) && failure.code === SERVICE_ACTOR_NOT_PERMITTED.code)) {
+        throw failure;
+      }
+    }
+  }
+  return Object.freeze({ ...dto, can_sign_off: allowed });
 }
 
 /**

@@ -191,6 +191,9 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
               recorded_at: AT,
               supersedes_outcome_id: null,
             },
+      // FIX-HO-014 Part 2: the version and the server's sign-off statement (the page offers none yet)
+      work_order_version: 7,
+      can_sign_off: false,
     }),
   );
   // D-6: a priced scope exists; the completion page must never read it

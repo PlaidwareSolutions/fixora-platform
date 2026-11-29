@@ -49,6 +49,8 @@ operations:
     - ConfirmRejectionPath
     # Amendment 2026-11-27 (OD-SVC-003-02, founder round 21): the staff close of a stranded work order
     - CloseWorkOrderAfterAssignmentEnded
+    # Amendment 2026-11-29 (FIX-HO-014 Part 3; G-HO-014-1 option A): the homeowner's "report a problem"
+    - RecordCustomerConcern
   # Section 8
   queries:
     - GetWorkOrder
@@ -69,6 +71,8 @@ operations:
     # Amendment 2026-11-28 (FIX-SVC-007): the staff lists of the needs-person records and the refused completions
     - ListNeedsPersonRecords
     - ListRefusedCompletions
+    # Amendment 2026-11-29 (FIX-HO-014 Part 3): the staff list of the open homeowner statements
+    - ListOpenCustomerConcerns
   # Section 16
   jobs:
     - CompletionEvidenceValidation

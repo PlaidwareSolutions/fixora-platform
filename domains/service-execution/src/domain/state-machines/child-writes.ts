@@ -1,5 +1,6 @@
 import { AppError } from '@fixora/platform-errors';
 
+import type { NewCustomerConcern } from '../aggregates/customer-concerns.js';
 import type {
   CustomerSignoff,
   InstalledPart,
@@ -27,7 +28,7 @@ import {
   SERVICE_WRITE_NOT_ALLOWED_IN_STATE,
 } from '../errors/service-rule-errors.js';
 import { SERVICE_SCOPE_CHANGE_PENDING, SERVICE_WRITE_CONFLICT } from '../errors/service-errors.js';
-import { assertThat, isRecord, isUuid } from '../value-objects/checks.js';
+import { assertThat, isDate, isRecord, isText, isUuid } from '../value-objects/checks.js';
 import { type ScopePrice, isScopePrice, wouldBeScopePrice } from '../value-objects/price.js';
 import { type RejectionPath, isRejectionPath } from '../value-objects/vocabulary.js';
 import {
@@ -48,6 +49,7 @@ import {
 import {
   approveScopeChange,
   confirmScope,
+  openCustomerReview,
   rejectScopeChange,
   requestScopeChange,
   startWork,
@@ -680,6 +682,91 @@ export function prepareCustomerSignoff(
     recordedByUserId: recordedBy,
     signedOffAt: input.signedOffAt,
   });
+}
+
+/**
+ * FIX-HO-014 Part 3 (G-HO-014-1 option A; OD-W7-07 option A): the homeowner's statement of a problem
+ * with completed work, written only while the work order waits for a person after completion
+ * (`COMPLETED` or `CUSTOMER_REVIEW`, the `customerConcern` row of `CHILD_WRITE_STATES`); the work
+ * order's state is not changed. The statement is the homeowner's own text, 1 to 4000 characters with
+ * no control character (the caller has already refused anything else as `SERVICE_REQUEST_INVALID`).
+ * Who may record it (the request's creator, independent of the technician) is the command's.
+ */
+export function prepareCustomerConcern(
+  workOrder: WorkOrder,
+  input: {
+    readonly reportedByUserId: string;
+    readonly statement: string;
+    readonly reportedAt: Date;
+  },
+): ChildWrite<NewCustomerConcern> {
+  const operation = 'prepareCustomerConcern';
+  assertWorkOrder(workOrder, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireChildWriteState(workOrder, 'customerConcern');
+  assertThat(isUuid(input.reportedByUserId), operation, 'reportedByUserId', 'a lowercase uuid');
+  assertThat(isText(input.statement), operation, 'statement', 'text of 1 to 4000');
+  assertThat(isDate(input.reportedAt), operation, 'reportedAt', 'a valid Date');
+  // the state rule above admits exactly the two states the table's CHECK holds
+  const state = workOrder.state === 'COMPLETED' ? 'COMPLETED' : 'CUSTOMER_REVIEW';
+  return childWrite(workOrder, {
+    reportedByUserId: input.reportedByUserId,
+    statement: input.statement,
+    workOrderVersion: workOrder.version,
+    workOrderState: state,
+    reportedAt: input.reportedAt,
+  });
+}
+
+/** The refusals that mean "not now" to `customerSignoffOptions`; anything else is a defect. */
+const SIGNOFF_REFUSALS: readonly string[] = Object.freeze([
+  SERVICE_WRITE_NOT_ALLOWED_IN_STATE.code,
+  SERVICE_PRECONDITION_NOT_MET.code,
+  SERVICE_INVALID_STATE_TRANSITION.code,
+  SERVICE_WRITE_CONFLICT.code,
+]);
+
+/**
+ * FIX-HO-014 Part 2: whether the homeowner's own sign-off would be accepted now, by running THE
+ * COMMAND'S OWN pure steps (review lesson 7) for the signer: `COMPLETED -> CUSTOMER_REVIEW` unless
+ * the review is already open, then `prepareCustomerSignoff` with no recorder (the homeowner signs
+ * for themselves). No technician completion, an existing sign-off or any other state answers false;
+ * any other failure is a defect and propagates. The actor steps (the request's creator, independent
+ * of the technician), the statement and the route's recent sign-in stay the caller's.
+ */
+export function customerSignoffOptions(
+  workOrder: WorkOrder,
+  input: {
+    readonly completion: TechnicianCompletion | undefined;
+    readonly existing: CustomerSignoff | undefined;
+    readonly signerUserId: string;
+    readonly at: Date;
+  },
+): { readonly canSignOff: boolean } {
+  const operation = 'customerSignoffOptions';
+  assertWorkOrder(workOrder, operation);
+  try {
+    const reviewed: WorkOrder =
+      workOrder.state === 'CUSTOMER_REVIEW'
+        ? workOrder
+        : {
+            ...workOrder,
+            state: openCustomerReview(workOrder, { completion: input.completion }).change.state,
+          };
+    prepareCustomerSignoff(reviewed, {
+      completion: input.completion,
+      existing: input.existing,
+      signedOffByUserId: input.signerUserId,
+      recordedByUserId: null,
+      signedOffAt: input.at,
+    });
+    return Object.freeze({ canSignOff: true });
+  } catch (failure) {
+    if (failure instanceof AppError && SIGNOFF_REFUSALS.includes(failure.code)) {
+      return Object.freeze({ canSignOff: false });
+    }
+    throw failure;
+  }
 }
 
 /**

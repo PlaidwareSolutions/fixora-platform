@@ -388,6 +388,17 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "The lines of a scope version's price, one per kind (labor, materials), each an amount and currency (append only).",
   ),
+  // FIX-HO-014 Part 3 (migration `_service-customer-concerns.sql`): the homeowner's statement of a
+  // problem with completed work (OD-W7-07 option A), a work-order record under the OD-W5-11 deferral
+  // (review m3: the command's 200 answer carries the statement, so the HTTP idempotency record keeps
+  // a copy for 30 days under the active `http-idempotency-key` class, FD-14 statement 8, as the
+  // technician's finding answer does; a counsel follow-up under G-HO-014-1)
+  serviceRecord(
+    'service-customer-concern',
+    'service.customer_concerns',
+    'CONFIDENTIAL',
+    "The homeowner's statements of a problem with completed work, with the homeowner's own text (append only).",
+  ),
   // FIX-SVC-007 D-10 (migration `_service-exception-records.sql`): the records a person must look at
   // (OD-W5-02 option B), deferred until counsel and the owner name a period (OD-W8-12)
   ...(
