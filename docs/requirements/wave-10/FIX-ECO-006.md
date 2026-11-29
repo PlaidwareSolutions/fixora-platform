@@ -1,6 +1,6 @@
 # FIX-ECO-006 - Integrations: partner port, scripted fake partner, inbound webhook ingress and signed outbound transport
 
-**Status:** READY
+**Status:** DONE
 **Wave:** 10 - Ecosystem
 **Sequence:** 03 of 8 (approved, founder round 24 (2026-11-27); see `docs/execution/wave-10/execution-sequence.md`). Merges before FIX-ECO-002 is planned for build. OD-W10-03 was answered A (a scripted partner only), so Part 2 (a real partner's adapter) is dropped from this row: a real partner's adapter becomes a later new row when a partner exists, and FIX-ECO-006 is DONE after Part 1. Dependants (FIX-ECO-002, 004, 005, FIX-VS-012) depend on this row. May run beside FIX-ECO-003.
 **Priority:** P0

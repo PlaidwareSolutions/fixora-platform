@@ -217,9 +217,10 @@ describe('the API and its OpenAPI contract', () => {
     // FIX-HOME-009: +6 (listWarranties, recordWarranty, correctWarranty, listMaintenanceRecords,
     // recordMaintenanceCompletion, correctMaintenanceRecord)
     // FIX-PLAT-009: +2 (listAuditEvents, listJobFailures)
+    // FIX-HO-014 D-2: +2 (getTechnicianFindingsAsHomeowner, getInstalledPartsAsHomeowner)
     // FIX-RISK-014: +5 (createEligibilityBlock, getEligibilityBlocks, getOverrideHistory,
     // listPolicyVersions, previewPolicy)
-    expect(published).toBe(270);
+    expect(published).toBe(272);
   });
 
   test('every Trust & Risk operation declares 401 and 403, and 404 when its request can name a missing resource (FIX-RISK-005 AC; reading R-2)', () => {
