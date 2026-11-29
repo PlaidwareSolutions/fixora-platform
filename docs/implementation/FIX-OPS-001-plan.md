@@ -177,6 +177,16 @@ Each rule was broken once by hand (a scripted one-edit mutation of the named fil
 | 41 | Reassign does not bump the case version | `ops-case-repository.integration` |
 | 42 | Escalation recorded without the case compare-and-set | `ops-case-repository.integration` |
 
+**Review round (2026-11-28): 5 of 5 caught**, each a failed assertion, on the branch head after merging `origin/main` (the migration renamed to `0083` for the runs and renamed back):
+
+| # | Rule broken | Suite that failed |
+| ---: | --- | --- |
+| R11 | `PROPOSED` may carry a finish (its `finished_at IS NULL` clause removed) | `manual-action-repository.integration` |
+| R11b | `AUTHORIZED` may carry a finish | `manual-action-repository.integration` |
+| R11c | `EXECUTING` may carry a finish | `manual-action-repository.integration` |
+| R25 | `MAX_NOTE_LENGTH` widened to 5000 | `checks` |
+| R-imp | Import scan back to `from '...'` only (side-effect and dynamic imports unseen) | `boundary` |
+
 Not broken by hand: the log-needle test (it passes only while no repository logs note text, which it asserts).
 
 ## 9. Validation (real numbers)
@@ -203,6 +213,8 @@ On the branch head, local PostgreSQL 16 (`fixora_test_ops001`), Redis database 6
 | `platform/database` `migrations-gate.integration` | 10 tests passed (bundled lists equal the catalogue) |
 | `apps/worker` `bootstrap.integration` | 7 tests passed (the deferred-class pin) |
 | Not run | the repository-wide `pnpm test:integration` (CI is the full gate, by the lead's rule); PostgreSQL 18 (CI) |
+
+**Review round checks (2026-11-28, filtered runs only, after merging `origin/main`; migration renamed to `0083` for the database runs and renamed back):** `@fixora/domain-operations` typecheck, lint and unit (9 files, 59 tests); `@fixora/platform-database` typecheck, lint, unit (24 files, 403 tests) and `db:validate` (OK, 83 migrations); domain integration (4 files, 40 tests); `migrations-gate.integration` (10 tests); `check-planning-docs.mjs` (OK, 185 files); prettier on every changed file.
 
 ## 10. Completion
 
