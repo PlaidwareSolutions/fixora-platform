@@ -231,6 +231,13 @@ export function createUpdateController(options: UpdateControllerOptions): Update
         report('error', 'pwa_registration_failed', 'register_rejected');
         return;
       }
+      // a browser (or a test harness) that blocks workers may resolve with no registration at all
+      const resolved = registration as RegistrationLike | undefined | null;
+      if (resolved === undefined || resolved === null) {
+        registration = undefined;
+        report('error', 'pwa_registration_failed', 'no_registration');
+        return;
+      }
       watch(registration, container);
     },
     getSnapshot: () => snapshot,

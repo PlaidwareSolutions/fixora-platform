@@ -1,0 +1,511 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { BrowserContext, Page, Response } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  FIXTURE_SESSION_KEY,
+  STORAGE_ORIGIN,
+  activateFulfillmentPolicies,
+  api,
+  createHouseholdFor,
+  createPropertyFor,
+  data,
+  expect,
+  mintPlatformAdmin,
+  mintPrincipal,
+  seedOffers,
+  test,
+} from '../harness/index.js';
+import type { TestPrincipal } from '../harness/index.js';
+
+/**
+ * FIX-TECH-015 against the REAL E2E composition, in the `technician-pwa` project (service workers
+ * allowed): no `page.route` and no stub of the API origin anywhere in this file. The device is taken
+ * offline with `context.setOffline`. The job is seeded as in `tech-016-offline-queue.spec.ts`: an
+ * accepted offer, the work order by the REAL staff route, accepted through the REAL technician route.
+ *
+ * A new build is stood for as FIX-HO-018 did: a second worker registered under the same script with
+ * a query, left waiting (Playwright cannot rewrite the browser's own update-check fetch of `/sw.js`);
+ * that each build serves different bytes, and a restart the same bytes, is unit tested.
+ */
+
+const QUEUE_KEY = 'fixora.technician.offline-queue.v1';
+
+interface WorkOrder {
+  readonly id: string;
+  readonly version: number;
+}
+interface Job {
+  readonly requestId: string;
+  readonly technician: TestPrincipal;
+  readonly workOrder: WorkOrder;
+}
+
+test.beforeAll(async () => {
+  await activateFulfillmentPolicies();
+});
+
+/** An accepted offer and its accepted work order (the tech-016 seeding). */
+async function job(): Promise<Job> {
+  const owner = await mintPrincipal('homeowner');
+  const householdId = await createHouseholdFor(owner);
+  const propertyId = await createPropertyFor(owner, householdId);
+  const world = await seedOffers(1, { requester: owner, propertyId });
+  const seeded = world.offers[0];
+  if (seeded === undefined) throw new Error('no offer was seeded');
+  const { technician } = seeded;
+  data(
+    await api(technician, 'POST', `/technician/job-offers/${seeded.offerId}/accept`, {}),
+    200,
+    'acceptJobOffer',
+  );
+  const assignment = data<{ assignments: { id: string; service_request_id: string }[] }>(
+    await api(technician, 'GET', '/technician/assignments'),
+    200,
+    'listMyAssignments',
+  ).assignments.find((a) => a.service_request_id === world.requestId);
+  if (assignment === undefined) throw new Error('the accepted job is not listed');
+  const staff = await mintPlatformAdmin();
+  const created = data<{ work_order: WorkOrder }>(
+    await api(staff, 'POST', '/manage/work-orders', { assignment_id: assignment.id }),
+    201,
+    'createWorkOrder',
+  ).work_order;
+  const workOrder = data<{ work_order: WorkOrder }>(
+    await api(technician, 'POST', `/technician/work-orders/${created.id}/accept`, {
+      expected_version: created.version,
+    }),
+    200,
+    'acceptWorkOrder',
+  ).work_order;
+  return { requestId: world.requestId, technician, workOrder };
+}
+
+async function serverFindings(j: Job): Promise<string[]> {
+  return data<{ findings: { description: string }[] }>(
+    await api(j.technician, 'GET', `/technician/work-orders/${j.workOrder.id}/findings`),
+    200,
+    'getTechnicianFindings',
+  ).findings.map((f) => f.description);
+}
+
+/** Signs this tab in through the fixture adapter's tab storage (on a document with no app code). */
+async function signIn(page: Page, token: string): Promise<void> {
+  await page.goto('/health');
+  await page.evaluate(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [FIXTURE_SESSION_KEY, token] as const,
+  );
+}
+
+/** Loads a page, waits for the worker, and loads again so the page is controlled. */
+async function controlled(page: Page, path = '/'): Promise<void> {
+  await page.goto(path);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .toBe(true);
+}
+
+/** Every request URL held in any cache of this origin. */
+async function cachedUrls(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const urls: string[] = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) urls.push(request.url);
+    }
+    return urls;
+  });
+}
+
+/** Records every API and storage response, and those a worker answered. */
+function crossOriginResponses(page: Page) {
+  const seen: string[] = [];
+  const fromWorker: string[] = [];
+  page.on('response', (response: Response) => {
+    const url = response.url();
+    if (url.startsWith(API_ORIGIN) || url.startsWith(STORAGE_ORIGIN)) {
+      seen.push(`${response.request().method()} ${url}`);
+      if (response.fromServiceWorker()) fromWorker.push(url);
+    }
+  });
+  return { seen, fromWorker };
+}
+
+/** Every POST the page made to a work order's findings, with its key. */
+function findingPosts(page: Page): (string | undefined)[] {
+  const keys: (string | undefined)[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/work-orders\/[^/]+\/findings$/.test(request.url())) {
+      keys.push(request.headers()['idempotency-key']);
+    }
+  });
+  return keys;
+}
+
+/** A new build arrives and waits beside the active worker (see the file comment). */
+async function deployNextBuild(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js?e2e-next-build=1', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration();
+        return registration?.waiting?.state ?? 'none';
+      }),
+    )
+    .toBe('installed');
+}
+
+const marker = (page: Page) =>
+  page.evaluate(() => (window as unknown as { marker?: string }).marker ?? 'reloaded');
+const setMarker = (page: Page, value: string) =>
+  page.evaluate((v) => {
+    (window as unknown as { marker: string }).marker = v;
+  }, value);
+const updateNotice = (page: Page) => page.locator('[data-pwa="update"]');
+
+/** The fixture's WCAG 2.2 AA scan, for a second tab (the fixture is bound to the first). */
+async function expectAccessible(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(results.violations.map((violation) => violation.id)).toEqual([]);
+}
+
+async function goOffline(context: BrowserContext, page: Page): Promise<void> {
+  await context.setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+}
+
+async function queueFinding(page: Page, j: Job, words: string): Promise<void> {
+  await page.goto(`/jobs/${j.requestId}/findings`);
+  await expect(page.getByTestId('finding-form')).toBeVisible();
+  await goOffline(page.context(), page);
+  await page.getByTestId('finding-input').fill(words);
+  await page.getByTestId('save-finding').click();
+  await expect(page.getByTestId('finding-result')).toHaveAttribute('data-finding-state', 'queued');
+}
+
+test.describe('manifest and build identity (AC-1)', () => {
+  test('the manifest is linked and valid, its icons are served, and Chromium finds the app installable', async ({
+    page,
+    request,
+  }) => {
+    await controlled(page, '/');
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href).toBe('/manifest.webmanifest');
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+      'href',
+      '/icons/apple-touch-icon.png',
+    );
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b5cad');
+    const manifest = await request.get('/manifest.webmanifest');
+    expect(manifest.ok()).toBe(true);
+    const body = (await manifest.json()) as {
+      name: string;
+      display: string;
+      start_url: string;
+      icons: { src: string }[];
+    };
+    expect(body).toMatchObject({
+      name: 'Fixora Technician',
+      display: 'standalone',
+      start_url: '/',
+    });
+    for (const icon of body.icons) {
+      const answer = await request.get(icon.src);
+      expect(answer.status(), icon.src).toBe(200);
+      expect(answer.headers()['content-type'], icon.src).toBe('image/png');
+    }
+    // Chromium's own installability check: manifest, icons, a controlling worker with a fetch handler
+    const cdp = await page.context().newCDPSession(page);
+    const { installabilityErrors } = (await cdp.send('Page.getInstallabilityErrors')) as {
+      installabilityErrors: { errorId: string }[];
+    };
+    expect(installabilityErrors).toEqual([]);
+  });
+
+  test('the worker is served never cached, naming only its build, the same build /version and "About this app" name', async ({
+    page,
+    request,
+  }) => {
+    const worker = await request.get('/sw.js');
+    expect(worker.status()).toBe(200);
+    expect(worker.headers()['cache-control']).toContain('no-store');
+    expect(worker.headers()['content-type']).toMatch(/^text\/javascript/);
+    expect(worker.headers()['content-security-policy']).toContain("connect-src 'self'");
+    const version = await request.get('/version');
+    expect(version.headers()['cache-control']).toContain('no-store');
+    const identity = (await version.json()) as Record<string, string>;
+    expect(Object.keys(identity).sort()).toEqual([
+      'app_name',
+      'app_version',
+      'build_id',
+      'deployed_at',
+      'supported_api_contract_range',
+    ]);
+    expect(identity).toMatchObject({
+      app_name: 'technician-web',
+      app_version: 'e2e',
+      supported_api_contract_range: '>=1.0.0 <2.0.0',
+    });
+    expect(identity.build_id).toMatch(/^b[A-Za-z0-9_-]+$/);
+    const script = await worker.text();
+    expect(script).toContain(`"build_id":"${String(identity.build_id)}"`);
+    expect(script).not.toContain('deployed_at');
+    expect(await (await request.get('/sw.js')).text()).toBe(script);
+
+    await page.goto('/');
+    await page.getByText('About this app').click();
+    const about = page.locator('[data-pwa="app-info"]');
+    await expect(about).toContainText(String(identity.build_id));
+    await expect(about).toContainText('>=1.0.0 <2.0.0');
+  });
+});
+
+test.describe.serial('the worker on a real job', () => {
+  test.setTimeout(120_000);
+
+  test('never handles an API or upload request, and caches only build files: never a page, the brief, a job read or a signed link, signed in or after sign-out (AC-3)', async ({
+    page,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, '/jobs');
+    const responses = crossOriginResponses(page);
+    const rsc: boolean[] = [];
+    page.on('response', (response) => {
+      if (response.url().includes('_rsc=')) rsc.push(response.fromServiceWorker());
+    });
+    // the brief, the findings and the scope of a real job, through full and client-side navigation
+    await page.goto(`/jobs/${j.requestId}/brief`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.goto(`/jobs/${j.requestId}/findings`);
+    await expect(page.getByRole('heading', { name: 'Findings', level: 1 })).toBeVisible();
+    await page.getByRole('link', { name: 'My jobs', exact: true }).click();
+    await expect(page).toHaveURL(/\/jobs$/);
+    // an upload-shaped request to the storage origin, as the evidence screen sends one
+    await page.evaluate(async (storage) => {
+      await fetch(`${storage}/e2e-bucket/tech-015-probe`, { method: 'PUT', body: 'x' }).catch(
+        () => undefined,
+      );
+    }, STORAGE_ORIGIN);
+    await expect.poll(() => responses.seen.length).toBeGreaterThan(3);
+    expect(responses.seen.some((entry) => entry.includes('/diagnostic-brief'))).toBe(true);
+    expect(responses.fromWorker).toEqual([]);
+    expect(rsc.filter(Boolean)).toEqual([]);
+
+    const signedIn = await cachedUrls(page);
+    expect(signedIn.length).toBeGreaterThan(0);
+    for (const url of signedIn) expect(new URL(url).pathname, url).toMatch(/^\/_next\/static\//);
+    expect(signedIn.filter((url) => /brief|findings|api|X-Amz/i.test(url))).toEqual([]);
+    for (const name of await page.evaluate(() => caches.keys())) {
+      expect(name).toMatch(/^fixora-technician-static-b[A-Za-z0-9_-]+$/);
+    }
+
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    for (const url of await cachedUrls(page)) {
+      expect(new URL(url).pathname, url).toMatch(/^\/_next\/static\//);
+    }
+  });
+
+  test('a new build waits while a finding is queued: never offered with a button, never applied, until the queue is sent; then applied only on "Update now" (AC-2)', async ({
+    page,
+    context,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, '/jobs');
+    await deployNextBuild(page);
+    // a calm page, an empty queue: the update is offered
+    await page.goto('/jobs');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
+
+    // a second tab, signed out, on the entry screen (calm)
+    const other = await context.newPage();
+    const otherPosts = findingPosts(other);
+    await other.goto('/');
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+    await setMarker(other, 'kept');
+
+    // the critical findings page: no notice; offline, Save queues the finding (nothing sent)
+    const firstPosts = findingPosts(page);
+    const words = `Scorched wiring at the blower ${String(Date.now())}`;
+    await queueFinding(page, j, words);
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
+    expect(firstPosts).toEqual([]);
+    const key = (
+      JSON.parse((await page.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+        operations: { operation_id: string }[];
+      }
+    ).operations[0]?.operation_id;
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+
+    // the calm tab now sees a pending queue: announced, NO update button, nothing applied
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready_pending');
+    await expect(other.getByRole('button', { name: 'Update now' })).toHaveCount(0);
+    await expect(other.locator('#pwa-update-status')).toContainText(
+      'once the changes kept on this device have been sent',
+    );
+    await expectAccessible(other);
+
+    // the finding tab closes; the device comes back; the calm tab is signed out, so nothing is sent
+    // and the new build still waits
+    await page.close();
+    await context.setOffline(false);
+    await other.waitForTimeout(1_000);
+    expect(otherPosts).toEqual([]);
+    expect(await marker(other)).toBe('kept');
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready_pending');
+    expect(
+      await other.evaluate(
+        async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? 'none',
+      ),
+    ).toBe('installed');
+    expect(await serverFindings(j)).toEqual([]);
+
+    // signed in: the queue is sent ONCE with its stored key; the update is then offered
+    await signIn(other, j.technician.token);
+    await other.goto('/jobs');
+    await expect.poll(() => otherPosts.length).toBe(1);
+    expect(otherPosts).toEqual([key]);
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+    expect(await serverFindings(j)).toEqual([words]);
+
+    // applied only on the person's "Update now": the waiting build takes over, one reload
+    await setMarker(other, 'before update');
+    await Promise.all([
+      other.waitForEvent('load'),
+      other.getByRole('button', { name: 'Update now' }).click(),
+    ]);
+    await expect.poll(() => marker(other)).toBe('reloaded');
+    await expect
+      .poll(() =>
+        other.evaluate(async () => {
+          const registration = await navigator.serviceWorker.getRegistration();
+          return registration?.waiting === null && navigator.serviceWorker.controller !== null;
+        }),
+      )
+      .toBe(true);
+    expect(otherPosts).toHaveLength(1);
+  });
+
+  test('a build applied in another tab makes this tab stale: it sends nothing from the queue by itself, the tab on the new build sends it once, and the update is announced here, never reloaded (D7)', async ({
+    page,
+    context,
+    checkAccessibility,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, '/jobs');
+    await deployNextBuild(page);
+    // this tab is on the critical findings page of the OLD build
+    await page.goto(`/jobs/${j.requestId}/findings`);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await setMarker(page, 'kept');
+    const stalePosts = findingPosts(page);
+
+    // the other tab applies the new build
+    const other = await context.newPage();
+    const freshPosts = findingPosts(other);
+    await signIn(other, j.technician.token);
+    await other.goto('/jobs');
+    await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+    await Promise.all([
+      other.waitForEvent('load'),
+      other.getByRole('button', { name: 'Update now' }).click(),
+    ]);
+    // nothing reloads here, and nothing is offered on the critical page
+    await page.waitForTimeout(1_000);
+    expect(await marker(page)).toBe('kept');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'none');
+
+    // the stale tab's old code queues a finding offline; the device comes back: the stale tab sends
+    // nothing, the tab on the new build sends it ONCE with the stored key
+    await goOffline(context, page);
+    const words = `Loose gas valve handle ${String(Date.now())}`;
+    await page.getByTestId('finding-input').fill(words);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-result')).toHaveAttribute(
+      'data-finding-state',
+      'queued',
+    );
+    const key = (
+      JSON.parse((await page.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+        operations: { operation_id: string }[];
+      }
+    ).operations[0]?.operation_id;
+    await context.setOffline(false);
+    await expect.poll(() => freshPosts.length).toBe(1);
+    expect(freshPosts).toEqual([key]);
+    await page.waitForTimeout(1_000);
+    expect(stalePosts).toEqual([]);
+    expect(await serverFindings(j)).toEqual([words]);
+
+    // on a calm page the stale tab says so and offers the reload, which it never does by itself
+    await page.getByRole('link', { name: 'My jobs', exact: true }).click();
+    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'updated_elsewhere');
+    await expect(page.getByRole('button', { name: 'Reload now' })).toBeVisible();
+    await expect(page.locator('#pwa-update-status')).toContainText(
+      'this page does not send the changes kept on this device',
+    );
+    expect(await marker(page)).toBe('kept');
+    await checkAccessibility();
+    expect(stalePosts).toEqual([]);
+  });
+});
+
+test.describe('the worker lifecycle', () => {
+  test('a failed navigation shows the offline page', async ({ page, context }) => {
+    await controlled(page, '/');
+    await context.setOffline(true);
+    try {
+      await page.goto('/credentials').catch(() => undefined);
+      await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+      expect(await page.locator('script').count()).toBe(0);
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test('switched off (the ops fallback): the disabled worker replaces the active one at once, deletes the caches and unregisters, with no page script involved', async ({
+    page,
+    context,
+  }) => {
+    await controlled(page, '/');
+    expect((await cachedUrls(page)).length).toBeGreaterThan(0);
+    let served = false;
+    await context.route('**/sw.js?ops-off=1', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('var ENABLED = true;', 'var ENABLED = false;');
+      served = body.includes('var ENABLED = false;');
+      await route.fulfill({ response, body });
+    });
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js?ops-off=1', {
+        scope: '/',
+        updateViaCache: 'none',
+      });
+    });
+    expect(served).toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) === undefined),
+      )
+      .toBe(true);
+    await expect.poll(() => cachedUrls(page)).toEqual([]);
+  });
+});
