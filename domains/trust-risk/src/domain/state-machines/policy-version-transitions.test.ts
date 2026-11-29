@@ -362,7 +362,58 @@ describe('approve (PE-19)', () => {
 });
 
 describe('activate (PE-16, PE-7)', () => {
-  const input = { actor: USER, at: AT, reason: REASON, active: [] as PolicyVersionAggregate[] };
+  const input = {
+    actor: USER,
+    at: AT,
+    reason: REASON,
+    active: [] as PolicyVersionAggregate[],
+    environment: 'production' as const,
+  };
+
+  // founder round 25, review of #494: the TEST_ rule of approve is repeated at activation
+  const approvedWith = (conditions: Record<string, unknown>) =>
+    versionIn('APPROVED', { conditions: conditions as PolicyVersionAggregate['conditions'] });
+
+  test.each([
+    ['production', 'production'],
+    ['an unset environment', undefined],
+    ['an unknown environment', 'local'],
+    ['another letter case', 'Development'],
+  ])(
+    '%s: activating a version with TEST_ values is POLICY_TEST_VALUES_NOT_PERMITTED, no value echoed',
+    (_name, environment) => {
+      for (const conditions of [
+        { outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] },
+        { outcomeCodes: ['REAL_LOOKING', ' test_hidden'] },
+        { label: 'Test_Label' },
+      ]) {
+        const error = appError(() =>
+          activate(approvedWith(conditions), {
+            ...input,
+            environment: environment as 'production',
+          }),
+        );
+        expect(error.code).toBe('POLICY_TEST_VALUES_NOT_PERMITTED');
+        expect(JSON.stringify(error)).not.toMatch(/CLAIM_OUTCOME_A|hidden|Label|REAL_LOOKING/);
+      }
+    },
+  );
+
+  test.each(['development', 'staging'] as const)(
+    '%s: a version with TEST_ values is activated',
+    (environment) => {
+      const { changes } = activate(approvedWith({ outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] }), {
+        ...input,
+        environment,
+      });
+      expect(changes.at(-1)).toMatchObject({ state: 'ACTIVE' });
+    },
+  );
+
+  test('in Production a version with no TEST_ value is activated', () => {
+    const { changes } = activate(approvedWith({ outcomeCodes: ['A_TEST_B', 'TESTX'] }), input);
+    expect(changes.at(-1)).toMatchObject({ state: 'ACTIVE' });
+  });
 
   test('APPROVED -> ACTIVE with the default window, approval kept, activation time recorded', () => {
     const version = versionIn('APPROVED');
@@ -615,7 +666,7 @@ describe('D11: every operation refuses an unlisted system actor before any other
       () =>
         activate(
           versionIn('RETIRED'),
-          { actor: SYSTEM, at: AT, reason: REASON, active: [] },
+          { actor: SYSTEM, at: AT, reason: REASON, active: [], environment: 'production' },
           options,
         ),
     ],

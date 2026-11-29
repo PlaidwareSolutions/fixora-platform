@@ -274,3 +274,12 @@ Commits made before each break; each file restored with `git checkout`; `git sta
 | BH-E | the `TEST_` check in `approve` disabled | `policy-version-transitions.test.ts`: production: a version with a TEST_ list entry or string is POLICY_TEST_VALUES_NOT_PERMITTED |
 | BH-F | `holdsTestValue` ignores list values | `deployment-environment.test.ts` and `policy-version-transitions.test.ts` |
 | BH-G | BH-E under PostgreSQL (under the lock) | `risk-claim-routes.integration.test.ts`: a TEST_ list is POLICY_TEST_VALUES_NOT_PERMITTED at approval and stays VALIDATED |
+
+### 12.8 Review fix round (pull request #494: no blocker or major)
+
+| Finding | What it got |
+| --- | --- |
+| 1 | `holdsTestValue` matches after `trimStart()` and upper-casing: ` TEST_X`, a tab before it, `test_x` and `Test_X` are test values; `A_TEST_B`, `a_test_b`, `TESTX` and `TESTING` are not (`deployment-environment.test.ts`) |
+| 2 | The same check runs in the `activate` transition, after the reason and before the window (pure, before any write): `ActivateInput`, the lifecycle's `ActivateVersionInput`, `ActivatePolicyVersionInput` and the public `ActivatePolicyVersionCommand` gain a required `environment: AppEnvironment`; the activate route passes the configured `environment` and lists `POLICY_TEST_VALUES_NOT_PERMITTED` (OpenAPI updated, generated files regenerated). Every existing caller passes `environment: 'development'` (test databases only; the compiler found each). **The effective-date job has no activation path:** `createPolicyEffectiveDateJob` (`policy-effective-date-activation.ts`, despite its name) only retires `ACTIVE` versions whose window closed, through `RetirePolicyVersion`; it never activates, so it needs no check. Tests: `policy-version-transitions.test.ts` (production, unset, unknown and another letter case refused with no value echoed; development and staging activate; a version without a test value activates in Production); `claim-commands.integration.test.ts` (PostgreSQL): a TEST_ list approved under `staging` is refused at activation under `production` and under an unset environment, and stays `APPROVED` at its version with no new audit row or event |
+| 3 | `docs/04-domains/08-trust-risk.md`: the two 2026-11-27 items that carried the placeholder wording are marked superseded by the 2026-11-28 amendment |
+| 4 | `DecideClaim` with no environment at run time keeps the Production rule (fails closed); this is deliberate and unchanged. |

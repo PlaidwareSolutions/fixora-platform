@@ -10,7 +10,7 @@
 
 ## Production never receives these versions
 
-- **What prevents it in the system today.** The approval of a policy version (`approvePolicyVersion`) refuses any version holding a value or list entry that begins `TEST_` unless the server's configured `APP_ENV` is exactly `development` or `staging`: in Production, and in any other or missing value, the answer is `422 POLICY_TEST_VALUES_NOT_PERMITTED` and nothing is written (FIX-RISK-009 plan R25-6). The environment comes from the deployment's configuration, never from the request. A version can only become `ACTIVE` after it is `APPROVED`, so a TEST list cannot be activated in Production.
+- **What prevents it in the system today.** The approval (`approvePolicyVersion`) and the activation (`activatePolicyVersion`) of a policy version each refuse any version holding a value or list entry that begins `TEST_` (after leading white space, in any letter case) unless the server's configured `APP_ENV` is exactly `development` or `staging`: in Production, and in any other or missing value, the answer is `422 POLICY_TEST_VALUES_NOT_PERMITTED` and nothing is written (FIX-RISK-009 plan R25-6). The environment comes from the deployment's configuration, never from the request. Nothing else activates a version (the scheduled effective-date job only retires), so a TEST list cannot be activated in Production.
 - **Also:** the staff script has no production target (`--environment` accepts `development` and `staging` only), and each environment has its own database, so a version created in Staging does not exist in Production.
 - Never copy these bodies into a Production run sheet.
 

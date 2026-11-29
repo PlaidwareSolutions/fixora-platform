@@ -744,6 +744,8 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
         POLICY_SCOPE_CONFLICT,
         POLICY_EFFECTIVE_WINDOW_INVALID,
         POLICY_VERSION_IMMUTABLE,
+        // founder round 25 (review of #494): TEST_ values activate in Development and Staging only
+        POLICY_TEST_VALUES_NOT_PERMITTED,
       ],
       handle: async (request) => {
         const body = requests.transition('activate', request.body);
@@ -754,6 +756,7 @@ export function trustRiskRoutes(options: TrustRiskRoutesOptions): RouteDefinitio
             reason: body.reason,
             ...(body.effectiveFrom === undefined ? {} : { effectiveFrom: body.effectiveFrom }),
             ...(body.effectiveTo === undefined ? {} : { effectiveTo: body.effectiveTo }),
+            environment,
             actor: actingUser(request),
           }),
         );

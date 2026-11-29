@@ -19,12 +19,18 @@ export function relaxesProductionRules(environment: unknown): boolean {
 /** The prefix that marks a test value (the owner's decision on the TEST lists, 2026-11-28). */
 export const TEST_VALUE_PREFIX = 'TEST_';
 
-/** True when a policy version value, or any entry of a list value, begins with `TEST_`. */
+/** A string that begins `TEST_` once leading white space is dropped, in any letter case. */
+function isTestString(value: unknown): boolean {
+  return typeof value === 'string' && value.trimStart().toUpperCase().startsWith(TEST_VALUE_PREFIX);
+}
+
+/**
+ * True when a policy version value, or any entry of a list value, begins with `TEST_` (review of
+ * pull request #494: after leading white space and in any letter case, so ` TEST_X` and `test_x`
+ * count too).
+ */
 export function holdsTestValue(conditions: Readonly<Record<string, unknown>>): boolean {
   return Object.values(conditions).some((value) =>
-    typeof value === 'string'
-      ? value.startsWith(TEST_VALUE_PREFIX)
-      : Array.isArray(value) &&
-        value.some((entry) => typeof entry === 'string' && entry.startsWith(TEST_VALUE_PREFIX)),
+    Array.isArray(value) ? value.some(isTestString) : isTestString(value),
   );
 }

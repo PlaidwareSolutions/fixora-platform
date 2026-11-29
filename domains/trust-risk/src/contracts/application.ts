@@ -332,6 +332,8 @@ export interface ApprovePolicyVersionCommand extends ReasonedTransitionCommand {
 export interface ActivatePolicyVersionCommand extends ReasonedTransitionCommand {
   readonly effectiveFrom?: Date;
   readonly effectiveTo?: Date | null;
+  /** The deployment environment, from configuration (founder round 25: TEST_ values). */
+  readonly environment: AppEnvironment;
 }
 
 export interface PlaceRetentionHoldCommand {

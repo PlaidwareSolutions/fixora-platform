@@ -223,6 +223,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
     );
     const active = await inTx((tx) =>
       application.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,
@@ -327,6 +328,65 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
       }
     });
   });
+
+  test.each([
+    ['production', 'production'],
+    ['an unset environment', undefined],
+  ])(
+    'founder round 25 (review of #494): with %s a TEST_ list approved elsewhere is not activated, nothing written',
+    async (_name, environment) => {
+      const application = app();
+      const created = await inTx((tx) =>
+        application.commands.createPolicyVersion(tx, {
+          policyName: claimOutcomesPolicy.name,
+          scope: {},
+          values: { outcomeCodes: ['TEST_CLAIM_OUTCOME_HIDDEN'] },
+          effectiveFrom: null,
+          effectiveTo: null,
+          actor: ADMIN,
+        }),
+      );
+      const validated = await inTx((tx) =>
+        application.commands.validatePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: created.version,
+          actor: ADMIN,
+        }),
+      );
+      const approved = await inTx((tx) =>
+        application.commands.approvePolicyVersion(tx, {
+          versionId: created.policy_version_id,
+          expectedVersion: validated.version,
+          reason: REASON,
+          environment: 'staging',
+          approverIsSoleHolder: false,
+          actor: APPROVER,
+        }),
+      );
+      const auditsBefore = (await auditOf(APPROVER.id)).length;
+      const eventsBefore = (await eventsOf(created.policy_version_id)).length;
+      const error = await appRejection(
+        inTx((tx) =>
+          application.commands.activatePolicyVersion(tx, {
+            versionId: created.policy_version_id,
+            expectedVersion: approved.version,
+            reason: REASON,
+            environment: environment as 'production',
+            actor: APPROVER,
+          }),
+        ),
+      );
+      expect(error.code).toBe('POLICY_TEST_VALUES_NOT_PERMITTED');
+      if (admin === undefined) throw new Error('admin not initialised');
+      const [row] = await admin.rows<{ state: string; version: number }>(
+        'SELECT state, version FROM risk.policy_versions WHERE id = $1',
+        [created.policy_version_id],
+      );
+      expect(row).toEqual({ state: 'APPROVED', version: approved.version });
+      expect((await auditOf(APPROVER.id)).length).toBe(auditsBefore);
+      expect((await eventsOf(created.policy_version_id)).length).toBe(eventsBefore);
+    },
+  );
 
   describe('with an approved test list in force', () => {
     let list: { id: string; version: number } | undefined;
@@ -694,6 +754,7 @@ describe('FIX-RISK-009 the claim commands against a real PostgreSQL', () => {
         );
         return inTx((tx) =>
           incidentApp.commands.activatePolicyVersion(tx, {
+            environment: 'development' as const,
             versionId: created.policy_version_id,
             expectedVersion: approved.version,
             reason: REASON,

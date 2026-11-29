@@ -30,9 +30,19 @@ describe('holdsTestValue', () => {
     expect(holdsTestValue({ label: 'TEST_ONLY' })).toBe(true);
   });
 
+  test.each([' TEST_X', '\tTEST_X', 'test_x', 'Test_X', '  test_lower'])(
+    'leading white space and letter case do not hide a test value (%j)',
+    (value) => {
+      expect(holdsTestValue({ outcomeCodes: ['REAL_A', value] })).toBe(true);
+      expect(holdsTestValue({ label: value })).toBe(true);
+    },
+  );
+
   test('no test value: other prefixes, inner matches, other kinds and placeholders', () => {
-    expect(holdsTestValue({ outcomeCodes: ['REAL_A', 'A_TEST_B', 'TESTX'] })).toBe(false);
-    expect(holdsTestValue({ label: 'test_lower', count: 3, on: true })).toBe(false);
+    expect(holdsTestValue({ outcomeCodes: ['REAL_A', 'A_TEST_B', 'TESTX', 'a_test_b'] })).toBe(
+      false,
+    );
+    expect(holdsTestValue({ label: 'TESTING', count: 3, on: true })).toBe(false);
     expect(holdsTestValue({ outcomeCodes: { kind: 'unresolved', decision: 'OD-W6-16' } })).toBe(
       false,
     );
