@@ -167,3 +167,14 @@ Checks of the round: filtered `typecheck`, `lint` and `test` (`@fixora/domain-cu
 
 Tests: `role-change.integration.test.ts` gains the race (B's approval holds its transaction open while A's runs; unfixed, A's completes and both commit), the last-holder guard (a test-only staff role that may propose but not decide; the last administrator approves the revocation of their own grant), the non-staff proposer (a test-only customer role carrying `role-change.propose`) and the schema refusal.
 
+
+Break by hand (after commit `c8787d2d`, restored with `git checkout` after; each named test failed):
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| K1 | No `FOR SHARE` on the grants | "review round m-A: two administrators approving the revocation of each other at once leave one administrator" (both approvals committed) |
+| K2 | No last-holder guard | "review round m-A: a revocation that would leave no ACTIVE holder of role-change.decide is refused" |
+| K3 | No `r.kind = 'staff'` in the eligibility query | "review round m-B: a proposer holding role-change.propose only through a non-staff role is ineligible" |
+| K4 | The assignment-subject CHECK removed | "review round N-1: the schema refuses an approved assignment decided by its subject" |
+
+Checks of the round: filtered `typecheck`, `lint` and unit `test` of `@fixora/domain-customer-identity` and `@fixora/api`; `format:check`; `check-planning-docs`; `contracts:generate` (artefacts written, then current) and `contracts:validate --baseline 5ab97829` pass. Integration under the slot script with the local rename to `0083`/`0084` (never committed): `role-change`, `schema` and `invariants-schema` (104 passed); `apps/api` `bootstrap`, `identity-staff-reads` and `authorization-matrix` (14 passed).
