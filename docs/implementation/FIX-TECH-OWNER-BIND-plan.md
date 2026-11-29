@@ -88,4 +88,32 @@ In memory: the replayer's unseen answers are taken only by their owner and dropp
 
 ## 7. Implementation record
 
-To be completed.
+**Built as planned**, on `fix/tech-intent-stores-owner-bound` from base `1664d133`.
+
+**Changed:** `apps/technician/src/lib/action-intents.ts` and `lib/pending-intents.ts` (owner on every entry and method, fail-closed reads, rewrite on an owner's read, `clearActionIntents[OnSignOut]`, `clearOfferIntents[OnSignOut]`), `lib/app-context.tsx` (the two clears registered), `lib/profile-onboarding.ts` (`beginStep` takes the owner), `components/appointment-detail.tsx`, `components/visit-time.tsx`, `components/job-offer-detail.tsx` (the self read after the screen's own read; `loadedStep` extracted), `components/availability.tsx`, `components/profile-onboarding.tsx`, `components/technician-context.tsx` (the owner passed down from the context read). **New:** `lib/owner.ts` (`loadOwner`), `lib/owner-bind.test.ts`, `tests/e2e/src/specs/tech-003-owner-bind.spec.ts`. **Tests updated:** the two store unit files, `appointment-detail.test.tsx`, `job-offer-detail.test.tsx`, `appointment-actions.test.ts`, `availability.test.ts`, `profile-onboarding.test.ts`, `visit-time.test.ts`, `source-scan.test.ts` (FIX-TECH-016 Part 2 pins follow the new signatures; a new FIX-TECH-OWNER-BIND block), `tests/e2e/src/specs/tech-003-accept-decline.spec.ts` (the mocked offer specs answer the self read; the seeded decline carries the owner), `tech-020-my-jobs.spec.ts` (the seeded send carries the technician's real `user_id`). **Docs:** the technician app specification amendment of 2026-11-29. No server, contract, migration, permission, event, manifest or register change.
+
+### 7.1 Test evidence (local, scoped; CI on the pull request is the full gate)
+
+| Check | Result |
+| --- | --- |
+| `pnpm --filter @fixora/technician-web run typecheck`, `lint` | pass |
+| `pnpm --filter @fixora/technician-web run test` | 62 files, 1178 passed, 1 todo |
+| `pnpm --filter @fixora/e2e-tests run typecheck`, `lint` | pass |
+| `pnpm --filter @fixora/architecture-tests run test` (whole suite) | 38 files, 251 passed |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK |
+| `pnpm events:validate`, `pnpm db:validate`, `pnpm format:check`, `pnpm test:architecture` | pass |
+| `pnpm contracts:validate` | fails with `OAS_BREAKING ... removed` for manage-policy, eligibility-block and override operations that are NOT in this branch's base: the local `origin/main` ref moved on to `1045d9e3` after the branch was cut at `1664d133`, and the check compares against it. This branch changes no contract file (`git diff 1664d133 HEAD -- contracts packages apps/api` is empty); a rebase onto the current `main` clears it |
+| Browser, technician project (`--no-deps`, ports 5990-5996, database `fixora_test_techowner_e2e`): `tech-003` (both files, the new spec included), `tech-004-schedule`, `tech-005`, `tech-016` (all three), `tech-020` (both) | 91 passed |
+
+### 7.2 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Break | Failed |
+| --- | --- |
+| Owner filter removed from the action store's read | 4 unit or component tests (`action-intents.test.ts`, `appointment-detail.test.tsx`, `owner-bind.test.ts`); browser: the appointment case of `tech-003-owner-bind` (A's tap shown to B) |
+| Owner filter removed from the offer store's read | 5 unit or component tests; browser: the offer case left without a sign-out (A's accept shown to B as "not confirmed") |
+| No owner known falls back to any entry (action store) | 2 tests (the no-owner cases) |
+| Ownerless offer entries adopted by the reader | 1 test (the pre-owner entry case). Removing only the `known(ownerId)` check of `readAll` fails nothing, by design: the owner filter still refuses such an entry (two layers) |
+| Both sign-out clears unregistered in `app-context.tsx` | 1 source-scan test; browser: the offer sign-out case (the store still holds A's response after sign-out) |
+| Only the action clear unregistered | browser: the appointment sign-out case |
+| The offer clear made a no-op | 3 tests (`pending-intents.test.ts`, `owner-bind.test.ts`) |
