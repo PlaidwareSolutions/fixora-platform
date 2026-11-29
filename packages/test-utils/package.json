@@ -24,6 +24,10 @@
     "./integration-worker": {
       "types": "./dist/integration-worker.d.ts",
       "default": "./dist/integration-worker.js"
+    },
+    "./pins": {
+      "types": "./dist/pins.d.ts",
+      "default": "./dist/pins.js"
     }
   },
   "files": [
