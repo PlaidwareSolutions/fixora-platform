@@ -485,6 +485,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### OD-PLAT-009-01 Free-text reasons and change summaries in the audit read (founder; privacy; links OD-W8-06, OD-W8-08, OD-W8-12)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** May a `platform_admin` see an audit row's free-text reason and its before and after summaries through the audit read, and if so, only on an explicit reveal that is itself logged?
 - **Why.** OD-W8-08's option A text says "reasons shown", while OD-W8-06 A, decided in the same round, shows addresses, contact details and photos only on an explicit logged reveal; reasons are free text written by staff and marked RESTRICTED in places (`docs/implementation/FIX-RISK-012-plan.md`, D-13), and summaries are shaped by each writer, so either can hold personal detail. No decision says how a reveal of them works.
 - **Blocks.** Any display of reasons or summaries in FIX-OPSW-012 and FIX-MGMT-013.
@@ -501,6 +503,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 ## 6. Raised at planning: FIX-SUP-007 (reviewer reads and trade and skill retirement)
 
 ### OD-SUP-007-01 What the reviewer's evidence read shows beside the document (owner; privacy; raised by the FIX-SUP-007 plan, D-5)
+
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
 
 **Not blocking; the read fails closed.** `GetCredentialEvidence` gives a staff reviewer the restricted credential view (kind, opaque code, status, expiry, decision reason code) and short-lived links to the documents. Every Supply read so far withholds the typed licence number, issuing authority, jurisdiction, carrier and policy number (FIX-SUP-002, FIX-CON-005, FIX-TECH-014). A reviewer checking a licence against the board's search (`docs/01-business/founder-decisions/texas-trade-licensing-evidence-2026-11.md`) needs the number, which today they read in the document itself.
 

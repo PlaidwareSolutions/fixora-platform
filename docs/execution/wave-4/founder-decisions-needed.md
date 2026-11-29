@@ -63,6 +63,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-05 Technician location: capture, consent and retention (founder with counsel)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** Does Wave 4 capture technician location at all, with what consent, in what form, and for how long is it kept? FD-14 covers raw media and consents but does not name location; the architecture says location is purpose-limited and retained only as long as justified.
 - **Blocks.** FIX-FUL-001 (retention class), FIX-FUL-002, 004, FIX-TECH-005, FIX-HO-010.
 - **Options.** (A) No location in Wave 4: en route and arrival are explicit taps; ETA is OD-W4-06. (B) Location shared only while en route, with in-app consent, deleted on arrival or after a founder-set period. (C) Continuous location while on shift (heavier consent and retention; likely a native-client question).
@@ -70,6 +72,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** The `UpdateOperationalLocation` command refuses; the table exists with a placeholder retention class and nothing is written.
 
 ### OD-W4-06 ETA source (founder (spend))
+
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
 
 - **Question.** Where does an ETA come from: technician-entered, a straight-line estimate from known positions, or a routing provider? A routing provider is a new vendor, a data processor and a cost.
 - **Blocks.** FIX-FUL-004 (`RecalculateETA`), FIX-HO-010.

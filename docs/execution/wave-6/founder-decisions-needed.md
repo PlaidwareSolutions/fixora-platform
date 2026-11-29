@@ -534,6 +534,8 @@ Not a founder decision; a note for the owners of FIX-COM-004 and OD-SVC-004-01. 
 
 ### OD-RISK-009-05 Which event releases the payout hold of a withdrawn claim (owner; raised by FIX-RISK-009 plan section 12, R25-4; links OD-RISK-009-04, FIX-COM-004)
 
+**2026-11-29 (founder, round 31): decided, option A** (`docs/01-business/founder-decisions/founder-round-31.md`).
+
 - **Question.** The withdrawal decided under OD-RISK-009-04 must release the payout hold. Commerce releases a hold on `CLAIM_CLOSED`, whose version 1 schema requires an outcome code (from the approved list) and that list's version id. A withdrawn claim has neither, and no outcome code may be invented. Which event does the withdrawal publish?
 - **Why.** A withdrawal with no event would close the claim and leave its hold in place; publishing `CLAIM_CLOSED` version 1 needs a code that does not exist.
 - **Blocks.** Building the withdrawal (command, staff route, migration `0084`, the arrows OPEN -> CLOSED and EVIDENCE_GATHERING -> CLOSED).
