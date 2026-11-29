@@ -83,6 +83,7 @@ Carried from the FIX-ECO-001 review (`docs/implementation/FIX-ECO-001-plan.md`, 
 
 - [ ] The consumer that creates a delivery checks "entitlement current at creation" (the FIX-ECO-003 rule) in the same transaction as `createDeliveryForEvent`, reading the entitlement row `FOR SHARE` or by version, so a revocation cannot race the create (FIX-ECO-001 plan section 7, item 2).
 - [ ] Name the test event type and the integration-health subset of Ecosystem's eight events (G-ECO-001-2); the test event is admitted by an expand migration on `partner_entitlements_entitlement_key_check` and `webhook_deliveries_event_type_check`.
+- [ ] (G-ECO-DEL-1, 2026-11-29) The Ecosystem held report (`ecosystem.erasure-held-report`) reports every table held and erases nothing, which is enough only while no stored record can carry personal text. If this requirement stores any outbound or inbound payload, state in the plan whether it can carry personal text; if it can, an ADR-0017 participant that erases or tombstones it is part of this requirement, not the report.
 
 ## Tests
 

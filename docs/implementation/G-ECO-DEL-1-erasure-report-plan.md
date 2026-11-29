@@ -58,3 +58,28 @@ Sources read: `docs/implementation/G-SVC-DEL-1-plan.md` (section 2, the shared r
 ## 5. Out of scope
 
 Erasure of any Ecosystem row, relaxing guards, the FIX-ECO-002 expiry operation, any API route, any event publication, any registry change.
+
+## 6. Implementation record (2026-11-29)
+
+Built as planned. No migration; no guard relaxed; no retention value or reason changed.
+
+**Files.**
+
+- `domains/ecosystem/src/application/commands/erasure-held-report.ts` (new; replaces `src/application/.gitkeep`): `heldReportRequestOf`, `ecosystemHeldReport(registry, request)`, `intentClaimKey` (name-space `4e09a243-77c8-49dc-ae34-7b44caf1dba9`, never changed), `createEcosystemConsumers(runtime)`.
+- `domains/ecosystem/src/contracts/application.ts` (new, `./application` export): `createEcosystemWorker({ systemActors?, retention? })` and the report names.
+- `domains/ecosystem/src/contracts/events.ts`: `CONSUMED_EVENT_TYPES.ACCOUNT_ERASURE_REQUESTED`; `manifest.yaml` `consumes` gains it; `package.json`: the `./application` export, dependencies `@fixora/event-types`, `@fixora/platform-audit`, `@fixora/platform-events`, `@fixora/platform-idempotency`, `@fixora/platform-retention` (moved from devDependencies).
+- `domains/ecosystem/src/infrastructure/repositories/boundary-scan.test-support.ts` and `boundary.test.ts`: the file-limited allowance (D-4), side-effect and dynamic imports scanned, probes for each file class.
+- `domains/ecosystem/src/contracts/public.contract.test.ts`: the events entry export list and the new `./application` export list.
+- `apps/worker`: dependency `@fixora/domain-ecosystem`; `bootstrap.ts` spreads `createEcosystemWorker().consumers` after the Operations report; `bootstrap.integration.test.ts` names the consumer.
+- `contracts/schemas/system-actors.json`, `platform/events/src/actors.ts`: version 29 to 33, one entry `ecosystem.erasure-held-report` (actor id `980b70fd-d8a7-4766-897f-4d6cf36f19e0`, kind `consumer`, owner `ecosystem`, since 33).
+- `platform/retention/src/erasure-coverage.contract.test.ts`: `ecosystem` from exempt to `held-report`.
+- `pnpm-lock.yaml`: the workspace link edges only (hand-written in the Operations form: `pnpm install` cannot re-run its supply-chain check offline on a changed lockfile, see open item 1).
+- Docs: `docs/runbooks/account-erasure.md` (the Ecosystem paragraph with the staff-id and payload caveats, the expected-domain list, the watch line), `docs/04-domains/13-ecosystem.md` (dated amendment), `docs/execution/wave-5/founder-decisions-needed.md` (G-ECO-DEL-1 "reporting half built, erasure half open" line), `docs/requirements/wave-10/FIX-ECO-004.md` (hand-off item on stored payloads), `platform/retention/README.md`, `domains/ecosystem/README.md`.
+
+**Tests.** Unit `erasure-held-report.test.ts`: 10 (package 60 to 71 with the new contract test). Contract `public.contract.test.ts`: 6. Integration `erasure-held-report.integration.test.ts`: 5 (seeded rows in all eleven tables, the staff member granting and revoking; counts unchanged; redelivery `duplicate`, same intent and generation `skipped`, generation 2 a second report; table set equals `information_schema.tables` of `ecosystem`; failing audit write rolls back both claims; DELETE guards of the ten entity tables still refuse by name). Package integration 45 of 45 (was 40).
+
+**Break by hand** (committed first, each restored by `git checkout`, tree clean afterwards), 8 of 8 caught: M1 drop `ecosystem-sync-checkpoint` from the owner filter (unit 1, integration 1); M2 remove the inner intent claim (integration 1); M3 add `user_id` to `after` (unit 1, integration 1); M4 remove the empty-list throw (unit 1); M5 insert an `aggregate_operations` row in the handler (integration 1, row counts); M6 `ecosystem` back to exempt in the coverage test (coverage 1: the manifest now consumes the event); M7 a type import of `@fixora/platform-audit` in `partner-repository.ts` (boundary 1); M8 `trigger: 'OTHER'` in the fixture (integration 4, `EVENT_PAYLOAD_INVALID /payload/trigger`).
+
+**Count pins.** System-actor registry version 29 to 33, entries 72 to 73 (no test pins the entry count). Worker consumer list: `ecosystem.erasure-held-report` added to the `arrayContaining` list (no total pinned). Ecosystem public contract: events export list `[]` to `['CONSUMED_EVENT_TYPES']`, new `./application` export list. Not affected: API routes, permissions, staff routes, published operations, tables, retention classes (still eleven Ecosystem classes), migrations, port-graph edges.
+
+**Open items.** (1) `pnpm install --frozen-lockfile --offline` on the changed lockfile reports "Lockfile is up to date" and then fails the supply-chain policy re-check offline (`ERR_PNPM_NO_OFFLINE_META` for `@next/env`); the base lockfile installs offline. The four new link edges were created by hand in `node_modules` for local runs. The lead runs `pnpm install --frozen-lockfile` with network once. (2) Actor version 33 assumes 30 to 32 land first; the lead renumbers at the train if not. (3) O-3 and O-4 above stand.

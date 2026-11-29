@@ -344,3 +344,11 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 3, `ExternalCatalogReference` (OD-W10-05 A).** Source, id, version and sync time only; no catalogue content.
 - **Sections 4 and 13.** The concurrency-sensitive aggregates `Integration` (with its endpoints and credential references as children), `WebhookDelivery` and `PartnerEntitlement` carry an aggregate version; the records written by syncs are ordered by their sync time.
 - **Section 6, invariants 3 and 6 in storage.** One delivery per event per endpoint; a delivery names an entitlement of its partner for its event type, and an entitlement or a delivery names only one of the eight events of section 9 (the test event and the health subset are FIX-ECO-004's, G-ECO-001-2).
+
+# Amendment 2026-11-29: G-ECO-DEL-1 reporting half
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), on the shape founder round 31 decided for Service Execution and Operations. The text above is unchanged and reads together with this note. The note adds no entity, state, command, published event or table; it records the plan `docs/implementation/G-ECO-DEL-1-erasure-report-plan.md`.
+
+- **Section 10, consumed events.** Ecosystem also consumes `ACCOUNT_ERASURE_REQUESTED` (Customer & Identity, v1), through one consumer, `ecosystem.erasure-held-report`, composed in `fixora-worker`.
+- **What it does.** Once per account intent and generation it writes one `platform.audit_events` row (action `account-erasure.held`, resource `user`, report `account-erasure-held.v1`, `erased: 0`) naming every `ecosystem` table and its retention class, built from the retention registry at run time: a deferred class is `HELD` with its blocker, an active class `EXPIRES` with its window, both copied verbatim. It reads and writes no `ecosystem` row and publishes nothing.
+- **What stays open.** The erasure half of G-ECO-DEL-1 (the counsel annex OD-W10-07 and the domain's retention rule). Ecosystem holds only staff user ids by reference and company data; if FIX-ECO-004 or a later change stores a payload that can carry personal text, a participant must erase or tombstone it. Account erasure is not activated for real users meanwhile (`docs/runbooks/account-erasure.md`).

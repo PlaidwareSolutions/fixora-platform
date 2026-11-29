@@ -26,6 +26,8 @@ Status: built, **switched off**. Nothing in any real environment records, vetoes
 
 **Before step 4 for real users (G-SVC-DEL-1, 2026-11-29):** Service Execution keeps every work-order record (OD-W5-11, OD-W8-12; every `service` table refuses DELETE) and only REPORTS its tables held under their classes in the run (the held report beside step 2). The erasure half of G-SVC-DEL-1 is open: do not activate erasure for real users on the strength of the report. The report is evidence of what is kept, never a signal that activation is safe.
 
+**Before step 4 for real users (G-ECO-DEL-1, 2026-11-29):** Ecosystem holds company data (partners, integrations, endpoints, deliveries, external identifiers, catalogue references, checkpoints) and, about people, only staff user ids by reference (`ecosystem.partner_entitlements.granted_by_user_id` and `revoked_by_user_id`), kept anonymous like an audit actor (FD-14 statements 2 and 3); no row names a homeowner or a property (OD-W10-04 A). Every `ecosystem` table is a deferred class (OD-W10-07) and the entity tables refuse DELETE and TRUNCATE. Since G-ECO-DEL-1's reporting half the consumer `ecosystem.erasure-held-report` (`ACCOUNT_ERASURE_REQUESTED`, composed in `fixora-worker`, inert until something is due) writes, once per account intent and generation, one `account-erasure.held` audit row (report `account-erasure-held.v1`, `erased: 0`) naming every `ecosystem` table `HELD` under its class and blocker, copied from the retention registry; it reads and writes no `ecosystem` row and erases nothing. The erasure half of G-ECO-DEL-1 is open: do not activate erasure for real users on the strength of the report. **Payload caveat (FIX-ECO-004):** no delivery or inbound record stores a payload today; if FIX-ECO-004 or a later change ever stores one that can carry personal text, this report is no longer enough and a participant must erase or tombstone that text.
+
 **Recovering a stranded intent** (it was recorded before step 2 was done): do not edit the tables. With the consumer composed, republish the intent through the outbox mechanisms of the Diagnosis runbook ("Recovering a stuck delivery"): the row either was parked (`retryParked`) or settled without a consumer owed, in which case ask engineering to re-publish the stored `ACCOUNT_ERASURE_REQUESTED` envelope to the new consumer. Nothing was erased in the meantime.
 
 ## Confirm every participant domain reported (G-SVC-DEL-1; G-SVC-DEL-2)
@@ -39,7 +41,7 @@ WHERE action = 'account-erasure.held' AND after_summary->>'intent_id' = $1
 ORDER BY occurred_at;
 ```
 
-- **Domains expected to report today:** `service-execution` and `operations` (G-OPS-001-1's held report). Each expected domain shows one row per generation of the intent; a missing row means its consumer has not run (look in `platform.job_failures` for `event-consumer:<domain>.erasure-held-report`).
+- **Domains expected to report today:** `service-execution`, `operations` (G-OPS-001-1's held report) and `ecosystem` (G-ECO-DEL-1's held report). Each expected domain shows one row per generation of the intent; a missing row means its consumer has not run (look in `platform.job_failures` for `event-consumer:<domain>.erasure-held-report`).
 - **Erasing participants** (Customer & Identity, Engagement, and the Home and Diagnosis consumers of `USER_DELETION_DUE`) are checked through their own records and runbooks, not through this read.
 - **The report lists tables only, never content.** Some Service Execution tables hold free text that can name a person (`service.customer_concerns.statement`, the technician's finding text): the report says they are held, as every table is; it does not say whether the person is named in them.
 - **Reading the summary.** The staff audit read (FIX-PLAT-009) lists the row by action and user but withholds `after_summary`, as for every row; read it with the query above (engineer) until the per-row reveal of OD-PLAT-009-01 is built. By user: `WHERE action = 'account-erasure.held' AND resource_type = 'user' AND resource_id = $1`.
@@ -60,7 +62,7 @@ ORDER BY occurred_at;
 
 - Intents by state (`identity.deletion_intents`), requests by state (`identity.deletion_requests`), decisions by state (`risk.deletion_decisions`).
 - The retained count of the erasure pass summary; a `REQUESTED` intent older than the veto window with no decision row (the stranded symptom above, or an unreadable veto-window policy).
-- `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:service-execution.erasure-held-report`, `event-consumer:operations.erasure-held-report`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
+- `platform.job_failures` rows `event-consumer:customer-identity.*`, `event-consumer:service-execution.erasure-held-report`, `event-consumer:operations.erasure-held-report`, `event-consumer:ecosystem.erasure-held-report`, `event-consumer:trust-risk.identity-deletion-requested` and `event-consumer:engagement.deletion-*` / `engagement.erasure-requested` (a decision that arrived before its request retries as `ENGAGEMENT_ERASURE_OUT_OF_ORDER` until the request lands).
 
 ## What not to do
 

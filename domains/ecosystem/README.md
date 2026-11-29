@@ -15,6 +15,13 @@ those arrive with FIX-ECO-003 (state machines and invariants), FIX-ECO-002 (comm
 FIX-ECO-004 (events, consumers, jobs) and FIX-ECO-006 (the partner port, in a platform package).
 The plan and its decision list are `docs/implementation/FIX-ECO-001-plan.md`.
 
+**G-ECO-DEL-1 (reporting half, 2026-11-29).** One event consumer, `ecosystem.erasure-held-report`
+(`src/application/commands/erasure-held-report.ts`, composed through the `./application` entry by
+`fixora-worker`): on `ACCOUNT_ERASURE_REQUESTED` it writes one `account-erasure.held` audit row per
+account intent and generation naming every `ecosystem` table held under its retention class. It
+reads and writes no `ecosystem` row and erases nothing; the erasure half stays open
+(`docs/implementation/G-ECO-DEL-1-erasure-report-plan.md`).
+
 ## Aggregates
 
 | Aggregate                                                    | Tables                                                              | Concurrency                                    |
@@ -49,10 +56,14 @@ The plan and its decision list are `docs/implementation/FIX-ECO-001-plan.md`.
 
 - The public surface is the exports map only: `@fixora/domain-ecosystem` resolves to
   `src/contracts/public.ts` (the closed vocabularies) and `@fixora/domain-ecosystem/events` to
-  `src/contracts/events.ts` (empty until FIX-ECO-004). The `domain/`, `application/` and
+  `src/contracts/events.ts` (the consumed event type only; published events arrive with
+  FIX-ECO-004); `@fixora/domain-ecosystem/application` (the worker composition, importable only from
+  `apps/`). The `domain/`, `application/` and
   `infrastructure/` layers are internal and cannot be imported by another package.
 - No dependency on another domain package. The repositories name only `ecosystem.*` tables and
-  take the caller's `Transaction`; `boundary.test.ts` scans the SQL text and imports.
+  take the caller's `Transaction`; `boundary.test.ts` scans the SQL text and imports. The audit,
+  events, idempotency and retention packages are allowed in `src/application/` and
+  `src/contracts/application.ts` only.
 - Other domains never write the `ecosystem` schema, and this domain never writes theirs.
 
 ## Tests
