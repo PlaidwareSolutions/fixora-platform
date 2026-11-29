@@ -32,7 +32,7 @@ import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
-import { loadOwner } from '../lib/owner';
+import { checkOwner, loadOwner } from '../lib/owner';
 import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
 import { zoneOf } from '../lib/zoned-time';
@@ -884,8 +884,30 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const intent = store.get(appointment.id, ownerRef.current);
       if (intent === undefined || sendingRef.current) return;
       sendingRef.current = true;
-      show({ phase: 'sending', appointment, action });
       try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const who = await checkOwner(
+          api,
+          session,
+          intent.ownerId,
+          createCorrelation().correlationId,
+        );
+        if (who.kind === 'failed') {
+          show({
+            phase: 'error',
+            state: classifyFailure(who.failure),
+            reference: who.failure.correlationId,
+          });
+          return;
+        }
+        if (who.kind === 'other') {
+          ownerRef.current = who.ownerId;
+          show({ phase: 'loading' });
+          setAttempt((n) => n + 1);
+          return;
+        }
+        show({ phase: 'sending', appointment, action });
         let settled: Settled;
         if (action === 'reschedule') {
           settled = settleReschedule(await sendReschedule(api, session, appointment.id, intent));

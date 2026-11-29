@@ -91,6 +91,8 @@ interface Mocks {
   readonly accept?: (route: Route) => Promise<void>;
   readonly decline?: (route: Route) => Promise<void>;
   readonly assignment?: (route: Route) => Promise<void>;
+  /** FIX-TECH-OWNER-BIND: the self read naming the signed-in person (default: USER). */
+  readonly memberships?: (route: Route) => Promise<void>;
 }
 
 /** FIX-TECH-OWNER-BIND: the person the mocked memberships read names (the owner of stored responses). */
@@ -105,7 +107,11 @@ async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
     route.request().method() === wanted ? handler(route) : route.continue();
   await page.route(
     `${API_ORIGIN}/api/v1/me/organization-memberships`,
-    method('GET', (route) => answer(route, 200, { data: { user_id: USER, memberships: [] } })),
+    method(
+      'GET',
+      mocks.memberships ??
+        ((route) => answer(route, 200, { data: { user_id: USER, memberships: [] } })),
+    ),
   );
   await page.route(
     `${API_ORIGIN}/api/v1/technician/job-offers/${OFFER}`,
@@ -309,6 +315,100 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await page.getByRole('button', { name: 'Check with Fixora' }).click();
     await expect(page.locator('[data-state="declined"]')).toBeVisible();
     expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
+  });
+
+  test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let person = USER;
+    const named: string[] = [];
+    await mockDetail(page, {
+      memberships: (route) => {
+        named.push(person);
+        return answer(route, 200, { data: { user_id: person, memberships: [] } });
+      },
+      decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.evaluate(
+      ([key, offerId, owner]) => {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            intents: [
+              {
+                offerId,
+                ownerId: owner,
+                action: 'decline',
+                idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                createdAt: Date.now(),
+              },
+            ],
+          }),
+        );
+      },
+      [INTENTS_KEY, OFFER, USER] as const,
+    );
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'We could not confirm your decline',
+    );
+    // the session lapsed and someone else signed in, unseen by the app: the server now names them
+    person = '55555555-5555-4555-8555-555555555555';
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    expect(named).toContain(person);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('FIX-TECH-OWNER-BIND review MINOR-2: the self read fails (500): the ordinary error state, and no stored response is shown or sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    await mockDetail(page, {
+      memberships: (route) => answer(route, 500, error('INTERNAL_UNEXPECTED')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.evaluate(
+      ([key, offerId, owner]) => {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            version: 1,
+            intents: [
+              {
+                offerId,
+                ownerId: owner,
+                action: 'accept',
+                idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+                createdAt: Date.now(),
+              },
+            ],
+          }),
+        );
+      },
+      [INTENTS_KEY, OFFER, USER] as const,
+    );
+    await page.reload();
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.getByTestId('accept')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Check with Fixora' })).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    // nothing was read for anyone, so the stored response is untouched (it is the owner's, kept)
+    expect(await storedIntents(page)).toHaveLength(1);
   });
 
   test('lost race: its own state, never merged, with a way back to the inbox', async ({

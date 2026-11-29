@@ -24,7 +24,7 @@ import {
 } from '../lib/offer-actions';
 import { closedCopy, phaseOf } from '../lib/offers';
 import { routeOfferResponse } from '../lib/offline-taps';
-import { loadOwner } from '../lib/owner';
+import { checkOwner, loadOwner } from '../lib/owner';
 import {
   type IntentStore,
   type OfferAction,
@@ -557,15 +557,33 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
-    async (
-      offer: DetailOffer,
-      action: OfferAction,
-      intent: { idempotencyKey: string; correlationId: string },
-    ) => {
+    async (offer: DetailOffer, action: OfferAction, intent: PendingIntent) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
-      show({ phase: 'sending', offer, action });
       try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const who = await checkOwner(
+          api,
+          session,
+          intent.ownerId,
+          createCorrelation().correlationId,
+        );
+        if (who.kind === 'failed') {
+          show({
+            phase: 'error',
+            state: classifyFailure(who.failure),
+            reference: who.failure.correlationId,
+          });
+          return;
+        }
+        if (who.kind === 'other') {
+          ownerRef.current = who.ownerId;
+          show({ phase: 'loading' });
+          setAttempt((n) => n + 1);
+          return;
+        }
+        show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
             ? settleAccept(await sendAccept(api, session, offer.id, intent))

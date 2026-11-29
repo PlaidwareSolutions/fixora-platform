@@ -117,3 +117,31 @@ In memory: the replayer's unseen answers are taken only by their owner and dropp
 | Both sign-out clears unregistered in `app-context.tsx` | 1 source-scan test; browser: the offer sign-out case (the store still holds A's response after sign-out) |
 | Only the action clear unregistered | browser: the appointment sign-out case |
 | The offer clear made a no-op | 3 tests (`pending-intents.test.ts`, `owner-bind.test.ts`) |
+
+## 8. Review fix round (independent HIGH review of `5be16a98`: no blocker or major, three minors)
+
+**MINOR-1 (fixed, fail closed).** `packages/auth-client` `session.ts` treats an unknown provider subject on either side of an in-place re-sign-in as the same person (no cleanup, no remount), so a mounted screen's `ownerRef` could still name person A after the session lapsed and person B signed in again; B's "Check with Fixora" would then send A's stored key and body under B's session. Fixed inside `apps/technician` only (the auth package is untouched): `lib/owner.ts` `checkOwner(api, session, intent.ownerId, correlationId)` reads the owner AGAIN, through `withRenewal`, immediately before EVERY send of a stored key, on every screen that sends one: the appointment detail, the offer detail and the visit time (their one `run`, which the check, the retry and the first tap all go through), the availability editor and profile onboarding. Only `same` lets the send go out. `failed` (no answer, or no person named) shows the screen's ordinary error state (profile onboarding: its failed notice), nothing sent. `other` sends nothing and reads the screen again for the person the server now names (the three screens set the new owner and reload; availability and profile ask their context read to run again), so the stored entry of A is deleted on that read and never shown. Cost: one GET before each send. A source scan pins, per screen, that `checkOwner(api, session, intent.ownerId` comes before the `other` branch and both before the first send call.
+
+**MINOR-2 (fixed).** `lib/owner.test.ts`: `loadOwner` with `''` (and a missing or non-string `user_id`) is a `malformed` failure carrying the correlation id; a failed read is returned as that failure; `checkOwner` is `same`, `other` with the new id, or `failed` (never `same`) for an outage or an empty id. Mocked browser state (`tech-003-accept-decline.spec.ts`): the self read answers 500: the offer shows the ordinary error state with its support reference, no "not confirmed", no Accept, no check, zero POSTs.
+
+**MINOR-3 (accepted, recorded).** Reading either store for an owner rewrites the storage with only that owner's entries (D-3), so a Wave 4 queued tap (`sent: false`, no owner) of ANOTHER appointment is deleted by any read before that appointment is next opened, and its one-time notice ("An earlier version of this app kept your ... tap") is then never shown. Accepted: such a tap is never sent in any case (FIX-TECH-016 Part 2); losing the notice only loses a hint, and keeping ownerless entries readable would keep a key and body on the device that no owner check can attribute.
+
+**Flake guard.** The two polls for an emptied store after the offline sign-out in `tech-003-owner-bind.spec.ts` wait up to 15 s (were the 5 s default).
+
+### 8.1 Evidence of the fix round
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite; typecheck, lint, prettier on touched files; `node --test scripts/*.test.mjs`; check-planning-docs | 63 files, 1185 passed, 1 todo; pass; pass; 240 pass, 0 fail; OK |
+| Browser, technician project, `--no-deps`, ports 5990-5996, `fixora_test_techowner_e2e`: `tech-003-accept-decline` (with the two new mocked states), `tech-005`, `tech-016` (three files) | 46 passed |
+| `tech-003-owner-bind --repeat-each=3` | 9 passed |
+
+### 8.2 Break-by-hand (committed at `8b08d393` first; restored after each)
+
+| Break | Failed |
+| --- | --- |
+| `checkOwner` always answers `same` | unit `owner.test.ts` (other); browser MINOR-1 state (B is not shown the plain offer: the stored decline went on to the send path) |
+| The offer screen ignores `other` | browser MINOR-1 state |
+| The offer load ignores `!owner.ok` (falls back to a fixed owner) | browser MINOR-2 state (no error state; the stored response is shown) |
+| `loadOwner` accepts an empty `user_id` | 2 unit tests (empty id; `checkOwner` never `same`) |
+| `loadOwner` turns a failed read into an owner | 2 unit tests (failed read; `checkOwner` failed) |

@@ -20,6 +20,7 @@ import {
   settleSave,
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
+import { checkOwner } from '../lib/owner';
 import { toUtcInput, whenUtc } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
@@ -295,10 +296,13 @@ export function EditorBody(props: {
 export function AvailabilityEditor({
   technicianId,
   ownerId,
+  onOwnerChanged = () => undefined,
 }: {
   readonly technicianId: string;
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them; the owner of the stored save. */
   readonly ownerId: string | undefined;
+  /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
+  readonly onOwnerChanged?: () => void;
 }) {
   const { api, session, reporter } = useServices();
   const [editor, setEditor] = useState<Editor>({ phase: 'loading' });
@@ -327,8 +331,23 @@ export function AvailabilityEditor({
     const intent = store.get(technicianId, ownerId);
     if (intent?.action !== 'availability' || sendingRef.current) return;
     sendingRef.current = true;
-    show({ phase: 'sending' });
     try {
+      // review MINOR-1: the person signed in is read again right before the stored key goes out
+      const who = await checkOwner(api, session, intent.ownerId, createCorrelation().correlationId);
+      if (who.kind === 'failed') {
+        show({
+          phase: 'error',
+          state: classifyFailure(who.failure),
+          reference: who.failure.correlationId,
+        });
+        return;
+      }
+      if (who.kind === 'other') {
+        show({ phase: 'loading' });
+        onOwnerChanged();
+        return;
+      }
+      show({ phase: 'sending' });
       const settled: SaveSettled = settleSave(
         await sendAvailability(api, session, technicianId, intent),
       );
@@ -367,7 +386,7 @@ export function AvailabilityEditor({
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, show, store, technicianId, ownerId, adopt]);
+  }, [api, session, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
 
   useEffect(() => {
     live.current = true;
@@ -503,7 +522,11 @@ export function AvailabilityScreen() {
           aria-labelledby={`avail-${profile.technician.id}`}
         >
           <h2 id={`avail-${profile.technician.id}`}>{profile.contractorName ?? 'Your company'}</h2>
-          <AvailabilityEditor technicianId={profile.technician.id} ownerId={result.data.userId} />
+          <AvailabilityEditor
+            technicianId={profile.technician.id}
+            ownerId={result.data.userId}
+            onOwnerChanged={retry}
+          />
         </section>
       ))}
     </>
