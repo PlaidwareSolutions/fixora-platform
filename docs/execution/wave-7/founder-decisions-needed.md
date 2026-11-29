@@ -496,6 +496,8 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 
 ### G-ENG-006-1 Preference rows stored before a channel is switched on, held only by Engagement's projection (lead; raised by the FIX-ENG-006 plan, D-12, 2026-11-28; G-HO-017-2)
 
+**Lead ruling 2026-11-28 (FIX-ENG-006 review):** option B stays the recommendation and is done in the email switch-on change (`GetContactFacts` answers `NOT_SET` for an `email` row last changed before the switch-on); Engagement's narrowing check stays as a second guard. Until then A, as built.
+
 - **Question.** G-HO-017-2 option B is built in Engagement: for an `EMAIL` send, Customer & Identity's `ENABLED` answer counts only if Engagement's preference projection shows a change at or after the email switch-on instant (`EMAIL_SWITCH_ON`, `null` on main). Customer & Identity, which owns the rows and their times, still answers the stored value. Should the rule also live in Customer & Identity?
 - **Why.** The lane could not change Customer & Identity. The projection can lag (a change after the switch-on not yet projected refuses, never permits), and the projection is otherwise read by no send (FIX-ENG-004); the one narrowing read is held by a source scan.
 - **Blocks.** Nothing (email is off).
@@ -511,6 +513,15 @@ Not a founder decision (OD-W7-08 option A and OD-W7-22 option A are decided). FI
 - **Options.** (A) UTC windows with owner limits set below the published figures. (B) A usage read, if the vendor offers one (vendor question 6).
 - **Engineering recommendation.** A until question 6 is answered; then B if available.
 - **Placeholder until decided (fails closed).** No limit is configured anywhere, so nothing is sent.
+
+### G-ENG-006-3 An email send with an unknown outcome is never settled by a delivery webhook (lead; raised by the FIX-ENG-006 review, M-1, 2026-11-28)
+
+- **Question.** When the provider call ends with an unknown outcome (a timeout, a lost connection, a `5xx`, a `409`, an unreadable answer), the attempt keeps no provider message id. The delivery webhook joins a fact to its attempt by that id only (`data.email_id`), so the fact of such a send, its delivery, bounce or complaint, finds no attempt: it is refused retryable (`ENGAGEMENT_DELIVERY_FACT_UNMATCHED`) and never recorded, no suppression is created after a bounce or complaint, and the provider's retries of that fact continue until its own schedule gives up. How is such a send settled?
+- **Why.** The plan's first text said "a later webhook may still settle it"; that is wrong for an unknown-outcome send (corrected in the plan, D-6 and section 3, and in the specification amendment of 2026-11-28). A lost complaint means a person who complained could be emailed again.
+- **Blocks.** Switching email on. Not the switched-off merge.
+- **Options.** (A) A bounded reconcile: repeat the identical request with the same `Idempotency-Key` inside the provider's 24-hour key window, to learn the message id the provider already holds (the evidence table records that the same key and payload return the same response and send nothing again). (B) Send a tag carrying the attempt id and have the verifier normalise it from the webhook payload, so the fact joins to the attempt without the message id. (C) Acknowledge (`202`) and ignore a fact for a message no attempt holds once it is older than a bounded age, so the provider does not retry it forever.
+- **Engineering recommendation.** A or B, chosen after the vendor-documentation check (vendor facts 3 and 9 of the FIX-ENG-006 plan, section 9), and C in addition. C needs an age nobody has named, so it is not built.
+- **Placeholder until decided (fails closed).** Email stays off (`EMAIL_SWITCH_ON` is `null`, `EMAIL_PROVIDER=none` everywhere); an unknown-outcome attempt stays open and is flagged once for a person by the stale-`SENT` check.
 
 ### G-HOME-009-1 No maintenance done on a completed job can reach the home record (lead item; with OD-W7-05; raised by the FIX-HOME-009 plan, D-6, 2026-11-27)
 

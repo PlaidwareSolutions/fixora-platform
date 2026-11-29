@@ -3182,7 +3182,11 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       { fileName: 'development.json', manifest: copy() },
       { fileName: 'staging.json', manifest: staging() },
     ];
-    assert.deepEqual(checkEmailSendBudget(entries(), caps), [], 'the committed manifests set no limit');
+    assert.deepEqual(
+      checkEmailSendBudget(entries(), caps),
+      [],
+      'the committed manifests set no limit',
+    );
     const worker = (entry) => entry.manifest.services.find((s) => s.name === 'fixora-worker');
     const set = (daily, monthly) => {
       const e = entries();
@@ -3190,14 +3194,19 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       worker(e[1]).variables.EMAIL_PROVIDER_DAILY_SEND_LIMIT = String(daily[1]);
       worker(e[0]).variables.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT = String(monthly[0]);
       worker(e[1]).variables.EMAIL_PROVIDER_MONTHLY_SEND_LIMIT = String(monthly[1]);
-      return checkEmailSendBudget(e, caps).map((item) => `${item.code} ${item.service} ${item.message}`);
+      return checkEmailSendBudget(e, caps).map(
+        (item) => `${item.code} ${item.service} ${item.message}`,
+      );
     };
     // at the caps, summed: allowed
     assert.deepEqual(set([60, 40], [2000, 1000]), []);
     // one over, on either period: refused, naming both files and the key, never a value
     const daily = set([60, 41], [2000, 1000]);
     assert.equal(daily.length, 1);
-    assert.match(daily[0], /^RAILWAY_EMAIL_BUDGET development\.json, staging\.json EMAIL_PROVIDER_DAILY_SEND_LIMIT /);
+    assert.match(
+      daily[0],
+      /^RAILWAY_EMAIL_BUDGET development\.json, staging\.json EMAIL_PROVIDER_DAILY_SEND_LIMIT /,
+    );
     assert.equal(/\b(60|41)\b/.test(daily[0]), false);
     assert.equal(set([60, 40], [2000, 1001]).length, 1);
     // each environment within the cap alone, over it together

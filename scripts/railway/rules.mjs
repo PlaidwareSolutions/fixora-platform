@@ -1472,7 +1472,10 @@ export const EMAIL_SEND_LIMIT_KEYS = Object.freeze({
 export function emailSendCapsOf(root) {
   const fields = parseSectionFields(readRepo(root, SECTION_SOURCES.emailProviderSection));
   const max = (key) => fields.find((field) => field.key === key)?.max;
-  const caps = { daily: max(EMAIL_SEND_LIMIT_KEYS.daily), monthly: max(EMAIL_SEND_LIMIT_KEYS.monthly) };
+  const caps = {
+    daily: max(EMAIL_SEND_LIMIT_KEYS.daily),
+    monthly: max(EMAIL_SEND_LIMIT_KEYS.monthly),
+  };
   if (!Number.isSafeInteger(caps.daily) || !Number.isSafeInteger(caps.monthly)) {
     throw new Error('the email provider section declares no daily and monthly send-limit caps');
   }
