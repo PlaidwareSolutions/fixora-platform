@@ -250,7 +250,7 @@ Part B, the commands, the queries and the facade:
   (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
   reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
   against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence;
-  on the facade since FIX-FUL-007, which closes H-12: its first caller is Fulfillment's visit allowance). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
+  on the facade since FIX-FUL-007: its first caller is Fulfillment's visit allowance; behind the staff route `previewPolicy` with `policy.preview` since FIX-RISK-014, which closes the permission half of H-12; it evaluates the version in force, never a draft, G-RISK-014-1). `ListPolicyVersions` is the staff route `listPolicyVersions` (FIX-RISK-014). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
   sampler of the gauge `trust_risk.policy.placeholder_active` (D19).
 - `contracts/public.ts` (D7, D12, D19): `createTrustRiskFacade({ database, declared, logger,
 telemetry, serviceVersion, clock?, systemActors? })` returning `{ evaluatePolicy,
@@ -285,8 +285,10 @@ Part C, the wiring, the four ADR-0010 checks and the documents:
 
 Declared in `application/commands/permissions.ts` (`PERMISSION_TABLE`), owner `trust-risk`. The
 `identity.permissions` rows and their `platform_admin` links are FIX-RISK-005's (H-9). The facade
-operations and `previewPolicy` declare none: the caller is another domain whose own route
-authorized its action.
+operations declare none: the caller is another domain whose own route authorized its action.
+`PreviewPolicy` declares `policy.preview` (no resource type, `platform_admin`, migration `0085`) for its
+staff route (FIX-RISK-014 D-9); its facade callers are not authorised on it. The later keys are listed
+in each section below.
 
 | Key                       | Resource type     | Intended holder  | Operations                                                 |
 | ------------------------- | ----------------- | ---------------- | ---------------------------------------------------------- |
@@ -398,7 +400,7 @@ activated fails closed with `POLICY_UNRESOLVED`.
   duration**: none is decided (plan D-5), so a block lasts until a person clears it and the
   `EligibilityBlockExpiration` job is not built. Content is fixed after insert; only `ACTIVE -> CLEARED`;
   never deleted.
-- **Commands** (`create-eligibility-block.ts`, `clear-eligibility-block.ts`; route-less, plan D-10):
+- **Commands** (`create-eligibility-block.ts`, `clear-eligibility-block.ts`; route-less until FIX-RISK-014):
   audit `risk.eligibility-block.create` / `.clear`, event after the audit row, nothing on a replay. A person
   may only use `MANUAL_STAFF_BLOCK`, only the system actor `trust-risk.credential-expired` may use a
   credential code, and no system actor clears.
@@ -408,6 +410,14 @@ activated fails closed with `POLICY_UNRESOLVED`.
   `CLEAR`, `BLOCKED` or `UNKNOWN` (never throws; only `CLEAR` passes, `isBlockClear`), in a transaction of its
   own. `fixora-api` and `fixora-worker` compose Supply's `EligibilityBlockPort` over it. A block outranks any
   ranking: ask before reading any ranking input, and again on every evaluation.
+- **Staff routes (FIX-RISK-014).** `POST /api/v1/manage/eligibility-blocks` (`createEligibilityBlock`) is a
+  staff power action (a sign-in within 15 minutes, OD-W8-24 A) that creates a `MANUAL_STAFF_BLOCK` on a
+  technician or contractor Supply knows (read on the decision pool by `apps/api/src/composition/block-subject.ts`;
+  unknown is `ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN`) with **a person's reason**, required for every `user` and
+  written to the audit row only (never the block, event, answer or a log). A replay by operation id compares
+  the creating actor (`RISK_WRITE_REJECTED` otherwise). A subject has at most one `ACTIVE` manual staff block (partial unique index of migration `0086`; a second create is `ELIGIBILITY_BLOCK_ALREADY_ACTIVE`, 409). `GET /api/v1/manage/eligibility-blocks` and
+  `GET /api/v1/manage/manual-overrides` (`?subject_type=&subject_id=`) are the audited staff reads. Clearing
+  stays the override.
 - **Staff read** `GetEligibilityBlocks` (`application` entry, audited with a count). Permissions
   `risk.eligibility-block.create`, `.clear` (resource type `eligibility_block`) and `.read`, held by
   `platform_admin` only (`0035_identity-eligibility-block-permissions.sql`).
@@ -512,7 +522,7 @@ investigate, propose-resolution, resolve, close}` (version-checked), `GET
   onboarding. It changes no Supply state (Supply's `SUSPENDED` to `ACTIVE` row is a hand-off); no route.
 - **Route** `overrideEligibilityBlock` in `apps/api` (staff power action); the independence scope is read on the
   decision pool by `apps/api/src/composition/override-scope.ts`. **Read** `GetOverrideHistory` (no reason
-  text, audited; no route yet). Permissions `risk.manual-override.create` and `.read`, `platform_admin` only
+  text, audited; route `getOverrideHistory`, FIX-RISK-014). Permissions `risk.manual-override.create` and `.read`, `platform_admin` only
   (`0037`). No event (`MANUAL_OVERRIDE_RECORDED` stays pending).
 
 ### Compliance decisions (FIX-RISK-013)

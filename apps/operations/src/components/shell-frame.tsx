@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import { type KeptDenial, navigationFor } from '../lib/access';
 import { ShellContext } from '../lib/shell-context';
-import { SignOutButton } from './sign-out-button';
+import { SignOutButton } from '@fixora/staff-shell';
 
 /**
  * The shell for a granted person (FIX-OPSW-001 D13): skip link, header with the navigation the

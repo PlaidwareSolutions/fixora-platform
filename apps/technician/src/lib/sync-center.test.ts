@@ -11,6 +11,7 @@ import {
   type SyncStores,
   UNCONFIRMED_LABELS,
   arrivalOf,
+  arrivalText,
   hrefOf,
   labelOf,
   lastTryWords,
@@ -101,11 +102,11 @@ describe('AC-1: every unresolved send on the device is listed (FIX-TECH-017 S-2,
     createActionIntentStore(storage, {
       now: at(102),
       generateId: () => 'dddddddd-dddd-4ddd-8ddd-000000000001',
-    }).begin(APPOINTMENT, 'reschedule', { window: 'x' });
+    }).begin(APPOINTMENT, A, 'reschedule', { window: 'x' });
     createIntentStore(storage, {
       now: at(103),
       generateId: () => 'eeeeeeee-eeee-4eee-8eee-000000000001',
-    }).begin(OFFER, 'accept');
+    }).begin(OFFER, A, 'accept');
     const listed = unconfirmedOf(s, A);
     expect(listed.hidden).toBe(false);
     expect(listed.items.map((i) => [i.store, i.action, i.label, i.href])).toEqual([
@@ -157,20 +158,54 @@ describe('AC-1: every unresolved send on the device is listed (FIX-TECH-017 S-2,
     expect(storage.raw(ACTION_INTENTS_STORAGE_KEY)).toBe(queued);
   });
 
-  it('G-TECH-017-1: with no owner known the person-bound stores are not shown but are said to hold something; the person-free ones are listed', () => {
+  it('G-TECH-017-1: with no owner known no store is shown, and the page is told the device holds something', () => {
     const storage = deviceLike();
     createActionIntentStore(storage, { now: () => 4000, generateId: ids() }).begin(
       TECH,
+      A,
       'availability',
       {},
     );
     const s = stores(storage, { part: holding([intent('record', A)]) });
     const listed = unconfirmedOf(s, undefined);
     expect(listed.hidden).toBe(true);
-    expect(listed.items.map((i) => [i.label, i.href])).toEqual([
+    expect(listed.items).toEqual([]);
+    // the appointment store alone holding something also sets it (owner-bound since FIX-TECH-OWNER-BIND)
+    const actionOnly = deviceLike();
+    createActionIntentStore(actionOnly, { now: () => 4000, generateId: ids() }).begin(
+      TECH,
+      A,
+      'availability',
+      {},
+    );
+    expect(unconfirmedOf(stores(actionOnly), undefined)).toMatchObject({ items: [], hidden: true });
+    expect(unconfirmedOf(stores(actionOnly), A).items.map((i) => [i.label, i.href])).toEqual([
       ['Your availability', '/availability'],
     ]);
     expect(unconfirmedOf(stores(deviceLike()), undefined).hidden).toBe(false);
+  });
+
+  it('FIX-TECH-OWNER-BIND: another person’s appointment or offer send is not listed; MINOR-2 says other work exists', () => {
+    const storage = deviceLike();
+    createActionIntentStore(storage, { now: () => 4000, generateId: ids() }).begin(
+      APPOINTMENT,
+      B,
+      'cancel',
+      {},
+    );
+    createIntentStore(storage, { now: () => 4000, generateId: ids() }).begin(OFFER, B, 'decline');
+    const asA = unconfirmedOf(stores(storage), A);
+    expect(asA.items).toEqual([]);
+    expect(asA.others).toBe(true);
+    expect(asA.hidden).toBe(false);
+    const asB = unconfirmedOf(stores(storage), B);
+    expect(asB.items.map((i) => i.label)).toEqual([
+      'Cancelling an appointment',
+      'Declining a job offer',
+    ]);
+    expect(asB.others).toBe(false);
+    // listing is read only: B's entries are still stored after A's read
+    expect(unconfirmedOf(stores(storage), B).items).toHaveLength(2);
   });
 
   it('every action of every store has words; an unknown one is still listed with neutral words', () => {
@@ -216,7 +251,14 @@ describe('AC-1: the queued findings (S-2)', () => {
     });
     expect(waitingOf(queue, A).operations.map((o) => o.owner_id)).toEqual([A]);
     expect(waitingOf(queue, A).hidden).toBe(false);
-    expect(waitingOf(queue, undefined)).toEqual({ operations: [], hidden: true });
+    expect(waitingOf(queue, A).others).toBe(false);
+    expect(waitingOf(queue, undefined)).toEqual({ operations: [], hidden: true, others: false });
+    // MINOR-2: a person with nothing queued, while another person's entry remains
+    expect(waitingOf(queue, '46666666-4444-4444-8444-444444444444')).toEqual({
+      operations: [],
+      hidden: false,
+      others: true,
+    });
   });
 
   it('the last try is worded: "may or may not" only when no answer came', () => {
@@ -272,6 +314,20 @@ describe('AC-2, AC-3: the review of a conflict or refusal (S-7)', () => {
     }
   });
 
+  it('MINOR-4: while the record is being read, a reapply-capable answer says neither "a person" nor offers the reapply', () => {
+    expect(review({ kind: 'changed' }, { kind: 'loading' })).toMatchObject({
+      reapply: false,
+      personOnly: false,
+      pending: true,
+    });
+    // a refusal never waits for the read: a person is the only path at once
+    expect(review({ kind: 'forbidden' }, { kind: 'loading' })).toMatchObject({
+      personOnly: true,
+      pending: false,
+    });
+    expect(review({ kind: 'changed' }, findings(false)).pending).toBe(false);
+  });
+
   it('no reapply while Fixora’s record is unread, unreadable, refused or failed (fails closed)', () => {
     const states: CurrentState[] = [
       { kind: 'loading' },
@@ -324,5 +380,14 @@ describe('S-6: answers on any screen', () => {
     expect(arrivalOf([{ replay: 'COMMITTED' }, { replay: 'REJECTED' }])).toContain(
       'Open Sync to review it',
     );
+  });
+});
+
+describe('MINOR-5: consecutive arrivals are announced again', () => {
+  it('the text alternates a trailing no-break space, so two identical arrivals differ', () => {
+    const fresh = [{ replay: 'CONFLICT' as const }];
+    expect(arrivalText(fresh, 1)).not.toBe(arrivalText(fresh, 2));
+    expect(arrivalText(fresh, 1).trim()).toBe(arrivalText(fresh, 2).trim());
+    expect(arrivalText([], 1)).toBe('');
   });
 });

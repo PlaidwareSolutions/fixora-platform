@@ -10,7 +10,7 @@ import type { Refusal } from '../../lib/review/refusals';
 import type { ReviewDeps } from '../../lib/review/review-api';
 import { useReviewDeps, useReviewLists } from '../../lib/review/use-review-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { StateView } from '../state-view';
+import { StateView } from '@fixora/staff-shell';
 import {
   CompleteAction,
   ConcludeAction,

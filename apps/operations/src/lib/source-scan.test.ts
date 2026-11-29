@@ -68,13 +68,14 @@ describe('source scans', () => {
   });
 
   it('names every operation it calls as a single-quoted literal, so the scans above see them all (2a review)', () => {
-    // the one exception is the session-limit wrapper, which passes its caller's arguments through
+    // the session-limit wrapper, which passes its caller's arguments through, is in the shared
+    // shell since FIX-SEC-005 Part 2b and scanned there (packages/staff-shell/src/source-scan.test.ts)
     const loose = SOURCES.flatMap(({ path, text }) =>
       [...text.matchAll(/\.call\(([\s\S]{0,40})/g)]
         .filter((m) => !/^\s*'[A-Za-z]+'/.test(m[1] ?? ''))
         .map((m) => `${path}:${(m[1] ?? '').trim().split(/\s/)[0] ?? ''}`),
     );
-    expect(loose).toEqual(['lib/session-limit.ts:...args);']);
+    expect(loose).toEqual([]);
   });
 
   it('calls exactly the nine operations of the shell and the review screens, only from lib/ (AC-11; the admission check reads the queue, FIX-SEC-004 D7)', () => {

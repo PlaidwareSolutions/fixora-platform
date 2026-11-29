@@ -74,7 +74,7 @@ Nothing new on the device. In this tab's memory only, dropped at every sign-out 
 ## 5. Open decisions and gaps
 
 - **G-TECH-017-1 (lead, engineering):** offline after a reload, the app cannot name the signed-in person (the owner is the server's word), so the Sync Center cannot show the owner-bound work's details; it says this device holds work it cannot show yet, and lists the person-free stores. Remedy, if wanted: a signed statement of the person the client can check offline; owner: the lead.
-- **G-TECH-017-2 (lead, privacy):** the action and offer intent stores (F4) are not bound to a person and are not cleared at sign-out (FIX-TECH-003 and FIX-TECH-004, before OD-W5-12); the Sync Center lists them for whoever is signed in on the device, with their kind, time and a link only (the linked screen reads the server, which refuses another person's record). Remedy: bind them to the owner and clear them at sign-out like the job intent stores; owner: the lead.
+- **G-TECH-017-2 (lead, privacy), WITHDRAWN 2026-11-29:** fixed by FIX-TECH-OWNER-BIND (section 9). As first registered: the action and offer intent stores (F4) are not bound to a person and are not cleared at sign-out (FIX-TECH-003 and FIX-TECH-004, before OD-W5-12); the Sync Center lists them for whoever is signed in on the device, with their kind, time and a link only (the linked screen reads the server, which refuses another person's record). Remedy: bind them to the owner and clear them at sign-out like the job intent stores; owner: the lead.
 
 No founder decision is opened.
 

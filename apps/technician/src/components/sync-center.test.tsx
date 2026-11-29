@@ -9,6 +9,9 @@ import {
   type SyncSnapshot,
   type SyncViewProps,
   SyncCenterView,
+  openSync,
+  resultText,
+  sentOutcome,
   toldText,
   snapshotOf,
 } from './sync-center';
@@ -62,8 +65,8 @@ const answer = (over: Partial<LoggedAnswer> = {}): LoggedAnswer => ({
   ...over,
 });
 const EMPTY: SyncSnapshot = {
-  waiting: { operations: [], hidden: false },
-  unconfirmed: { items: [], hidden: false },
+  waiting: { operations: [], hidden: false, others: false },
+  unconfirmed: { items: [], hidden: false, others: false },
   answers: [],
 };
 const server: OwnerState = { kind: 'server', id: A };
@@ -113,7 +116,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
 
   it('AC-1: a queued finding is listed with its words, its time and Send now; a last try is worded', () => {
     const out = render({
-      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false } },
+      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false, others: false } },
       lastTry: () => 'The last try got no answer, so it may or may not have been saved.',
     });
     expect(out).toContain('Not sent to Fixora yet');
@@ -127,7 +130,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
 
   it('Send now refused offline says nothing was sent', () => {
     const out = render({
-      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false } },
+      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false, others: false } },
       told: 'offline',
     });
     expect(out).toContain('This device is offline, so nothing was sent.');
@@ -150,6 +153,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
             },
           ],
           hidden: false,
+          others: false,
         },
       },
     });
@@ -163,7 +167,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
   it('no unsynced item hidden: with no owner known, it says the device holds work it cannot show', () => {
     const out = render({
       owner: { kind: 'unknown', reference: 'ref-9' },
-      snapshot: { ...EMPTY, waiting: { operations: [], hidden: true } },
+      snapshot: { ...EMPTY, waiting: { operations: [], hidden: true, others: false } },
     });
     expect(out).toContain('This device holds work that Fixora has not confirmed');
     expect(out).toContain('ref-9');
@@ -243,12 +247,120 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
       scope: none,
       scopeChange: none,
       part: none,
-      action: { list: () => [] },
-      offer: { list: () => [] },
+      action: none,
+      offer: none,
     };
     const mine = answer();
     const theirs = answer({ operationId: 'x', ownerId: 'someone-else' });
     expect(snapshotOf(stores, queue, [mine, theirs], A).answers).toEqual([mine]);
     expect(snapshotOf(stores, queue, [mine, theirs], undefined).answers).toHaveLength(2);
+  });
+
+  it('MINOR-2: another sign-in’s work on the device: a neutral line, never "Nothing is waiting"', () => {
+    const out = render({
+      snapshot: { ...EMPTY, waiting: { operations: [], hidden: false, others: true } },
+    });
+    expect(out).toContain('This device also holds work kept under another sign-in.');
+    expect(out).not.toContain('Nothing on this device is waiting');
+    const unconfirmedOthers = render({
+      snapshot: { ...EMPTY, unconfirmed: { items: [], hidden: false, others: true } },
+    });
+    expect(unconfirmedOthers).toContain('data-testid="sync-others"');
+    expect(unconfirmedOthers).not.toContain('data-testid="sync-empty"');
+  });
+
+  it('MINOR-4: while Fixora’s record is read, the item says neither "a person" nor offers the words back', () => {
+    const out = render({ snapshot: { ...EMPTY, answers: [answer()] }, current: {} });
+    expect(out).toContain('data-escalate="pending"');
+    expect(out).not.toContain('A person needs to look at this.');
+    expect(out).not.toContain('data-testid="sync-reapply"');
+  });
+
+  it('MINOR-3: Send now that sent nothing says so, never "Sending finished"', () => {
+    expect(sentOutcome([])).toBe('not_sent');
+    expect(sentOutcome([{}])).toBe('done');
+    const out = render({
+      snapshot: { ...EMPTY, waiting: { operations: [operation], hidden: false, others: false } },
+      told: 'not_sent',
+    });
+    expect(out).toContain('Nothing was sent.');
+    expect(out).not.toContain('Sending finished');
+    expect(resultText('removed')).toBe('Removed from this list.');
+  });
+
+  it('MINOR-5: the result line is focusable (it takes focus after an action)', () => {
+    const out = render({ told: 'removed' });
+    expect(out).toContain('tabindex="-1"');
+    expect(out).toContain('data-testid="sync-result"');
+    const confirm = render({ snapshot: { ...EMPTY, answers: [answer()] }, confirming: OP });
+    expect(confirm).toMatch(/data-testid="sync-remove-confirm" tabindex="-1"/);
+  });
+});
+
+describe('MINOR-6: opening the page sends nothing (openSync, the whole of the mount-time work)', () => {
+  const fakeReplayer = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      replayer: {
+        replay: () => {
+          calls.push('replay');
+          throw new Error('opening the Sync Center must not replay');
+        },
+        rememberOwner: (id: string) => {
+          calls.push(`remember:${id}`);
+        },
+        knownOwner: () => A,
+      },
+    };
+  };
+  const session = { withRenewal: <T,>(run: () => Promise<T>) => run() };
+  const reporter = { report: () => undefined };
+
+  it('reads the owner only; never calls replay; remembers the owner the server named', async () => {
+    const { calls, replayer } = fakeReplayer();
+    const seen: string[] = [];
+    const api = {
+      call: (operation: string) => {
+        seen.push(operation);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          replayed: false,
+          correlationId: 'c',
+          data: { user_id: A, memberships: [] },
+        });
+      },
+    };
+    const owner = await openSync({
+      api: api as never,
+      session: session,
+      reporter,
+      replayer,
+      correlationId: 'c',
+    });
+    expect(owner).toEqual({ kind: 'server', id: A });
+    expect(seen).toEqual(['getOrganizationMemberships']);
+    expect(calls).toEqual([`remember:${A}`]);
+  });
+
+  it('the owner read failing falls back to the session’s owner, still without a replay', async () => {
+    const { calls, replayer } = fakeReplayer();
+    const api = {
+      call: () =>
+        Promise.resolve({
+          ok: false,
+          failure: { kind: 'network', correlationId: 'ref-3' },
+        }),
+    };
+    const owner = await openSync({
+      api: api as never,
+      session: session,
+      reporter,
+      replayer,
+      correlationId: 'c',
+    });
+    expect(owner).toEqual({ kind: 'memory', id: A, reference: 'ref-3' });
+    expect(calls).toEqual([]);
   });
 });

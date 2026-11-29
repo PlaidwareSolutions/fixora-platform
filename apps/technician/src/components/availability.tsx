@@ -292,7 +292,14 @@ export function EditorBody(props: {
 }
 
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
-export function AvailabilityEditor({ technicianId }: { readonly technicianId: string }) {
+export function AvailabilityEditor({
+  technicianId,
+  ownerId,
+}: {
+  readonly technicianId: string;
+  /** FIX-TECH-OWNER-BIND: the signed-in person as the server named them; the owner of the stored save. */
+  readonly ownerId: string | undefined;
+}) {
   const { api, session, reporter } = useServices();
   const [editor, setEditor] = useState<Editor>({ phase: 'loading' });
   const [view, setView] = useState<AvailabilityView | undefined>(undefined);
@@ -317,7 +324,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
 
   /** Sends the stored intent; afterwards the server's own list is read and shown. */
   const run = useCallback(async () => {
-    const intent = store.get(technicianId);
+    const intent = store.get(technicianId, ownerId);
     if (intent?.action !== 'availability' || sendingRef.current) return;
     sendingRef.current = true;
     show({ phase: 'sending' });
@@ -325,7 +332,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
       const settled: SaveSettled = settleSave(
         await sendAvailability(api, session, technicianId, intent),
       );
-      if (resolvesSave(settled)) store.resolve(technicianId);
+      if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });
         return;
@@ -360,7 +367,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
     } finally {
       sendingRef.current = false;
     }
-  }, [api, session, reporter, show, store, technicianId, adopt]);
+  }, [api, session, reporter, show, store, technicianId, ownerId, adopt]);
 
   useEffect(() => {
     live.current = true;
@@ -379,7 +386,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
       }
       adopt(answer.data);
       // a stored unresolved save is shown as "not confirmed" and never resent by itself (D7)
-      const stored = store.get(technicianId);
+      const stored = store.get(technicianId, ownerId);
       const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
       if (stored !== undefined && body !== undefined) {
         setDraft(
@@ -387,14 +394,14 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
         );
         show({ phase: 'unconfirmed', initial: true });
       } else {
-        if (stored !== undefined) store.resolve(technicianId);
+        if (stored !== undefined) store.resolve(technicianId, ownerId);
         show({ phase: 'ready' });
       }
     })();
     return () => {
       live.current = false;
     };
-  }, [api, session, reporter, technicianId, attempt, show, store, adopt]);
+  }, [api, session, reporter, technicianId, ownerId, attempt, show, store, adopt]);
 
   const focusKey = takesFocus(editor)
     ? `${editor.phase}:${editor.phase === 'ready' ? (editor.notice?.kind ?? '') : ''}`
@@ -432,7 +439,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
         show({ phase: 'ready', notice: { kind: 'problem', text } });
         return;
       }
-      const begun = store.begin(technicianId, 'availability', built.payload);
+      const begun = store.begin(technicianId, ownerId, 'availability', built.payload);
       if (begun.kind === 'blocked') {
         show({ phase: 'ready', notice: { kind: 'blocked' } });
         return;
@@ -441,7 +448,7 @@ export function AvailabilityEditor({ technicianId }: { readonly technicianId: st
     },
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(technicianId) !== undefined) void run();
+      if (store.get(technicianId, ownerId) !== undefined) void run();
       else setAttempt((n) => n + 1);
     },
     reload: () => {
@@ -496,7 +503,7 @@ export function AvailabilityScreen() {
           aria-labelledby={`avail-${profile.technician.id}`}
         >
           <h2 id={`avail-${profile.technician.id}`}>{profile.contractorName ?? 'Your company'}</h2>
-          <AvailabilityEditor technicianId={profile.technician.id} />
+          <AvailabilityEditor technicianId={profile.technician.id} ownerId={result.data.userId} />
         </section>
       ))}
     </>

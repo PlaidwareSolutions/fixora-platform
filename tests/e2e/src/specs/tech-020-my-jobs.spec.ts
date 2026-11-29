@@ -383,10 +383,16 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
     const home = job.availability_windows[0];
     if (home === undefined) throw new Error('the job carries no homeowner window');
     await signIn(page, seeded.technician.token);
+    // FIX-TECH-OWNER-BIND: a stored send is this person's own (the server's name for them)
+    const ownerId = data<{ user_id: string }>(
+      await api(seeded.technician, 'GET', '/me/organization-memberships'),
+      200,
+      'getOrganizationMemberships',
+    ).user_id;
     // a send stored on this device whose window is 60 minutes, not the 120 the server states
     const start = Math.ceil(Date.parse(home.starts_at) / 1_800_000) * 1_800_000;
     await page.evaluate(
-      ([requestId, startsAt, endsAt]) => {
+      ([requestId, startsAt, endsAt, owner]) => {
         localStorage.setItem(
           'fixora.technician.action-intents.v1',
           JSON.stringify({
@@ -394,6 +400,7 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
             intents: [
               {
                 subjectId: requestId,
+                ownerId: owner,
                 action: 'schedule',
                 idempotencyKey: crypto.randomUUID(),
                 correlationId: crypto.randomUUID(),
@@ -410,6 +417,7 @@ test.describe.serial('FIX-TECH-020 My jobs and Set the visit time on the real se
         world.requestId,
         new Date(start).toISOString(),
         new Date(start + 60 * 60_000).toISOString(),
+        ownerId,
       ] as const,
     );
     await page.goto(`/jobs/${world.requestId}/visit-time`);

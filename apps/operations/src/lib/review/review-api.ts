@@ -13,7 +13,7 @@ import {
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import type { DraftStore } from '../drafts';
+import type { DraftStore } from '@fixora/staff-shell';
 import { isExpiredAnswer } from '../load-access';
 import { closeBody, completeBody, concludeBody, versionBody } from './bodies';
 import { type Refusal, refusalOf } from './refusals';

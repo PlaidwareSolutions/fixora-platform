@@ -93,10 +93,20 @@ interface Mocks {
   readonly assignment?: (route: Route) => Promise<void>;
 }
 
-/** Mocks the offer read, the two writes and the assignment read. A preflight reaches the real API. */
+/** FIX-TECH-OWNER-BIND: the person the mocked memberships read names (the owner of stored responses). */
+const USER = '44444444-4444-4444-8444-444444444444';
+
+/**
+ * Mocks the offer read, the two writes, the assignment read and (FIX-TECH-OWNER-BIND) the self read
+ * that names the signed-in person. A preflight reaches the real API.
+ */
 async function mockDetail(page: Page, mocks: Mocks): Promise<void> {
   const method = (wanted: string, handler: (route: Route) => Promise<void>) => (route: Route) =>
     route.request().method() === wanted ? handler(route) : route.continue();
+  await page.route(
+    `${API_ORIGIN}/api/v1/me/organization-memberships`,
+    method('GET', (route) => answer(route, 200, { data: { user_id: USER, memberships: [] } })),
+  );
   await page.route(
     `${API_ORIGIN}/api/v1/technician/job-offers/${OFFER}`,
     method('GET', mocks.read ?? ((route) => answer(route, 200, { data: offer() }))),
@@ -245,6 +255,8 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     signInAs,
   }) => {
     await signInAs('homeowner');
+    // FIX-TECH-OWNER-BIND: a stored response is this person's own (the mocked self read names USER)
+    const ownerId = USER;
     const posts = recordPosts(page);
     let state = 'OFFERED';
     await mockDetail(page, {
@@ -253,7 +265,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     });
     const seed = async (): Promise<void> => {
       await page.evaluate(
-        ([key, offerId]) => {
+        ([key, offerId, owner]) => {
           localStorage.setItem(
             key,
             JSON.stringify({
@@ -261,6 +273,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
               intents: [
                 {
                   offerId,
+                  ownerId: owner,
                   action: 'decline',
                   idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
                   correlationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -270,7 +283,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
             }),
           );
         },
-        [INTENTS_KEY, OFFER] as const,
+        [INTENTS_KEY, OFFER, ownerId] as const,
       );
     };
     await page.goto(`/offers/${OFFER}`);

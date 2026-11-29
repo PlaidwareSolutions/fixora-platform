@@ -11,6 +11,7 @@ import {
 } from '../../domain/aggregates/eligibility-block.js';
 import type { EligibilityBlockRepository } from '../../domain/aggregates/eligibility-block-repository.js';
 import { RISK_ACTOR_NOT_PERMITTED } from '../../domain/errors/risk-errors.js';
+import { transitionReason } from '../../domain/state-machines/transition-reason.js';
 import { actorReference } from '../../domain/value-objects/actor-reference.js';
 import { createEligibilityBlockRepository } from '../../infrastructure/repositories/eligibility-block-repository.js';
 import {
@@ -40,6 +41,13 @@ import { ELIGIBILITY_BLOCK_CREATE } from './permissions.js';
  * the credential reason codes; any other system actor, or a crossed pair, is
  * `RISK_ACTOR_NOT_PERMITTED`. The block holds no duration (none is decided, D-5). A block never
  * acts by itself: it is read, at the moment of every decision, through the block query (D-9).
+ *
+ * **A person's reason (FIX-RISK-014 D-3; OD-W8-04 B).** A `user` must give a reason: non-blank text
+ * of at most 1,000 code points with no control character (`transitionReason`,
+ * `RISK_TRANSITION_REASON_REQUIRED`), checked right after the actor and before any read or write.
+ * The system actor gives none (one given is checked the same way). The text is written to the audit
+ * row's `reason` only: never to the block, the event, the answer, a log line or an error. A replay
+ * by operation id writes no audit row, so a second reason is not recorded.
  */
 
 export interface CreateEligibilityBlockInput {
@@ -49,6 +57,8 @@ export interface CreateEligibilityBlockInput {
   readonly causeId?: string | null;
   readonly operationId: string;
   readonly actor: unknown;
+  /** A person's reason, required for a `user` (D-3); RESTRICTED, written to the audit row only. */
+  readonly reason?: unknown;
 }
 
 /** What the commands and the staff read return of a block: no cause, operation id or actor. */
@@ -121,6 +131,11 @@ export function createCreateEligibilityBlock(
             details: { operation: 'create-block', actorType: actor.type },
           });
         }
+        // FIX-RISK-014 D-3: a person's reason, before any read or write
+        const reason =
+          actor.type === 'user' || fields.reason !== undefined
+            ? transitionReason(fields.reason)
+            : undefined;
         const checked = newEligibilityBlock(
           {
             subject: fields.subject,
@@ -141,6 +156,7 @@ export function createCreateEligibilityBlock(
             actor: { type: actor.type, id: actor.id },
             action: ELIGIBILITY_BLOCK_CREATE.key,
             resource: { type: 'eligibility_block', id: block.id },
+            ...(reason === undefined ? {} : { reason }),
             after: {
               status: block.status,
               reasonCode: block.reasonCode,

@@ -1321,7 +1321,7 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
   it('a progress tap is refused on the device offline word BEFORE anything is stored or sent', () => {
     const begin = /const begin = useCallback\([\s\S]*?\n {2}\);/.exec(detail)?.[0] ?? '';
     // the decision is startTap (behaviour-tested in appointment-detail.test.tsx); begin stores nothing itself
-    const step = 'startTap(store, appointment.id, action, payload, isOnline())';
+    const step = 'startTap(store, appointment.id, ownerRef.current, action, payload, isOnline())';
     expect(begin.indexOf(step)).toBeGreaterThan(-1);
     expect(begin.indexOf(step)).toBeLessThan(begin.indexOf('run('));
     expect(begin).not.toMatch(/store\.begin\(/);
@@ -1330,15 +1330,15 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
       start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'"),
     ).toBeGreaterThan(-1);
     expect(start.indexOf("routeAppointmentTap(action, online) === 'refuse_offline'")).toBeLessThan(
-      start.indexOf('store.begin(subjectId, action, payload)'),
+      start.indexOf('store.begin(subjectId, ownerId, action, payload)'),
     );
   });
 
   it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
-    expect(detail).toMatch(/show\(loadedDetail\(appointment, store\)\);/);
+    expect(detail).toMatch(/show\(loadedDetail\(appointment, store, owner\.data\)\);/);
     const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
     expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
-      loader.indexOf('store.get(appointment.id)'),
+      loader.indexOf('store.get(appointment.id, ownerId)'),
     );
     const load =
       /loadAppointment\(api, appointmentId[\s\S]*?\}, \[api, session, reporter, appointmentId/.exec(
@@ -1354,7 +1354,9 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
         offerDetail,
       )?.[0] ?? '';
     expect(load.length).toBeGreaterThan(0);
-    expect(load).toMatch(/onLoadStep\(stored, offer\.state\)/);
+    // FIX-TECH-OWNER-BIND: the step is read through loadedStep, which reads only the owner's response
+    expect(load).toMatch(/loadedStep\(store, offer, owner\.data\)/);
+    expect(offerDetail).toMatch(/return \{ stored, step: onLoadStep\(stored, offer\.state\) \};/);
     expect(load).not.toMatch(/\brun\(|send[A-Z]\w*\(/);
     const check = /check: \(\) => \{[\s\S]*?\n {4}\},/.exec(offerDetail)?.[0] ?? '';
     expect(check.indexOf('loadOffer(')).toBeGreaterThan(-1);
@@ -1408,6 +1410,14 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
     expect(lib).not.toMatch(/\.call\(|\.replay\(/);
     // the one send: replay(), inside sendNow, after the device's offline word is read at the tap
     expect(screen.match(/\.replay\(\)/g)).toHaveLength(1);
+    // review MINOR-6 (mutation M6): the word itself appears once, so no other path (an indexed
+    // `['replay']()`, a destructured name) can replay; opening the page runs openSync alone
+    expect(screen.match(/(?<!-)\breplay\b(?!\s*[!=]==)/g)).toHaveLength(1);
+    const open =
+      /\/\/ S-5: opening the page[\s\S]*?\n {2}\}, \[/.exec(
+        readFileSync(join(SRC, 'components/sync-center.tsx'), 'utf8'),
+      )?.[0] ?? '';
+    expect(open).toMatch(/openSync\(\{ api, session, reporter, replayer, correlationId \}\)/);
     const send = /sendNow: \(\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     expect(send.indexOf('if (!isOnline())')).toBeGreaterThan(-1);
     expect(send.indexOf('if (!isOnline())')).toBeLessThan(send.indexOf('.replay()'));
@@ -1427,5 +1437,53 @@ describe('FIX-TECH-017 Sync Center source scans', () => {
     const reapply = /reapply: \(answer\) => \{[\s\S]*?\n {4}\},/.exec(screen)?.[0] ?? '';
     expect(reapply).toMatch(/offline\.replayer\.restore\(answer\.operationId\)/);
     expect(reapply).not.toMatch(/\.replay\(|\.call\(/);
+  });
+});
+
+describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to the signed-in person', () => {
+  const screens = [
+    'components/appointment-detail.tsx',
+    'components/availability.tsx',
+    'components/profile-onboarding.tsx',
+    'components/visit-time.tsx',
+    'components/job-offer-detail.tsx',
+    'lib/profile-onboarding.ts',
+  ];
+
+  it('every read, reuse and removal names the owner (no one-argument get or resolve is left)', () => {
+    let seen = 0;
+    for (const name of screens) {
+      const text = code(join(SRC, name));
+      for (const span of [...callSpans(text, 'store.get'), ...callSpans(text, 'store.resolve')]) {
+        seen += 1;
+        expect(span, name).toMatch(/,/);
+      }
+      for (const span of callSpans(text, 'store.begin')) {
+        // the subject, the owner and the action at least
+        expect(span.split(',').length, `${name}: ${span}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(20);
+  });
+
+  it('the screens that read no context take the owner from the self read before anything stored is shown', () => {
+    for (const name of [
+      'components/appointment-detail.tsx',
+      'components/visit-time.tsx',
+      'components/job-offer-detail.tsx',
+    ]) {
+      const text = code(join(SRC, name));
+      expect(text, name).toMatch(/loadOwner\(api, correlationId\)/);
+      expect(text.indexOf('loadOwner('), name).toBeLessThan(text.indexOf('owner.data'));
+    }
+    const owner = code(join(SRC, 'lib/owner.ts'));
+    expect(owner).toMatch(/api\.call\('getOrganizationMemberships'/);
+    expect(owner).toMatch(/user_id/);
+  });
+
+  it('both stores clear at every sign-out through the session cleanups', () => {
+    const context = code(join(SRC, 'lib/app-context.tsx'));
+    expect(context).toMatch(/clearActionIntentsOnSignOut\(session\);/);
+    expect(context).toMatch(/clearOfferIntentsOnSignOut\(session\);/);
   });
 });

@@ -3,13 +3,14 @@
 import { createCorrelation, classifyFailure } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { loadFindings } from '../lib/findings';
 import type { OfflineOperation } from '../lib/offline-queue';
-import type { LoggedAnswer } from '../lib/offline-replay';
+import type { LoggedAnswer, Replayer } from '../lib/offline-replay';
+import type { ClientReporter } from '../lib/reporting';
 import { ROUTES, findingsPath } from '../lib/routes';
 import {
   type CurrentState,
@@ -17,7 +18,7 @@ import {
   type UnconfirmedList,
   type WaitingList,
   SUPPORT_PATH,
-  arrivalOf,
+  arrivalText,
   deviceSyncStores,
   lastTryWords,
   reviewOf,
@@ -59,7 +60,11 @@ export interface SyncSnapshot {
   readonly answers: readonly LoggedAnswer[];
 }
 
-export type SendState = 'offline' | 'sending' | 'done' | undefined;
+/**
+ * The result of the person's last action on this page. `not_sent`: Send now ran but sent nothing (no
+ * owner could be read, or the session changed), review MINOR-3. `removed`: an answer was removed.
+ */
+export type SendState = 'offline' | 'sending' | 'done' | 'not_sent' | 'removed' | undefined;
 
 export interface SyncHandlers {
   readonly sendNow: () => void;
@@ -78,6 +83,10 @@ export interface SyncViewProps {
   readonly told: SendState;
   readonly confirming: string | undefined;
   readonly handlers: SyncHandlers;
+  /** Review MINOR-5: the result line, focused after an action replaces the control. */
+  readonly resultRef?: Ref<HTMLParagraphElement> | undefined;
+  /** Review MINOR-5: the in-place confirmation, focused when it opens. */
+  readonly confirmRef?: Ref<HTMLDivElement> | undefined;
 }
 
 const when = (iso: string): string => whenUtc(iso);
@@ -237,11 +246,13 @@ function ReviewItem({
   current,
   confirming,
   handlers,
+  confirmRef,
 }: {
   readonly answer: LoggedAnswer;
   readonly current: CurrentState | undefined;
   readonly confirming: boolean;
   readonly handlers: SyncHandlers;
+  readonly confirmRef?: Ref<HTMLDivElement> | undefined;
 }) {
   const review = reviewOf(answer, current ?? { kind: 'loading' });
   return (
@@ -287,7 +298,12 @@ function ReviewItem({
           </button>
         </>
       ) : null}
-      {review.personOnly ? (
+      {review.pending ? (
+        <p data-testid="sync-escalate" data-escalate="pending">
+          Checking Fixora’s record of this job before saying what you can do. Reference:{' '}
+          <code>{answer.correlationId}</code>
+        </p>
+      ) : review.personOnly ? (
         <p className="notice" data-testid="sync-escalate" data-escalate="person">
           A person needs to look at this. {SUPPORT_PATH}, and give them this reference:{' '}
           <code>{answer.correlationId}</code>
@@ -299,7 +315,7 @@ function ReviewItem({
       )}
       <JobLink subjectId={answer.subjectId} text="Open the job’s findings" />
       {confirming ? (
-        <div data-testid="sync-remove-confirm">
+        <div data-testid="sync-remove-confirm" tabIndex={-1} ref={confirmRef}>
           <p>Remove it from this list? Your words are kept nowhere else, so they will be gone.</p>
           <button
             type="button"
@@ -362,7 +378,8 @@ function Confirmed({
 
 /** The page body for a given owner and snapshot (pure; the screen supplies the state). */
 export function SyncCenterView(props: SyncViewProps) {
-  const { owner, snapshot, current, lastTry, told, confirming, handlers } = props;
+  const { owner, snapshot, current, lastTry, told, confirming, handlers, resultRef, confirmRef } =
+    props;
   if (owner.kind === 'loading') {
     return (
       <section className="state" data-state="loading" role="status">
@@ -373,8 +390,10 @@ export function SyncCenterView(props: SyncViewProps) {
   const review = snapshot.answers.filter((a) => a.replay !== 'COMMITTED');
   const confirmed = snapshot.answers.filter((a) => a.replay === 'COMMITTED');
   const hidden = snapshot.waiting.hidden || snapshot.unconfirmed.hidden;
+  const others = !hidden && (snapshot.waiting.others || snapshot.unconfirmed.others);
   const empty =
     !hidden &&
+    !others &&
     snapshot.waiting.operations.length === 0 &&
     snapshot.unconfirmed.items.length === 0 &&
     snapshot.answers.length === 0;
@@ -399,6 +418,17 @@ export function SyncCenterView(props: SyncViewProps) {
           ) : null}
         </p>
       ) : null}
+      {others ? (
+        <p className="notice" data-testid="sync-others">
+          This device also holds work kept under another sign-in. It is not shown here and is not
+          sent while you are signed in.
+        </p>
+      ) : null}
+      {resultText(told) === '' ? null : (
+        <p tabIndex={-1} ref={resultRef} data-testid="sync-result" data-result={told}>
+          {resultText(told)}
+        </p>
+      )}
       {empty ? (
         <section className="state" data-state="empty" data-testid="sync-empty">
           <p>Nothing on this device is waiting to be sent or confirmed.</p>
@@ -415,6 +445,7 @@ export function SyncCenterView(props: SyncViewProps) {
                 current={current[a.operationId]}
                 confirming={confirming === a.operationId}
                 handlers={handlers}
+                confirmRef={confirming === a.operationId ? confirmRef : undefined}
               />
             ))}
           </ul>
@@ -441,8 +472,64 @@ export function SyncCenterView(props: SyncViewProps) {
 export function toldText(told: SendState): string {
   if (told === 'sending') return 'Sending what was waiting. It is not confirmed yet.';
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
+  if (told === 'not_sent') return resultText('not_sent');
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
+  if (told === 'removed') return resultText('removed');
   return '';
+}
+
+/** The visible result line after an action (focused, review MINOR-5); empty while none. */
+export function resultText(told: SendState): string {
+  if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
+  if (told === 'not_sent')
+    return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
+  if (told === 'removed') return 'Removed from this list.';
+  return '';
+}
+
+/** What Send now reports once the replay round is over (review MINOR-3): nothing sent is said so. */
+export function sentOutcome(results: readonly unknown[]): SendState {
+  return results.length === 0 ? 'not_sent' : 'done';
+}
+
+export interface OpenSyncDeps {
+  readonly api: { call: ReturnType<typeof useServices>['api']['call'] };
+  readonly session: Pick<ReturnType<typeof useServices>['session'], 'withRenewal'>;
+  readonly reporter: Pick<ClientReporter, 'report'>;
+  /** Only what opening the page may use: it never sends (review MINOR-6). */
+  readonly replayer: Pick<Replayer, 'rememberOwner' | 'knownOwner'>;
+  readonly correlationId: string;
+}
+
+/**
+ * Opening the page (S-5): the owner is the server's word; when it cannot be read, the one read in
+ * this session. Reads only; nothing is sent (the replayer it is given cannot send).
+ */
+export async function openSync(deps: OpenSyncDeps): Promise<OwnerState> {
+  const { api, session, reporter, replayer, correlationId } = deps;
+  const answer = await session.withRenewal(
+    () => api.call('getOrganizationMemberships', { correlationId }),
+    isExpiredAnswer,
+  );
+  const id: unknown = answer.ok ? answer.data.user_id : undefined;
+  if (typeof id === 'string' && id !== '') {
+    replayer.rememberOwner(id);
+    return { kind: 'server', id };
+  }
+  const reference = answer.ok ? correlationId : answer.failure.correlationId;
+  if (!answer.ok) {
+    reporter.report({
+      kind: 'error',
+      name: 'load_failed',
+      route: ROUTE,
+      state: classifyFailure(answer.failure),
+      correlationId,
+    });
+  }
+  const known = replayer.knownOwner();
+  return known === undefined
+    ? { kind: 'unknown', reference }
+    : { kind: 'memory', id: known, reference };
 }
 
 /** The snapshot of the device and this tab's answers, for an owner (or none). */
@@ -461,8 +548,8 @@ export function snapshotOf(
 }
 
 const EMPTY: SyncSnapshot = Object.freeze({
-  waiting: { operations: [], hidden: false },
-  unconfirmed: { items: [], hidden: false },
+  waiting: { operations: [], hidden: false, others: false },
+  unconfirmed: { items: [], hidden: false, others: false },
   answers: [],
 });
 
@@ -476,6 +563,11 @@ export function SyncCenterScreen() {
   const [current, setCurrent] = useState<Readonly<Record<string, CurrentState>>>({});
   const [told, setTold] = useState<SendState>(undefined);
   const [confirming, setConfirming] = useState<string | undefined>(undefined);
+  /** Counts the person's actions, so focus moves to each new result (review MINOR-5). */
+  const [acted, setActed] = useState(0);
+  const [readTick, setReadTick] = useState(0);
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const asked = useRef(new Set<string>());
   /** The owner the lists are drawn for: undefined while unknown, `null` while still loading. */
@@ -501,43 +593,17 @@ export function SyncCenterScreen() {
     };
   }, [reporter]);
 
-  // S-5: the owner is the server's word; when it cannot be read, the one read in this session
+  // S-5: opening the page reads the owner and nothing else (openSync sends nothing)
   useEffect(() => {
     const run = { alive: true };
     const { correlationId } = createCorrelation();
-    void (async () => {
-      const answer = await session.withRenewal(
-        () => api.call('getOrganizationMemberships', { correlationId }),
-        isExpiredAnswer,
-      );
+    const { replayer } = offline;
+    void openSync({ api, session, reporter, replayer, correlationId }).then((found) => {
       if (!run.alive) return;
-      const id: unknown = answer.ok ? answer.data.user_id : undefined;
-      if (typeof id === 'string' && id !== '') {
-        offline.replayer.rememberOwner(id);
-        ownerRef.current = id;
-        setOwner({ kind: 'server', id });
-        refresh();
-        return;
-      }
-      const reference = answer.ok ? correlationId : answer.failure.correlationId;
-      if (!answer.ok) {
-        reporter.report({
-          kind: 'error',
-          name: 'load_failed',
-          route: ROUTE,
-          state: classifyFailure(answer.failure),
-          correlationId,
-        });
-      }
-      const known = offline.replayer.knownOwner();
-      ownerRef.current = known;
-      setOwner(
-        known === undefined
-          ? { kind: 'unknown', reference }
-          : { kind: 'memory', id: known, reference },
-      );
+      ownerRef.current = found.kind === 'server' || found.kind === 'memory' ? found.id : undefined;
+      setOwner(found);
       refresh();
-    })();
+    });
     return () => {
       run.alive = false;
     };
@@ -548,12 +614,30 @@ export function SyncCenterScreen() {
     const stopQueue = offline.queue.subscribe(refresh);
     const stopLog = offline.replayer.onChange(refresh);
     window.addEventListener('storage', refresh);
+    // review MINOR-4: Fixora's record is read again when the page comes back into view
+    const reread = (): void => {
+      if (!mounted.current || document.visibilityState === 'hidden') return;
+      asked.current.clear();
+      setReadTick((t) => t + 1);
+    };
+    window.addEventListener('focus', reread);
+    document.addEventListener('visibilitychange', reread);
     return () => {
       stopQueue();
       stopLog();
       window.removeEventListener('storage', refresh);
+      window.removeEventListener('focus', reread);
+      document.removeEventListener('visibilitychange', reread);
     };
   }, [offline, refresh]);
+
+  // review MINOR-5: focus follows the result of the person's action, and the confirmation when it opens
+  useEffect(() => {
+    if (acted > 0) resultRef.current?.focus();
+  }, [acted]);
+  useEffect(() => {
+    if (confirming !== undefined) confirmRef.current?.focus();
+  }, [confirming]);
 
   // S-7: Fixora's record of each job under review, read fresh (never compared or merged)
   useEffect(() => {
@@ -575,7 +659,7 @@ export function SyncCenterScreen() {
         }));
       })();
     }
-  }, [snapshot, api, session]);
+  }, [snapshot, api, session, readTick]);
 
   const lastTry = useCallback(
     (operationId: string) => lastTryWords(offline.replayer.lastTry(operationId)),
@@ -591,8 +675,10 @@ export function SyncCenterScreen() {
       }
       reporter.report({ kind: 'funnel', name: 'sync_send_now', route: ROUTE });
       setTold('sending');
-      void offline.replayer.replay().then(() => {
-        if (mounted.current) setTold('done');
+      void offline.replayer.replay().then((results) => {
+        if (!mounted.current) return;
+        setTold(sentOutcome(results));
+        setActed((n) => n + 1);
       });
     },
     reapply: (answer) => {
@@ -611,6 +697,8 @@ export function SyncCenterScreen() {
       setConfirming(undefined);
       offline.replayer.dismiss(operationId);
       reporter.report({ kind: 'funnel', name: 'sync_answer_removed', route: ROUTE });
+      setTold('removed');
+      setActed((n) => n + 1);
     },
     checkAgain: () => {
       asked.current.clear();
@@ -639,6 +727,8 @@ export function SyncCenterScreen() {
         told={told}
         confirming={confirming}
         handlers={handlers}
+        resultRef={resultRef}
+        confirmRef={confirmRef}
       />
     </>
   );
@@ -656,14 +746,14 @@ export function SyncNavLink() {
   });
   useEffect(() => {
     const seen = new Set(offline.replayer.answers().map((a) => a.operationId));
+    let arrivals = 0;
     const update = (): void => {
       const answers = offline.replayer.answers();
       const fresh = answers.filter((a) => !seen.has(a.operationId));
       for (const a of fresh) seen.add(a.operationId);
-      setShown((was) => ({
-        review: toReview(answers),
-        said: fresh.length === 0 ? was.said : arrivalOf(fresh),
-      }));
+      if (fresh.length > 0) arrivals += 1;
+      const said = fresh.length === 0 ? undefined : arrivalText(fresh, arrivals);
+      setShown((was) => ({ review: toReview(answers), said: said ?? was.said }));
     };
     update();
     return offline.replayer.onChange(update);

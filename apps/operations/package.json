@@ -20,6 +20,7 @@
     "@fixora/platform-auth": "workspace:*",
     "@fixora/platform-auth-stytch": "workspace:*",
     "@fixora/platform-config": "workspace:*",
+    "@fixora/staff-shell": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

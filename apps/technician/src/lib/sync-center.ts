@@ -1,11 +1,10 @@
-import { type ActionIntentStore, type ActionKind, deviceActionIntentStore } from './action-intents';
+import { type ActionKind, deviceActionIntentStore } from './action-intents';
 import type { FindingSettled, FindingsAnswer } from './findings';
 import { deviceFindingIntentStore } from './finding-intents';
-import type { JobIntent } from './job-intents';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
 import type { LoggedAnswer } from './offline-replay';
 import { devicePartIntentStore } from './part-intents';
-import { type IntentStore, type OfferAction, deviceIntentStore } from './pending-intents';
+import { type OfferAction, deviceIntentStore } from './pending-intents';
 import {
   ROUTES,
   appointmentPath,
@@ -52,8 +51,20 @@ export interface UnconfirmedItem {
   readonly href: string | undefined;
 }
 
+/** A stored unresolved send of any person-bound store, as the Sync Center needs it. */
+interface StoredSend {
+  readonly action: string;
+  readonly idempotencyKey: string;
+  readonly createdAt: number;
+  /** The job, appointment, technician or profile step the send is for (a job's request id). */
+  readonly subjectId?: string;
+  /** An offer response names its offer instead. */
+  readonly offerId?: string;
+}
+
+/** Every store the Sync Center reads is bound to the signed-in person (FIX-TECH-OWNER-BIND). */
 interface OwnedStore {
-  list(ownerId: string): readonly JobIntent<string, unknown>[];
+  list(ownerId: string): readonly StoredSend[];
   hasAny(): boolean;
 }
 
@@ -62,8 +73,8 @@ export interface SyncStores {
   readonly scope: OwnedStore;
   readonly scopeChange: OwnedStore;
   readonly part: OwnedStore;
-  readonly action: Pick<ActionIntentStore, 'list'>;
-  readonly offer: Pick<IntentStore, 'list'>;
+  readonly action: OwnedStore;
+  readonly offer: OwnedStore;
 }
 
 /** The seven stores over this device's storage (each guards its own access). */
@@ -136,62 +147,60 @@ export function hrefOf(store: StoreKind, action: string, subjectId: string): str
 export interface UnconfirmedList {
   readonly items: readonly UnconfirmedItem[];
   /**
-   * True when the person-bound stores hold something this list cannot show, because no owner is
-   * known (offline after a reload, G-TECH-017-1). Never silently empty.
+   * True when the stores hold something this list cannot show, because no owner is known (offline
+   * after a reload, G-TECH-017-1). Never silently empty.
    */
   readonly hidden: boolean;
+  /**
+   * Review MINOR-2: true when the owner is known, a store holds entries, and none of them is the
+   * owner's (another sign-in's work still on this device). Said without words, kind or link.
+   */
+  readonly others: boolean;
 }
 
 /**
- * Every unresolved send on the device, oldest first: the owner's entries of the four person-bound
- * stores, and every entry of the two stores that are not bound to a person (G-TECH-017-2).
+ * Every unresolved send of the owner on the device, oldest first, from all six person-bound stores
+ * (the appointment and offer stores are bound since FIX-TECH-OWNER-BIND; G-TECH-017-2 withdrawn).
  */
 export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): UnconfirmedList {
   const items: UnconfirmedItem[] = [];
+  const subjectOf = (entry: StoredSend): string => entry.subjectId ?? entry.offerId ?? '';
   const owned: readonly [StoreKind, OwnedStore][] = [
     ['finding', stores.finding],
     ['scope', stores.scope],
     ['scope_change', stores.scopeChange],
     ['part', stores.part],
+    ['action', stores.action],
+    ['offer', stores.offer],
   ];
   let hidden = false;
+  let others = false;
   for (const [store, kept] of owned) {
+    // read before the owner's list: a job intent store deletes others' entries when read
+    const held = kept.hasAny();
     if (ownerId === undefined) {
-      if (kept.hasAny()) hidden = true;
+      if (held) hidden = true;
       continue;
     }
-    for (const intent of kept.list(ownerId)) {
+    const own = kept.list(ownerId);
+    if (held && own.length === 0) others = true;
+    for (const intent of own) {
+      const subjectId = subjectOf(intent);
       items.push({
         key: `${store}:${intent.idempotencyKey}`,
         store,
         action: intent.action,
         label: labelOf(store, intent.action),
         createdAt: intent.createdAt,
-        href: hrefOf(store, intent.action, intent.subjectId),
+        href: hrefOf(store, intent.action, subjectId),
       });
     }
   }
-  for (const intent of stores.action.list()) {
-    items.push({
-      key: `action:${intent.idempotencyKey}`,
-      store: 'action',
-      action: intent.action,
-      label: labelOf('action', intent.action),
-      createdAt: intent.createdAt,
-      href: hrefOf('action', intent.action, intent.subjectId),
-    });
-  }
-  for (const intent of stores.offer.list()) {
-    items.push({
-      key: `offer:${intent.idempotencyKey}`,
-      store: 'offer',
-      action: intent.action,
-      label: labelOf('offer', intent.action),
-      createdAt: intent.createdAt,
-      href: hrefOf('offer', intent.action, intent.offerId),
-    });
-  }
-  return { items: Object.freeze(items.sort((a, b) => a.createdAt - b.createdAt)), hidden };
+  return {
+    items: Object.freeze(items.sort((a, b) => a.createdAt - b.createdAt)),
+    hidden,
+    others,
+  };
 }
 
 export interface WaitingList {
@@ -199,14 +208,17 @@ export interface WaitingList {
   readonly operations: readonly OfflineOperation[];
   /** True when the queue holds something this list cannot show (no owner known). */
   readonly hidden: boolean;
+  /** Review MINOR-2: the queue holds another sign-in's entries only (said without words). */
+  readonly others: boolean;
 }
 
 export function waitingOf(
   queue: Pick<OfflineQueue, 'list' | 'hasAny'>,
   ownerId: string | undefined,
 ): WaitingList {
-  if (ownerId === undefined) return { operations: [], hidden: queue.hasAny() };
-  return { operations: queue.list(ownerId), hidden: false };
+  if (ownerId === undefined) return { operations: [], hidden: queue.hasAny(), others: false };
+  const operations = queue.list(ownerId);
+  return { operations, hidden: false, others: operations.length === 0 && queue.hasAny() };
 }
 
 /** Fixora's record of the job now, read fresh for a conflict or a refusal (S-7). */
@@ -223,6 +235,11 @@ export interface Review {
   readonly reapply: boolean;
   /** A person is the only path offered (worded so). */
   readonly personOnly: boolean;
+  /**
+   * Review MINOR-4: Fixora's record is still being read, so neither the reapply nor "a person
+   * needs to look at this" is said yet (a neutral line instead).
+   */
+  readonly pending: boolean;
 }
 
 export const ANSWER_TITLES: Readonly<Record<FindingSettled['kind'], string>> = Object.freeze({
@@ -273,11 +290,14 @@ export function reviewOf(answer: Pick<LoggedAnswer, 'settled'>, current: Current
     // the exact boolean true only (as parseFindings reads it), never a truthy value
     Object.is(current.answer.view.canRecord, true);
   const reapply = REAPPLY.has(kind) && takesNow;
+  // only an answer that could offer the reapply waits for the read; a refusal never offers it
+  const pending = REAPPLY.has(kind) && current.kind === 'loading';
   return {
     title: ANSWER_TITLES[kind],
     body: ANSWER_BODIES[kind],
     reapply,
-    personOnly: !reapply,
+    personOnly: !reapply && !pending,
+    pending,
   };
 }
 
@@ -287,6 +307,15 @@ export function arrivalOf(fresh: readonly Pick<LoggedAnswer, 'replay'>[]): strin
   return fresh.some((a) => a.replay !== 'COMMITTED')
     ? 'Fixora did not save a finding you kept offline. Open Sync to review it.'
     : 'Fixora confirmed a finding you kept offline.';
+}
+
+/**
+ * Review MINOR-5: the navigation's live region text for the n-th arrival. Consecutive arrivals with
+ * the same words alternate a trailing no-break space, so the text changes and is announced again.
+ */
+export function arrivalText(fresh: readonly Pick<LoggedAnswer, 'replay'>[], n: number): string {
+  const words = arrivalOf(fresh);
+  return words === '' || n % 2 === 0 ? words : `${words}\u00a0`;
 }
 
 /** The count the navigation shows: answers that need the person's review. */
