@@ -178,6 +178,46 @@ const operationsRecord = (
     blockedBy: OPERATIONS_RECORD_BLOCKER,
   });
 
+const FULFILLMENT_OWNER = '@fixora/domain-marketplace-fulfillment';
+const FULFILLMENT_RECORD_BLOCKER =
+  'OD-FUL-RET-01 period (founder with counsel; FD-14, OD-W5-11, G-FUL-DEL-1)';
+
+/** The OD-FUL-RET-01 placeholder, as the Wave 4 register states it, closing every fulfillment reason. */
+const OD_FUL_RET_01_PLACEHOLDER =
+  'Until then (OD-FUL-RET-01 placeholder) records are retained under this deferred class, never purged automatically, nothing is deleted by a retention job, and the account-deletion run reports them held and erases nothing (G-FUL-DEL-1). Activated, with a window and an ADR-0017 deletion path, by one reviewed registry change.';
+
+/**
+ * One Marketplace Fulfillment table under the OD-FUL-RET-01 deferral (G-FUL-DEL-1; registered
+ * 2026-11-29: the eleven tables shipped with migrations 0041, 0042 and 0047 without a class). Each
+ * class states its own reason, including exactly which changes its schema refuses.
+ */
+const fulfillmentRecord = (
+  id: string,
+  table: string,
+  classification: DataClassification,
+  description: string,
+  reason: string,
+  blockedBy: string = FULFILLMENT_RECORD_BLOCKER,
+): DeferredRetentionClass =>
+  Object.freeze({
+    id,
+    owner: FULFILLMENT_OWNER,
+    table,
+    classification,
+    description,
+    status: 'deferred',
+    reason: `${reason} ${OD_FUL_RET_01_PLACEHOLDER}`,
+    blockedBy,
+  });
+
+/** The reason of an aggregate root of FIX-FUL-001: its schema refuses DELETE and TRUNCATE. */
+const FULFILLMENT_ROOT_REASON =
+  'How long Fulfillment records are kept, and what an account deletion does to them, is OD-FUL-RET-01 (founder with counsel; FD-14 names no period for them). The schema refuses DELETE and TRUNCATE on this table (history is kept).';
+
+/** The reason of an append-only Fulfillment record: its schema refuses UPDATE, DELETE and TRUNCATE. */
+const FULFILLMENT_APPEND_ONLY_REASON =
+  'How long Fulfillment records are kept, and what an account deletion does to them, is OD-FUL-RET-01 (founder with counsel; FD-14 names no period for them). The schema refuses UPDATE, DELETE and TRUNCATE on this table (append only).';
+
 /**
  * The registered classes, in run order: the FD-14 statement 8 windows that are decided (consumer
  * markers since FIX-ID-004 stated the redelivery horizon), then the webhook receipt markers, whose
@@ -264,6 +304,86 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     sourceText: 'stored HTTP idempotency keys 30 days',
     operation: 'FULFILLMENT_AGGREGATE_OPERATION_RETENTION',
   }),
+  // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+  fulfillmentRecord(
+    'fulfillment-service-request',
+    'fulfillment.service_requests',
+    'CONFIDENTIAL',
+    "A homeowner's service request: area-level fields only, the address stays in Home Intelligence (OD-W4-09).",
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-request-availability-window',
+    'fulfillment.request_availability_windows',
+    'CONFIDENTIAL',
+    'The windows in which the homeowner is available for a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-match-candidate',
+    'fulfillment.match_candidates',
+    'INTERNAL',
+    'Admissions of a technician to a request under a stored eligibility result.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-job-offer',
+    'fulfillment.job_offers',
+    'INTERNAL',
+    'Offers of one request to one admitted technician, bound to that admission.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-decision',
+    'fulfillment.fulfillment_decisions',
+    'INTERNAL',
+    'Versioned policy decisions of a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-assignment',
+    'fulfillment.assignments',
+    'INTERNAL',
+    'The technician assigned to a request, one active row per request, and why an assignment ended.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-dispatch-attempt',
+    'fulfillment.dispatch_attempts',
+    'INTERNAL',
+    'Dispatch attempts of a request (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-appointment',
+    'fulfillment.appointments',
+    'CONFIDENTIAL',
+    'When the assigned technician is expected at the customer.',
+    FULFILLMENT_ROOT_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-appointment-reschedule',
+    'fulfillment.appointment_reschedules',
+    'CONFIDENTIAL',
+    'Which side retired an appointment for a replacement (append only).',
+    FULFILLMENT_APPEND_ONLY_REASON,
+  ),
+  fulfillmentRecord(
+    'fulfillment-eta-record',
+    'fulfillment.eta_records',
+    'CONFIDENTIAL',
+    'Expected arrival times of an appointment.',
+    'No ETA is computed or shown (OD-W4-06 option A for the alpha, founder round 31) and nothing writes this table; how long an ETA would be kept is OD-FUL-RET-01 (founder with counsel), to be decided again with OD-W4-06 before the invited beta. The schema refuses UPDATE on this table; it does not refuse DELETE or TRUNCATE.',
+    `OD-W4-06 (option A for the alpha, founder round 31: nothing is written) and ${FULFILLMENT_RECORD_BLOCKER}`,
+  ),
+  fulfillmentRecord(
+    'fulfillment-technician-operational-location',
+    'fulfillment.technician_operational_locations',
+    'RESTRICTED',
+    "A technician's operational position: an ephemeral projection, one current row per technician, never logged and never identity truth.",
+    "No location is captured (OD-W4-05 option A for the alpha, founder round 31): the write refuses and nothing writes this table, and no job calls the repository's expired-position delete. How long a position would be kept is OD-W4-05 with OD-FUL-RET-01 (founder with counsel), to be decided again before the invited beta. The schema refuses no change on this table.",
+    `OD-W4-05 (option A for the alpha, founder round 31: nothing is written) and ${FULFILLMENT_RECORD_BLOCKER}`,
+  ),
   Object.freeze({
     id: 'webhook-receipt-marker',
     owner: '@fixora/platform-idempotency',

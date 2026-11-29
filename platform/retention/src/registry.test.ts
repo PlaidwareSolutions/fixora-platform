@@ -219,13 +219,16 @@ describe('the retention registry (FIX-DATA-007 D2)', () => {
     expect(() =>
       validateRetentionBindings(registry, null as unknown as Record<string, RetentionOperation>),
     ).toThrow(TypeError);
-    // the real registry: a binding for a deferred marker class is refused, so it is never run
+    // the real registry: a binding for a deferred marker class is refused, so it is never run (its
+    // index counts the eleven deferred fulfillment classes G-FUL-DEL-1 registered before it)
     expect(
       validateRetentionBindings(RETENTION_CLASSES, {
         ...realBindings,
         'webhook-receipt-marker': operation,
       }),
-    ).toEqual([{ code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 6 }]);
+    ).toEqual([
+      { code: 'RETENTION_BINDING_UNKNOWN', classId: 'webhook-receipt-marker', index: 17 },
+    ]);
   });
 
   test('activeRetentionClass returns an active class and refuses a deferred or unknown id', () => {

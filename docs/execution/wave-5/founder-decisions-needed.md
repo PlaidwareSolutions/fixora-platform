@@ -175,7 +175,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Blocks.** Real customers (FIX-PROD-005's erasure test cannot pass while it stands); not the build.
 - **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Marketplace Fulfillment participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
-- **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+- **Retention classes (2026-11-29).** Eleven `fulfillment` tables had no retention class (migrations 0041, 0042, 0047); each is now registered under a deferred class blocked by the new OD-FUL-RET-01 (`docs/execution/wave-4/founder-decisions-needed.md`), so a held report can name every table under its class.
+- **See also.** G-SVC-DEL-1, G-SVC-DEL-2, OD-FUL-RET-01.
 
 ### G-SUP-DEL-1 Marketplace Supply has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
 

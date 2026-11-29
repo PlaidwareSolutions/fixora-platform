@@ -389,6 +389,18 @@ describe('fixora-worker bootstrap against real services', () => {
         'engagement-aggregate-operation', // FIX-ENG-004 D-13
       ],
       deferred_classes: [
+        // G-FUL-DEL-1 (registered 2026-11-29): every other fulfillment table, deferred (OD-FUL-RET-01)
+        'fulfillment-service-request',
+        'fulfillment-request-availability-window',
+        'fulfillment-match-candidate',
+        'fulfillment-job-offer',
+        'fulfillment-decision',
+        'fulfillment-assignment',
+        'fulfillment-dispatch-attempt',
+        'fulfillment-appointment',
+        'fulfillment-appointment-reschedule',
+        'fulfillment-eta-record',
+        'fulfillment-technician-operational-location',
         'webhook-receipt-marker',
         'diagnosis-raw-media',
         // FIX-SVC-001 D-14: every service table, deferred (OD-W5-11; the key class active since FIX-SVC-004)

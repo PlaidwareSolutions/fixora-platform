@@ -230,6 +230,18 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
 - **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
 
+### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules): how long each is kept and what an account deletion does to them
+
+**Open (fails closed). Registered 2026-11-29 by the lead's ruling with session A, raised by G-FUL-DEL-1:** eleven Fulfillment tables shipped since Wave 4 with no retention class (migrations 0041, 0042 and 0047); only the idempotency keys had one (`fulfillment-aggregate-operation`, FD-14 statement 8).
+
+- **Question.** How long is each Fulfillment record kept (the service request, the homeowner's availability windows, match candidates, job offers, fulfillment decisions, assignments, dispatch attempts, appointments and their reschedules, and the ETA records and technician positions once anything writes them), and what does an account deletion (ADR-0017) do to each?
+- **Why it is open.** FD-14 names no period for these records. OD-W5-11 (founder round 17) keeps the Service Execution work-order records, which follow an assignment, under a deferred class until counsel names a period; the Fulfillment records they come from had no class at all.
+- **Blocks.** Real customers, through G-FUL-DEL-1 (its erasure half) and FIX-PROD-005's erasure test; not the build.
+- **Options.** No option carries a period; the periods are counsel's and the founder's. (A) Decide the Fulfillment periods in the same counsel package as OD-W5-11, so a request and its work order are treated alike. (B) Decide them separately, record by record.
+- **Recommendation.** A (FD-14 follow-up F-4).
+- **Placeholder until decided (fails closed).** Deferred class, never purged, reported held in a deletion run: each table is registered under a deferred retention class owned by `@fixora/domain-marketplace-fulfillment` and blocked by OD-FUL-RET-01; the ETA records and the technician positions are also blocked by OD-W4-06 and OD-W4-05 (option A for the alpha, founder round 31: nothing is written to them). Account erasure stays switched off for real people.
+- **See also.** FD-14, OD-W5-11 (`docs/execution/wave-5/founder-decisions-needed.md`), OD-W4-05, OD-W4-06, G-FUL-DEL-1.
+
 ### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)
 
 **Not blocking. The stricter rule applies until the founder says otherwise.** ADR-0014 decision 2 says the routes that need a sign-in within 15 minutes are "the founder's list" (OD-HO-001-04 item 6: assigning roles, reinstating users, approving or activating policies, legal holds; round 8 added three; FIX-RISK-012 added the eligibility-block override). The exit-readiness plan approved in round 20 asks of FIX-SUP-006's staff commands a "recent second factor", and the lead asked that the post-review skill change be a power action. FIX-SUP-006 therefore declares `createTrade`, `createSkill` and `reviseTechnicianSkills` as power actions (the FIX-RISK-012 precedent: the requirement declares, the founder sees the list grown).

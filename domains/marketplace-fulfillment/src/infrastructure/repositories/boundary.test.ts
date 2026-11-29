@@ -98,25 +98,15 @@ describe('FIX-FUL-001 D-9: nothing writes a position or an ETA before OD-W4-05 a
   });
 });
 
-describe('FIX-FUL-001 D-13, FIX-FUL-004 D-16: expiry of the idempotency key and of the position', () => {
+describe('FIX-FUL-001 D-13, FIX-FUL-004 D-16, G-FUL-DEL-1: the classes of the idempotency key and of the position', () => {
   /**
-   * Both tables need a retention class (FD-14 statement 8 for the key; OD-W4-05 for the position). The
-   * key's class was registered by FIX-FUL-004 (D-16); the position's is the requirement that decides
-   * OD-W4-05's, so it stays named here as pending: the day the retention registry registers it, this
-   * test fails until its entry is removed, and a registered table cannot also be pending.
+   * The key's class was registered by FIX-FUL-004 (D-16) and is active (FD-14 statement 8). The
+   * position's was pending until G-FUL-DEL-1 registered every fulfillment table (2026-11-29): it is
+   * deferred, blocked by OD-W4-05 (option A for the alpha, founder round 31: nothing is written) and
+   * OD-FUL-RET-01, so no window exists and no job expires a position. Deciding OD-W4-05 for the beta
+   * activates it with a window by one reviewed registry change.
    */
-  const PENDING_EXPIRY = ['fulfillment.technician_operational_locations'] as const;
-  const registered = new Set(RETENTION_CLASSES.map((entry) => entry.table));
-
-  test('a pending table is not yet registered, and a registered one is not pending', () => {
-    for (const table of PENDING_EXPIRY) {
-      expect(registered.has(table), `${table} is registered: delete it from PENDING_EXPIRY`).toBe(
-        false,
-      );
-    }
-  });
-
-  test('the operation keys are registered (30 days), the precedent too, and only the position is pending', () => {
+  test('the operation keys are registered (30 days), the precedent too, and the position is deferred on OD-W4-05', () => {
     expect(RETENTION_CLASSES.filter((e) => e.table === 'supply.aggregate_operations')).toHaveLength(
       1,
     );
@@ -124,6 +114,15 @@ describe('FIX-FUL-001 D-13, FIX-FUL-004 D-16: expiry of the idempotency key and 
     expect(keys.map((e) => [e.id, e.status, e.status === 'active' ? e.window : null])).toEqual([
       ['fulfillment-aggregate-operation', 'active', { days: 30 }],
     ]);
-    expect([...PENDING_EXPIRY]).toEqual(['fulfillment.technician_operational_locations']);
+    const position = RETENTION_CLASSES.filter(
+      (e) => e.table === 'fulfillment.technician_operational_locations',
+    );
+    expect(position.map((e) => [e.id, e.status])).toEqual([
+      ['fulfillment-technician-operational-location', 'deferred'],
+    ]);
+    expect(position[0]).not.toHaveProperty('window');
+    expect(position[0]?.status === 'deferred' ? position[0].blockedBy : '').toMatch(
+      /^OD-W4-05 [\s\S]* and OD-FUL-RET-01 /,
+    );
   });
 });
