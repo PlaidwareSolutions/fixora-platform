@@ -238,6 +238,21 @@ describe('the pending hold', () => {
     });
   }
 
+  it('removing an OLDER answer of a job keeps the newer one of the same job, and it is still handed back (T-PH-7, narrow review 3)', async () => {
+    const w = world([conflict, conflict]);
+    w.enqueue();
+    await w.gate.replayer.replay();
+    const [older] = w.gate.replayer.answers();
+    // the person writes again on the same job; it is queued and also answered with a conflict
+    w.enqueue();
+    await w.gate.replayer.replay();
+    const newer = w.gate.replayer.answers().find((a) => a.operationId !== older?.operationId);
+    expect(newer).toBeDefined();
+    w.gate.replayer.dismiss(older?.operationId ?? '');
+    expect(w.replayer.holdsWords()).toBe(true);
+    expect(w.gate.replayer.take(REQUEST, A)?.operationId).toBe(newer?.operationId);
+  });
+
   it('a commit leaves no words: nothing is held after it (T-PH-3)', async () => {
     const w = world([saved]);
     w.enqueue();

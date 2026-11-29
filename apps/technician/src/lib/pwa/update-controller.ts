@@ -324,10 +324,15 @@ export type UpdateNotice =
   | 'updated_elsewhere_held'
   | 'updated_elsewhere_words'
   | 'applying'
-  | 'applying_held';
+  | 'applying_held'
+  | 'applying_words';
 
 export function updateNoticeFor(snapshot: UpdateSnapshot): UpdateNotice {
-  if (snapshot.status === 'applying') return snapshot.held ? 'applying_held' : 'applying';
+  if (snapshot.status === 'applying') {
+    if (snapshot.held) return 'applying_held';
+    // narrow review 1: the reload asked for waits for words Fixora did not save
+    return snapshot.wordsHeld ? 'applying_words' : 'applying';
+  }
   if (snapshot.dismissed) return 'none';
   // review m1: a stale page says so on a critical page too, without a button (nothing reloads there)
   if (snapshot.status === 'updated_elsewhere' && snapshot.held) return 'updated_elsewhere_held';

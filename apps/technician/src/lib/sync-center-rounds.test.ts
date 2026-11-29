@@ -7,6 +7,7 @@ import {
   readRecords,
   restartRecords,
   reviewOf,
+  roundOfSendNow,
   sentOutcome,
 } from './sync-center';
 
@@ -20,7 +21,7 @@ describe('sentOutcome (final review MINOR-2)', () => {
     const outcome = sentOutcome([{ replay: 'CONFLICT' }, { replay: 'RETRYABLE_FAILURE' }], 1);
     expect(outcome).toBe('some_done');
     expect(resultText(outcome)).toBe(
-      'Fixora answered part of it. What is still waiting stays on this device; its last try is shown below.',
+      'Fixora answered part of what was waiting. The rest is still kept on this device and is shown below.',
     );
     expect(toldText(outcome)).toBe(resultText(outcome));
     expect(resultText(outcome)).not.toContain('Sending finished');
@@ -31,9 +32,43 @@ describe('sentOutcome (final review MINOR-2)', () => {
     expect(sentOutcome([{ replay: 'COMMITTED' }, { replay: 'CONFLICT' }], 0)).toBe('done');
     // the round stopped on a retryable try but nothing waits any more (another tab sent it)
     expect(sentOutcome([{ replay: 'COMMITTED' }, { replay: 'RETRYABLE_FAILURE' }], 0)).toBe('done');
+    // narrow review 2: a round that stopped after a definite answer for any other reason (the
+    // sign-in changed, the build was replaced, more was queued) while work still waits
+    expect(sentOutcome([{ replay: 'COMMITTED' }], 1)).toBe('some_done');
+    expect(sentOutcome([{ replay: 'CONFLICT' }], 2)).toBe('some_done');
     expect(sentOutcome([{ replay: 'RETRYABLE_FAILURE' }], 1)).toBe('no_answer');
     expect(sentOutcome([], 0)).toBe('nothing_left');
     expect(sentOutcome([], 2)).toBe('not_sent');
+  });
+});
+
+describe('roundOfSendNow (narrow review 4)', () => {
+  it('counts what still waits for the person signed in AT THE TAP, not when the answer lands (T-SC-4)', async () => {
+    let owner = 'A';
+    const asked: string[] = [];
+    const outcome = await roundOfSendNow({
+      ownerNow: () => owner,
+      run: () => {
+        // the sign-in changes while the round runs
+        owner = 'B';
+        return Promise.resolve([{ replay: 'COMMITTED' }]);
+      },
+      waitingFor: (ownerId) => {
+        asked.push(ownerId);
+        return ownerId === 'B' ? 3 : 0;
+      },
+    });
+    expect(asked).toEqual(['A']);
+    expect(outcome).toBe('done');
+  });
+
+  it('no owner known at the tap counts nothing waiting', async () => {
+    const outcome = await roundOfSendNow({
+      ownerNow: () => undefined,
+      run: () => Promise.resolve([]),
+      waitingFor: () => 9,
+    });
+    expect(outcome).toBe('nothing_left');
   });
 });
 

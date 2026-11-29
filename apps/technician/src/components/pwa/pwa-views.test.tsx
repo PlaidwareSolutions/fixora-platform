@@ -72,6 +72,15 @@ describe('UpdateNoticeView', () => {
     expect(html).not.toContain('<button');
   });
 
+  it('a reload waiting for words says so, with no button (T-UI-3d, narrow review 1)', () => {
+    const html = renderToStaticMarkup(
+      <UpdateNoticeView notice="applying_words" onUpdate={noop} onDismiss={noop} />,
+    );
+    expect(html).toContain('Nothing reloads while this page holds words Fixora did not save');
+    expect(html).not.toContain('reload in a moment');
+    expect(html).not.toContain('<button');
+  });
+
   it('applying shows no button; a held reload says it waits', () => {
     for (const notice of ['applying', 'applying_held'] as const) {
       const html = renderToStaticMarkup(
@@ -96,6 +105,7 @@ describe('UpdateNoticeView', () => {
       'updated_elsewhere_words',
       'applying',
       'applying_held',
+      'applying_words',
     ];
     for (const notice of notices) {
       const html = renderToStaticMarkup(

@@ -242,6 +242,20 @@ describe('the update controller', () => {
     expect(reloads()).toBe(1);
   });
 
+  it('words arriving after "Update now" turn "reloads in a moment" into a true waiting notice, no button (T-UP-14, narrow review 1)', async () => {
+    const { updates, registration, container, reloads } = await setup();
+    registration.newBuild();
+    expect(updates.apply()).toBe(true);
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('applying');
+    // a replay during the takeover window answers with a conflict
+    updates.setWordsHeld(true);
+    container.controllerChanged();
+    expect(reloads()).toBe(0);
+    expect(updateNoticeFor(updates.getSnapshot())).toBe('applying_words');
+    updates.setWordsHeld(false);
+    expect(reloads()).toBe(1);
+  });
+
   it('"Reload now" after another tab’s update is not held by the queue, only by a critical page (D6)', async () => {
     const { updates, container, reloads } = await setup();
     container.controllerChanged();

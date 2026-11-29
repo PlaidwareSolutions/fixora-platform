@@ -34,7 +34,8 @@ export function PwaNotices() {
   // the held flag of the render, not the effect's: a notice never flashes on a critical page
   const notice = updateNoticeFor({ ...update, held: update.held || held });
   const status = useRef<HTMLDivElement>(null);
-  const applying = notice === 'applying' || notice === 'applying_held';
+  const applying =
+    notice === 'applying' || notice === 'applying_held' || notice === 'applying_words';
   useEffect(() => {
     // the button that had focus is gone: focus the status text, never the page body
     if (applying) status.current?.focus();

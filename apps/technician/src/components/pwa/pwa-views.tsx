@@ -31,6 +31,10 @@ const UPDATE_COPY: Readonly<Record<Exclude<UpdateNotice, 'none'>, readonly [stri
     'It was updated in another tab or window. This page holds words Fixora did not save, and reloading it would drop them. Reload it once you have sent or removed them.',
   ],
   applying: ['Updating Fixora Technician', 'The page will reload in a moment.'],
+  applying_words: [
+    'Fixora Technician will finish updating later',
+    'Nothing reloads while this page holds words Fixora did not save. The update finishes once you have sent or removed them.',
+  ],
   applying_held: [
     'Fixora Technician will finish updating when you leave this page',
     'Nothing reloads while you are working here. Finish or send what you are working on first.',

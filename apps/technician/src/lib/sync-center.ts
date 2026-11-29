@@ -398,9 +398,23 @@ export function sentOutcome(
   if (results.length === 0) return stillWaiting === 0 ? 'nothing_left' : 'not_sent';
   // second review MINOR-4: a round of retryable tries only confirmed nothing
   if (results.every((r) => r.replay === 'RETRYABLE_FAILURE')) return 'no_answer';
-  // final review MINOR-2: some answered, then a try got no definite answer and work still waits
-  const stopped = results[results.length - 1]?.replay === 'RETRYABLE_FAILURE';
-  return stopped && stillWaiting > 0 ? 'some_done' : 'done';
+  // final review MINOR-2, narrow review 2: "done" only when nothing still waits, whatever stopped
+  // the round (a try with no answer, the sign-in changed, the build was replaced, more was queued)
+  return stillWaiting > 0 ? 'some_done' : 'done';
+}
+
+/**
+ * Send now's round (narrow review 4): the person the round is for is read AT THE TAP, before the
+ * replay starts, and what still waits is counted for that person when the answer lands.
+ */
+export async function roundOfSendNow(args: {
+  readonly ownerNow: () => string | undefined | null;
+  readonly run: () => Promise<readonly Pick<ReplayResult, 'replay'>[]>;
+  readonly waitingFor: (ownerId: string) => number;
+}): Promise<SyncSendOutcome> {
+  const roundOwner = args.ownerNow();
+  const results = await args.run();
+  return sentOutcome(results, typeof roundOwner === 'string' ? args.waitingFor(roundOwner) : 0);
 }
 
 /**

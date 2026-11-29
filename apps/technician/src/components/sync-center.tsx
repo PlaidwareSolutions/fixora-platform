@@ -23,7 +23,7 @@ import {
   createReturnGate,
   readRecords,
   restartRecords,
-  sentOutcome,
+  roundOfSendNow,
   deviceSyncStores,
   lastTryWords,
   reviewOf,
@@ -502,7 +502,7 @@ export function toldText(told: SendState): string {
 export function resultText(told: SendState): string {
   if (told === 'done') return 'Sending finished. Fixora’s answers are shown on this page.';
   if (told === 'some_done')
-    return 'Fixora answered part of it. What is still waiting stays on this device; its last try is shown below.';
+    return 'Fixora answered part of what was waiting. The rest is still kept on this device and is shown below.';
   if (told === 'no_answer')
     return 'Fixora gave no definite answer, so nothing new was confirmed. What was waiting is still kept on this device; its last try is shown below.';
   if (told === 'nothing_left')
@@ -719,12 +719,13 @@ export function SyncCenterScreen() {
       reporter.report({ kind: 'funnel', name: 'sync_send_now', route: ROUTE });
       setTold('sending');
       // final review MINOR-1 (c): what still waits is counted for the person the round was sent for
-      const roundOwner = ownerRef.current;
-      void offline.replayer.replay().then((results) => {
+      void roundOfSendNow({
+        ownerNow: () => ownerRef.current,
+        run: () => offline.replayer.replay(),
+        waitingFor: (ownerId) => offline.queue.list(ownerId).length,
+      }).then((outcome) => {
         if (!mounted.current) return;
-        const ownerId = roundOwner;
-        const waiting = typeof ownerId === 'string' ? offline.queue.list(ownerId).length : 0;
-        setTold(sentOutcome(results, waiting));
+        setTold(outcome);
         setActed((n) => n + 1);
       });
     },
