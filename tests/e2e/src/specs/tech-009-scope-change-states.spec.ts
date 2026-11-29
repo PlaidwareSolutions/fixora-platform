@@ -116,6 +116,8 @@ const waitingHistory = historyBody([V1_ROW, V2_ROW], [change('PENDING')]);
 
 type Handler = (route: Route) => Promise<void>;
 interface Mocks {
+  /** G-OWNER-BIND-2: the self read itself, when a state names another person or fails later. */
+  readonly memberships?: Handler;
   readonly scope?: Handler;
   readonly history?: Handler;
   readonly request?: Handler;
@@ -130,6 +132,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (method === 'OPTIONS') return route.continue(); // the real API answers the preflight
     const path = new URL(request.url()).pathname.replace('/api/v1', '');
     if (path === '/me/organization-memberships') {
+      if (mocks.memberships !== undefined) return mocks.memberships(route);
       return answer(route, 200, {
         data: {
           user_id: '44444444-4444-4444-8444-444444444444',
@@ -461,5 +464,96 @@ test.describe('Scope change (mocked states)', () => {
     await expect(page.getByTestId('path-form')).toHaveCount(0);
     await expect(page.getByTestId('change-form')).toHaveCount(0);
     await checkAccessibility();
+  });
+});
+
+/** G-OWNER-BIND-2: the self read naming `user`, or failing with 500 when `user` is null. */
+const membershipsOf =
+  (who: () => string | null): Handler =>
+  (route) => {
+    const user = who();
+    return user === null
+      ? answer(route, 500, error('INTERNAL_UNEXPECTED'))
+      : answer(route, 200, {
+          data: {
+            user_id: user,
+            memberships: [
+              {
+                organization_membership_id: '55555555-5555-4555-8555-555555555555',
+                organization_id: CONTRACTOR,
+                started_at: '2026-11-01T00:00:00Z',
+                role_keys: ['opaque'],
+              },
+            ],
+          },
+        });
+  };
+const PERSON_A = '44444444-4444-4444-8444-444444444444';
+const PERSON_B = '45555555-4444-4444-8444-444444444444';
+
+test.describe('G-OWNER-BIND-2: the person is read again right before a stored scope change request is sent', () => {
+  test('another person at the FIRST send: nothing is sent, the screen reads again as them, nothing of the first person kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndWrite(page);
+    person = PERSON_B;
+    await requestTap(page);
+    await expect(page.getByTestId('change-form')).toBeVisible();
+    await expect(page.getByTestId('change-input')).toHaveValue('');
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    await expect(page.getByTestId('change-result')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect((await stored(page)) ?? '').not.toContain(WORDS);
+  });
+
+  test('G-OWNER-BIND-2: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, {
+      memberships: membershipsOf(() => person),
+      request: (route) => {
+        // the session expired; the renewal that follows signs in someone else
+        person = PERSON_B;
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await requestTap(page);
+    await expect(page.getByTestId('change-form')).toBeVisible();
+    await expect(page.getByTestId('change-input')).toHaveValue('');
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+    await expect(page.getByTestId('change-result')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect((await stored(page)) ?? '').not.toContain(WORDS);
+  });
+
+  test('the self read works at opening but FAILS at the send: nothing is sent, the ordinary error, the send is kept', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = changePosts(page);
+    let person: string | null = PERSON_A;
+    await mock(page, { memberships: membershipsOf(() => person) });
+    await openAndWrite(page);
+    person = null;
+    await requestTap(page);
+    await expect(page.getByTestId('support-reference')).toBeVisible();
+    await page.waitForTimeout(1_000);
+    expect(posts).toEqual([]);
+    expect((await stored(page)) ?? '').toContain(WORDS);
   });
 });
