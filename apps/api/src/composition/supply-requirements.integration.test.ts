@@ -112,6 +112,7 @@ describe('FIX-RISK-013 the API composes Supply with the real requirement set', (
     expect(await unit(() => adapter.requirementsFor(ref))).toBeNull();
     const active = await inTx((tx) =>
       trustRisk.commands.activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: created.policy_version_id,
         expectedVersion: approved.version,
         reason,

@@ -469,6 +469,7 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
     policyVersionId = approved.policy_version_id;
     const activated = await inTx((tx) =>
       risk().activatePolicyVersion(tx, {
+        environment: 'development' as const,
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,

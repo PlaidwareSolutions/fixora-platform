@@ -190,6 +190,7 @@ const decideInput = (change: Record<string, unknown> = {}) => ({
   outcomeCode: 'TEST_OUTCOME_A',
   operationId: OPERATION,
   actor: DECIDER,
+  environment: 'production' as const,
   ...change,
 });
 
@@ -317,6 +318,36 @@ describe('FIX-RISK-009 the claim commands over stubs', () => {
     );
     expect(outcome.actives).toEqual([]);
   });
+
+  // founder round 25 (OD-RISK-009-03): the Production rule for production and for any value that is
+  // not exactly development or staging (fail closed); the route passes the configured APP_ENV
+  test.each([
+    ['production', 'production'],
+    ['an unset environment', undefined],
+    ['an empty environment', ''],
+    ['another letter case', 'Development'],
+    ['an unknown environment', 'local'],
+  ])(
+    '%s: the opener may not decide, refused before the list is read',
+    async (_name, environment) => {
+      const outcome = reads(() => Promise.reject(new Error('the list was read')));
+      const calls: string[] = [];
+      const claims = repository(calls, {
+        findTransitionByOperation: () => Promise.resolve(undefined),
+        lock: () => Promise.resolve(claim()),
+      });
+      expect(
+        await codeOf(
+          createDecideClaim(deps(claims, outcome)).handle(
+            TX,
+            decideInput({ actor: OPENER, environment }),
+          ),
+        ),
+      ).toBe(CLAIM_DECISION_SEPARATION_REQUIRED.code);
+      expect(outcome.actives).toEqual([]);
+      expect(calls).not.toContain('advance');
+    },
+  );
 
   test('the opener may not decide: refused before the list is read', async () => {
     const outcome = reads(() => Promise.reject(new Error('the list was read')));
@@ -578,6 +609,21 @@ describe('FIX-RISK-009 review MINOR-2: which command publishes which event, over
     expect(run.audits).toEqual(['risk.claim.decide']);
     expect(run.events).toEqual(['fixora.trust_risk.claim_decided']);
   });
+
+  test.each(['development', 'staging'] as const)(
+    '%s: the opener may decide (founder round 25, OD-RISK-009-03)',
+    async (environment) => {
+      const run = working(stepped('REVIEW', 'DECISION', null));
+      const decided = await createDecideClaim({
+        ...run.deps,
+        outcomeReads: () =>
+          reads(() => Promise.resolve(version({ outcomeCodes: ['TEST_OUTCOME_A'] }))),
+      }).handle(TX, decideInput({ actor: OPENER, environment }));
+      expect(decided.claim.status).toBe('DECISION');
+      expect(run.audits).toEqual(['risk.claim.decide']);
+      expect(run.events).toEqual(['fixora.trust_risk.claim_decided']);
+    },
+  );
 
   test('RecordClaimEvidence publishes nothing', async () => {
     const claims = repository([], {

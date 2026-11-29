@@ -109,6 +109,7 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
         db(),
         (tx) =>
           operations(observed(), { declared }).activate.handle(tx, {
+            environment: 'development' as const,
             versionId: version.id,
             expectedVersion: version.version,
             reason: REASON,
@@ -158,6 +159,7 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
       const successor = await walk(db(), ops, policy, { until: 'APPROVED' });
       const active = await inRequest(db(), (tx) =>
         ops.activate.handle(tx, {
+          environment: 'development' as const,
           versionId: successor.id,
           expectedVersion: successor.version,
           reason: REASON,
@@ -186,6 +188,7 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
       await expect(
         inRequest(db(), async (tx) => {
           await operations(observed(), { declared }).activate.handle(tx, {
+            environment: 'development' as const,
             versionId: version.id,
             expectedVersion: version.version,
             reason: REASON,
@@ -215,6 +218,7 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
       const ops = operations(observed(), { declared, outbox: faultyOutbox(mode) });
       const attempt = inRequest(db(), (tx) =>
         ops.activate.handle(tx, {
+          environment: 'development' as const,
           versionId: version.id,
           expectedVersion: version.version,
           reason: REASON,
@@ -343,6 +347,7 @@ describe('FIX-RISK-004 policy version events against a real PostgreSQL', () => {
         expectedVersion: version.version,
         reason: REASON,
         actor: newUser(),
+        environment: 'development' as const,
       };
       await inRequest(db(), (tx) => ops.activate.handle(tx, input));
       const error = await appRejection(inRequest(db(), (tx) => ops.activate.handle(tx, input)));

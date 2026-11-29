@@ -196,6 +196,7 @@ describe('FIX-RISK-002 the Trust & Risk PolicySource adapter against a real Post
     );
     const activated = await inTx((tx) =>
       harness.versions.activate(tx, {
+        environment: 'development' as const,
         expected: expectedOf(approved.version),
         actor: newUser(),
         at: options.at ?? new Date(),

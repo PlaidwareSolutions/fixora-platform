@@ -209,3 +209,87 @@ Migrations renamed to `0078_risk-claims.sql` and `0079_identity-claim-permission
 | `POWER_ACTIONS` | every entry of `d68e4942` plus `closeClaim` and `decideClaim` |
 
 Results: `pnpm contracts:generate`; `pnpm build` 55 of 55; `pnpm contracts:validate` OK (257 operations); `pnpm db:validate` OK (79 migrations, 0001 to 0079); `pnpm events:validate` OK (182 catalogued, 117 registered); `pnpm typecheck` 91 of 91; `pnpm lint` 93 of 93 (one homeowner-web warning already there); `pnpm format:check` clean; `pnpm test:architecture` 37 of 37; `pnpm test:contract` 49 of 49. Unit: apps/api 57 files, 1193 tests; apps/worker 13, 95; Trust & Risk 65, 1059; Marketplace Supply 22, 165; Customer & Identity 21, 215; platform-retention 7, 61; platform-database 24, 403. Integration under the lock (PostgreSQL 16, `fixora_test_risk009`, no rename needed): Trust & Risk 39 files, 679 tests (the claim monitor included); Supply's claim consumer 1, 1; Customer & Identity seeds and the two authorizer suites 3, 37; apps/api bootstrap, authorization matrix, staff routes, claim, complaint and risk-permission routes 6, 41; apps/worker bootstrap 1, 7; platform-retention 2, 11; platform-database migrations gate 1, 10.
+
+## 12. Round 25 changes (2026-11-28)
+
+**Source:** founder round 25 (2026-11-28; the record `docs/01-business/founder-decisions/founder-round-25.md` is written by another lane, which also marks the register). Branch `feat/claim-withdrawal-and-decider-rule`, worktree `/Users/nawaz/projects/fixora-wt-claimwd`, from `origin/main` at `7aea8f5e`. Migration reserved: `0084` only. Review tier **HIGH** (authorization rule, policy lifecycle refusal, contract). The owner's three items: OD-RISK-009-03 (the decider rule), OD-RISK-009-04 (the opened-in-error withdrawal) and the TEST lists of OD-W5-14, OD-W6-15 and OD-W6-16.
+
+### 12.1 Check before building
+
+| Source | Finding |
+| --- | --- |
+| Environment in code | `APP_ENV` is a required runtime key of `@fixora/platform-config` (`development`, `staging` or `production`; a missing or other value stops the process at start). The api bootstrap already composes it into `trustRiskRoutes({ environment })` (`apps/api/src/routes/trust-risk.ts`, option `environment`), and the approve route passes it to `ApprovePolicyVersion` as command input; `separationOfDuties` (`domain/state-machines/separation-of-duties.ts`, OD-0010-1) decides by it. A second precedent for "on in Development and Staging, off in Production": `interimAgreementVersion(appEnv)` (`apps/api/src/composition/supply.ts`). No client can read or set it: no request field or header reaches it. |
+| Decider rule today | `createDecideClaim` refuses the opener in every environment (`CLAIM_DECISION_SEPARATION_REQUIRED`, D-5, the placeholder). |
+| Recent sign-in | `decideClaim` and `closeClaim` declare `powerAction` (review MINOR-6); comments and documents call it a placeholder under OD-RISK-009-03. |
+| `CLAIM_CLOSED` v1 schema | `contracts/events/trust-risk/claim_closed.v1.schema.json`: strict, **`outcome_code` (pattern `^[A-Z][A-Z0-9_]{0,63}$`) and `policy_version_id` (uuid) are required**, `status` enum `CLOSED`. A claim withdrawn from `OPEN` or `EVIDENCE_GATHERING` has never been decided, so it has neither. |
+| Commerce (`req/FIX-COM-004-commerce-events`, pull request #479, unmerged) | `claimHoldConsumer` for `fixora.trust_risk.claim_closed` accepts **versions `[1]` only** and reads `claim_id`, `work_order_id` and `service_request_id`; it releases that claim's hold. |
+| Event catalog | `CLAIM_OPENED`, `CLAIM_DECIDED`, `CLAIM_CLOSED` at v1; no withdrawal event. Catalog section 26: a breaking or required-field change is a new version; the last second version (FIX-SVC-006) came from a founder-approved correction (W6-C4, founder round 18). |
+| TEST values in Production | Nothing in the API refuses a `TEST_` code in Production: the three policies' logic admits any upper-case token, and only the separate Production database and the staff script's missing production target keep a test version out. |
+
+### 12.2 Decisions
+
+| ID | Topic | Adopted option | Alternatives rejected | Why |
+| --- | --- | --- | --- | --- |
+| R25-1 | The environment mechanism | The configured `APP_ENV`, already composed into the Trust & Risk routes, passed by the route as command input (the `ApprovePolicyVersion` precedent). One pure function, `relaxesProductionRules(environment: unknown)` in `domains/trust-risk/src/domain/value-objects/deployment-environment.ts`, is `true` for exactly `development` or `staging` and `false` for everything else (`production`, `undefined`, `''`, another letter case, any other value): an unknown or unset environment behaves as Production (fail closed). | A new configuration key; a dependency of the application factory | No new key, no manifest change, no composition change; the precedent is in the same route file. |
+| R25-2 | OD-RISK-009-03 (1) and (2) | `DecideClaim` takes `environment`; the opener deciding is `CLAIM_DECISION_SEPARATION_REQUIRED` unless `relaxesProductionRules(environment)`. The check stays where it was (after the version and state checks, before the list read). | The PE-19 "sole holder" shape | The owner decided one person may do both in Development and Staging, with no sole-holder condition. |
+| R25-3 | OD-RISK-009-03 (3) | No behaviour change: `decideClaim` and `closeClaim` keep `powerAction` in every environment; the wording that called it a placeholder now cites the decision. | - | Decided as built. |
+| R25-4 | OD-RISK-009-04 (withdrawal) | **Not built: stopped at the event (lead's instruction).** `CLAIM_CLOSED` v1 requires an outcome code and a policy version id, which a withdrawn claim cannot have, and an outcome code may not be invented. The two options are registered as **OD-RISK-009-05** for the owner (section 12.4). Migration `0084` is not used. | Publishing `CLAIM_CLOSED` v1 with an invented code; a withdrawal with no event (the payout hold would never be released) | Both require an owner decision; building the command without its event would close a claim and leave its hold in place. |
+| R25-5 | TEST lists (OD-W5-14, OD-W6-15, OD-W6-16) | A runbook, `docs/runbooks/risk-test-lists.md`: three proposed lists, every code `TEST_`, and the owner's commands for Development and Staging (create, validate, approve by a second person, activate, retire). Drafted, not activated. | - | The owner's decision. |
+| R25-6 | Production refusal of TEST values | `ApprovePolicyVersion` (the `approve` transition) refuses a version any of whose string values or string-list entries begins with `TEST_` unless `relaxesProductionRules(environment)`: new error **`POLICY_TEST_VALUES_NOT_PERMITTED`** (422, `VALIDATION`, no value echoed), checked after separation of duties and before any write. It applies to every policy (a `TEST_` value is a test value in any policy). Approval is the one gate every version passes before `ACTIVE`, and the only lifecycle step that already receives the environment. | A check in `activatePolicyVersion` (no environment there today; approval always precedes it); reusing `POLICY_VERSION_VALUES_INVALID` (its reasons are a closed set about the definition) | Server side, fail closed, same mechanism as R25-1. |
+
+### 12.3 Acceptance mapped to tests
+
+| Rule | Test |
+| --- | --- |
+| The environment function, each value | `deployment-environment.test.ts`: `development` and `staging` relax; `production`, `undefined`, `null`, `''`, `Development`, `prod`, a number refuse |
+| Decider rule per environment | `claim-commands.test.ts` (stubs): the opener deciding is refused for `production`, unset and unknown values, accepted for `development` and `staging`; `claim-commands.integration.test.ts`: the same over PostgreSQL for `production` and `development` with nothing written on refusal |
+| The route passes the configured environment, never a client's | `routes/trust-risk.test.ts`: the decide command receives the configured `environment`; a body field `environment` is refused (`RISK_REQUEST_INVALID`) and never reaches the command; `risk-claim-routes.integration.test.ts`: the opener deciding is refused on a production composition and accepted on a staging one |
+| Recent sign-in still required | the existing `POWER_ACTIONS` pin and the MINOR-6 route test (renamed) |
+| TEST values refused in Production | `policy-version-transitions.test.ts` (`approve`): refused for `production` (a list entry and a plain string value, no value in the error), an unset or unknown value approves nothing (`separationOfDuties` throws first), accepted for `development` and `staging`, separation checked first; `deployment-environment.test.ts` (`holdsTestValue`); `risk-claim-routes.integration.test.ts` (production composition): 422 `POLICY_TEST_VALUES_NOT_PERMITTED`, row counts unchanged, the version stays `VALIDATED` |
+
+### 12.4 Register entries
+
+- **OD-RISK-009-05** (owner; event decision for the withdrawal of OD-RISK-009-04). Options: (A) `CLAIM_CLOSED` version 2 with `outcome_code` and `policy_version_id` nullable plus a `closed_reason` (`DECIDED` or `WITHDRAWN_IN_ERROR`); catalog and registry entries for v2, version 1 retired at once (nothing else consumes it), and Commerce's `commerce.claim-closed` consumer moves to versions `[2]` (or `[1, 2]`) in FIX-COM-004 or a follow-up; (B) a new catalogued event `CLAIM_WITHDRAWN` v1 (only the owner adds an event), with a new Commerce consumer releasing the hold. In both the withdrawal itself is as the owner decided (OPEN or EVIDENCE_GATHERING to CLOSED, audited, a different person in Production, recent sign-in, operation id, expected version, migration `0084`). Placeholder: none built; a claim opened by mistake stays open and keeps any hold.
+
+### 12.5 Out of scope
+
+The withdrawal (R25-4); activating any TEST list (the owner does it); Production values of any list; Commerce and Service Execution code.
+
+### 12.6 As built
+
+- **Files.** New: `domains/trust-risk/src/domain/value-objects/deployment-environment.ts` (+ test), `docs/runbooks/risk-test-lists.md`. Changed: `claim-commands.ts` (`DecideClaimInput.environment: AppEnvironment`, the opener check), `policy-version-transitions.ts` (`approve`), `risk-errors.ts` (`POLICY_TEST_VALUES_NOT_PERMITTED`, owner `FIX-RISK-009`) and its two tests, `contracts/application.ts` (export), `apps/api/src/routes/trust-risk.ts` (the decision passes `environment`; the approve route lists the new code; comments), `contracts/api/openapi.yaml` (decide and close descriptions; approve: the new code and a `422` response) and the regenerated `contracts/generated/api/{openapi,operations}.json`, the unit, integration and route tests named in 12.3, `staff-routes.test.ts` (comments only, the `POWER_ACTIONS` list unchanged), the Trust & Risk README, the specification amendment of 2026-11-28, the Wave 5 and Wave 6 registers (Built notes; OD-RISK-009-05), `docs/runbooks/README.md`.
+- **No migration** (0084 unused), no configuration key, no manifest change, no event change, no permission change.
+- **Delta from 12.2:** `DecideClaimInput.environment` is typed `AppEnvironment` (required, so the compiler forces every caller to pass it); at run time any value is accepted and only exactly `development` or `staging` relaxes the rule.
+
+### 12.7 Break-by-hand (round 25)
+
+Commits made before each break; each file restored with `git checkout`; `git status` clean after.
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-A | `relaxesProductionRules` returns `environment !== 'production'` | `deployment-environment.test.ts`: unset, null, empty, another letter case ... behaves as Production |
+| BH-B | the opener check ignores the environment (always refuses) | `claim-commands.test.ts`: development / staging: the opener may decide |
+| BH-C | the opener check never refuses | `claim-commands.test.ts`: production, unset, empty ...: the opener may not decide |
+| BH-D | the route passes `'development'` instead of the configured environment | `routes/trust-risk.test.ts`: the decision passes the configured environment (staging, production) |
+| BH-E | the `TEST_` check in `approve` disabled | `policy-version-transitions.test.ts`: production: a version with a TEST_ list entry or string is POLICY_TEST_VALUES_NOT_PERMITTED |
+| BH-F | `holdsTestValue` ignores list values | `deployment-environment.test.ts` and `policy-version-transitions.test.ts` |
+| BH-G | BH-E under PostgreSQL (under the lock) | `risk-claim-routes.integration.test.ts`: a TEST_ list is POLICY_TEST_VALUES_NOT_PERMITTED at approval and stays VALIDATED |
+
+### 12.8 Review fix round (pull request #494: no blocker or major)
+
+| Finding | What it got |
+| --- | --- |
+| 1 | `holdsTestValue` matches after `trimStart()` and upper-casing: ` TEST_X`, a tab before it, `test_x` and `Test_X` are test values; `A_TEST_B`, `a_test_b`, `TESTX` and `TESTING` are not (`deployment-environment.test.ts`) |
+| 2 | The same check runs in the `activate` transition, after the reason and before the window (pure, before any write): `ActivateInput`, the lifecycle's `ActivateVersionInput`, `ActivatePolicyVersionInput` and the public `ActivatePolicyVersionCommand` gain a required `environment: AppEnvironment`; the activate route passes the configured `environment` and lists `POLICY_TEST_VALUES_NOT_PERMITTED` (OpenAPI updated, generated files regenerated). Every existing caller passes `environment: 'development'` (test databases only; the compiler found each). **The effective-date job has no activation path:** `createPolicyEffectiveDateJob` (`policy-effective-date-activation.ts`, despite its name) only retires `ACTIVE` versions whose window closed, through `RetirePolicyVersion`; it never activates, so it needs no check. Tests: `policy-version-transitions.test.ts` (production, unset, unknown and another letter case refused with no value echoed; development and staging activate; a version without a test value activates in Production); `claim-commands.integration.test.ts` (PostgreSQL): a TEST_ list approved under `staging` is refused at activation under `production` and under an unset environment, and stays `APPROVED` at its version with no new audit row or event |
+| 3 | `docs/04-domains/08-trust-risk.md`: the two 2026-11-27 items that carried the placeholder wording are marked superseded by the 2026-11-28 amendment |
+| 4 | `DecideClaim` with no environment at run time keeps the Production rule (fails closed); this is deliberate and unchanged. |
+
+Break-by-hand of the fix round (committed first, each file restored with `git checkout`):
+
+| # | Mutation | Named test that failed |
+| --- | --- | --- |
+| BH-H | `holdsTestValue` without `trimStart()` and upper-casing | `deployment-environment.test.ts`: leading white space and letter case do not hide a test value (` TEST_X`, tab, `test_x`, ...) |
+| BH-I | upper-casing removed only | the same test (`test_x`, `Test_X`, `  test_lower`) |
+| BH-J | the `activate` TEST_ check disabled | `policy-version-transitions.test.ts`: production / unset / unknown: activating a version with TEST_ values is POLICY_TEST_VALUES_NOT_PERMITTED |
+| BH-K | the activate route passes `'development'` | `routes/trust-risk.test.ts`: activate passes the configured environment (staging, production) |
+| BH-L | BH-J under PostgreSQL (slot script) | `claim-commands.integration.test.ts`: with production / an unset environment a TEST_ list approved elsewhere is not activated, nothing written |
