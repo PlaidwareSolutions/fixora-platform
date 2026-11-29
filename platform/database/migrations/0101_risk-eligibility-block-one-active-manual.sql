@@ -11,23 +11,11 @@
 -- (eligibility_blocks_active_cause_key of 0034). Expand only: one partial unique index, no column, no
 -- data change. Only SQL valid on PostgreSQL 16 and 18.
 --
--- Fails safely: if two ACTIVE manual blocks already share a subject the migration stops with an
--- explicit error before any change (none should exist: no route created a manual block before
--- FIX-RISK-014), and nothing is altered; a person resolves them through the override first.
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM risk.eligibility_blocks
-    WHERE status = 'ACTIVE' AND reason_code = 'MANUAL_STAFF_BLOCK'
-    GROUP BY subject_type, subject_id
-    HAVING count(*) > 1
-  ) THEN
-    RAISE EXCEPTION 'risk.eligibility_blocks holds more than one ACTIVE MANUAL_STAFF_BLOCK for a subject; clear the extra blocks through the override before applying 0101';
-  END IF;
-END
-$$;
-
+-- Fails safely: if two ACTIVE manual blocks already share a subject, building the unique index
+-- fails with a unique violation and the runner rolls the migration back, so nothing is altered (none
+-- should exist: no route created a manual block before FIX-RISK-014); a person then clears the extra
+-- blocks through the override and the migration is applied again. The database migration tests build
+-- the index over such a pair to show it.
 CREATE UNIQUE INDEX eligibility_blocks_active_manual_key
   ON risk.eligibility_blocks (subject_type, subject_id)
   WHERE status = 'ACTIVE' AND reason_code = 'MANUAL_STAFF_BLOCK';

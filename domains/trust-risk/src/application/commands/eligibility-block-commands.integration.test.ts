@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import type { Database, QueryRow, Transaction } from '@fixora/platform-database';
@@ -55,6 +58,17 @@ import {
 const CONSUMER_ID: string = systemActorId('trust-risk.credential-expired', SYSTEM_ACTORS);
 const OTHER_SYSTEM_ID = systemActorId('trust-risk.safety-escalated', SYSTEM_ACTORS);
 const CONSUMER = { type: 'system' as const, id: CONSUMER_ID };
+/** FIX-RISK-014 review item 2: the one-ACTIVE-manual-block migration, whatever number it carries. */
+const MIGRATIONS = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../../platform/database/migrations',
+);
+const MIGRATION_0101 = join(
+  MIGRATIONS,
+  readdirSync(MIGRATIONS).find((name) =>
+    name.endsWith('_risk-eligibility-block-one-active-manual.sql'),
+  ) ?? 'missing.sql',
+);
 
 interface BlockRow extends QueryRow {
   readonly id: string;
@@ -321,6 +335,36 @@ describe('FIX-RISK-010 the eligibility block commands against a real PostgreSQL'
         ELIGIBILITY_BLOCK_ALREADY_ACTIVE.code,
       );
       expect(await rowsOf(subjectId)).toHaveLength(1);
+    });
+
+    test('0101 fails safely: over two ACTIVE manual blocks of one subject the index build is refused and nothing changes', async () => {
+      const subjectId = randomUUID();
+      const indexSql = readFileSync(MIGRATION_0101, 'utf8')
+        .split('\n')
+        .filter((line) => !line.startsWith('--'))
+        .join('\n');
+      await expect(
+        db().transaction(async (tx) => {
+          await tx.query('DROP INDEX risk.eligibility_blocks_active_manual_key');
+          for (let i = 0; i < 2; i += 1) {
+            await tx.query(
+              "INSERT INTO risk.eligibility_blocks (subject_type, subject_id, reason_code, operation_id, created_by_actor_type, created_by_actor_id) VALUES ('technician', $1, 'MANUAL_STAFF_BLOCK', $2, 'user', $3)",
+              [subjectId, randomUUID(), USER.id],
+            );
+          }
+          await tx.query(indexSql);
+        }),
+      ).rejects.toThrow();
+      // the transaction rolled back: the index stands and no row was kept
+      expect(await rowsOf(subjectId)).toEqual([]);
+      const [index] = (
+        await inTx((tx) =>
+          tx.query<{ n: string }>(
+            "SELECT count(*)::text AS n FROM pg_indexes WHERE schemaname = 'risk' AND indexname = 'eligibility_blocks_active_manual_key'",
+          ),
+        )
+      ).rows;
+      expect(index?.n).toBe('1');
     });
 
     test('a credential block does not stop a manual one, and a cleared manual block allows a new one', async () => {
