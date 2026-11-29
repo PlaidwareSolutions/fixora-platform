@@ -101,6 +101,25 @@ describe('FIX-SUP-001 AC-1, AC-2, AC-4, AC-6: the supply schema', () => {
     expect([...classes].sort()).toEqual(tables.sort());
   });
 
+  test('G-SUP-DEL-1: a trigger refuses DELETE only on the three tables whose retention reason says so', async () => {
+    const guarded = (
+      await rows<{ table_name: string }>(
+        `SELECT DISTINCT c.relname AS table_name FROM pg_trigger t
+           JOIN pg_class c ON c.oid = t.tgrelid
+         WHERE c.relnamespace = 'supply'::regnamespace AND NOT t.tgisinternal
+           AND (t.tgtype & 8) <> 0`,
+      )
+    ).map((r) => `supply.${r.table_name}`);
+    const stated = RETENTION_CLASSES.filter(
+      (entry) =>
+        entry.owner === '@fixora/domain-marketplace-supply' &&
+        entry.status === 'deferred' &&
+        /refuses (UPDATE, )?DELETE and TRUNCATE/.test(entry.reason),
+    ).map((entry) => entry.table);
+    expect(guarded.sort()).toEqual(stated.sort());
+    expect(guarded).toHaveLength(3);
+  });
+
   test('no foreign key leaves the supply schema, and no other schema points into it', async () => {
     const crossing = await rows<{ conname: string }>(
       `SELECT conname FROM pg_constraint

@@ -120,7 +120,7 @@ const SUPPLY_DOCUMENT_BLOCKER =
   'OD-W3-09 periods (founder with counsel; counsel annex A-4; FD-14 follow-up F-4)';
 /** Every other Supply record waits for OD-SUP-RET-01 (Wave 3 register, raised 2026-11-29). */
 const SUPPLY_RECORD_BLOCKER =
-  'OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; OD-W3-09 covers the documents only)';
+  'OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; answered together with OD-W3-09, which covers the documents and also names deletion rules for technicians)';
 
 /** The placeholder of OD-W3-09 and OD-SUP-RET-01, as the Wave 3 register states it, closing every Supply reason. */
 const SUPPLY_PLACEHOLDER =
@@ -1029,7 +1029,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.trades',
     'INTERNAL',
     'Trade reference codes (no person, no customer data).',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1037,7 +1037,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.skills',
     'INTERNAL',
     'Skill reference codes of a trade (no person, no customer data).',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses DELETE and TRUNCATE (migration 0090: retirement is the only remedy).',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1045,7 +1045,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.contractors',
     'CONFIDENTIAL',
     'Contractor organizations: the business legal name and the version.',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema does not refuse DELETE and no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1053,7 +1053,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.technicians',
     'CONFIDENTIAL',
     'Technicians of a contractor: the Customer & Identity user id by reference, the onboarding state and when it changed.',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema does not refuse DELETE and no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1061,7 +1061,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.service_profiles',
     'CONFIDENTIAL',
     "A technician's service profile: who approved it and when.",
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema does not refuse DELETE and no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1069,7 +1069,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.technician_skills',
     'CONFIDENTIAL',
     'The skills a technician holds (technician and skill ids).',
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1077,7 +1077,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.equipment_expertise',
     'CONFIDENTIAL',
     "A technician's equipment expertise codes.",
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1085,7 +1085,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.job_preferences',
     'CONFIDENTIAL',
     "A technician's job preference codes.",
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1093,7 +1093,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.minimum_tickets',
     'CONFIDENTIAL',
     'That a technician has a minimum ticket for a trade (no amount: OD-SUP-001-01).',
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1101,7 +1101,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.availability',
     'CONFIDENTIAL',
     "A technician's availability windows (supply intent only; no assignment).",
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a technician's set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1109,7 +1109,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.background_checks',
     'RESTRICTED',
     'Recorded background-check results: provider key and reference, outcome code and time; no report body.',
-    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema refuses UPDATE but not DELETE; no command deletes a row.",
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
     SUPPLY_DOCUMENT_BLOCKER,
   ),
   supplyRecord(
@@ -1117,7 +1117,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.training_records',
     'RESTRICTED',
     "A technician's completed training: the code, when, and who recorded it.",
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses UPDATE but not DELETE; no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1125,7 +1125,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.service_zones',
     'CONFIDENTIAL',
     'Service zones of a contractor or one of its technicians: trade, service region and ZIP code.',
-    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. No command deletes a row except the domain's own replacement of a contractor's or technician's zone set, which deletes the previous rows when the set is revised; the schema does not refuse DELETE.",
+    "How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No command deletes a row except the domain's own replacement of a contractor's or technician's zone set, which deletes the previous rows when the set is revised; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist).",
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1133,7 +1133,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.credentials',
     'RESTRICTED',
     'Credentials of a contractor or a technician (licence, insurance or other): the code, the state, who decided it and the expiry.',
-    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema guards updates but does not refuse DELETE; no command deletes a row.",
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). Credentials of kind OTHER sit here too: the OD-W3-09 title is credential and insurance documents, although counsel annex A-4 names only licence documents, insurance certificates and background-check outcomes. The schema guards updates; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
     SUPPLY_DOCUMENT_BLOCKER,
   ),
   supplyRecord(
@@ -1141,7 +1141,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.licenses',
     'RESTRICTED',
     'Licence detail of a credential: the issuing authority, the licence number (never logged) and the trade.',
-    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema does not refuse DELETE and no command deletes a row.",
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
     SUPPLY_DOCUMENT_BLOCKER,
   ),
   supplyRecord(
@@ -1149,7 +1149,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.insurance_policies',
     'RESTRICTED',
     'Insurance detail of a contractor credential: the carrier, the policy number (never logged) and the effective date.',
-    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema does not refuse DELETE and no command deletes a row.",
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
     SUPPLY_DOCUMENT_BLOCKER,
   ),
   supplyRecord(
@@ -1157,7 +1157,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.evidence_objects',
     'RESTRICTED',
     'Metadata of a private credential object in R2 (Data Architecture section 17; retention_policy SUPPLY_RETENTION_UNDECIDED); never the bytes.',
-    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema guards inserts and updates (a deleted object does not return) but does not refuse DELETE; no command deletes a row.",
+    "How long licence, insurance and background-check records are kept, during a technician's engagement and after they leave, is OD-W3-09 (founder with counsel). The schema guards inserts and updates (a deleted object does not return); no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.",
     SUPPLY_DOCUMENT_BLOCKER,
   ),
   supplyRecord(
@@ -1165,7 +1165,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.manual_confirmations',
     'CONFIDENTIAL',
     'Recorded manual confirmations of an onboarding step by a Fixora person: actor, reason code and time.',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses UPDATE but not DELETE; no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1173,7 +1173,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.eligibility_recalculation_requests',
     'INTERNAL',
     'Requests to recalculate eligibility, one per consumed event (the event id, pending or done).',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema does not refuse DELETE and no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. No trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1181,7 +1181,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.eligibility_decisions',
     'CONFIDENTIAL',
     'Eligibility evaluations that differ from the previous one: decision, closed reason codes, policy name and version, time.',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses UPDATE but not DELETE; no command deletes a row.',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE; no trigger refuses DELETE (an in-schema foreign key may still refuse deleting a parent while child rows exist) and no command deletes a row.',
     SUPPLY_RECORD_BLOCKER,
   ),
   supplyRecord(
@@ -1189,7 +1189,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'supply.contractor_agreement_acceptances',
     'CONFIDENTIAL',
     'A contractor administrator accepted a labelled version of the contractor agreement: actor, version label and time.',
-    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents only. The schema refuses UPDATE, DELETE and TRUNCATE (migration 0038: a consent record).',
+    'How long this record is kept, and what an account deletion does to it, is OD-SUP-RET-01 (founder with counsel); OD-W3-09 covers the credential documents, and the Wave 2 register also lists deletion rules for technicians (they are users too) under it, so counsel answers the two together. The schema refuses UPDATE, DELETE and TRUNCATE (migration 0038: a consent record).',
     SUPPLY_RECORD_BLOCKER,
   ),
 ] satisfies readonly RetentionClass[]);

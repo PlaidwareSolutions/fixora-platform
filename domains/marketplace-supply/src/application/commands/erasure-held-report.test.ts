@@ -22,7 +22,7 @@ import {
  */
 const DOCUMENTS = 'OD-W3-09 periods (founder with counsel; counsel annex A-4; FD-14 follow-up F-4)';
 const RECORDS =
-  'OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; OD-W3-09 covers the documents only)';
+  'OD-SUP-RET-01 (founder with counsel; FD-14 follow-up F-4; answered together with OD-W3-09, which covers the documents and also names deletion rules for technicians)';
 const held = (table: string, retention_class: string, blocked_by: string) => ({
   table: `supply.${table}`,
   retention_class,

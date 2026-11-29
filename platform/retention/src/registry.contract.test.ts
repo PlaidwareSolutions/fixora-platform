@@ -1046,8 +1046,9 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'supply-contractor-agreement-acceptance',
       ].map((id): [string, unknown] => [
         id,
-        expect.stringContaining(
-          SUPPLY_DOCUMENT_CLASSES.has(id) ? 'OD-W3-09' : 'OD-SUP-RET-01',
+        // anchored: the OD-SUP-RET-01 blocker also names OD-W3-09, so a contains check cannot tell them apart
+        expect.stringMatching(
+          SUPPLY_DOCUMENT_CLASSES.has(id) ? /^OD-W3-09 periods / : /^OD-SUP-RET-01 /,
         ) as unknown,
       ]),
     ]);
@@ -1083,6 +1084,12 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       );
       expect(entry, entry.id).not.toHaveProperty('window');
       expect(entry, entry.id).not.toHaveProperty('operation');
+      // G-SUP-DEL-1: no Supply reason or blocker names a period (OD-W3-09 and OD-SUP-RET-01 are open)
+      if (entry.id.startsWith('supply-')) {
+        expect(`${entry.reason} ${entry.blockedBy}`, entry.id).not.toMatch(
+          /\b\d+\s*(?:days?|weeks?|months?|years?)\b/i,
+        );
+      }
     }
   });
 

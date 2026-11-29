@@ -29,6 +29,13 @@ const DOCUMENT_TABLES = [
   'supply.licenses',
 ];
 
+/** The supply tables a trigger refuses DELETE on (migrations 0038 and 0090). */
+const TRIGGER_DELETE_GUARDED = [
+  'supply.contractor_agreement_acceptances',
+  'supply.skills',
+  'supply.trades',
+];
+
 describe('G-SUP-DEL-1: one retention class per supply table', () => {
   test('the migrations create the twenty-two supply tables', () => {
     expect(tables).toHaveLength(22);
@@ -64,6 +71,26 @@ describe('G-SUP-DEL-1: one retention class per supply table', () => {
       );
       expect(entry.reason, entry.id).toMatch(/never purged by a retention job/);
       expect(entry.reason, entry.id).not.toMatch(/\b\d+ (days?|months?|years?)\b/);
+    }
+  });
+
+  test('each reason states the DELETE guard exactly: a trigger refuses it only on the three guarded tables (the schema suite checks pg_trigger)', () => {
+    const records = supply.filter((entry) => entry.status === 'deferred');
+    const refusing = records
+      .filter(
+        (entry) =>
+          entry.status === 'deferred' &&
+          /refuses DELETE and TRUNCATE|refuses UPDATE, DELETE and TRUNCATE/.test(entry.reason),
+      )
+      .map((entry) => entry.table)
+      .sort();
+    expect(refusing).toEqual(TRIGGER_DELETE_GUARDED);
+    for (const entry of records) {
+      if (entry.status !== 'deferred' || TRIGGER_DELETE_GUARDED.includes(entry.table)) continue;
+      expect(entry.reason.toLowerCase(), entry.id).toContain(
+        'no trigger refuses delete (an in-schema foreign key may still refuse deleting a parent while child rows exist)',
+      );
+      expect(entry.reason, entry.id).not.toMatch(/schema does not refuse DELETE/);
     }
   });
 });
