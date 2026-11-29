@@ -32,8 +32,32 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
     expect(strip('./public.ts')).not.toMatch(/Amount|Minor|Reference|Money|model\.js|Dto\b/);
   });
 
-  test('the events entry exports nothing: events arrive with FIX-COM-004', async () => {
+  // FIX-COM-004 Part 1 (plan D-4): the eight registered identities, the producer and the
+  // consumed types; payload types are type-only
+  test('the events entry exports the Part 1 identities and nothing else', async () => {
     const events = await import('./events.js');
-    expect(Object.keys(events)).toEqual([]);
+    expect(Object.keys(events).sort()).toEqual([
+      'COMMERCE_CONSUMED_EVENT_TYPES',
+      'COMMERCE_PRODUCER',
+      'COMMERCE_PUBLISHED_EVENTS',
+      'PAYMENT_AUTHORIZATION_FAILED',
+      'PAYMENT_AUTHORIZED',
+      'PAYMENT_CAPTURED',
+      'PAYMENT_CAPTURE_FAILED',
+      'PAYMENT_CREATED',
+      'RECONCILIATION_EXCEPTION_CREATED',
+      'REFUND_COMPLETED',
+      'REFUND_REQUESTED',
+    ]);
+    expect(events.COMMERCE_PUBLISHED_EVENTS.map((e) => e.eventType)).toEqual([
+      'fixora.commerce.payment_created',
+      'fixora.commerce.payment_authorized',
+      'fixora.commerce.payment_authorization_failed',
+      'fixora.commerce.payment_captured',
+      'fixora.commerce.payment_capture_failed',
+      'fixora.commerce.refund_requested',
+      'fixora.commerce.refund_completed',
+      'fixora.commerce.reconciliation_exception_created',
+    ]);
   });
 });
