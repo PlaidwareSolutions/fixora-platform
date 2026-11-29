@@ -84,4 +84,42 @@ FIX-TECH-016 Parts 3 and 4 (section 0); the service worker and update behaviour 
 
 ## 7. Implementation record
 
-Written after the build (below).
+**Built as planned**, with one test strengthened during the build: the unmocked review journey first opens the job's findings screen from the Sync Center (which takes the answer, as FIX-TECH-016 does) and only then uses the reapply, because a reapply on a never-taken answer passes even when the re-arm is broken (found by break B7).
+
+**New files:** `apps/technician/src/lib/sync-center.ts` (the lists, labels, links, `reviewOf`, the copy), `lib/sync-center.test.ts`, `components/sync-center.tsx` (`SyncCenterScreen`, the pure `SyncCenterView`, `SyncNavLink`), `components/sync-center.test.tsx`, `app/sync/page.tsx`, `tests/e2e/src/specs/tech-017-sync-center.spec.ts` (unmocked), `tests/e2e/src/specs/tech-017-sync-center-states.spec.ts` (mocked, contract-guarded).
+**Changed (small, localized):** `lib/offline-replay.ts` (the answer log `answers`, `lastTry`, `dismiss`, `restore`, `knownOwner`, `rememberOwner`, `onChange`; all memory only and dropped by the existing `clear` at every sign-out; the send path is unchanged), `lib/offline-replay.test.ts`, `lib/job-intents.ts` (`list`, `hasAny`), `lib/action-intents.ts` and `lib/pending-intents.ts` (`list`), `lib/finding-intents.test.ts`, `lib/routes.ts` (`ROUTES.sync`, `appointmentPath`, `offerPath`), `lib/source-scan.test.ts` (a FIX-TECH-017 block and `SYNC_OPERATIONS` in the operation allowlist), `components/profile-onboarding.test.tsx` (the inert replayer stub), **shared shell file** `components/app-shell.tsx` (one navigation list item rendering `SyncNavLink`), the register (G-TECH-017-1 and 2), the technician app specification amendment, a hand-off note in `FIX-TECH-016.md`, the requirement status. No server, contract, generated file, manifest, migration, event, permission or route of the API changed; no service worker, manifest or build configuration file was touched (FIX-TECH-015's).
+
+**Notes on behaviour as built.** The person-bound job intent stores keep their read rule: listing them as person B deletes person A's entries from the device, exactly as opening any of their screens does (`ownEntries`). When no owner is known, the answer log is shown unfiltered: it holds only this session's answers (cleared at every sign-out and when another person signs in over an expired session). The Sync Center sends no "not confirmed" send and offers no "check all".
+
+### 7.1 Test evidence
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`pnpm --filter @fixora/technician-web exec vitest run`) | 63 files, 1187 passed, 1 todo |
+| `typecheck` and `lint` of `@fixora/technician-web` and `@fixora/e2e-tests`; `prettier --check` of every changed file | all exit 0 |
+| `pnpm test:architecture`, `pnpm contracts:validate`, `pnpm events:validate`, `pnpm db:validate`, `check-planning-docs.mjs` (189 files), `node --test scripts/*.test.mjs` (230 passed, 1 skipped) | all exit 0 |
+| Browser, technician project, `--no-deps`, ports 5900 to 5906, `fixora_test_tech017_e2e`: `tech-017` (both specs) | 10 of 10 passed |
+| Browser regression: `tech-001 tech-003 tech-005 tech-007 tech-014 tech-016` | 94 of 94 passed; after the spec change, `tech-007 tech-016 tech-017` 46 of 46 |
+| Integration | not run: no server, domain or database change |
+| Whole-repository `pnpm build`, `pnpm test`, `pnpm test:contract` | not run locally (lane rule: CI is the full gate); the technician app, its package dependencies, the E2E API composition and the homeowner and contractor apps were built for the browser runs |
+
+### 7.2 Break-by-hand (committed tree first; each restored with `git checkout`; the tree was clean after each)
+
+| Rule broken | Change | Test that failed |
+| --- | --- | --- |
+| B1 reapply only on the server's statement | `reviewOf` ignores the fresh read | `sync-center.test.ts` 3, `sync-center.test.tsx` 1 |
+| B2 a refusal of the assignment or state never reapplies | `forbidden` and `not_now` added to the reapply set | `sync-center.test.ts` 1, `sync-center.test.tsx` 1 |
+| B3 Send now refuses offline | the offline check made unreachable | browser `tech-017-sync-center-states` "Send now while the device says it is offline" |
+| B4 nothing hidden with no owner | `hidden` never set for the person-bound stores | `sync-center.test.ts` 1 |
+| B5 a commit keeps no words | the log keeps words for every answer | `offline-replay.test.ts` 1 |
+| B6 every store is listed | the offer store skipped | `sync-center.test.ts` 1 |
+| B7 the review hands the words back | `restore` a no-op | `offline-replay.test.ts` 1; browser unmocked AC-2 (after the strengthening above; before it, the browser journey passed) |
+| B8 opening the page sends nothing | a replay added when the owner is read | `source-scan.test.ts` 1 |
+
+## 8. Hand-offs
+
+| ID | Hand-off | To |
+| --- | --- | --- |
+| H-1 | When an allowlisted type is added (FIX-TECH-016 Part 3 or 4), it adds its rows to the Sync Center (words, last try, review) and its source-scan exception; until then the scans pin that no photo, upload, evidence, note or checklist word appears in the Sync Center files | FIX-TECH-016 Parts 3 and 4 (note in `FIX-TECH-016.md`) |
+| H-2 | The update strategy must not drop the replay log or the queue while a person reviews them (Client Experience Standard section 11: "migrate or safely reject incompatible pending local state"); a reload drops the log by design (memory only) | FIX-TECH-015 |
+| H-3 | Field observability names `sync_center_viewed`, `sync_send_now`, `sync_review_reapply`, `sync_answer_removed` (route only) | FIX-TECH-019 |
