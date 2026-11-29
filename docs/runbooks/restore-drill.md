@@ -92,7 +92,7 @@ dropped, and the outcome. No value is compared against a target, because none ex
 ## CI rehearsal
 
 `pnpm test:integration:recovery` runs the same steps through the local transport against CI's
-PostgreSQL 16 (after `pnpm test:integration --concurrency=1`, in the same CI step). It creates its
+PostgreSQL 16 (after `pnpm test:integration --concurrency=4`, in the same CI step). It creates its
 own synthetic source database, proves a passing restore and, each with a deliberate violation on
 the real server, `RESTORE_DRILL_MISMATCH`, `RESTORE_DRILL_MIGRATION`, `RESTORE_DRILL_STALE` and
 cleanup's `RESTORE_DRILL_TARGET`, and drops everything it created. It needs `DATABASE_URL` and the

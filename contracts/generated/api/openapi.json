@@ -9073,6 +9073,197 @@
           "RISK_REQUEST_INVALID",
           "RISK_WRITE_REJECTED"
         ]
+      },
+      "get": {
+        "operationId": "listPolicyVersions",
+        "summary": "List the versions of a policy",
+        "description": "ListPolicyVersions (FIX-RISK-014; FIX-RISK-002 D11): every version of one policy, whatever its state, by version number, with scope and window and without values; a declared policy with no version yet has none; a name neither declared in code nor registered is POLICY_NOT_DECLARED. Permission policy-version.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "policyName",
+            "in": "path",
+            "required": true,
+            "description": "The declared policy name (ADR-0010 PE-17).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The versions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PolicyVersionListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "POLICY_NOT_DECLARED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/policies/{policyName}/preview": {
+      "post": {
+        "operationId": "previewPolicy",
+        "summary": "Preview a policy evaluation",
+        "description": "PreviewPolicy (FIX-RISK-014; ADR-0010 PE-22; OD-W8-21 A): the evaluation EvaluatePolicy would make of the version in force for a subject, a subject path and a context, with nothing recorded: no decision, audit or idempotency row, so it takes no Idempotency-Key. It gates nothing and evaluates the version in force only, never a draft. An undeclared policy is POLICY_NOT_DECLARED, a context outside its schema POLICY_CONTEXT_INVALID, no version in force or an ambiguity POLICY_UNRESOLVED. Permission policy.preview.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "policyName",
+            "in": "path",
+            "required": true,
+            "description": "The declared policy name (ADR-0010 PE-17).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewPolicyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The evaluation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PolicyPreviewResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "POLICY_CONTEXT_INVALID",
+          "POLICY_NOT_DECLARED",
+          "POLICY_SOURCE_UNAVAILABLE",
+          "POLICY_UNRESOLVED",
+          "RISK_REQUEST_INVALID"
+        ]
       }
     },
     "/api/v1/manage/policy-versions/{versionId}": {
@@ -10143,6 +10334,305 @@
           "RISK_TRANSITION_REASON_REQUIRED",
           "RISK_WRITE_REJECTED",
           "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/eligibility-blocks": {
+      "post": {
+        "operationId": "createEligibilityBlock",
+        "summary": "Create a staff eligibility block",
+        "description": "CreateEligibilityBlock (FIX-RISK-014; FIX-RISK-010): a staff member blocks a technician or contractor that Marketplace Supply knows (an unknown one is ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN; a failed read RISK_INPUT_SOURCE_UNAVAILABLE; nothing written), with the reason code MANUAL_STAFF_BLOCK and a reason of their own (1 to 1,000 characters, no control character), which is recorded in the audit row with the actor and never returned, published or logged. Publishes ELIGIBILITY_BLOCK_CREATED. A subject with an ACTIVE staff block already is refused with ELIGIBILITY_BLOCK_ALREADY_ACTIVE (409), enforced by the database. A block is cleared only through overrideEligibilityBlock. A staff power action: two factors and a sign-in within 15 minutes (ADR-0014; OD-W8-24 A). Permission risk.eligibility-block.create.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEligibilityBlockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the block is ACTIVE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EligibilityBlockResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "ELIGIBILITY_BLOCK_ALREADY_ACTIVE",
+          "ELIGIBILITY_BLOCK_SUBJECT_UNKNOWN",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "RISK_ACTOR_NOT_PERMITTED",
+          "RISK_INPUT_SOURCE_UNAVAILABLE",
+          "RISK_REQUEST_INVALID",
+          "RISK_TRANSITION_REASON_REQUIRED",
+          "RISK_WRITE_REJECTED"
+        ]
+      },
+      "get": {
+        "operationId": "getEligibilityBlocks",
+        "summary": "Read the eligibility blocks of a technician or contractor",
+        "description": "GetEligibilityBlocks (FIX-RISK-014; FIX-RISK-010 D-11): the ACTIVE and CLEARED blocks of one subject, newest first, at most 50; closed codes, status, version and instants only, never a cause, operation, actor or reason text. The read is audited with a count. Permission risk.eligibility-block.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "subject_type",
+            "in": "query",
+            "required": true,
+            "description": "technician or contractor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "technician",
+                "contractor"
+              ]
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "required": true,
+            "description": "The technician or contractor id (Marketplace Supply).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The blocks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EligibilityBlockListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "RISK_REQUEST_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/manual-overrides": {
+      "get": {
+        "operationId": "getOverrideHistory",
+        "summary": "Read the override history of a technician or contractor",
+        "description": "GetOverrideHistory (FIX-RISK-014; FIX-RISK-012 D-13): the manual overrides recorded for one subject, newest first, at most 50, with kind, block, clear reason, related policy, the acting staff member, the sign-in time and the closed before and after summaries; never the reason text. The read is audited with a count. Permission risk.manual-override.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "subject_type",
+            "in": "query",
+            "required": true,
+            "description": "technician or contractor.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "technician",
+                "contractor"
+              ]
+            }
+          },
+          {
+            "name": "subject_id",
+            "in": "query",
+            "required": true,
+            "description": "The technician or contractor id (Marketplace Supply).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The overrides.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OverrideHistoryResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "RISK_REQUEST_INVALID"
         ]
       }
     },
@@ -28456,6 +28946,293 @@
         ]
       }
     },
+    "/api/v1/manage/audit": {
+      "get": {
+        "operationId": "listAuditEvents",
+        "summary": "List platform audit events (staff, administrators only)",
+        "description": "The staff read of the platform audit history (FIX-PLAT-009; founder round 23, OD-W8-08 A: readable by administrators only, every read is itself audited; OD-W8-06 A). Newest first, one keyset page of at most 50 rows; start each poll from the first page (a row whose transaction began earlier but committed later may sort behind a cursor already passed). Per row only identifiers, the action, the resource type and the time: an identifier is shown only when it is a uuid and a code only in the writer's grammar, any other stored value is null and named in withheld. The free-text reason and the before and after summaries are never returned; the row states only whether each was recorded (OD-PLAT-009-01 open). Each read writes one audit row (action audit-event.list) naming the reader, the filters and the row count. Read only: nothing here edits or deletes an audit row. Permission audit-event.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource_type",
+            "in": "query",
+            "required": false,
+            "description": "The resource type to narrow to (a lowercase code); give it with resource_id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "The resource id to narrow to; give it with resource_type.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "actor_id",
+            "in": "query",
+            "required": false,
+            "description": "The internal id of the actor (a user or a registered system actor).",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "description": "The exact action, lowercase dotted tokens (for example case.close).",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "occurred_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound on the time of the event, a date-time with an offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "occurred_before",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound on the time of the event; later than occurred_from when both are given.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page. An id that names no event yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AuditEventListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "PLATFORM_RECORD_QUERY_INVALID"
+        ]
+      }
+    },
+    "/api/v1/manage/job-failures": {
+      "get": {
+        "operationId": "listJobFailures",
+        "summary": "List persistent job and delivery failures (staff, administrators only)",
+        "description": "The staff read of platform.job_failures (FIX-PLAT-009; OD-W5-02 option B): the jobs and deliveries that exhausted their attempts (outbox dispatch, event redispatch, consumers, AI worker steps, retention expiry), newest last failure first, one keyset page of at most 50 rows; start each poll from the first page (a failure that fails again moves to the top). Per row only identifiers, the job type, the stable error code, the attempt count, the times, the status and the operations case id; the table holds no payload and no message. An identifier is shown only when it is a uuid and a code only in the writer's grammar; any other stored value is null and named in withheld. Each read writes one audit row (action job-failure.list) naming the reader, the filters and the row count. Read only: nothing here resolves, retries, edits or deletes a failure. Permission job-failure.read (platform_admin only).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "open or resolved.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ]
+            }
+          },
+          {
+            "name": "job_type",
+            "in": "query",
+            "required": false,
+            "description": "The exact job type (for example outbox-dispatch).",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,127}$"
+            }
+          },
+          {
+            "name": "entity_type",
+            "in": "query",
+            "required": false,
+            "description": "The entity type to narrow to (for example DiagnosticCase); give it with entity_id.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": false,
+            "description": "The entity id to narrow to; give it with entity_type.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "failed_from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower bound on the last failure time, a date-time with an offset.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "failed_before",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper bound on the last failure time; later than failed_from when both are given.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The next_after of the previous page. An id that names no failure yields an empty page.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/JobFailureListResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED",
+          "PLATFORM_RECORD_QUERY_INVALID"
+        ]
+      }
+    },
     "/api/v1/manage/message-template-versions": {
       "post": {
         "operationId": "createMessageTemplateVersion",
@@ -28824,6 +29601,275 @@
           },
           "correlation_id": {
             "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuditEventListResponse": {
+        "description": "One page of platform audit events, newest first (FIX-PLAT-009). Identifiers, actions, resource types and times only; never a reason or a summary.",
+        "type": "object",
+        "required": [
+          "audit_events",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "audit_events": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "audit_id",
+                "actor_type",
+                "actor_id",
+                "action",
+                "resource_type",
+                "resource_id",
+                "request_id",
+                "correlation_id",
+                "occurred_at",
+                "reason_recorded",
+                "before_recorded",
+                "after_recorded",
+                "withheld"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "audit_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "actor_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "user",
+                    "system",
+                    "anonymous",
+                    null
+                  ]
+                },
+                "actor_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resource_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "request_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "correlation_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reason_recorded": {
+                  "description": "Whether the event recorded a reason; the reason itself is not returned (OD-PLAT-009-01).",
+                  "type": "boolean"
+                },
+                "before_recorded": {
+                  "description": "Whether the event recorded a before summary; the summary is not returned.",
+                  "type": "boolean"
+                },
+                "after_recorded": {
+                  "description": "Whether the event recorded an after summary; the summary is not returned.",
+                  "type": "boolean"
+                },
+                "withheld": {
+                  "description": "The fields returned as null because the stored value is not a uuid or not in the writer grammar.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "actor_type",
+                      "actor_id",
+                      "action",
+                      "resource_type",
+                      "resource_id",
+                      "request_id",
+                      "correlation_id"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The audit_id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "JobFailureListResponse": {
+        "description": "One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only.",
+        "type": "object",
+        "required": [
+          "job_failures",
+          "next_after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "job_failures": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "job_failure_id",
+                "job_type",
+                "job_id",
+                "entity_type",
+                "entity_id",
+                "last_error_code",
+                "attempt_count",
+                "first_failed_at",
+                "last_failed_at",
+                "status",
+                "resolved_at",
+                "correlation_id",
+                "ops_case_id",
+                "withheld"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "job_failure_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "job_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "job_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "entity_type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "entity_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "last_error_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attempt_count": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "first_failed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_failed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "resolved"
+                  ]
+                },
+                "resolved_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "correlation_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "ops_case_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "withheld": {
+                  "description": "The fields returned as null because the stored value is not a uuid or not in the writer grammar.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "job_type",
+                      "job_id",
+                      "entity_type",
+                      "entity_id",
+                      "last_error_code",
+                      "correlation_id",
+                      "ops_case_id"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "next_after": {
+            "description": "The job_failure_id to pass as after for the next page; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }
@@ -33086,6 +34132,325 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CreateEligibilityBlockRequest": {
+        "description": "The technician or contractor to block and the staff member's own reason (1 to 1,000 characters, no control character), which is audited and never returned. The reason code is always MANUAL_STAFF_BLOCK.",
+        "type": "object",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "enum": [
+              "technician",
+              "contractor"
+            ]
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "EligibilityBlockListResponse": {
+        "description": "The blocks of one subject, newest first, at most 50.",
+        "type": "object",
+        "required": [
+          "blocks"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EligibilityBlockResponse"
+            }
+          }
+        }
+      },
+      "OverrideHistoryEntry": {
+        "description": "One recorded override: the override fields, the acting staff member, the sign-in time the command checked and the closed before and after summaries; never the reason text.",
+        "type": "object",
+        "required": [
+          "manual_override_id",
+          "kind",
+          "subject",
+          "eligibility_block_id",
+          "clear_reason_code",
+          "policy_name",
+          "policy_version",
+          "created_at",
+          "actor_id",
+          "signed_in_at",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "manual_override_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ELIGIBILITY_BLOCK_CLEAR",
+              "TECHNICIAN_REINSTATEMENT"
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/EligibilityBlockSubject"
+          },
+          "eligibility_block_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "clear_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "CREDENTIAL_RENEWED",
+              "ISSUED_IN_ERROR",
+              "MANUAL_STAFF_CLEAR",
+              null
+            ]
+          },
+          "policy_name": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "signed_in_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before": {
+            "type": "object",
+            "description": "A closed summary of the state before the override."
+          },
+          "after": {
+            "type": "object",
+            "description": "A closed summary of the state after the override."
+          }
+        }
+      },
+      "OverrideHistoryResponse": {
+        "description": "The overrides of one subject, newest first, at most 50.",
+        "type": "object",
+        "required": [
+          "overrides"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverrideHistoryEntry"
+            }
+          }
+        }
+      },
+      "PolicyVersionSummaryResponse": {
+        "description": "One version of a policy without its values.",
+        "type": "object",
+        "required": [
+          "policy_version_id",
+          "policy_version",
+          "state",
+          "version",
+          "scope",
+          "effective_from",
+          "effective_to",
+          "state_changed_at",
+          "activated_at",
+          "retired_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^v[1-9][0-9]*$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "VALIDATED",
+              "APPROVED",
+              "ACTIVE",
+              "RETIRED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "scope": {
+            "$ref": "#/components/schemas/PolicyScopeResponse"
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "effective_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "retired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PolicyVersionListResponse": {
+        "description": "Every version of one policy, by version number.",
+        "type": "object",
+        "required": [
+          "policy_name",
+          "versions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_name": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersionSummaryResponse"
+            }
+          }
+        }
+      },
+      "PreviewPolicyRequest": {
+        "description": "What to evaluate: a subject reference, a subject path (each level optional, every ancestor of the deepest level present; ADR-0010 PE-3) and a context matching the policy context schema.",
+        "type": "object",
+        "required": [
+          "subject_type",
+          "subject_id",
+          "scope",
+          "context"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "subject_type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 64
+          },
+          "subject_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "country": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "market": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "service_region": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "trade": {
+                "type": "string"
+              }
+            }
+          },
+          "context": {
+            "description": "Plain JSON matching the context schema of the policy."
+          }
+        }
+      },
+      "PolicyPreviewResponse": {
+        "description": "The evaluation of the version in force; nothing was recorded.",
+        "type": "object",
+        "required": [
+          "policy_name",
+          "policy_version",
+          "outcome",
+          "reason_codes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "policy_name": {
+            "type": "string"
+          },
+          "policy_version": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "review"
+            ]
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
