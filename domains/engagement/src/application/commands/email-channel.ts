@@ -170,6 +170,12 @@ export async function handOffEmail(
   }
   if (typeof address !== 'string' || address.trim() === '') return refuse('NO_DELIVERY_ADDRESS');
 
+  // review m-1: a message no provider can take is refused before it burns a spend claim
+  const subject = version.subjectText ?? '';
+  if (subject.trim() === '' || /[\r\n]/.test(subject) || version.bodyText.trim() === '') {
+    return refuse('MESSAGE_MALFORMED');
+  }
+
   // D-9: the spend guard, before any call; no configured limit sends nothing
   const key = emailIdempotencyKey(attempt.id);
   const limits = channel.limits;
@@ -185,13 +191,17 @@ export async function handOffEmail(
     answer = await channel.sender.send(
       {
         to: address,
-        subject: version.subjectText ?? '',
+        subject,
         text: version.bodyText,
         idempotencyKey: key,
       },
       { correlationId: attempt.id, cancellation: { aborted: false } },
     );
   } catch (error) {
+    // review m-1: an adapter's TypeError is its refusal of a malformed message, before any call
+    if (error instanceof TypeError) {
+      return refusedBy('MESSAGE_MALFORMED', 'FAILED_PERMANENT', 'REJECTED');
+    }
     const code = isAppError(error) ? error.code : 'UNEXPECTED';
     if (code === 'PROVIDER_REJECTED')
       return refusedBy('PROVIDER_REJECTED', 'FAILED_PERMANENT', 'REJECTED');

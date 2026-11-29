@@ -5,7 +5,8 @@
  * Not handed off (nothing was sent): `EMAIL_CHANNEL_OFF` (no composition switched email on),
  * `NO_DELIVERY_ADDRESS` (no verified address), `ADDRESS_UNAVAILABLE` (the address read failed),
  * `SEND_LIMIT_UNCONFIGURED` (no owner limit, so nothing is sent), `DAILY_SEND_LIMIT_REACHED`,
- * `MONTHLY_SEND_LIMIT_REACHED` (the spend guard: a person is told). The provider's answer:
+ * `MONTHLY_SEND_LIMIT_REACHED` (the spend guard: a person is told), `MESSAGE_MALFORMED` (an empty
+ * subject or body, or one the adapter refuses as malformed: review m-1). The provider's answer:
  * `PROVIDER_REJECTED`, `PROVIDER_UNAVAILABLE`. A delivery fact: `PROVIDER_BOUNCED`,
  * `PROVIDER_FAILED`.
  */
@@ -16,6 +17,7 @@ export const EMAIL_CHANNEL_REASONS = Object.freeze([
   'SEND_LIMIT_UNCONFIGURED',
   'DAILY_SEND_LIMIT_REACHED',
   'MONTHLY_SEND_LIMIT_REACHED',
+  'MESSAGE_MALFORMED',
   'PROVIDER_REJECTED',
   'PROVIDER_UNAVAILABLE',
   'PROVIDER_BOUNCED',

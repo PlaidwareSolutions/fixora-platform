@@ -17,10 +17,12 @@ import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import type { EmailSwitchOn } from '../../domain/value-objects/email-switch.js';
 import {
   createNotification,
+  freshKey,
   newId,
   useTestDatabase,
 } from '../../infrastructure/repositories/engagement.test-support.js';
 import { notificationRepository } from '../../infrastructure/repositories/notification-repository.js';
+import { templateRepository } from '../../infrastructure/repositories/template-repository.js';
 import { preferenceProjectionRepository } from '../../infrastructure/repositories/preference-projection-repository.js';
 import { actorOf, contracts, inContext } from './engagement-app.test-support.js';
 import { emailIdempotencyKey, handOffEmail, processEmailDeliveryFact } from './email-channel.js';
@@ -128,9 +130,34 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
   const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
 
   /** An EMAIL notice QUEUED (seeded), optionally SENT with one open attempt (seeded, see above). */
-  async function seed(stage: 'QUEUED' | 'SENT', at: Date, recipient = newId()) {
+  async function seed(
+    stage: 'QUEUED' | 'SENT',
+    at: Date,
+    recipient = newId(),
+    template?: { readonly subjectText: string | null },
+  ) {
     return uow(async (tx) => {
-      const created = await createNotification(tx, 'EMAIL', { recipientUserId: recipient });
+      const created =
+        template === undefined
+          ? await createNotification(tx, 'EMAIL', { recipientUserId: recipient })
+          : await (async () => {
+              const t = await templateRepository.createTemplate(tx, {
+                templateKey: freshKey(),
+                channel: 'EMAIL',
+              });
+              const { templateVersion } = await templateRepository.appendTemplateVersion(
+                tx,
+                t.id,
+                t.version,
+                { subjectText: template.subjectText, bodyText: 'You have an update in Fixora.' },
+              );
+              return notificationRepository.createNotification(tx, {
+                recipientUserId: recipient,
+                notificationType: 'DIAGNOSTIC_RESULT_READY',
+                channel: 'EMAIL',
+                templateVersionId: templateVersion.id,
+              });
+            })();
       const queued = await notificationRepository.saveNotification(
         tx,
         testChange({ id: created.id, state: 'QUEUED' as const, version: created.version }),
@@ -261,7 +288,13 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
       [() => Promise.reject(new AppError(REJECTED)), 'REJECTED', 'FAILED_PERMANENT'],
       [() => Promise.reject(new AppError(UNAVAILABLE)), 'UNAVAILABLE', 'FAILED_TRANSIENT'],
       [() => Promise.reject(new AppError(UNKNOWN)), 'UNKNOWN', null],
-      [() => Promise.reject(new TypeError('socket')), 'UNKNOWN', null],
+      [() => Promise.reject(new Error('socket hang up')), 'UNKNOWN', null],
+      // review m-1: the adapter's refusal of a malformed message is permanent, never open
+      [
+        () => Promise.reject(new TypeError('the message is malformed')),
+        'REJECTED',
+        'FAILED_PERMANENT',
+      ],
       [() => Promise.resolve({ providerMessageId: '' }), 'UNKNOWN', null],
       [() => Promise.resolve(null), 'UNKNOWN', null],
     ] as const;
@@ -318,6 +351,16 @@ describe('FIX-ENG-006: the email channel over PostgreSQL', () => {
       ),
     ).toBe(true);
     expect(r.calls).toHaveLength(3);
+  });
+
+  test('review m-1: a template with an empty subject is refused before any claim or call', async () => {
+    const r = rig({ limits: { daily: 1, monthly: 1 } });
+    const s = await seed('SENT', r.now, newId(), { subjectText: null });
+    expect(await handOff(r, s)).toBe('NOT_HANDED_OFF');
+    expect(r.calls).toHaveLength(0);
+    expect((await attemptOf(s.id))?.outcomeCode).toBe('FAILED_PERMANENT');
+    // the one place of the day is still free
+    expect(await handOff(r, await seed('SENT', r.now))).toBe('ACCEPTED');
   });
 
   test('spend guard under concurrency: five hand-offs at once against a daily limit of two send exactly two', async () => {
