@@ -102,6 +102,9 @@ consumes:
   - TECHNICIAN_ARRIVED
   - PAYMENT_AUTHORIZED
   - CLAIM_OPENED
+  # Amendment 2026-11-29 (G-SVC-DEL-1, founder round 31): the held report in the ADR-0017
+  # account-deletion run; erases nothing
+  - ACCOUNT_ERASURE_REQUESTED
 # Section 11, verbatim. Targets are not resolved to package names here: no package-level dependency
 # between domains exists in FIX-REPO-004 (see domains/README.md).
 sync_dependencies:

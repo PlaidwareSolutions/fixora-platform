@@ -15,6 +15,11 @@ import {
   ERASURE_HARD_DELETE_ACTOR_KEY,
   createCustomerIdentityWorker,
 } from '@fixora/domain-customer-identity/application';
+import {
+  ACCOUNT_ERASURE_HELD_ACTION,
+  ERASURE_HELD_REPORT_CONSUMER,
+  createServiceWorker,
+} from '@fixora/domain-service-execution/application';
 import { SecretValue } from '@fixora/platform-config';
 import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
 import {
@@ -123,7 +128,14 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     createConsumerRouter({
       database: db(),
       contracts,
-      consumers: [createIdentityDeletionRequestedConsumer(trDeps()), ...identityWorker().consumers],
+      consumers: [
+        createIdentityDeletionRequestedConsumer(trDeps()),
+        ...identityWorker().consumers,
+        // G-SVC-DEL-1: the Service Execution held report on the same event
+        ...createServiceWorker({ logger, telemetry: NOOP_TELEMETRY, outbox }).consumers.filter(
+          (c) => c.name === ERASURE_HELD_REPORT_CONSUMER,
+        ),
+      ],
       logger,
       telemetry: NOOP_TELEMETRY,
       statementTimeoutMs: 5_000,
@@ -237,6 +249,18 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
   }
   const count = async (text: string, params: readonly (string | number | Date)[] = []) =>
     Number((await ta().rows<{ n: string }>(text, params))[0]?.n);
+  /** G-SVC-DEL-1: the generations of the Service Execution held reports of a user. */
+  const heldReports = async (userId: string): Promise<number[]> =>
+    (
+      await ta().rows<{ generation: number; intent_id: string; domain: string }>(
+        "SELECT (after_summary->>'generation')::int AS generation, after_summary->>'intent_id' AS intent_id, after_summary->>'domain' AS domain FROM platform.audit_events WHERE action = $1 AND resource_type = 'user' AND resource_id = $2 AND actor_id = $3 ORDER BY 1",
+        [
+          ACCOUNT_ERASURE_HELD_ACTION,
+          userId,
+          systemActorId(ERASURE_HELD_REPORT_CONSUMER, SYSTEM_ACTORS),
+        ],
+      )
+    ).map((r) => r.generation);
   const unavailable = async (promise: Promise<unknown>): Promise<void> => {
     const failure = await promise.then(
       () => undefined,
@@ -466,10 +490,14 @@ describe('FIX-ID-006 Part B account erasure under the two-phase protocol, end to
     await releaseHold(hold);
     now = at(1);
     expect(await sweep(now)).toMatchObject({ reopened: 1 });
+    // G-SVC-DEL-1: the first generation was reported held once by Service Execution
+    expect(await heldReports(user)).toEqual([1]);
     await deliver(REOPENED);
     expect(await intentOf(user)).toMatchObject({ state: 'REQUESTED', generation: 2 });
     expect(await requestState(user)).toBe('DUE');
-    await deliver(REQUESTED);
+    await deliver(REQUESTED, { twice: true });
+    // the re-opened intent is reported again, once, even though its event was processed twice
+    expect(await heldReports(user)).toEqual([1, 2]);
     now = at(1 + WINDOW_HOURS);
     await sweep(now);
     await deliver(CLEARED);
