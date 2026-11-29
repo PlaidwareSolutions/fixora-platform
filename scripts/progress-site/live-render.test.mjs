@@ -123,8 +123,12 @@ describe('renderLiveSection', () => {
     assert.ok(html.includes('labelled needs-owner, opened <time'));
     assert.ok(html.includes('review requested from fixture-owner, opened <time'));
     assert.ok(html.includes('<a href="#decision-runway">founder decision runway</a>'));
-    assert.ok(html.includes('<code>main</code> is 2 commits ahead of the report'));
-    assert.ok(html.includes('Reconciliation pending'));
+    assert.ok(
+      html.includes('<code>main</code> is 2 commits past the report’s last synchronisation'),
+    );
+    // since 2026-11-29 the report is current at every merge: no false "reconciliation pending"
+    assert.ok(!html.includes('Reconciliation pending'));
+    assert.ok(html.includes('this is not a pending reconciliation'));
     assert.ok(html.includes(`href="${REPOSITORY_URL}/compare/${EVIDENCE_SHA}...main"`));
     assert.ok(html.includes('<span class="badge badge-pass">CI passed</span>'));
     assert.ok(html.includes('took 5 min 15 s'));
@@ -171,7 +175,7 @@ describe('renderLiveSection', () => {
     const match = renderLiveSection(await modelFor({ compareStatus: 'identical' }));
     assertSafeFragment(match);
     assert.ok(match.includes('Report matches <code>main</code>'));
-    assert.ok(match.includes('Nothing is waiting for a reconciliation'));
+    assert.ok(match.includes('last synchronised at'));
     const diverged = renderLiveSection(await modelFor({ compareStatus: 'diverged' }));
     assert.ok(diverged.includes('Report evidence commit is not on <code>main</code>'));
     assert.ok(diverged.includes('as diverged relative to'));

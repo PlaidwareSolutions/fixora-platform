@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import test from 'node:test';
 import {
   applyEdits,
+  applyPullRequest,
   insertChangeLogRow,
   resolveComputedConflicts,
   syncClaims,
@@ -208,6 +209,9 @@ test('resolveComputedConflicts keeps the DONE side of each ledger row and refuse
   const row = (id, status, evidence) => `| 01 | ${id} | Title | ${status} | ${evidence} |`;
   const hunk = (ours, theirs) =>
     ['<<<<<<< HEAD', ...ours, '=======', ...theirs, '>>>>>>> origin/main'].join('\n');
+  const base = [row('FIX-A-001', 'NOT STARTED', '-'), row('FIX-A-002', 'NOT STARTED', '-')].join(
+    '\n',
+  );
   const both = resolveComputedConflicts(
     hunk(
       [
@@ -219,6 +223,7 @@ test('resolveComputedConflicts keeps the DONE side of each ledger row and refuse
         row('FIX-A-002', 'NOT STARTED', '-'),
       ],
     ),
+    base,
   );
   assert.equal(
     both,
@@ -234,7 +239,73 @@ test('resolveComputedConflicts keeps the DONE side of each ledger row and refuse
           [row('FIX-A-001', 'DONE', 'completed by pull request #11 on 2026-11-29')],
           [row('FIX-A-001', 'DONE', 'completed by pull request #12 on 2026-11-29')],
         ),
+        base,
       ),
-    /both sides changed the ledger row of FIX-A-001/,
+    /the ledger row of FIX-A-001 changed on both sides/,
   );
+  // main edited the row (a correction, not DONE) while this side made it DONE: main's edit is not
+  // dropped, the conflict is refused
+  assert.throws(
+    () =>
+      resolveComputedConflicts(
+        hunk(
+          [row('FIX-A-001', 'DONE', 'completed by pull request #11 on 2026-11-29')],
+          [row('FIX-A-001', 'IN PROGRESS', 'Part 1 merged (#9)')],
+        ),
+        base,
+      ),
+    /conflict at line 1: the ledger row of FIX-A-001 changed on both sides/,
+  );
+  // without the merge-base row the resolution is refused, never guessed
+  assert.throws(
+    () =>
+      resolveComputedConflicts(
+        hunk(
+          [row('FIX-A-001', 'DONE', 'completed by pull request #11 on 2026-11-29')],
+          [row('FIX-A-001', 'NOT STARTED', '-')],
+        ),
+      ),
+    /merge-base row is unknown/,
+  );
+  // a diff3 hunk carries its own base
+  assert.equal(
+    resolveComputedConflicts(
+      [
+        '<<<<<<< HEAD',
+        row('FIX-A-001', 'DONE', 'completed by pull request #11 on 2026-11-29'),
+        '||||||| base',
+        row('FIX-A-001', 'NOT STARTED', '-'),
+        '=======',
+        row('FIX-A-001', 'NOT STARTED', '-'),
+        '>>>>>>> origin/main',
+      ].join('\n'),
+    ),
+    row('FIX-A-001', 'DONE', 'completed by pull request #11 on 2026-11-29'),
+  );
+});
+
+test('applyPullRequest writes the merging pull request on every row the change makes DONE', () => {
+  const report = [
+    '| 01 | FIX-A-001 | one | NOT STARTED | - |',
+    '| 02 | FIX-A-002 | two | DONE | completed by pull request #7 on 2026-11-20; migration 0090 |',
+    '| 03 | FIX-A-003 | three | DONE | merged via pull request #3 on 2026-11-01 |',
+  ].join('\n');
+  const metrics = {
+    requirements: [
+      { id: 'FIX-A-001', status: 'DONE', completedHere: true },
+      { id: 'FIX-A-002', status: 'DONE', completedHere: true },
+      { id: 'FIX-A-003', status: 'DONE', completedHere: false },
+    ],
+  };
+  assert.equal(
+    applyPullRequest(report, metrics, 30, '2026-11-29'),
+    [
+      '| 01 | FIX-A-001 | one | DONE | completed by pull request #30 on 2026-11-29 |',
+      '| 02 | FIX-A-002 | two | DONE | completed by pull request #30 on 2026-11-29; migration 0090 |',
+      '| 03 | FIX-A-003 | three | DONE | merged via pull request #3 on 2026-11-01 |',
+    ].join('\n'),
+  );
+  assert.throws(() => applyPullRequest(report, metrics, 'x'), /needs a pull request number/);
+  const missing = { requirements: [{ id: 'FIX-B-009', status: 'DONE', completedHere: true }] };
+  assert.throws(() => applyPullRequest(report, missing, 30), /has no wave-ledger row/);
 });

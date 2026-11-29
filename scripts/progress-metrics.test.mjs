@@ -455,6 +455,7 @@ describe('compute reads the plan from the working tree and the evidence from mai
     assert.equal(metrics.currentWave, 0);
     assert.equal(metrics.next, null, 'FIX-A-001 is in progress, so it is not next');
     put('docs/requirements/wave-0/FIX-A-001.md', requirement('FIX-A-001', 'DONE'));
+    put('src/platform.ts', 'export const reopened = true;\n');
     commitAll('FIX-A-001 closed again');
     assert.equal(compute(tmp, { rollbacks: [] }).currentWave, 1);
   });
@@ -585,7 +586,7 @@ describe('a requirement file deleted in the tree is still checked against main',
 describe('a pull request that completes its own requirement (owner decision 2026-11-29)', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'fixora-pm-completing-'));
   after(() => rmSync(tmp, { recursive: true, force: true }));
-  const TODAY = '2026-11-29';
+  const TODAY = new Date().toISOString().slice(0, 10);
   const put = (file, text) => {
     mkdirSync(dirname(join(tmp, file)), { recursive: true });
     writeFileSync(join(tmp, file), text);
@@ -856,6 +857,180 @@ describe('a pull request that completes its own requirement (owner decision 2026
     assert.deepEqual(
       only(text.replace('completed by pull request #12 on', 'completed by pull request #13 on')),
       ['PROGRESS_COMPLETION_PR_MISMATCH'],
+    );
+  });
+
+  const addRequirement = (id, title) => {
+    put(
+      'docs/06-build/master-requirements-catalog.yaml',
+      `${read('docs/06-build/master-requirements-catalog.yaml')}- id: ${id}\n  title: ${id} title\n  wave: 1\n`,
+    );
+    setStatus(id, 'READY');
+    put(`docs/implementation/${id}-plan.md`, `# ${id} plan\n`);
+    put(
+      REPORT,
+      read(REPORT).replace(
+        /(\| 02 \| FIX-A-002 \|[^\n]*\n)/,
+        `$1| ${id.slice(-2)} | ${id} | ${title} | NOT STARTED | - |\n`,
+      ),
+    );
+  };
+
+  test('a batch: two requirements made DONE on a batch branch merge as one pull request', () => {
+    addRequirement('FIX-B-002', 'b two');
+    put(REPORT, read(REPORT).replace('| 02 | FIX-A-002 |', '| 02 | FIX-A-002 |'));
+    put(
+      REPORT,
+      read(REPORT).replace(
+        /(\| 02 \| FIX-A-002 \|[^\n]*\n)/,
+        '$1| 01 | FIX-B-001 | b one | NOT STARTED | - |\n',
+      ),
+    );
+    sync(tmp, { today: TODAY });
+    commitAll('docs: FIX-B-002 planned');
+    assert.deepEqual(failing(), []);
+    const start = git('rev-parse', 'HEAD');
+    for (const [id, own] of [
+      ['FIX-B-001', 21],
+      ['FIX-B-002', 22],
+    ]) {
+      git('checkout', '-q', '-b', `req-${id}`, start);
+      put(`src/${id}.ts`, 'export {};\n');
+      commitAll(`${id} implement`);
+      setStatus(id, 'DONE');
+      setLedger(id, 'DONE', `completed by pull request #${own} on ${TODAY}`);
+      sync(tmp, { today: TODAY });
+      commitAll(`${id}: DONE in its own pull request`);
+      assert.deepEqual(failing(), []);
+    }
+    git('checkout', '-q', '-b', 'batch', start);
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #21 into batch', 'req-FIX-B-001');
+    assert.throws(() =>
+      git('merge', '-q', '--no-ff', '-m', 'Merge pull request #22 into batch', 'req-FIX-B-002'),
+    );
+    // The batch assembler resolves and writes the batch pull request's number on both rows.
+    sync(tmp, { today: TODAY, pr: 30 });
+    commitAll('Batch: FIX-B-001 and FIX-B-002 (pull request #30)');
+    let text = read(REPORT);
+    assert.match(text, /\| FIX-B-001 \| b one \| DONE \| completed by pull request #30 on /);
+    assert.match(text, /\| FIX-B-002 \| b two \| DONE \| completed by pull request #30 on /);
+    assert.deepEqual(failing(), [], 'green on the batch branch');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #30 from org/batch', 'batch');
+    assert.deepEqual(failing(), [], 'green on main: the ledger names the pull request that merged');
+    const metrics = compute(tmp);
+    assert.equal(metrics.completions['FIX-B-001'].pullRequest, 30);
+    assert.equal(metrics.completions['FIX-B-002'].pullRequest, 30);
+    // the requirement's own number on the row would be the mismatch the rule refuses
+    text = read(REPORT);
+    assert.deepEqual(
+      checkReport(
+        text.replace('completed by pull request #30 on', 'completed by pull request #21 on'),
+        metrics,
+      ).map((f) => f.code),
+      ['PROGRESS_COMPLETION_PR_MISMATCH'],
+    );
+  });
+
+  test('--sync succeeds while main carries an inherited ledger finding; a later branch is not blocked', () => {
+    const clean = git('rev-parse', 'HEAD');
+    put(
+      REPORT,
+      read(REPORT).replace(
+        '| FIX-B-001 | b one | DONE | completed by pull request #30 on',
+        '| FIX-B-001 | b one | DONE | completed by pull request #31 on',
+      ),
+    );
+    commitAll('docs: a wrong pull request number lands on main');
+    assert.deepEqual(failing(), ['PROGRESS_COMPLETION_PR_MISMATCH'], 'main fails on it');
+    git('checkout', '-q', '-b', 'feat-after-drift');
+    addRequirement('FIX-B-003', 'b three');
+    const lines = [];
+    assert.doesNotThrow(() => sync(tmp, { today: TODAY, log: (line) => lines.push(line) }));
+    assert.ok(lines.some((line) => line.includes('INHERITED PROGRESS_COMPLETION_PR_MISMATCH')));
+    commitAll('docs: FIX-B-003 planned');
+    const result = evaluate(tmp);
+    assert.deepEqual(result.failures, []);
+    assert.deepEqual(
+      result.inherited.map((finding) => finding.code),
+      ['PROGRESS_COMPLETION_PR_MISMATCH'],
+    );
+    git('checkout', '-q', 'main');
+    git('reset', '-q', '--hard', clean);
+    git('branch', '-q', '-D', 'feat-after-drift');
+  });
+
+  test("a later pull request cannot flip a multi-part requirement to DONE on Part 1's code alone", () => {
+    addRequirement('FIX-B-003', 'b three');
+    sync(tmp, { today: TODAY });
+    commitAll('docs: FIX-B-003 planned');
+    git('checkout', '-q', '-b', 'part-1');
+    put('src/b3.ts', 'export {};\n');
+    setStatus('FIX-B-003', 'IN_PROGRESS');
+    sync(tmp, { today: TODAY });
+    commitAll('FIX-B-003 Part 1');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #40 from org/part-1', 'part-1');
+    assert.deepEqual(failing(), []);
+    git('checkout', '-q', '-b', 'flip');
+    setStatus('FIX-B-003', 'DONE');
+    commitAll('FIX-B-003: DONE (documents only)');
+    assert.deepEqual(codes(compute(tmp)), ['DONE_WITHOUT_CODE_COMMIT FIX-B-003']);
+    put('src/b3.ts', 'export const partTwo = 2;\n');
+    commitAll('FIX-B-003 Part 2');
+    assert.deepEqual(codes(compute(tmp)), []);
+  });
+
+  test('the ledger form of a requirement made DONE: present, dated, not in the future, the merge date', () => {
+    // still on the branch "flip": FIX-B-003 DONE with code, report not yet synced
+    assert.ok(failing().includes('PROGRESS_LEDGER_EVIDENCE_MISSING'), 'no completed-by row yet');
+    assert.throws(() => sync(tmp, { today: TODAY }), /PROGRESS_LEDGER_EVIDENCE_MISSING[\s\S]*--pr/);
+    sync(tmp, { today: TODAY, pr: 41 });
+    assert.deepEqual(failing(), []);
+    const text = read(REPORT);
+    put(
+      REPORT,
+      text.replace(
+        `completed by pull request #41 on ${TODAY}`,
+        'completed by pull request #41 on 2999-01-01',
+      ),
+    );
+    assert.deepEqual(failing(), ['PROGRESS_LEDGER_DATE_INVALID']);
+    put(
+      REPORT,
+      text.replace(
+        `completed by pull request #41 on ${TODAY}`,
+        'completed by pull request #41 on 2026-02-30',
+      ),
+    );
+    assert.deepEqual(failing(), ['PROGRESS_LEDGER_DATE_INVALID']);
+    put(REPORT, text);
+    commitAll('FIX-B-003: DONE in the completing pull request');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #41 from org/flip', 'flip');
+    assert.deepEqual(failing(), []);
+    // once merged, the row's date is the merge date within one day
+    put(
+      REPORT,
+      text.replace(
+        `completed by pull request #41 on ${TODAY}`,
+        'completed by pull request #41 on 2026-01-01',
+      ),
+    );
+    assert.ok(failing().includes('PROGRESS_LEDGER_DATE_INVALID'));
+    git('checkout', '-q', '--', '.');
+  });
+
+  test('main_sha never moves back past the sync point of the comparison point', () => {
+    const text = read(REPORT);
+    const metrics = compute(tmp);
+    const cited = parseReportClaims(text).main_sha;
+    assert.notEqual(cited, beforeA);
+    const older = text.split(cited).join(beforeA);
+    assert.ok(
+      checkReport(older, metrics)
+        .map((f) => f.code)
+        .includes('PROGRESS_BASE_INVALID'),
     );
   });
 });

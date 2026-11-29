@@ -591,7 +591,11 @@ export function compute(root, options = {}) {
   // is checked as the merge it will commit: its history is HEAD's and MERGE_HEAD's.
   const mergeHead = (options.tree ?? null) === null ? commitOf(root, 'MERGE_HEAD') : null;
   const heads = [headSha, ...(mergeHead ? [mergeHead] : [])];
-  const onMain = headSha === main.sha;
+  // The checked commit is main itself only with a clean working tree: uncommitted edits on top of
+  // main are a change like a branch's (in CI the tree is always clean).
+  const dirty =
+    (options.tree ?? null) === null && (tryGit(root, ['status', '--porcelain']) ?? '') !== '';
+  const onMain = headSha === main.sha && !dirty && !mergeHead;
   // The sync point (`main_sha`) and the comparison point for "this change makes it DONE".
   const mergeBase = onMain ? headSha : tryGit(root, ['merge-base', main.sha, ...heads]);
   const compareSha = onMain ? commitOf(root, `${headSha}^1`) : mergeBase;
@@ -657,6 +661,20 @@ export function compute(root, options = {}) {
   const index = implementationIndex(root, heads, notEvidence);
   const compareStatuses = statusesAt(root, compareSha);
   const plans = new Set(view.list(IMPLEMENTATION_DIR));
+  // This change's own commits: reachable from the checked commit (and MERGE_HEAD) but not from the
+  // comparison point. A requirement this change makes DONE needs a code commit among them.
+  const ownCommits = new Set(
+    (tryGit(root, ['rev-list', ...heads, ...(compareSha ? [`^${compareSha}`] : [])]) ?? '')
+      .split('\n')
+      .filter(Boolean),
+  );
+  // The sync point never moves backwards: the comparison point's report names the oldest allowed.
+  const compareCited = compareSha
+    ? parseReportClaims(
+        tryGit(root, ['show', `${compareSha}:${options.report ?? REPORT_PATH}`]) ?? '',
+      )?.main_sha
+    : undefined;
+  const floor = compareCited && commitOf(root, compareCited) === compareCited ? compareCited : null;
 
   const seen = new Set();
   for (const { id, path, inTree } of checked) {
@@ -714,14 +732,17 @@ export function compute(root, options = {}) {
     if (
       completedHere &&
       mergedCommits.length > 0 &&
-      !mergedCommits.some((commit) =>
-        changedFiles(root, commit.sha).some((file) => !file.startsWith('docs/')),
+      !mergedCommits.some(
+        (commit) =>
+          ownCommits.has(commit.sha) &&
+          changedFiles(root, commit.sha).some((file) => !file.startsWith('docs/')),
       )
     )
       discrepancies.push({
         code: 'DONE_WITHOUT_CODE_COMMIT',
         id,
-        message: 'becomes DONE but no implementation commit for it changes anything outside docs/',
+        message:
+          "becomes DONE but none of this change's own implementation commits for it changes anything outside docs/",
       });
     requirements.push({
       id,
@@ -828,7 +849,8 @@ export function compute(root, options = {}) {
       /^[0-9a-f]{40}$/.test(sha) &&
       commitOf(root, sha) === sha &&
       heads.some((head) => isAncestor(root, sha, head)) &&
-      isAncestor(root, sha, main.sha),
+      isAncestor(root, sha, main.sha) &&
+      (floor === null || isAncestor(root, floor, sha)),
     catalogTotal: catalog.length,
     waves,
     totals: {
@@ -946,6 +968,31 @@ export function waveCountRows(text) {
 const LEDGER_COMPLETION =
   /^\|[^|]*\|\s*`?(FIX-[A-Z]+-\d+[A-Z]?)`?\s*\|.*\|\s*DONE\s*\|.*\bcompleted by pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/;
 
+const COMPLETED_BY = /\bcompleted by pull request #(\d+) on (\d{4}-\d{2}-\d{2})\b/;
+
+/** Whether YYYY-MM-DD is a real calendar date. */
+export function isCalendarDate(text) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+/** Wave-ledger rows: `| Seq | Requirement | Title | Status | Evidence |`, with line indexes. */
+export function ledgerRows(text) {
+  const rows = [];
+  for (const [index, line] of text.split('\n').entries()) {
+    const cells = line.split('|');
+    if (cells.length !== 7 || cells[0] !== '' || cells[6].trim() !== '') continue;
+    const [, seq, requirement, title, status, evidence] = cells.map((cell) => cell.trim());
+    const id = /^`?(FIX-[A-Z]+-\d+[A-Z]?)`?$/.exec(requirement)?.[1];
+    if (!/^(\d+|-)$/.test(seq) || !id) continue;
+    if (!['DONE', 'IN PROGRESS', 'NOT STARTED', 'BLOCKED'].includes(status)) continue;
+    rows.push({ index, seq, id, title, status, evidence });
+  }
+  return rows;
+}
+
 /** Compares the report with computed metrics. Returns an array of failures. */
 export function checkReport(text, metrics) {
   const failures = [];
@@ -973,7 +1020,7 @@ export function checkReport(text, metrics) {
   if (!validBase)
     fail(
       'PROGRESS_BASE_INVALID',
-      `main_sha ${JSON.stringify(claims.main_sha)} is not a commit reachable from both the checked commit and main`,
+      `main_sha ${JSON.stringify(claims.main_sha)} is not a commit on both the checked history and main, at or after the sync point of the comparison point; run node scripts/reconcile.mjs --sync`,
     );
   const asOf = AS_OF_ROW.exec(text);
   if (!asOf || asOf[1] !== claims.main_sha)
@@ -1032,11 +1079,44 @@ export function checkReport(text, metrics) {
       );
   }
 
+  // A requirement this change makes DONE carries its ledger evidence in the new form, with the
+  // number of the pull request that merges to main (the batch pull request when there is one).
+  const today = metrics.today ?? new Date().toISOString().slice(0, 10);
+  const rows = ledgerRows(text);
+  for (const requirement of metrics.requirements ?? []) {
+    if (!requirement.completedHere || requirement.lifecycle !== LIFECYCLE.DONE) continue;
+    const done = rows.filter((row) => row.id === requirement.id && row.status === 'DONE');
+    const evidence = done.map((row) => COMPLETED_BY.exec(row.evidence)).find(Boolean);
+    if (!evidence) {
+      fail(
+        'PROGRESS_LEDGER_EVIDENCE_MISSING',
+        `${requirement.id} becomes DONE but no DONE ledger row says "completed by pull request #N on YYYY-MM-DD"; run node scripts/reconcile.mjs --sync --pr <N> with the number of the pull request that merges to main (the batch pull request when there is one)`,
+      );
+      continue;
+    }
+    if (!isCalendarDate(evidence[2]) || evidence[2] > today)
+      fail(
+        'PROGRESS_LEDGER_DATE_INVALID',
+        `${requirement.id} ledger date ${evidence[2]} is not a calendar date on or before ${today} (UTC)`,
+      );
+  }
+
   // The ledger's "completed by pull request #N" against the merge that set DONE on main.
   for (const line of text.split('\n')) {
     const match = LEDGER_COMPLETION.exec(line);
     if (!match) continue;
     const completion = metrics.completions?.[match[1]];
+    if (
+      completion?.date &&
+      completion.pullRequest !== null &&
+      completion.pullRequest === Number(match[2]) &&
+      Math.abs(Date.parse(`${match[3]}T00:00:00Z`) - Date.parse(`${completion.date}T00:00:00Z`)) >
+        86400000
+    )
+      fail(
+        'PROGRESS_LEDGER_DATE_INVALID',
+        `${match[1]} ledger date ${match[3]} is more than one day from the merge that set it DONE on main (${completion.date}, UTC)`,
+      );
     if (
       completion &&
       completion.pullRequest !== null &&
@@ -1044,7 +1124,7 @@ export function checkReport(text, metrics) {
     )
       fail(
         'PROGRESS_COMPLETION_PR_MISMATCH',
-        `${match[1]} ledger row says completed by pull request #${match[2]}, but the merge that set it DONE (${completion.sha.slice(0, 8)}) is pull request #${completion.pullRequest}`,
+        `${match[1]} ledger row says completed by pull request #${match[2]}, but the merge that set it DONE on main (${completion.sha.slice(0, 8)}) is pull request #${completion.pullRequest}; the row names the pull request that merged to main (the batch pull request when there is one)`,
       );
   }
   return failures;
@@ -1079,15 +1159,25 @@ export function evaluate(root, options = {}) {
       failures: [{ code: 'PROGRESS_REPORT_MISSING', message: full }],
       inherited: [],
     };
-  const own = findings(readFileSync(full, 'utf8'), metrics);
-  if (metrics.onMain || own.length === 0) return { metrics, failures: own, inherited: [] };
+  return {
+    metrics,
+    ...splitInherited(root, metrics, findings(readFileSync(full, 'utf8'), metrics)),
+  };
+}
+
+/**
+ * Splits findings into this change's own and those main's own state, or the merge base's, also has
+ * (same code and message). On main nothing is inherited. Used by `--check` and by
+ * `reconcile.mjs --sync`, which must never be blocked by a finding it did not cause.
+ */
+export function splitInherited(root, metrics, own) {
+  if (metrics.onMain || own.length === 0) return { failures: own, inherited: [] };
   const elsewhere = new Set();
   for (const sha of new Set([metrics.main.sha, metrics.base.sha].filter(Boolean)))
     for (const finding of findingsAt(root, metrics.main.ref, sha))
       elsewhere.add(`${finding.code} ${finding.message}`);
   const key = (finding) => `${finding.code} ${finding.message}`;
   return {
-    metrics,
     failures: own.filter((finding) => !elsewhere.has(key(finding))),
     inherited: own.filter((finding) => elsewhere.has(key(finding))),
   };

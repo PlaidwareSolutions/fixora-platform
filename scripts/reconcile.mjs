@@ -30,6 +30,7 @@
  * the checked commit and main. It is rewritten only when another computed value changes (or when
  * the cited commit is not a valid base), so a pull request that changes no status leaves it alone.
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -40,7 +41,9 @@ import {
   checkReport,
   compute,
   computedClaims,
+  ledgerRows,
   sectionRange,
+  splitInherited,
 } from './progress-metrics.mjs';
 
 const LAST_UPDATED_ROW = /^\| Last updated \| (\d{4}-\d{2}-\d{2}) \|$/m;
@@ -145,21 +148,23 @@ function ledgerRow(line) {
 
 /**
  * One line of a computed-only conflict: Last updated keeps the later date; a ledger row keeps the
- * side that is DONE when exactly one is (each completing pull request flips its own row); a
- * ledger row both sides changed differently is refused; anything else keeps this side, and the
- * computed values are rewritten afterwards.
+ * side that made it DONE only when the other side left it as it was at the merge base (each
+ * completing pull request flips its own row); any other ledger edit on both sides is refused, so
+ * main's edits to a row are never dropped; anything else keeps this side, and the computed values
+ * are rewritten afterwards.
  */
-function resolveLine(ours, theirs, where) {
+function resolveLine(ours, theirs, where, baseRowOf) {
   const a = LAST_UPDATED_ROW.exec(ours);
   const b = LAST_UPDATED_ROW.exec(theirs);
   if (a && b) return b[1] > a[1] ? theirs : ours;
   const mine = ledgerRow(ours);
   const other = ledgerRow(theirs);
   if (mine && other && ours !== theirs) {
-    if (mine.status === 'DONE' && other.status !== 'DONE') return ours;
-    if (other.status === 'DONE' && mine.status !== 'DONE') return theirs;
+    const base = baseRowOf(mine.id);
+    if (mine.status === 'DONE' && theirs === base) return ours;
+    if (other.status === 'DONE' && ours === base) return theirs;
     throw new Error(
-      `conflict at line ${where}: both sides changed the ledger row of ${mine.id}; resolve it by hand, then run --sync again`,
+      `conflict at line ${where}: the ledger row of ${mine.id} changed on both sides${base === undefined ? ' and its merge-base row is unknown' : ''}; resolve it by hand, then run --sync again`,
     );
   }
   return ours;
@@ -171,7 +176,12 @@ function resolveLine(ours, theirs, where) {
  * side made the row DONE (resolveLine); the computed values are recomputed afterwards. Any other
  * conflict is refused with its line number.
  */
-export function resolveComputedConflicts(text) {
+export function resolveComputedConflicts(text, baseText = null) {
+  const baseRows = new Map();
+  for (const line of (baseText ?? '').split('\n')) {
+    const row = ledgerRow(line);
+    if (row && !baseRows.has(row.id)) baseRows.set(row.id, line);
+  }
   const lines = text.split('\n');
   const out = [];
   for (let index = 0; index < lines.length; index += 1) {
@@ -184,9 +194,10 @@ export function resolveComputedConflicts(text) {
     const start = index;
     const ours = [];
     const theirs = [];
+    const hunkBase = [];
     let part = ours;
     for (index += 1; index < lines.length && !lines[index].startsWith('>>>>>>> '); index += 1) {
-      if (lines[index].startsWith('||||||| ')) part = [];
+      if (lines[index].startsWith('||||||| ')) part = hunkBase;
       else if (lines[index] === '=======') part = theirs;
       else part.push(lines[index]);
     }
@@ -197,7 +208,9 @@ export function resolveComputedConflicts(text) {
       throw new Error(
         `conflict at line ${start + 1} is not only in computed lines; resolve it by hand, then run --sync again`,
       );
-    out.push(...ours.map((line, at) => resolveLine(line, theirs[at], start + 1)));
+    const baseRowOf = (id) =>
+      hunkBase.find((line) => ledgerRow(line)?.id === id) ?? baseRows.get(id);
+    out.push(...ours.map((line, at) => resolveLine(line, theirs[at], start + 1, baseRowOf)));
   }
   return out.join('\n');
 }
@@ -257,8 +270,14 @@ export function insertChangeLogRow(text, row) {
   return lines.join('\n');
 }
 
-function verified(text, metrics) {
-  const failures = checkReport(text, metrics);
+/**
+ * Throws when the report still disagrees with the evidence, leaving out findings inherited from
+ * main or the merge base (printed instead): a sync is never blocked by a finding it did not cause.
+ */
+function verified(root, text, metrics, log = console.warn) {
+  const { failures, inherited } = splitInherited(root, metrics, checkReport(text, metrics));
+  for (const finding of inherited)
+    log(`reconcile INHERITED ${finding.code} ${finding.message} (main's own state has it)`);
   if (failures.length > 0) {
     const detail = failures
       .map((failure) => `${failure.code} ${failure.message ?? ''}`.trim())
@@ -268,17 +287,68 @@ function verified(text, metrics) {
   return text;
 }
 
-/** `--sync`: resolve computed-only conflicts, recompute, verify, write. */
+const COMPLETED_BY_ANY = /\bcompleted by pull request #\d+ on \d{4}-\d{2}-\d{2}\b/;
+
+/**
+ * `--pr <N>`: every requirement this change makes DONE gets, on each of its wave-ledger rows,
+ * status DONE and the evidence "completed by pull request #N on <today>", N being the pull request
+ * that merges to main (the batch pull request when there is one). Other evidence text is kept.
+ */
+export function applyPullRequest(text, metrics, pullRequest, today = todayUtc()) {
+  if (!/^\d+$/.test(String(pullRequest))) throw new Error(`--pr needs a pull request number`);
+  const phrase = `completed by pull request #${pullRequest} on ${today}`;
+  const ids = metrics.requirements
+    .filter((requirement) => requirement.completedHere && requirement.status === 'DONE')
+    .map((requirement) => requirement.id);
+  const lines = text.split('\n');
+  for (const id of ids) {
+    const rows = ledgerRows(text).filter((row) => row.id === id);
+    if (rows.length === 0) throw new Error(`${id} becomes DONE but has no wave-ledger row`);
+    for (const row of rows) {
+      const evidence =
+        row.evidence === '-' || row.evidence === ''
+          ? phrase
+          : COMPLETED_BY_ANY.test(row.evidence)
+            ? row.evidence.replace(COMPLETED_BY_ANY, phrase)
+            : `${phrase}; ${row.evidence}`;
+      lines[row.index] = `| ${row.seq} | ${id} | ${row.title} | DONE | ${evidence} |`;
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * `--sync`: resolve computed-only conflicts, recompute, verify, write. `pr` also applies
+ * applyPullRequest; `dryRun` writes nothing and reports whether the report would change.
+ */
 export function sync(root, options = {}) {
   const reportPath = join(root, REPORT_PATH);
   const before = readFileSync(reportPath, 'utf8');
-  const resolved = resolveComputedConflicts(before);
+  const baseText = before.includes('<<<<<<< ')
+    ? (tryGitShow(root, `:1:${REPORT_PATH}`) ?? null)
+    : null;
+  const resolved = resolveComputedConflicts(before, baseText);
   // Written before computing: the rollbacks and not_implementation claims are read from it.
-  if (resolved !== before) writeFileSync(reportPath, resolved);
+  if (resolved !== before && !options.dryRun) writeFileSync(reportPath, resolved);
   const metrics = compute(root, options);
-  const text = verified(syncClaims(resolved, metrics, options), metrics);
-  writeFileSync(reportPath, text);
+  let text = resolved;
+  if (options.pr !== undefined) text = applyPullRequest(text, metrics, options.pr, options.today);
+  text = verified(root, syncClaims(text, metrics, options), metrics, options.log);
+  if (!options.dryRun) writeFileSync(reportPath, text);
+  else if (resolved !== before) writeFileSync(reportPath, before);
   return { changed: text !== before, base: metrics.base.sha, done: metrics.totals.done };
+}
+
+function tryGitShow(root, spec) {
+  try {
+    return execFileSync('git', ['show', spec], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** `--manifest`: the synchronisation plus a narrative refresh. */
@@ -289,7 +359,7 @@ export function reconcile(root, manifest, options = {}) {
   text = syncClaims(text, metrics, options);
   text = applyEdits(text, manifest);
   if (manifest.changeLogRow) text = insertChangeLogRow(text, manifest.changeLogRow);
-  writeFileSync(reportPath, verified(text, metrics));
+  writeFileSync(reportPath, verified(root, text, metrics, options.log));
   for (const other of manifest.otherFiles ?? []) {
     const otherPath = join(root, other.path);
     let otherText = readFileSync(otherPath, 'utf8');
@@ -310,7 +380,7 @@ if (invokedDirectly) {
   const manifestPath = option('--manifest');
   if (!manifestPath && !args.includes('--sync')) {
     console.error(
-      'usage: node scripts/reconcile.mjs --sync [--root <dir>]\n       node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]',
+      'usage: node scripts/reconcile.mjs --sync [--pr <N>] [--dry-run] [--root <dir>]\n       node scripts/reconcile.mjs --manifest <file.json> [--root <dir>]',
     );
     process.exit(2);
   }
@@ -321,10 +391,14 @@ if (invokedDirectly) {
         `reconcile OK report synchronised at ${result.base.slice(0, 7)}, ${result.done} DONE; run prettier, format:check and the metrics/site suites before committing`,
       );
     } else {
-      const result = sync(root);
+      const dryRun = args.includes('--dry-run');
+      const pr = option('--pr');
+      const result = sync(root, { dryRun, ...(pr === undefined ? {} : { pr }) });
       console.log(
-        `reconcile --sync OK ${result.changed ? 'report updated' : 'report already current'} (base ${result.base.slice(0, 7)}, ${result.done} DONE)`,
+        `reconcile --sync${dryRun ? ' --dry-run' : ''} OK ${result.changed ? (dryRun ? 'report WOULD CHANGE' : 'report updated') : 'report already current'} (base ${result.base.slice(0, 7)}, ${result.done} DONE)`,
       );
+      // --dry-run before a merge: a report that would change means main moved since CI ran.
+      if (dryRun && result.changed) process.exitCode = 1;
     }
   } catch (error) {
     console.error(`reconcile FAIL ${error.message}`);

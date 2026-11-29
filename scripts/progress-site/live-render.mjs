@@ -78,14 +78,14 @@ function renderFreshness(model) {
     case 'match':
       return [
         `<p class="live-value">Report matches <code>main</code></p>`,
-        `<p class="live-meta">The report’s evidence commit ${evidence} is the tip of <code>main</code>. Nothing is waiting for a reconciliation.</p>`,
+        `<p class="live-meta">The report was last synchronised at ${evidence}, the tip of <code>main</code>.</p>`,
       ].join('\n');
     case 'ahead': {
       const count = freshness.aheadBy ?? 0;
       const head = freshness.headSha ? commitLink(freshness.headSha) : '<code>unknown</code>';
       return [
-        `<p class="live-value"><code>main</code> is ${count} commit${count === 1 ? '' : 's'} ahead of the report</p>`,
-        `<p class="live-meta">Reconciliation pending: the report describes ${evidence}; <code>main</code> is now at ${head}. ${link(freshness.compareUrl, 'Compare on GitHub')}.</p>`,
+        `<p class="live-value"><code>main</code> is ${count} commit${count === 1 ? '' : 's'} past the report’s last synchronisation</p>`,
+        `<p class="live-meta">Since 2026-11-29 each completing pull request updates the report itself and CI checks the counts at every commit of <code>main</code>, so this is not a pending reconciliation: the report was last synchronised at ${evidence}; <code>main</code> is now at ${head}. ${link(freshness.compareUrl, 'Compare on GitHub')}.</p>`,
       ].join('\n');
     }
     case 'behind':
