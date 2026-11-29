@@ -1,17 +1,28 @@
 # FIX-DEP-006 - the repository's own checks on every pull request and on main.
 #
-# One sequential job runs the root commands of the Repository & Workspace Specification (section 9)
-# in the order the Initial Deployment Specification (section 34) lists them. Any failing step fails
-# the job and the `checks` status; nothing is allowed to continue on error. The job reads no
-# secret: the PostgreSQL service is a throwaway container with trust authentication, reachable only
-# inside the job, so the integration suites of @fixora/platform-database run against a real
-# database without any credential in this file or in the repository.
+# The root commands of the Repository & Workspace Specification (section 9) run in three parallel
+# jobs (owner decision of 2026-11-29: more Actions minutes accepted for a shorter wall time;
+# docs/implementation/ci-run-time-2026-11.md section 11), each in the order the Initial Deployment
+# Specification (section 34) lists them:
 #
-# `scripts/check-ci-workflow.mjs` validates this file's shape (run by `pnpm test`); the contract it
-# enforces is the list of required commands below, their order, read-only permissions, a frozen
-# install, and (since 2026-11-01) the one documentation-only condition, which may skip only the
-# code-only steps and never lint, format:check or test. Branch protection that makes the `checks` status required is configured in GitHub,
-# outside this file (FIX-DEP-006 implementation record).
+#   static       lint, format:check, typecheck, test:architecture, test, build, bundles:check,
+#                contracts:validate, db:validate (no service)
+#   integration  the integration suites and the restore drill rehearsal (PostgreSQL and Redis)
+#   browser      the browser end-to-end suites (PostgreSQL)
+#   checks       the gate: needs all three, runs always, and fails unless every one succeeded
+#
+# Branch protection requires the status named `checks`, and the merge tooling reads the run's
+# conclusion. `checks` runs with `if: always()`, so it is never skipped (a skipped required check
+# counts as passing), and fails unless all three needed jobs concluded `success`: a failed,
+# cancelled or skipped job makes it red. Any failing step fails its job; nothing is allowed to
+# continue on error. No job reads a secret: each service is a throwaway container with trust
+# authentication, reachable only inside its job.
+#
+# `scripts/check-ci-workflow.mjs` validates this file's shape (run by `pnpm test`): the four jobs,
+# the commands of each in order, the gate, the services, read-only permissions, a frozen install,
+# and (since 2026-11-01) the one documentation-only condition, which may skip only the code-only
+# steps and never lint, format:check or test. Branch protection that makes the `checks` status
+# required is configured in GitHub, outside this file (FIX-DEP-006 implementation record).
 
 name: CI
 
@@ -33,19 +44,68 @@ env:
   DO_NOT_TRACK: '1'
 
 jobs:
-  checks:
-    name: checks
+  static:
+    name: static
     runs-on: ubuntu-latest
-    # 25 stopped fitting when FIX-FUL-002 Part A's integration suites landed: a cold-cache main
-    # run takes ~26 min and a timed-out job reports as "cancelled", which reads like the runner
-    # gremlin. One job, no added parallelism; the cap only bounds a hung run.
-    # 40 stopped fitting on 2026-11-24 (main run 45430345423: a slow runner took 40 min where the
-    # same suites take 33); raised as the Wave 4 to 7 suites land.
-    # 60 stopped fitting on 2026-11-28 (run 46085308947 on #461: every step passed, 570 browser
-    # tests among them, and the job was cancelled at 60:00 as the last step ended; pull request runs
-    # that day took 53 to 58 min: integration 26, browser 17, lint 6). The cap still only bounds a
-    # hung run; shortening the run itself is a separate change.
-    timeout-minutes: 75
+    # about 18 min measured in one job (lint 6.2, typecheck 2.0, test 4.3, build 1.7, setup); the cap
+    # bounds a hung run at about 1.7 times that
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Full history and every branch: the progress-metrics evidence tests read origin/main and
+          # commit ancestry (Operating Manual section 24), and ci:prepare diffs against the base.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Turborepo's own task cache (owner decision of 2026-11-01 on CI cycle time), one lineage per
+      # job so that each job saves what it built (one key per commit could be saved only once).
+      # Turborepo hashes a task's declared inputs, so a hit is exact only for what is declared: a
+      # test that reads files outside its package declares them as root-relative `inputs` in
+      # turbo.json, or its task sets `cache: false`.
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-static-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-static-
+            turbo-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      # The scope (scripts/ci-prepare.mjs): a pull request that changes documentation only skips the
+      # code-only steps; anything else, a push to main, or a diff the script cannot read runs every
+      # step. It also removes cache entries written more than a week ago.
+      - run: pnpm ci:prepare
+        id: scope
+      # FIX-DIAG-009 (security review M3, m-F): FFmpeg from the runner's own apt, only when the change
+      # touches the AI worker or the Diagnosis domain, storage or queues packages, so the real-binary
+      # suites (unit and integration) run; every other run skips it.
+      - run: pnpm ci:media-tools
+        if: steps.scope.outputs.media_tools == 'true'
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm test:architecture
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm test
+      - run: pnpm build
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm bundles:check
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm contracts:validate
+        if: steps.scope.outputs.docs_only != 'true'
+      - run: pnpm db:validate
+        if: steps.scope.outputs.docs_only != 'true'
+
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    # about 19 min of suites (run of #499) plus setup and the builds they depend on
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16
@@ -74,70 +134,102 @@ jobs:
         with:
           persist-credentials: false
           # Full history and every branch: the progress-metrics evidence tests read origin/main and
-          # commit ancestry (Operating Manual section 24), which a shallow checkout does not have.
+          # commit ancestry (Operating Manual section 24), and ci:prepare diffs against the base.
           fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      # Turborepo's own task cache, restored from the previous run and saved after this one (owner
-      # decision of 2026-11-01 on CI cycle time): a task whose inputs are unchanged, as most packages
-      # are in most pull requests, is replayed from the cache instead of run again. Turborepo hashes
-      # a task's declared inputs (by default its own package and its dependencies' outputs), so a hit
-      # is exact only for what is declared: a test that reads files outside its package declares them
-      # as root-relative `inputs` in turbo.json (the Diagnosis release-gate scan, the Supply plan
-      # table), or its task sets `cache: false`.
+      # Turborepo's own task cache (owner decision of 2026-11-01 on CI cycle time), one lineage per
+      # job so that each job saves what it built (one key per commit could be saved only once).
+      # Turborepo hashes a task's declared inputs, so a hit is exact only for what is declared: a
+      # test that reads files outside its package declares them as root-relative `inputs` in
+      # turbo.json, or its task sets `cache: false`.
       - uses: actions/cache@v4
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-integration-${{ github.sha }}
           restore-keys: |
+            turbo-${{ runner.os }}-integration-
             turbo-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      # The scope (scripts/ci-prepare.mjs): a pull request that changes documentation only still runs
-      # lint, format:check and test (the secret scan, the progress-report and planning checks among
-      # them) and skips the code-only steps below it cannot affect; anything else, a push to main, or
-      # a diff the script cannot read runs every step. It also removes cache entries written more than a week ago.
+      # The scope (scripts/ci-prepare.mjs): a pull request that changes documentation only skips the
+      # code-only steps; anything else, a push to main, or a diff the script cannot read runs every
+      # step. It also removes cache entries written more than a week ago.
       - run: pnpm ci:prepare
         id: scope
       # FIX-DIAG-009 (security review M3, m-F): FFmpeg from the runner's own apt, only when the change
       # touches the AI worker or the Diagnosis domain, storage or queues packages, so the real-binary
-      # suites run; every other run skips it. The stub-binary suites prove the media controls always.
+      # suites (unit and integration) run; every other run skips it.
       - run: pnpm ci:media-tools
         if: steps.scope.outputs.media_tools == 'true'
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
-        if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm test:architecture
-        if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm test
-      - run: pnpm build
-        if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm bundles:check
-        if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm contracts:validate
-        if: steps.scope.outputs.docs_only != 'true'
-      - run: pnpm db:validate
-        if: steps.scope.outputs.docs_only != 'true'
-      # Four packages at a time (CI run time, 2026-11; docs/implementation/ci-run-time-2026-11.md).
-      # Each package's suites run in their own database on the one server, `fixora_test__<package>`,
-      # created empty before its files and dropped after them by the Vitest global setup of
-      # @fixora/platform-database, so the suites that drop the schemas they own (FIX-SEC-003 S-11,
-      # D-11) never see another package's schemas; files still run one at a time within a package.
-      # FIXORA_INTEGRATION_REDIS_ISOLATION gives each Redis-using package its own logical database of
-      # the redis service. Then, in the same step and after them, the restore drill rehearsal
-      # (FIX-DATA-006 D5): it creates, restores and drops its own databases on the same server.
+      # Four packages at a time (CI run time, 2026-11). Each package's suites run in their own
+      # database on the one server, `fixora_test__<package>`, created empty before its files and
+      # dropped after them by the Vitest global setup of @fixora/platform-database, so the suites
+      # that drop the schemas they own (FIX-SEC-003 S-11, D-11) never see another package's schemas;
+      # files still run one at a time within a package. FIXORA_INTEGRATION_REDIS_ISOLATION gives each
+      # Redis-using package its own logical database of the redis service. Then, in the same step
+      # and after them, the restore drill rehearsal (FIX-DATA-006 D5).
       - run: pnpm test:integration --concurrency=4 && pnpm test:integration:recovery
         if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
           REDIS_URL: redis://localhost:6379/0
           FIXORA_INTEGRATION_REDIS_ISOLATION: '1'
-      # FIX-HO-001 D14: the browser end-to-end suites, in this job after the integration suites (they
-      # share the one test database and run alone). The Chromium build of the pinned Playwright is
-      # cached by version; the install step adds the system libraries it needs.
+
+  browser:
+    name: browser
+    runs-on: ubuntu-latest
+    # about 17.4 min of browser suites (run of #499) plus setup and the app builds
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixora
+          POSTGRES_DB: fixora_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixora -d fixora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # Full history and every branch: the progress-metrics evidence tests read origin/main and
+          # commit ancestry (Operating Manual section 24), and ci:prepare diffs against the base.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Turborepo's own task cache (owner decision of 2026-11-01 on CI cycle time), one lineage per
+      # job so that each job saves what it built (one key per commit could be saved only once).
+      # Turborepo hashes a task's declared inputs, so a hit is exact only for what is declared: a
+      # test that reads files outside its package declares them as root-relative `inputs` in
+      # turbo.json, or its task sets `cache: false`.
+      - uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-browser-${{ github.sha }}
+          restore-keys: |
+            turbo-${{ runner.os }}-browser-
+            turbo-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      # The scope (scripts/ci-prepare.mjs): a pull request that changes documentation only skips the
+      # code-only steps; anything else, a push to main, or a diff the script cannot read runs every
+      # step. It also removes cache entries written more than a week ago.
+      - run: pnpm ci:prepare
+        id: scope
+      # FIX-HO-001 D14: the browser end-to-end suites, on their own PostgreSQL service. The Chromium
+      # build of the pinned Playwright is cached by version; the install step adds the system
+      # libraries it needs.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -148,3 +240,18 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         env:
           DATABASE_URL: postgres://fixora@localhost:5432/fixora_test
+
+  # The required status. `if: always()` makes it run whatever the needed jobs did, so it is never
+  # skipped (GitHub treats a skipped required check as passing), and the step fails unless each
+  # needed job's result is exactly `success` (not failure, cancelled or skipped). The results come
+  # in through env, never spliced into the script.
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    needs: [static, integration, browser]
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULTS" = "success success success"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
