@@ -132,6 +132,35 @@ setup file `@fixora/test-utils/integration-worker` applies the worker's environm
 `VITEST_POOL_ID`) before each file is imported. The global setup provisions and drops every listed
 database. A third worker without a Redis database of its own is refused.
 
+### 3.3 Review fix round (draft PR #499, 2026-11-28)
+
+- **Several workers only with Redis isolation (MAJOR).** Without
+  `FIXORA_INTEGRATION_REDIS_ISOLATION=1` (the local default), two API workers would share one Redis,
+  and files that start a real worker process on the default queue prefix could take each other's
+  jobs. `effectiveWorkers` now runs a Redis-using package on one worker unless Redis isolation is on,
+  and prints one line on stderr saying why. A package without Redis keeps its workers, since each
+  worker has its own database either way.
+- **This machine only (MINOR 1).** The global setup refuses to create or drop a database on a server
+  that is not local: `localhost`, `127.0.0.1` or `::1`, which is the E2E guard's allowlist. The guard
+  now reads that one list from `@fixora/platform-database/testing-isolation`. CI reaches its service
+  as `localhost`. There is no override.
+- **The gap between CREATE and COMMENT (MINOR 2).** PostgreSQL cannot create a database inside a
+  transaction, so the two cannot be made atomic. The setup now creates the database with
+  `ALLOW_CONNECTIONS false`, marks it, and only then allows connections. A run killed in between
+  leaves an unmarked database that nobody can connect to, so nothing can have been written to it.
+  The next run recognises that state and replaces it. A statement that fails after the CREATE drops
+  the database at once. Any other unmarked database of that name is still refused, and the refusal
+  names the exact statement (`DROP DATABASE "<name>";`) for a person to run after checking it.
+- **One base database per lane (MINOR 3).** Two runs of the same package against the same base
+  database at the same moment use the same per-package database: each run's setup drops and
+  recreates it under the other, and both fail. Concurrent runs, in lanes or anywhere else, must name
+  different base databases. Lanes already do (`fixora_test_<lane>`).
+- **The suite's own teardown (MINOR 4)** uses the marker-checked drop. The refusal test removes the
+  unmarked probe database it made, by exact name, in its own `finally`.
+- **The CI check (MINOR 5).** `check-ci-workflow.mjs` now requires
+  `FIXORA_INTEGRATION_REDIS_ISOLATION: '1'` in the `env:` block of the step that runs the
+  integration command. The same line on the browser step or on a service fails the check.
+
 ## 4. The isolation argument
 
 The serialisation existed for two reasons:
@@ -162,9 +191,11 @@ After this change the following holds:
   is why the hang bounds were raised (section 3.1). The baseline shows that 5 s and 10 s were already
   too tight under load.
 
-Without `FIXORA_INTEGRATION_REDIS_ISOLATION`, `REDIS_URL` passes through unchanged. A local
-`--concurrency=1` run (the lane rule) is therefore safe as before, and a lane's own logical Redis
-database is never rewritten to a number another lane owns.
+Without `FIXORA_INTEGRATION_REDIS_ISOLATION`, `REDIS_URL` passes through unchanged, and every
+Redis-using package runs on one worker (section 3.3). A local `--concurrency=1` run (the lane rule)
+is therefore safe as before, and a lane's own logical Redis database is never rewritten to a number
+another lane owns. The databases are isolated per run only when concurrent runs name different base
+databases (one per lane).
 
 ## 5. Expected CI effect (estimates)
 
@@ -311,6 +342,8 @@ per database since 2026-11-27. What remains shared:
   its range (what this lane did, on 5669, with no code change), or the shared server is started
   with `databases 256` and a per-lane offset variable is added to `REDIS_DATABASES`. Until then lanes
   keep `--concurrency=1` locally and leave `FIXORA_INTEGRATION_REDIS_ISOLATION` unset.
+- **The base database.** Isolation holds per base database: each lane keeps its own
+  (`fixora_test_<lane>`) and never shares it with another run, including its own second run.
 - **CPU.** This is what the slots really limit now. Four-way runs in three lanes would mean twelve
   migrating packages on one machine. The 30 s and 60 s bounds help, but a load average above 30 (seen
   today) still slows hooks badly. The slot count becomes a load limit, not a correctness rule. A
@@ -331,5 +364,8 @@ per database since 2026-11-27. What remains shared:
   today as well.
 - **A new Redis-using package** must be added to `REDIS_DATABASES`. Otherwise it is refused when
   isolation is on (fail closed, a clear message).
-- **Leftover databases** after a killed run are marked, and the next run replaces them. An unmarked
-  database of the same name stops the run rather than being dropped.
+- **Leftover databases** after a killed run are either marked, or unmarked and unconnectable (killed
+  between CREATE and COMMENT). The next run replaces both. Any other unmarked database of the same
+  name stops the run rather than being dropped, and the message names the statement to run by hand.
+- **Two runs on one base database** replace each other's per-package databases. Keep one base
+  database per lane.
