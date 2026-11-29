@@ -18,6 +18,7 @@ import { APPROVED_SCHEMAS } from './schemas.js';
 import {
   BUNDLED_MIGRATION_FUNCTIONS,
   BUNDLED_MIGRATION_TABLES,
+  dropOrder,
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from './testing.js';
@@ -168,11 +169,12 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       [SCHEMAS],
     );
     expect(references.length).toBeGreaterThan(0);
+    // the list is sorted by name; the order tearDown derives drops every child before its parent
+    const order = dropOrder(BUNDLED_MIGRATION_TABLES, references);
+    expect([...order].sort()).toEqual([...BUNDLED_MIGRATION_TABLES].sort());
     for (const { child, parent } of references) {
       if (child === parent) continue;
-      expect(BUNDLED_MIGRATION_TABLES.indexOf(child)).toBeLessThan(
-        BUNDLED_MIGRATION_TABLES.indexOf(parent),
-      );
+      expect(order.indexOf(child), `${child} before ${parent}`).toBeLessThan(order.indexOf(parent));
     }
   });
 

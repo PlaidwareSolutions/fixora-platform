@@ -34,391 +34,321 @@ const QUALIFIED_FUNCTION =
   /^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\((?:[a-z][a-z0-9_ ]*(?:, [a-z][a-z0-9_ ]*)*)?\)$/;
 
 /**
- * The tables the bundled migration set creates, in drop order (a referencing table before the
- * table it references, the newest migration first), for the `tables` of a suite that sets
- * `applyBundledMigrations` (FIX-ID-001 D14). The one list every such suite shares, so a migration
- * that adds a table changes this constant, not each suite; the migration-gate suite holds it equal
- * to the catalogue after the bundled set is applied. The ledger is not listed: `tearDown` drops it.
+ * The tables the bundled migration set creates, sorted by name, one per line, for the `tables` of a
+ * suite that sets `applyBundledMigrations` (FIX-ID-001 D14). The one list every such suite shares,
+ * so a migration that adds a table changes this constant, not each suite; the migration-gate suite
+ * holds it equal to the catalogue after the bundled set is applied. Sorted rather than in drop
+ * order since 2026-11-29 (docs/implementation/derived-count-pins-plan.md): `tearDown` derives the
+ * drop order from the foreign keys, so two migrations' additions land on different lines. The
+ * ledger is not listed: `tearDown` drops it.
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
-  // 0095_operations-foundation.sql (FIX-OPS-001), referencing tables before the tables they reference
-  'operations.internal_notes',
-  'operations.ops_escalations',
-  'operations.ops_assignments',
-  'operations.manual_actions',
-  'operations.slas',
-  'operations.runbook_references',
-  'operations.ops_cases',
-  'operations.ops_queues',
-  // 0094_ecosystem-foundation.sql (FIX-ECO-001), referencing tables before the tables they reference
-  'ecosystem.aggregate_operations',
-  'ecosystem.sync_checkpoints',
-  'ecosystem.external_catalog_refs',
-  'ecosystem.external_identifiers',
-  'ecosystem.webhook_deliveries',
-  'ecosystem.partner_entitlements',
-  'ecosystem.integration_credential_refs',
-  'ecosystem.webhook_endpoints',
-  'ecosystem.integrations',
-  'ecosystem.partner_organizations',
-  'ecosystem.partners',
-  // 0093_service-exception-records.sql (FIX-SVC-007), the needs-person record before service.work_orders
-  'service.needs_person_records',
-  'service.refused_completions',
-  // 0092_commerce-provider-event-facts.sql (FIX-COM-004 Part 2)
-  'commerce.reconciliation_item_operations',
-  'commerce.provider_event_fact_amounts',
-  'commerce.provider_event_facts',
-  // 0089_engagement-delivery-channels.sql (FIX-ENG-006)
-  'engagement.email_send_claims',
-  // 0088_home-equipment-fact-records.sql (FIX-SVC-008)
-  'home.part_equipment_fact_records',
-  // 0082_commerce-consumed-facts.sql (FIX-COM-004)
-  'commerce.work_order_service_facts',
-  'commerce.payout_claim_holds',
-  // 0081_home-warranty-maintenance.sql (FIX-HOME-009), before the tables they reference
-  'home.maintenance_records',
-  'home.warranties',
-  // 0078_risk-claims.sql (FIX-RISK-009); the children before the claims, which reference incidents
-  'risk.claim_transitions',
-  'risk.claim_evidence',
-  'risk.claims',
-  // 0075_risk-complaints.sql (FIX-RISK-008); the step rows before the complaints they reference,
-  // the complaints before risk.policy_versions
-  'risk.complaint_transitions',
-  'risk.complaints',
-  // 0074_home-service-history.sql (FIX-HOME-008), the link before home.properties
-  'home.service_history_outcomes',
-  'home.installed_part_projections',
-  'home.service_history_findings',
-  'home.service_history_entries',
-  'home.service_request_links',
-  // 0073_identity-contact-addresses.sql (FIX-ID-008)
-  'identity.contact_addresses',
-  // 0071_commerce-provider-call-intents.sql (FIX-COM-002), before the payments it references
-  'commerce.provider_call_intents',
-  // 0068_risk-incidents.sql (FIX-RISK-007); references risk.policy_versions
-  'risk.incidents',
-  // 0067_payment-provider-calls.sql (FIX-COM-006; ADR-0019), the amounts before the calls they reference
-  'platform.payment_provider_call_amounts',
-  'platform.payment_provider_calls',
-  // engagement-events-and-erasure.sql (FIX-ENG-004; 0066)
-  'engagement.erasure_intents',
-  // service-scope-price.sql (FIX-SVC-006; number allotted at merge), the lines before the prices
-  'service.scope_version_price_lines',
-  'service.scope_version_prices',
-  // 0059_engagement-foundation.sql (FIX-ENG-001), referencing tables before the tables they reference
-  'engagement.aggregate_operations',
-  'engagement.reviews',
-  'engagement.suppressions',
-  'engagement.preference_projections',
-  'engagement.delivery_attempts',
-  'engagement.notifications',
-  'engagement.template_versions',
-  'engagement.message_templates',
-  // 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002)
-  'service.rejection_path_choices',
-  // 0055_commerce-foundation.sql (FIX-COM-001), referencing tables before the tables they reference
   'commerce.aggregate_operations',
   'commerce.customer_payment_profile_references',
-  'commerce.reconciliation_items',
-  'commerce.provider_events',
-  'commerce.payout_adjustments',
-  'commerce.payouts',
-  'commerce.processing_fees',
-  'commerce.payee_amounts',
-  'commerce.platform_fees',
-  'commerce.payment_captures',
-  'commerce.payment_authorizations',
-  'commerce.refunds',
   'commerce.disputes',
+  'commerce.payee_amounts',
+  'commerce.payment_authorizations',
+  'commerce.payment_captures',
   'commerce.payments',
-  // 0053_service-foundation.sql (FIX-SVC-001), referencing tables before the tables they reference
-  'service.aggregate_operations',
-  'service.customer_signoffs',
-  'service.technician_completions',
-  'service.service_outcomes',
-  'service.completion_evidence',
-  'service.installed_parts',
-  'service.work_tasks',
-  'service.scope_changes',
-  'service.scope_confirmations',
-  'service.scope_versions',
-  'service.technician_findings',
-  'service.work_orders',
-  // 0051_identity-export-requests.sql (FIX-ID-006 Part C)
-  'identity.export_requests',
-  // 0050_identity-deletion-intents.sql (FIX-ID-006 Part B)
-  'identity.deletion_intents',
-  // 0049_identity-deletion-requests.sql (FIX-ID-006 Part A)
-  'identity.deletion_requests',
-  // 0046_home-waitlist-deletion-intents.sql (FIX-HOME-007)
-  'home.waitlist_deletion_intents',
-  // 0045_risk-deletion-decisions.sql and 0044_diagnosis-deletion-intents.sql (FIX-DIAG-008); the
-  // intents reference diagnosis.media_assets, the decisions risk.policy_versions
-  'risk.deletion_decisions',
-  'diagnosis.media_use_blocks',
-  'diagnosis.deletion_intents',
-  // 0047_fulfillment-calendar-and-reschedules.sql (FIX-FUL-002 Part B), before the tables it references
-  'fulfillment.appointment_reschedules',
-  // 0042_fulfillment-booking-inputs.sql (FIX-FUL-002), before the table it references
-  'fulfillment.request_availability_windows',
-  // 0041_fulfillment-foundation.sql (FIX-FUL-001), referencing tables before the tables they reference
-  'fulfillment.eta_records',
-  'fulfillment.aggregate_operations',
-  'fulfillment.technician_operational_locations',
-  'fulfillment.fulfillment_decisions',
-  'fulfillment.dispatch_attempts',
-  'fulfillment.appointments',
-  'fulfillment.assignments',
-  'fulfillment.job_offers',
-  'fulfillment.match_candidates',
-  'fulfillment.service_requests',
-  // 0030_identity-organization-membership.sql (FIX-ID-007); both reference identity.users only
-  'identity.organization_invitations',
-  'identity.organization_memberships',
-  // 0033_supply-events-eligibility.sql (FIX-SUP-004); eligibility_decisions references supply.technicians
-  'supply.eligibility_decisions',
-  'supply.eligibility_recalculation_requests',
-  // 0038_supply-contractor-agreement-acceptances.sql (FIX-CON-002); references supply.contractors
-  'supply.contractor_agreement_acceptances',
-  // 0031_supply-manual-confirmations.sql (FIX-SUP-002); references supply.technicians
-  'supply.manual_confirmations',
-  // 0029_supply-foundation.sql (FIX-SUP-001), referencing tables before the tables they reference
-  'supply.aggregate_operations',
-  'supply.evidence_objects',
-  'supply.insurance_policies',
-  'supply.licenses',
-  'supply.credentials',
-  'supply.service_zones',
-  'supply.training_records',
-  'supply.background_checks',
-  'supply.availability',
-  'supply.minimum_tickets',
-  'supply.job_preferences',
-  'supply.equipment_expertise',
-  'supply.technician_skills',
-  'supply.service_profiles',
-  'supply.technicians',
-  'supply.contractors',
-  'supply.skills',
-  'supply.trades',
-  // 0036_risk-manual-overrides.sql (FIX-RISK-012); references risk.eligibility_blocks
-  'risk.manual_overrides',
-  // 0034_risk-eligibility-blocks.sql (FIX-RISK-010)
-  'risk.eligibility_blocks',
-  // 0026_risk-findings.sql (FIX-RISK-006)
-  'risk.risk_findings',
-  // 0023_diagnosis-application.sql (FIX-DIAG-002)
-  'diagnosis.safety_checks',
+  'commerce.payout_adjustments',
+  'commerce.payout_claim_holds',
+  'commerce.payouts',
+  'commerce.platform_fees',
+  'commerce.processing_fees',
+  'commerce.provider_call_intents',
+  'commerce.provider_event_fact_amounts',
+  'commerce.provider_event_facts',
+  'commerce.provider_events',
+  'commerce.reconciliation_item_operations',
+  'commerce.reconciliation_items',
+  'commerce.refunds',
+  'commerce.work_order_service_facts',
+  'diagnosis.ai_analyses',
+  'diagnosis.ai_hypotheses',
   'diagnosis.case_openings',
-  // 0021_diagnosis-foundation.sql (FIX-DIAG-001), newest first, referencing tables before the tables they reference
+  'diagnosis.case_operations',
+  'diagnosis.deletion_intents',
+  'diagnosis.diagnostic_cases',
   'diagnosis.estimate_versions',
   'diagnosis.estimates',
-  'diagnosis.preliminary_scopes',
-  'diagnosis.recommendations',
   'diagnosis.human_reviews',
-  'diagnosis.safety_findings',
-  'diagnosis.ai_hypotheses',
-  'diagnosis.ai_analyses',
-  'diagnosis.transcripts',
-  'diagnosis.media_assets',
   'diagnosis.intake_answers',
-  'diagnosis.case_operations',
-  'diagnosis.diagnostic_cases',
-  'diagnosis.rule_versions',
-  'diagnosis.prompt_versions',
+  'diagnosis.media_assets',
+  'diagnosis.media_use_blocks',
   'diagnosis.model_versions',
-  // 0017_home-geography.sql (FIX-HOME-006); home.markets follows home.properties, which references it
-  'home.waitlist_entries',
+  'diagnosis.preliminary_scopes',
+  'diagnosis.prompt_versions',
+  'diagnosis.recommendations',
+  'diagnosis.rule_versions',
+  'diagnosis.safety_checks',
+  'diagnosis.safety_findings',
+  'diagnosis.transcripts',
+  'ecosystem.aggregate_operations',
+  'ecosystem.external_catalog_refs',
+  'ecosystem.external_identifiers',
+  'ecosystem.integration_credential_refs',
+  'ecosystem.integrations',
+  'ecosystem.partner_entitlements',
+  'ecosystem.partner_organizations',
+  'ecosystem.partners',
+  'ecosystem.sync_checkpoints',
+  'ecosystem.webhook_deliveries',
+  'ecosystem.webhook_endpoints',
+  'engagement.aggregate_operations',
+  'engagement.delivery_attempts',
+  'engagement.email_send_claims',
+  'engagement.erasure_intents',
+  'engagement.message_templates',
+  'engagement.notifications',
+  'engagement.preference_projections',
+  'engagement.reviews',
+  'engagement.suppressions',
+  'engagement.template_versions',
+  'fulfillment.aggregate_operations',
+  'fulfillment.appointment_reschedules',
+  'fulfillment.appointments',
+  'fulfillment.assignments',
+  'fulfillment.dispatch_attempts',
+  'fulfillment.eta_records',
+  'fulfillment.fulfillment_decisions',
+  'fulfillment.job_offers',
+  'fulfillment.match_candidates',
+  'fulfillment.request_availability_windows',
+  'fulfillment.service_requests',
+  'fulfillment.technician_operational_locations',
   'home.communities',
+  'home.equipment',
+  'home.equipment_categories',
+  'home.equipment_identifiers',
+  'home.fact_disputes',
+  'home.fact_provenance',
+  'home.facts',
+  'home.installed_part_projections',
+  'home.maintenance_records',
+  'home.markets',
+  'home.part_equipment_fact_records',
+  'home.properties',
+  'home.property_addresses',
+  'home.property_systems',
+  'home.service_history_entries',
+  'home.service_history_findings',
+  'home.service_history_outcomes',
   'home.service_region_coverage_versions',
   'home.service_region_postal_codes',
   'home.service_regions',
-  // 0014_home-fact-lifecycle.sql (FIX-HOME-003)
-  'home.fact_disputes',
-  // 0011_platform-retention.sql (FIX-DATA-007)
-  'platform.scheduled_jobs',
-  // 0010_risk-policy-foundation.sql (FIX-RISK-001)
-  'risk.retention_holds',
-  'risk.policy_decisions',
-  'risk.policy_conditions',
-  'risk.policy_versions',
-  'risk.policy_definitions',
-  // 0008_home-foundation.sql (FIX-HOME-001)
-  'home.equipment_identifiers',
-  'home.facts',
-  'home.fact_provenance',
-  'home.equipment',
-  'home.property_systems',
-  'home.equipment_categories',
+  'home.service_request_links',
   'home.system_categories',
-  'home.property_addresses',
-  'home.properties',
-  // 0017_home-geography.sql (FIX-HOME-006), after the properties that reference it
-  'home.markets',
-  // 0019_identity-authorization-matrix.sql (FIX-ID-005), before the permissions and household roles it references
-  'identity.household_role_permissions',
-  // 0006_identity-foundation.sql (FIX-ID-001)
-  'identity.role_assignments',
-  'identity.role_permissions',
-  'identity.permissions',
-  'identity.roles',
-  'identity.terms_acceptances',
-  'identity.consents',
+  'home.waitlist_deletion_intents',
+  'home.waitlist_entries',
+  'home.warranties',
+  'identity.auth_identity_references',
+  'identity.communication_preferences',
   'identity.consent_types',
-  'identity.property_access_grants',
+  'identity.consents',
+  'identity.contact_addresses',
+  'identity.deletion_intents',
+  'identity.deletion_requests',
+  'identity.export_requests',
   'identity.household_invitations',
   'identity.household_members',
+  'identity.household_role_permissions',
   'identity.household_roles',
   'identity.households',
-  'identity.communication_preferences',
-  'identity.auth_identity_references',
+  'identity.organization_invitations',
+  'identity.organization_memberships',
+  'identity.permissions',
+  'identity.property_access_grants',
+  'identity.role_assignments',
+  'identity.role_permissions',
+  'identity.roles',
+  'identity.terms_acceptances',
   'identity.user_profiles',
   'identity.users',
-  // 0005 (FIX-EVT-003), 0004 (FIX-EVT-004), 0003 (FIX-EVT-002), 0002 (FIX-SEC-003)
-  'platform.job_failures',
-  'platform.idempotency_records',
-  'platform.outbox_events',
+  'operations.internal_notes',
+  'operations.manual_actions',
+  'operations.ops_assignments',
+  'operations.ops_cases',
+  'operations.ops_escalations',
+  'operations.ops_queues',
+  'operations.runbook_references',
+  'operations.slas',
   'platform.audit_events',
+  'platform.idempotency_records',
+  'platform.job_failures',
+  'platform.outbox_events',
+  'platform.payment_provider_call_amounts',
+  'platform.payment_provider_calls',
+  'platform.scheduled_jobs',
+  'risk.claim_evidence',
+  'risk.claim_transitions',
+  'risk.claims',
+  'risk.complaint_transitions',
+  'risk.complaints',
+  'risk.deletion_decisions',
+  'risk.eligibility_blocks',
+  'risk.incidents',
+  'risk.manual_overrides',
+  'risk.policy_conditions',
+  'risk.policy_decisions',
+  'risk.policy_definitions',
+  'risk.policy_versions',
+  'risk.retention_holds',
+  'risk.risk_findings',
+  'service.aggregate_operations',
+  'service.completion_evidence',
+  'service.customer_signoffs',
+  'service.installed_parts',
+  'service.needs_person_records',
+  'service.refused_completions',
+  'service.rejection_path_choices',
+  'service.scope_changes',
+  'service.scope_confirmations',
+  'service.scope_version_price_lines',
+  'service.scope_version_prices',
+  'service.scope_versions',
+  'service.service_outcomes',
+  'service.technician_completions',
+  'service.technician_findings',
+  'service.work_orders',
+  'service.work_tasks',
+  'supply.aggregate_operations',
+  'supply.availability',
+  'supply.background_checks',
+  'supply.contractor_agreement_acceptances',
+  'supply.contractors',
+  'supply.credentials',
+  'supply.eligibility_decisions',
+  'supply.eligibility_recalculation_requests',
+  'supply.equipment_expertise',
+  'supply.evidence_objects',
+  'supply.insurance_policies',
+  'supply.job_preferences',
+  'supply.licenses',
+  'supply.manual_confirmations',
+  'supply.minimum_tickets',
+  'supply.service_profiles',
+  'supply.service_zones',
+  'supply.skills',
+  'supply.technician_skills',
+  'supply.technicians',
+  'supply.trades',
+  'supply.training_records',
 ]);
 
-/** The functions the bundled migration set creates, dropped after the tables (FIX-ID-001 D14). */
+/** The functions the bundled migration set creates, sorted by name, dropped after the tables (FIX-ID-001 D14). */
 export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
-  // 0095_operations-foundation.sql (FIX-OPS-001)
-  'operations.runbook_references_guard()',
+  'commerce.disputes_guard()',
+  'commerce.payments_guard()',
+  'commerce.payout_claim_holds_guard()',
+  'commerce.payouts_guard()',
+  'commerce.provider_call_intents_guard()',
+  'commerce.reconciliation_items_guard()',
+  'commerce.refunds_guard()',
+  'commerce.reject_append_only_change()',
+  'commerce.reject_delete()',
+  'diagnosis.deletion_intents_guard()',
+  'diagnosis.media_assets_guard()',
+  'diagnosis.recommendations_trade_guard()',
+  'diagnosis.reject_delete()',
+  'diagnosis.reject_update()',
+  'ecosystem.external_catalog_refs_guard()',
+  'ecosystem.external_identifiers_guard()',
+  'ecosystem.integration_credential_refs_guard()',
+  'ecosystem.integrations_guard()',
+  'ecosystem.partner_entitlements_guard()',
+  'ecosystem.reject_append_only_change()',
+  'ecosystem.reject_delete()',
+  'ecosystem.sync_checkpoints_guard()',
+  'ecosystem.webhook_deliveries_guard()',
+  'engagement.delivery_attempts_guard()',
+  'engagement.erasure_intents_guard()',
+  'engagement.erasure_intents_insert_guard()',
+  'engagement.is_erasable_user(uuid)',
+  'engagement.message_templates_guard()',
+  'engagement.notifications_guard()',
+  'engagement.notifications_read_guard()',
+  'engagement.notifications_stale_guard()',
+  'engagement.notifications_withheld_guard()',
+  'engagement.preference_projections_guard()',
+  'engagement.reject_append_only_change()',
+  'engagement.reject_delete()',
+  'engagement.reject_delete_unless_erased()',
+  'engagement.reviews_guard()',
+  'fulfillment.appointments_guard()',
+  'fulfillment.assignments_guard()',
+  'fulfillment.job_offers_guard()',
+  'fulfillment.match_candidates_guard()',
+  'fulfillment.reject_append_only_change()',
+  'fulfillment.reject_delete()',
+  'fulfillment.service_requests_guard()',
+  'home.fact_disputes_status_check()',
+  'home.facts_guard()',
+  'home.facts_superseded_successor_check()',
+  'home.properties_guard()',
+  'home.reject_append_only_change()',
+  'home.waitlist_deletion_intents_guard()',
+  'identity.contact_addresses_guard()',
+  'identity.deletion_intents_guard()',
+  'identity.deletion_requests_guard()',
+  'identity.export_requests_guard()',
+  'identity.household_invitations_status_guard()',
+  'identity.household_members_transition_guard()',
+  'identity.household_owner_check()',
+  'identity.is_marketing_topic(text)',
+  'identity.lifecycle_end_guard()',
+  'identity.marketing_consent_guard()',
+  'identity.marketing_withdrawal_disable()',
+  'identity.organization_invitations_reject_delete()',
+  'identity.organization_invitations_status_guard()',
+  'identity.organization_memberships_end_guard()',
+  'identity.reject_append_only_change()',
+  'identity.role_assignments_admin_last_guard()',
+  'identity.role_assignments_organization_guard()',
+  'identity.users_status_guard()',
   'operations.manual_actions_guard()',
   'operations.ops_assignments_guard()',
   'operations.ops_cases_guard()',
-  'operations.reject_delete()',
   'operations.reject_append_only_change()',
-  // 0094_ecosystem-foundation.sql (FIX-ECO-001)
-  'ecosystem.sync_checkpoints_guard()',
-  'ecosystem.external_catalog_refs_guard()',
-  'ecosystem.external_identifiers_guard()',
-  'ecosystem.webhook_deliveries_guard()',
-  'ecosystem.partner_entitlements_guard()',
-  'ecosystem.integration_credential_refs_guard()',
-  'ecosystem.integrations_guard()',
-  'ecosystem.reject_delete()',
-  'ecosystem.reject_append_only_change()',
-  // 0090_supply-reference-retirement.sql (FIX-SUP-007)
-  'supply.trades_reference_guard()',
-  'supply.skills_reference_guard()',
-  'supply.reference_reject_delete()',
-  // 0082_commerce-consumed-facts.sql (FIX-COM-004)
-  'commerce.payout_claim_holds_guard()',
-  // 0078_risk-claims.sql (FIX-RISK-009)
-  'risk.guard_claim_insert()',
-  'risk.guard_claim_update()',
-  'risk.guard_claim_transition_insert()',
-  'risk.guard_claim_evidence_insert()',
-  // 0075_risk-complaints.sql (FIX-RISK-008)
-  'risk.guard_complaint_insert()',
-  'risk.guard_complaint_update()',
-  'risk.guard_complaint_transition_insert()',
-  // 0073_identity-contact-addresses.sql (FIX-ID-008)
-  'identity.contact_addresses_guard()',
-  // 0071_commerce-provider-call-intents.sql (FIX-COM-002)
-  'commerce.provider_call_intents_guard()',
-  // 0068_risk-incidents.sql (FIX-RISK-007)
-  'risk.guard_incident_insert()',
-  // engagement-events-and-erasure.sql (FIX-ENG-004; 0066)
-  'engagement.reject_delete_unless_erased()',
-  'engagement.is_erasable_user(uuid)',
-  'engagement.erasure_intents_insert_guard()',
-  'engagement.erasure_intents_guard()',
-  'engagement.notifications_stale_guard()',
-  'engagement.notifications_withheld_guard()',
-  // service-scope-price.sql (FIX-SVC-006; number allotted at merge)
-  'service.scope_version_prices_sum_check()',
-  'service.scope_version_prices_version_open()',
-  // engagement-notification-read.sql (FIX-ENG-002; number allotted at merge)
-  'engagement.notifications_read_guard()',
-  // 0060 (FIX-DIAG-010)
-  'diagnosis.recommendations_trade_guard()',
-  // 0059 (FIX-ENG-001)
-  'engagement.reviews_guard()',
-  'engagement.preference_projections_guard()',
-  'engagement.delivery_attempts_guard()',
-  'engagement.notifications_guard()',
-  'engagement.message_templates_guard()',
-  'engagement.reject_delete()',
-  'engagement.reject_append_only_change()',
-  // 0057_service-rejection-path-and-completion-decision.sql (FIX-SVC-002)
-  'service.rejection_path_choices_guard()',
-  // 0055 (FIX-COM-001)
-  'commerce.reconciliation_items_guard()',
-  'commerce.payouts_guard()',
-  'commerce.disputes_guard()',
-  'commerce.refunds_guard()',
-  'commerce.payments_guard()',
-  'commerce.reject_delete()',
-  'commerce.reject_append_only_change()',
-  // 0053 (FIX-SVC-001)
-  'service.completion_evidence_guard()',
-  'service.scope_changes_guard()',
-  'service.work_orders_guard()',
-  'service.reject_delete()',
-  'service.reject_append_only_change()',
-  // 0051 (FIX-ID-006 Part C)
-  'identity.export_requests_guard()',
-  // 0050 (FIX-ID-006 Part B)
-  'identity.deletion_intents_guard()',
-  // 0049 (FIX-ID-006 Part A)
-  'identity.deletion_requests_guard()',
-  // 0046 (FIX-HOME-007)
-  'home.waitlist_deletion_intents_guard()',
-  // 0044 and 0045 (FIX-DIAG-008)
-  'diagnosis.deletion_intents_guard()',
+  'operations.reject_delete()',
+  'operations.runbook_references_guard()',
+  'platform.audit_events_append_only()',
+  'platform.outbox_events_event_immutable()',
   'risk.deletion_decisions_guard()',
-  'fulfillment.appointments_guard()',
-  'fulfillment.match_candidates_guard()',
-  'fulfillment.reject_delete()',
-  'fulfillment.assignments_guard()',
-  'fulfillment.job_offers_guard()',
-  'fulfillment.service_requests_guard()',
-  'fulfillment.reject_append_only_change()',
-  'identity.organization_memberships_end_guard()',
-  'identity.role_assignments_admin_last_guard()',
-  'identity.role_assignments_organization_guard()',
-  'identity.organization_invitations_reject_delete()',
-  'identity.organization_invitations_status_guard()',
-  'supply.evidence_objects_guard()',
-  'supply.credentials_guard()',
-  'supply.reject_update()',
-  'supply.reject_append_only_change()', // 0038 (FIX-CON-002)
+  'risk.guard_claim_evidence_insert()',
+  'risk.guard_claim_insert()',
+  'risk.guard_claim_transition_insert()',
+  'risk.guard_claim_update()',
+  'risk.guard_complaint_insert()',
+  'risk.guard_complaint_transition_insert()',
+  'risk.guard_complaint_update()',
   'risk.guard_eligibility_block_insert()',
   'risk.guard_eligibility_block_update()',
-  'risk.guard_risk_finding_update()',
-  'diagnosis.media_assets_guard()',
-  'diagnosis.reject_delete()',
-  'diagnosis.reject_update()',
-  'home.fact_disputes_status_check()',
-  'home.facts_superseded_successor_check()',
-  'home.properties_guard()',
-  'risk.guard_retention_hold_transition()',
-  'risk.guard_policy_version_transition()',
   'risk.guard_exclusive_active()',
-  'risk.guard_retention_hold_update()',
-  'risk.reject_append_only_change()',
-  'risk.guard_policy_definition_update()',
+  'risk.guard_incident_insert()',
   'risk.guard_policy_condition_write()',
+  'risk.guard_policy_definition_update()',
+  'risk.guard_policy_version_transition()',
   'risk.guard_policy_version_update()',
+  'risk.guard_retention_hold_transition()',
+  'risk.guard_retention_hold_update()',
+  'risk.guard_risk_finding_update()',
+  'risk.reject_append_only_change()',
   'risk.reject_delete()',
-  'identity.marketing_withdrawal_disable()',
-  'identity.marketing_consent_guard()',
-  'identity.is_marketing_topic(text)',
-  'identity.household_members_transition_guard()',
-  'identity.household_owner_check()',
-  'identity.lifecycle_end_guard()',
-  'identity.household_invitations_status_guard()',
-  'identity.users_status_guard()',
-  'home.facts_guard()',
-  'home.reject_append_only_change()',
-  'identity.reject_append_only_change()',
-  'platform.outbox_events_event_immutable()',
-  'platform.audit_events_append_only()',
+  'service.completion_evidence_guard()',
+  'service.reject_append_only_change()',
+  'service.reject_delete()',
+  'service.rejection_path_choices_guard()',
+  'service.scope_changes_guard()',
+  'service.scope_version_prices_sum_check()',
+  'service.scope_version_prices_version_open()',
+  'service.work_orders_guard()',
+  'supply.credentials_guard()',
+  'supply.evidence_objects_guard()',
+  'supply.reference_reject_delete()',
+  'supply.reject_append_only_change()',
+  'supply.reject_update()',
+  'supply.skills_reference_guard()',
+  'supply.trades_reference_guard()',
 ]);
 
 /** The text of one migration this package owns, by file name, for a suite that applies it itself. */
@@ -490,6 +420,38 @@ function uniqueOrThrow(names: readonly string[], kind: string): void {
     throw new TypeError(`createDatabaseTestAdmin: ${kind} names must be unique`);
   }
 }
+
+/**
+ * The order to drop `tables` in: a table only after every other listed table that references it
+ * (`references`: foreign keys as child and parent, schema-qualified). Ties keep the listed order.
+ * A cycle cannot be ordered; its tables keep the listed order, and the drop then fails as it would
+ * have, never with `CASCADE`.
+ */
+export function dropOrder(
+  tables: readonly string[],
+  references: readonly { readonly child: string; readonly parent: string }[],
+): string[] {
+  const remaining = [...tables];
+  const order: string[] = [];
+  const referenced = (table: string) =>
+    references.some(
+      (edge) => edge.parent === table && edge.child !== table && remaining.includes(edge.child),
+    );
+  while (remaining.length > 0) {
+    const next = remaining.findIndex((table) => !referenced(table));
+    if (next === -1) return [...order, ...remaining];
+    order.push(...remaining.splice(next, 1));
+  }
+  return order;
+}
+
+const FOREIGN_KEYS_SQL = `SELECT cn.nspname || '.' || cc.relname AS child, pn.nspname || '.' || pc.relname AS parent
+  FROM pg_catalog.pg_constraint k
+  JOIN pg_catalog.pg_class cc ON cc.oid = k.conrelid
+  JOIN pg_catalog.pg_namespace cn ON cn.oid = cc.relnamespace
+  JOIN pg_catalog.pg_class pc ON pc.oid = k.confrelid
+  JOIN pg_catalog.pg_namespace pn ON pn.oid = pc.relnamespace
+  WHERE k.contype = 'f'`;
 
 export function createDatabaseTestAdmin(
   database: Database,
@@ -596,7 +558,10 @@ export function createDatabaseTestAdmin(
           await run(`DROP TABLE ${probe.name}`);
         }
       }
-      for (const table of tables) {
+      const references = await database.transaction((tx) =>
+        tx.query<{ child: string; parent: string }>(FOREIGN_KEYS_SQL),
+      );
+      for (const table of dropOrder(tables, references.rows)) {
         if (await tableExists(table)) {
           await run(`DROP TABLE ${table}`); // its triggers go with it
         }

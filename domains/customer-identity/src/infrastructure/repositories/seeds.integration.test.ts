@@ -5,6 +5,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { pinMessage, pinnedNames, sortedNames } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CONSENT_TYPES } from '../../domain/aggregates/consent-ledger.js';
@@ -18,6 +19,10 @@ import { roleCatalogRepository } from './role-catalog-repository.js';
  * `SELECT`, so its exact-set assertions hold whatever the writing suites add in their own runs.
  * It starts from freshly applied migrations like every suite of the package.
  */
+
+const pin = (name: string) => new URL(`./pins/${name}.txt`, import.meta.url);
+const UPDATE_PINS =
+  'cd domains/customer-identity && FIXORA_UPDATE_PINS=1 DATABASE_URL=<your own test database> ./node_modules/.bin/vitest run --config vitest.integration.config.ts src/infrastructure/repositories/seeds.integration.test.ts';
 
 describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
   let database: Database | undefined;
@@ -74,48 +79,27 @@ describe('FIX-ID-001 seeds (read-only): the reference data of 0007', () => {
     expect(
       await select('SELECT (SELECT count(*) FROM identity.role_assignments)::int AS assignments'),
     ).toEqual([{ assignments: 0 }]);
-    // since FIX-ID-002 (D12) its identity-application migration adds that requirement's 23
-    // permission rows (R11), none linked to a role (identity-application-migration.integration.test.ts
-    // holds the exact set); FIX-HOME-002's identity-home-permissions adds the Home Intelligence keys
-    // and links platform_admin to them, and nothing else (apps/api home-permissions suite);
-    // FIX-HOME-006's identity-home-geography-permissions adds seven more, linking homeowner to four
-    // and platform_admin to all seven (apps/api home-permissions suite); FIX-ID-005's
-    // identity-authorization-matrix links homeowner to twelve more and platform_admin to seven more
-    // (apps/api authorization-matrix suite holds the exact matrix); FIX-RISK-005's
-    // identity-risk-permissions adds the ten Trust & Risk keys, all linked to platform_admin only
-    // (apps/api risk-permissions suite); FIX-DIAG-002's identity-diagnosis-permissions adds seven
-    // Diagnosis keys and links platform_admin to the three reviewer keys; FIX-RISK-006's
-    // identity-risk-finding-permissions adds the two risk finding keys, platform_admin only;
-    // FIX-ID-007's identity-organization-membership adds six keys: four organization keys linked to
-    // contractor_admin and platform_admin, and two own-context keys linked to homeowner;
-    // FIX-SUP-002's identity-supply-permissions adds 24 Marketplace Supply keys: ten staff decisions
-    // (platform_admin only), eleven administrator keys (contractor_admin and platform_admin; the
-    // technician also holds contractor.read) and three technician self keys; FIX-RISK-010's
-    // identity-eligibility-block-permissions adds the three eligibility-block keys, platform_admin
-    // only (apps/api risk-permissions suite); FIX-RISK-012's identity-manual-override-permissions
-    // adds the two manual-override keys, platform_admin only (same suite); FIX-CON-002's identity-contractor-profile-permissions adds contractor.update (contractor_admin and platform_admin) and contractor.agreement.accept (contractor_admin only); FIX-CON-011's identity-organization-multi-admin adds organization-member.roles.change (contractor_admin and platform_admin); FIX-FUL-002's identity-fulfillment-permissions adds service-request.create, .read and .cancel (property-typed; household owner and member) and dispatch.match, dispatch.escalate and dispatch.exception.read (platform_admin); FIX-FUL-002 Part B's identity-fulfillment-part-b-permissions adds appointment.reschedule and .cancel (property-typed; household owner), eight organization-typed technician keys (technician) and dispatch.assign (platform_admin); FIX-ID-006's identity-deletion-requests adds the own-context account.deletion.request, .cancel and .read (no role link); FIX-ID-006 Part C's identity-export-requests adds the own-context data-export.request, .read and .download (no role link); FIX-TECH-006's identity-technician-diagnostic-brief-permission adds technician.diagnostic-brief.read (organization-typed; technician only); FIX-SVC-002's identity-service-execution-permissions adds four organization-typed technician work-order keys (technician), work-order.read (property-typed; household owner and member), scope-change.decide (property-typed; household owner) and four staff keys work-order.create, .homeowner-instruction, .rejection-path.confirm and .staff-read (platform_admin); FIX-ENG-002's identity-engagement-permissions adds notification.read and notification.mark-read (homeowner) and message-template.version.create, suppression.create and notification.delivery-status.read (platform_admin); FIX-COM-002's identity-commerce-permissions adds payment.read, payment.create and payment.authorize (homeowner, on one's own user resource; no household link, ADR-0012 R15) and payment.capture, .refund, .reconcile and .staff-read (platform_admin)
+    // Every permission key and every role-permission link, by name, one per line (src/pins/,
+    // docs/implementation/derived-count-pins-plan.md): the later Customer & Identity migrations add
+    // them, and the per-suite matrices (apps/api authorization-matrix, home-, risk-permissions) hold
+    // which requirement needs which. A key or link cannot appear or disappear unnoticed.
     const keys = await select<{ key: string }>(
       'SELECT key FROM identity.permissions ORDER BY key COLLATE "C"',
     );
-    // FIX-ID-008's 0073_identity-contact-addresses adds contact-address.read and .set (homeowner)
-    // FIX-SUP-007's 0091_identity-credential-review-permission adds credential.review.read (platform_admin only)
-    // FIX-RISK-014 (0085): + policy.preview, platform_admin only (162 -> 163)
-    expect(keys).toHaveLength(164); // FIX-PLAT-009's identity-platform-record-read-permissions adds audit-event.read and job-failure.read (platform_admin only); FIX-TECH-014's identity-technician-credential-status-permission (0080) adds technician.self.credentials.read (technician only); 129 plus the four claim keys of FIX-RISK-009 (0079, platform_admin only), OD-SVC-003-02's work-order.ended-assignment.close (0077, platform_admin only), the five of FIX-SUP-006 (0058), the five of FIX-ENG-002, the two incident keys of FIX-RISK-007 (platform_admin only), FIX-CON-009's contractor.job-report.read (contractor_admin only) and the seven of FIX-COM-002 (0072) and the two of FIX-ID-008
-    // FIX-RISK-008's 0076_identity-complaint-permissions adds the three complaint keys (platform_admin only)
-    expect(keys.map((row) => row.key)).toContain('account.close');
-    const linked = await select<{ role: string; links: number }>(
-      'SELECT r.key AS role, count(*)::int AS links FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id GROUP BY r.key ORDER BY r.key COLLATE "C"',
+    const keyNames = keys.map((row) => row.key);
+    expect(
+      sortedNames(keyNames),
+      pinMessage(pin('permission-keys'), keyNames, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('permission-keys'), keyNames));
+    expect(keyNames).toContain('account.close');
+    const links = await select<{ link: string }>(
+      "SELECT r.key || ' ' || p.key AS link FROM identity.role_permissions l JOIN identity.roles r ON r.id = l.role_id JOIN identity.permissions p ON p.id = l.permission_id",
     );
-    expect(linked).toEqual([
-      { role: 'contractor_admin', links: 19 },
-      { role: 'homeowner', links: 25 },
-      // OD-SVC-003-02 (0077): + work-order.ended-assignment.close (92 -> 93); FIX-RISK-009 (0079): + the
-      // four claim keys (93 -> 97); FIX-PLAT-009: + audit-event.read, job-failure.read (97 -> 99)
-      // FIX-RISK-014 (0085): + policy.preview (99 -> 100); FIX-SUP-007 (0091): + credential.review.read (100 -> 101)
-      { role: 'platform_admin', links: 101 },
-      // FIX-TECH-014 (0080): + technician.self.credentials.read (19 -> 20)
-      { role: 'technician', links: 20 },
-    ]);
+    const linkNames = links.map((row) => row.link);
+    expect(
+      sortedNames(linkNames),
+      pinMessage(pin('role-permission-links'), linkNames, UPDATE_PINS),
+    ).toEqual(pinnedNames(pin('role-permission-links'), linkNames));
   });
 
   test('AC-06: the household roles are exactly owner and member, and neither is a Role row (R13, R20)', async () => {
