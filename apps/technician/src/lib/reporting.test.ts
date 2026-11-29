@@ -88,6 +88,18 @@ describe('the client reporter (FIX-TECH-001 D9, made strict by FIX-TECH-019 D-3 
     const { seen, reporter } = collect();
     reporter.report({ kind: 'funnel', name: 'offline_entered', route: 'unmatched' });
     expect(seen.map((r) => r.route)).toEqual(['unmatched']);
+    // and only the exact literal: nothing can ride on it (second review, minor 3)
+    for (const route of [
+      'unmatched MARIA',
+      'unmatchedZIP_77406',
+      'unmatched/29.7604',
+      'unmatched/',
+      'UNMATCHED',
+      ' unmatched',
+    ]) {
+      reporter.report({ kind: 'funnel', name: 'offline_entered', route });
+    }
+    expect(seen.map((r) => r.route)).toEqual(['unmatched']);
   });
 
   it('drops an event that carries an optional field outside its catalog row (review minor 3)', () => {

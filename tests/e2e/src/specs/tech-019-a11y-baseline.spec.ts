@@ -175,8 +175,8 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/jobs/${j.requestId}/scope-change`,
     ready: 'main form',
-    submit: 'main form button[type="submit"]',
-    marker: 'main form textarea',
+    submit: '[data-testid="change-form"] button[type="submit"]',
+    marker: '[data-testid="change-form"] textarea',
   },
   {
     page: '/jobs/[requestId]/evidence',
@@ -192,8 +192,8 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/jobs/${j.requestId}/parts`,
     ready: 'main form',
-    submit: 'main form button[type="submit"]',
-    marker: 'main form',
+    submit: '[data-testid="part-form"] button[type="submit"]',
+    marker: '[data-testid="part-form"]',
   },
   {
     page: '/jobs/[requestId]/complete',
@@ -209,7 +209,8 @@ const SCREENS: readonly Screen[] = [
     job: 'started',
     path: (j) => `/schedule/${j.appointmentId ?? ''}`,
     ready: 'main h1',
-    marker: 'main h1',
+    marker:
+      '[data-testid="appointment"] [data-testid="appointment-state"]:text-is("Marked arrived.")',
   },
   {
     page: '/credentials',

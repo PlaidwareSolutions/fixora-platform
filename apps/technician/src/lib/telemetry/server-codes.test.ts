@@ -97,4 +97,25 @@ describe('the server codes of a report (T-SC-*)', () => {
     });
     expect(seen).toEqual([]);
   });
+
+  it('every API call names its operation as a string literal, except the observer itself (second review, minor 5; T-SC-2)', () => {
+    // a call through a variable would be missing from T-SC-0's list: its codes would read as
+    // undeclared_code (fail-safe: accuracy, not privacy); this keeps the list complete
+    const allowed = [
+      /Object\.prototype\.hasOwnProperty\.call\(/,
+      /\(onChange as Method\)\.call\(/,
+      /\bapi\.call\(operation, input\)$/,
+    ];
+    const found: string[] = [];
+    for (const file of sources()) {
+      for (const m of readFileSync(file, 'utf8').matchAll(
+        /[\w.()\s]*?\.call\(\s*([^'\s][^)]*)\)/g,
+      )) {
+        const call = (m[0] ?? '').trim();
+        if (allowed.some((pattern) => pattern.test(call))) continue;
+        found.push(`${file.slice(SRC.length + 1)}: ${call}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
 });

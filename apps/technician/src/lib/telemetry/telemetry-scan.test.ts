@@ -192,4 +192,99 @@ describe('the event catalog against the source (D-3)', () => {
     }
     expect(seen).toBeGreaterThan(20);
   });
+
+  /** The files that report: every file with a `report(` call. */
+  const reporting = files.filter((file) => /\breport\(/.test(readFileSync(file, 'utf8')));
+  const where = (file: string): string => file.slice(SRC.length + 1);
+
+  it('every report call passes an object literal, or is a named passthrough (second review, minor 1c; T-TS-7)', () => {
+    // file and argument text of each call that is not an object literal, with the reason it is safe
+    const allowed: Readonly<Record<string, string>> = {
+      'lib/reporting.ts|fields': 'the reporter itself (its signature)',
+      'lib/app-context.tsx|fields':
+        "the observed API's and the field telemetry's reports, literals in field-telemetry.ts",
+      'lib/pwa/update-controller.ts|kind, name, code':
+        "the update controller's own (kind, name, code) helper, scanned in T-TS-5",
+      'lib/pwa/local-state.ts|reason':
+        "a closed LocalStateRejection, reported by app-context's pwaReport",
+      'lib/uploader.ts|event.loaded, event.total': 'upload progress, not the telemetry reporter',
+    };
+    const found: string[] = [];
+    for (const file of reporting) {
+      for (const m of readFileSync(file, 'utf8').matchAll(
+        /\b(?:\.?report)\(\s*([^{\s)][^)]*)\)/g,
+      )) {
+        const argument = (m[1] ?? '').replace(/:\s*Readonly<.*$/, '').trim();
+        // the positional (kind, name, code) and (name, code) forms of the FIX-TECH-015 helpers
+        if (/^'[a-z_]+'(,\s*'[a-z_]+'){0,2}$/.test(argument)) continue;
+        if (allowed[`${where(file)}|${argument}`] === undefined)
+          found.push(`${where(file)}|${argument}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('every correlation id bound or passed in a reporting file comes from an allowed source (second review, minor 1a and 1b; T-TS-8)', () => {
+    const allowedValue = [
+      /^(?:\w+\.)?failure\.correlationId$/,
+      /^(?:intent|next)\.correlationId$/,
+      /^(?:\w+\.)?operation\.correlation_id$/,
+      /^settled\.reference$/,
+      /^input\.correlationId \?\? ''$/,
+    ];
+    const typeAnnotation = /^(?:string|ApiResult|\(|readonly|Promise)/;
+    const bindings: Readonly<Record<string, string>> = {
+      // the Sync Center's read takes the id its caller made with createCorrelation()
+      'components/sync-center.tsx|deps':
+        'openSync({ ..., correlationId }) with createCorrelation() at the call',
+    };
+    const found: string[] = [];
+    let seen = 0;
+    for (const file of reporting) {
+      const text = readFileSync(file, 'utf8');
+      // (a) every property `correlationId: <value>` (an object built before it is reported included)
+      for (const m of text.matchAll(/\bcorrelationId\s*:\s*([^,\n}]+)/g)) {
+        const value = (m[1] ?? '').trim().replace(/;$/, '');
+        seen += 1;
+        if (typeAnnotation.test(value)) continue;
+        if (!allowedValue.some((pattern) => pattern.test(value)))
+          found.push(`${where(file)}: ${value}`);
+      }
+      // (b) every declaration that binds a name `correlationId`
+      for (const m of text.matchAll(
+        /\b(?:const|let|var)\s+(\{[^}]*\bcorrelationId\b[^}]*\}|correlationId)\s*=\s*([^;\n]+)/g,
+      )) {
+        const value = (m[2] ?? '').trim();
+        seen += 1;
+        if (/^createCorrelation\(/.test(value)) continue;
+        if (bindings[`${where(file)}|${value}`] === undefined)
+          found.push(`${where(file)}: = ${value}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
+    expect(found).toEqual([]);
+  });
+
+  it('the positional reports of the FIX-TECH-015 helpers carry only the fields of their row (second review, minor 4; T-TS-9)', () => {
+    let checked = 0;
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(
+        /\b(?:pwaReport|report)\(\s*'(error|funnel)',\s*'([a-z_]+)'(?:,\s*'([a-z_]+)')?\s*\)/g,
+      )) {
+        const row = TELEMETRY_EVENTS[(m[2] ?? '') as keyof typeof TELEMETRY_EVENTS];
+        expect(row, m[2]).toBeDefined();
+        expect(row.kind, m[2]).toBe(m[1]);
+        if (m[3] !== undefined) expect(row.fields, m[2]).toContain('code');
+        checked += 1;
+      }
+      for (const m of text.matchAll(
+        /\breport\(\s*'(offline_replay_suspended)',\s*'[a-z_]+'\s*\)/g,
+      )) {
+        expect(TELEMETRY_EVENTS[m[1] as 'offline_replay_suspended'].fields).toContain('code');
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(8);
+  });
 });
