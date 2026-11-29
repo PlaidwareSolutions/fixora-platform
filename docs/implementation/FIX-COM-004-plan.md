@@ -264,3 +264,44 @@ Results: `pnpm build` 55 of 55; `pnpm typecheck` 91 of 91; `pnpm lint` 93 of 93;
 | **G-COM-004-7 (new; lead, with OD-W6-13 and OD-W6-17)** | The normalised dispute webhook cannot tell an opened dispute from a resolved one and names the dispute's reference, not the charge's: `OpenDispute` and `ResolveDispute` from a webhook need the payload to carry the dispute stage and the disputed charge's reference (a FIX-COM-006 normalisation change with the chosen provider). Until then every dispute webhook is kept for a person (OD-W6-13 placeholder) and `DISPUTE_OPENED` and `DISPUTE_RESOLVED` stay `pending` |
 | G-COM-004-3 | Unchanged: its remedy lives in payout evaluation, which does not exist (FIX-COM-002 Part 2, OD-W6-07); moved to the payout part |
 | **P2-Q1 (question to the lead)** | Part 3 must rebuild a provider fact from Commerce's kept record to re-join it and to re-settle a lost settlement (PC-7 "its sweep runs the same settlement again from that recorded fact"). Only the payments package may mint a fact. Is a package function `restoreRecordedWebhookFact(tx, record)` (origin `PROVIDER_EVENT`, the ask re-joined by the package, never copied) within ADR-0019 as written, or does it need a dated note on PC-7? |
+
+## P2-5. Implementation record (Part 2)
+
+**Built.** `platform/payments`: `heldOperationIdOf(fact)` (a read of the held fact's echoed operation id; mints nothing) and its unit tests. Migration `0111_commerce-provider-event-facts.sql` (provisional number): `commerce.provider_event_facts` and `commerce.provider_event_fact_amounts`, append only. `domains/commerce`: `application/commands/provider-webhook.ts` (`recordProviderWebhook`, P2-D4); `advance.ts` (`applyEstablished` extracted from `applyResult`, P2-D5; `openReconciliation` takes a `providerEventId`; `openUnlinkedItem`; the PC-9 conflict after an early event, P2-D6); `actors.ts` (`commerce.provider-webhook`); the provider-event repository gains `recordProviderEventFact` and `loadProviderEventFact`; `contracts/application.ts` exposes `providerWebhooks.record` (with its outcome) and `providerWebhooks.recorder` (the route's `PaymentWebhookRecorder` shape). `contracts/schemas/system-actors.json` and its mirror `platform/events/src/actors.ts`: version 27, one entry. Two deferred retention classes. The Commerce amendment of 2026-11-28, the register (G-COM-004-6 and 7 new; G-COM-004-3 and 4 annotated), the retention and payments READMEs. **Not composed in any deployable** (P2-D8).
+
+**Deltas from the plan.** (1) The provider's amount lives in a child table, not in nullable columns of the fact row: the FIX-COM-001 schema suite holds that every `*_minor` column is `NOT NULL` and every table with an amount has exactly one `currency` column; the asked amount is not stored at all (a re-join reads it from the call record). (2) `CommerceApplication.providerWebhooks` has two members: `record` answers what it did (tests, Part 3), `recorder` is the `Promise<void>` shape `paymentWebhookRoutes` takes. (3) On an intent already applied, a confirmation the rules accept as a new step is applied and published (it is about the same ask, checked against the asked operation id and amount); anything refused, declined, unknown or needing a person opens an unlinked item.
+
+**Pins moved.** System-actor registry 24 to 27 (one entry; 25 and 26 held by another lane); Commerce tables 17 to 19 (schema suite, retention test, migration gate); Commerce retention classes +2 (registry contract test, worker bootstrap integration test); `BUNDLED_MIGRATION_TABLES` +2; Commerce repository methods 47 to 49; `CONFLICT_CONSTRAINTS` +2. Registered event contracts unchanged (127): no event is registered or changed.
+
+**Checks** (2026-11-28; PostgreSQL 16 `fixora_test_com004b`, Redis database 9; `0111` renamed to `0083` for database runs only, restored, never committed; integration through `with-int-slot.sh`; load average 60 to 135 throughout):
+
+| Check | Result |
+| --- | --- |
+| `turbo run typecheck lint` filtered to commerce, platform-payments, platform-events, platform-retention, platform-database, api, worker (`--concurrency=2`) | 49 of 49 tasks |
+| `pnpm format:check` | clean |
+| `turbo run test:architecture --filter=@fixora/architecture-tests` | 2 of 2 tasks (a first run found a `platform.` table named in the recorder suite; replaced by `readPaymentCall`) |
+| `platform/events` `node dist/cli.js validate` | OK: 182 catalogued, 127 registered |
+| `platform/api-contract` `node dist/cli.js validate --baseline ddcca4ee` | OK, 266 operations (no API change on this branch) |
+| `turbo run test:contract` filtered to commerce, platform-events, platform-retention, api | 39 of 39 tasks |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (184 files) |
+| `platform/database` `node dist/cli.js validate` | OK with the local rename (83 migrations, 0001 to 0083); as committed `MIGRATION_VERSION_GAP` on `0111` (the expected provisional gap) |
+| Unit | Commerce 527; platform-payments 68; platform-events 54; platform-retention 61; platform-database 403 (with the rename); apps/worker 95; apps/api 1234 (one `bootstrap.test.ts` case timed out at 7 s under load in the full run; `bootstrap.test.ts` alone 11 of 11) |
+| Integration | Commerce whole suite 14 files, 163 tests; apps/api `payments-webhook-commerce` 2 of 2, `payments-webhook` and `commerce-routes` 15 of 15; apps/worker `commerce-worker` and `bootstrap` 10 of 10 (bootstrap 7 of 7 after the pin); platform-database `migrations-gate` 10 of 10; platform-retention 11 of 11 |
+
+Not run locally (CI is the full gate): the whole-repository `pnpm build`, `pnpm test`, `pnpm test:integration`, the root `pnpm contracts:validate` and `pnpm events:validate` (both build the whole repository through turbo; the validators were run directly instead), browser projects (no client change).
+
+**Break-by-hand** (each committed before, restored with git after; the named test failed; 9 of 9):
+
+| # | Break | Failed test |
+| --- | --- | --- |
+| BH-1 | the `HELD` branch skipped | `provider-webhook.integration.test.ts` "HELD with the echoed operation id" |
+| BH-2 | a fact that needs a person applied like any other | "a fact that settles a lost answer waits for a person" |
+| BH-3 | the P2-D6 conflict item off in `applyOutcome` | "PC-9: an answer disagreeing with an early webhook" |
+| BH-4 | the recorder's actor back to `commerce.provider-answer` | "the pending-then-final flow" |
+| BH-5 | a decline of an applied answer answered `ALREADY_APPLIED` | "a decline of an answer already applied is a conflict" |
+| BH-6 | the append-only trigger of `provider_event_facts` dropped | `records-repository.integration.test.ts` "written once with its event ... append only" |
+| BH-7 | `heldOperationIdOf` always `null` | `webhook-facts.test.ts` "a held fact answers the operation id the provider echoed" |
+| BH-8 | the recorder reads `runtime.database` | `sources.test.ts` "the webhook recorder opens no transaction" |
+| BH-9 | the domain's duplicate guard removed | "the pending-then-final flow" (the second delivery of the same event) |
+
+**Part 3 holds** (P2-D1): the provider-calling `ReconcilePayments` half on the `payments` queue (re-join held facts by `occurred_at`, re-settle recorded facts, `resolvePaymentCall` for unknown calls, hand still-held and kept facts to a person past a margin; G-COM-004-4 and G-COM-004-6), which needs P2-Q1 answered. **With FIX-COM-002 Part 2 and OD-W6-07:** the payout jobs and the five payout events, the G-COM-004-3 remedy, the dispute events (G-COM-004-7), the `commerce-aggregate-operation` expiry.
