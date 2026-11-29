@@ -1436,6 +1436,47 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     }
   });
 
+  it('G-OWNER-BIND-1: every gated send goes out on gate.session and its answer is used only after gate.stopped()', () => {
+    const sends: Record<string, readonly string[]> = {
+      'components/appointment-detail.tsx': ['sendReschedule', 'sendCancel', 'sendProgress'],
+      'components/job-offer-detail.tsx': ['sendAccept', 'sendDecline'],
+      'components/visit-time.tsx': ['sendSchedule'],
+      'components/availability.tsx': ['sendAvailability'],
+      'components/profile-onboarding.tsx': ['sendStep'],
+    };
+    const STOP = 'if (gate.stopped()) return;';
+    for (const [name, helpers] of Object.entries(sends)) {
+      const text = code(join(SRC, name));
+      expect(text.split(STOP).length - 1, `${name}: one stop check`).toBe(1);
+      const stop = text.indexOf(STOP);
+      const gate = text.search(/const gate = await ownerAllows\(/);
+      expect(gate, name).toBeGreaterThan(-1);
+      let lastEnd = -1;
+      for (const helper of helpers) {
+        const opener = new RegExp(`\\b${helper}\\(`, 'g');
+        const at = [...text.matchAll(opener)].map((m) => m.index);
+        expect(at.length, `${name}: ${helper} is called`).toBeGreaterThan(0);
+        const spans = callSpans(text, helper);
+        expect(spans.length, `${name}: ${helper}`).toBe(at.length);
+        spans.forEach((span, i) => {
+          // the helper is given the owner-bound session, never the raw one
+          expect(span, `${name}: ${span}`).toMatch(
+            new RegExp(`^${helper}\\(\\s*api,\\s*gate\\.session,`),
+          );
+          const index = at[i] ?? -1;
+          expect(index, `${name}: ${helper} after the gate`).toBeGreaterThan(gate);
+          expect(index, `${name}: ${helper} before the stop check`).toBeLessThan(stop);
+          lastEnd = Math.max(lastEnd, index + span.length);
+        });
+      }
+      // between the last send and the stop check the answer is only mapped (settle), never used
+      const between = text.slice(lastEnd, stop);
+      expect(between, name).not.toMatch(
+        /store\.resolve\(|show\(|report\(|announce\(|setDraft\(|setAttempt\(|onSend|reread\(/,
+      );
+    }
+  });
+
   it('both stores clear at every sign-out through the session cleanups', () => {
     const context = code(join(SRC, 'lib/app-context.tsx'));
     expect(context).toMatch(/clearActionIntentsOnSignOut\(session\);/);

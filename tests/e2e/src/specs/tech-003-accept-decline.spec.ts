@@ -390,6 +390,8 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts).toHaveLength(1);
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
     await expect(page.locator('[data-state="accepted"]')).toHaveCount(0);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
     expect(await storedIntents(page)).toEqual([]);
   });
 

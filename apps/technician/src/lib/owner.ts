@@ -1,4 +1,9 @@
-import type { ApiClient, ApiFailure, ApiResult } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiFailure,
+  type ApiResult,
+  createCorrelation,
+} from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import { isExpiredAnswer } from './use-load';
@@ -104,7 +109,8 @@ export async function ownerAllows(
         if (stop !== undefined) return DROPPED as unknown as T;
         if (renewed) {
           // the session was renewed: whoever it now belongs to is read before anything is resent
-          const again = await checkOwner(api, session, ownerId, correlationId);
+          // its own correlation id: the re-check is a separate request from the gate's read
+          const again = await checkOwner(api, session, ownerId, createCorrelation().correlationId);
           if (again.kind !== 'same') {
             stop = again;
             return DROPPED as unknown as T;

@@ -141,7 +141,9 @@ describe('G-OWNER-BIND-1: no retry under another person after a renewal', () => 
     await w.send(gate.session);
     expect(w.sends).toEqual([1]);
     expect(gate.stopped()).toBe(true);
-    expect(w.refused).toEqual(['failed:c']);
+    // the re-check carries its own correlation id, not the gate's
+    expect(w.refused).toHaveLength(1);
+    expect(w.refused[0]).toMatch(/^failed:[0-9a-f-]{36}$/);
   });
 
   it('no renewal: the owner is not read again and nothing is dropped', async () => {

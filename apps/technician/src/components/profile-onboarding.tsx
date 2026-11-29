@@ -355,7 +355,9 @@ export function ProfileOnboarding({
             return;
           case 'expired':
             // nothing was done: the app's in-place sign-in is shown above, and the next press
-            // after signing in again sends the same stored key
+            // after signing in again sends the same stored key (when the owner re-check after a
+            // renewal is itself refused as expired, G-OWNER-BIND-1, the failed notice is shown
+            // instead; the stored key is kept, so the next press still sends the same key)
             show({ base, sending: false });
             return;
           case 'unconfirmed':

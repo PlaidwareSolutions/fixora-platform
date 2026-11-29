@@ -438,6 +438,48 @@ test('profile start: no answer is not final, and "Try again" sends the same key'
   expect(new Set(sent.map((s) => s.key)).size).toBe(1);
 });
 
+test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on another person: exactly one POST', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  let person = '44444444-4444-4444-8444-444444444444';
+  // registered after mockContext, so this self read wins: it names whoever is signed in now
+  await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>
+    route.request().method() === 'GET'
+      ? answer(route, 200, { data: { ...memberships.data, user_id: person } })
+      : route.continue(),
+  );
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  const sent = await mockSteps(page, {
+    start: (route) => {
+      person = '45555555-4444-4444-8444-444444444444';
+      return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+    },
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: 'Start your technician profile' }).click();
+  // the context is read again for the person now signed in: the start is offered to them afresh
+  await expect(page.getByRole('button', { name: 'Start your technician profile' })).toBeVisible();
+  await page.waitForTimeout(1_500);
+  expect(sent).toHaveLength(1);
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toHaveCount(0);
+  await expect(page.locator('[data-state="profile_started"]')).toHaveCount(0);
+  await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+  // A's start is kept, still A's, until B's own read of the store deletes it (it is never sent)
+  const stored = await page.evaluate(() =>
+    localStorage.getItem('fixora.technician.action-intents.v1'),
+  );
+  const kept = (JSON.parse(stored ?? '{"intents":[]}') as { intents: { ownerId: string }[] })
+    .intents;
+  expect(kept.map((k) => k.ownerId)).toEqual(['44444444-4444-4444-8444-444444444444']);
+});
+
 test('profile start: a started record on a later visit offers the submit; a later status does not', async ({
   page,
   signInAs,

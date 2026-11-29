@@ -137,6 +137,24 @@ interface Mocks {
   readonly memberships?: Handler;
 }
 
+/** G-OWNER-BIND-1: the self read naming whoever `who()` says. */
+const membershipsNaming =
+  (who: () => string): Handler =>
+  (route) =>
+    answer(route, 200, {
+      data: {
+        user_id: who(),
+        memberships: [
+          {
+            organization_membership_id: '55555555-5555-4555-8555-555555555555',
+            organization_id: CONTRACTOR,
+            started_at: '2026-11-01T00:00:00Z',
+            role_keys: ['opaque'],
+          },
+        ],
+      },
+    });
+
 interface Posted {
   readonly path: string;
   readonly key: string | undefined;
@@ -707,6 +725,46 @@ test.describe('reschedule and cancel: only when the response allows, with the in
   });
 });
 
+test.describe('G-OWNER-BIND-1: reschedule and cancel are not retried under another person after a renewal', () => {
+  for (const action of ['reschedule', 'cancel'] as const) {
+    test(`${action}: the send answers 401 and the renewal lands on another person: exactly one POST`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      let person = '44444444-4444-4444-8444-444444444444';
+      const expire: Handler = (route) => {
+        person = '45555555-4444-4444-8444-444444444444';
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      };
+      await mock(page, {
+        memberships: membershipsNaming(() => person),
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        ...(action === 'reschedule' ? { reschedule: expire } : { cancel: expire }),
+      });
+      await page.goto(`/schedule/${APPT}`);
+      if (action === 'reschedule') {
+        await page.getByTestId('reschedule').click();
+        await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
+        await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+        await page.getByTestId('send-reschedule').click();
+      } else {
+        await page.getByTestId('cancel').click();
+        await page.getByLabel('Another reason').check();
+        await page.getByTestId('send-cancel').click();
+      }
+      await expect(page.getByTestId(action)).toBeVisible();
+      await page.waitForTimeout(1_500);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/${action}`);
+      await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+      await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
+      expect(await storedIntents(page)).toEqual([]);
+    });
+  }
+});
+
 test.describe('the availability editor (OD-W4-11)', () => {
   const held = [{ starts_at: '2030-01-05T15:00:00Z', ends_at: '2030-01-05T19:00:00Z' }];
 
@@ -912,6 +970,8 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(posts).toHaveLength(1);
     await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
     await expect(page.getByTestId('save-notice')).toHaveCount(0);
+    // the dropped retry is not an expiry: the renewed session stays signed in, no sign-in prompt
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
     expect(await storedIntents(page)).toEqual([]);
   });
 
