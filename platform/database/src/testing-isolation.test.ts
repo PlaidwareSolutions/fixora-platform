@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'vitest';
 
-import { isolatedDatabaseTarget, requestedDatabases } from './testing-isolation.js';
+import {
+  isLocalDatabaseHost,
+  isolatedDatabaseTarget,
+  requestedDatabases,
+} from './testing-isolation.js';
 
 describe('the per-package integration database names (no server)', () => {
   test('a per-package or per-worker name maps to its base database as the maintenance connection', () => {
-    expect(isolatedDatabaseTarget('postgres://u@h:1/fixora_test__api_w2')).toEqual({
+    expect(isolatedDatabaseTarget('postgres://u@localhost:1/fixora_test__api_w2')).toEqual({
       name: 'fixora_test__api_w2',
-      maintenanceUrl: 'postgres://u@h:1/fixora_test',
+      maintenanceUrl: 'postgres://u@localhost:1/fixora_test',
     });
   });
 
@@ -28,5 +32,25 @@ describe('the per-package integration database names (no server)', () => {
     expect(() => requestedDatabases({ FIXORA_INTEGRATION_DATABASE_URLS: '[1]' })).toThrow(
       /JSON array/,
     );
+  });
+
+  test('only a database on this machine: CI reaches its service as localhost; nothing else passes', () => {
+    for (const url of [
+      'postgres://fixora@localhost:5432/fixora_test__api',
+      'postgres://u@127.0.0.1/b__x',
+      'postgres://u@[::1]:5432/b__x',
+    ]) {
+      expect(isLocalDatabaseHost(url)).toBe(true);
+      expect(() => isolatedDatabaseTarget(url)).not.toThrow();
+    }
+    for (const url of [
+      'postgres://u@db.internal.example:5432/b__x',
+      'postgres://u@10.0.0.5/b__x',
+      'postgres://u@postgres.railway.internal:5432/railway__x',
+      'not a url',
+    ]) {
+      expect(isLocalDatabaseHost(url)).toBe(false);
+      expect(() => isolatedDatabaseTarget(url)).toThrow(/not on this machine/);
+    }
   });
 });

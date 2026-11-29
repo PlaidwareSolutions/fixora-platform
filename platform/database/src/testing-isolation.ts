@@ -10,13 +10,16 @@
  * before, under the same schema-marker guard (`./testing.ts`), inside a database no other package
  * uses; packages can therefore run at the same time (`turbo run test:integration --concurrency=N`).
  *
- * The guard mirrors the schema guard: a database is created or dropped only when its name is the
- * base name plus the `__` separator and a slot (lower-case letters, digits and `_`, so the quoted
- * identifier needs no escaping), and dropped only when it carries exactly `ISOLATION_MARKER` as its
- * PostgreSQL comment, which only this setup writes. An existing database of that name without the
- * marker is refused and left alone. The maintenance connection is the base test database itself,
- * which `DATABASE_URL` named and which must already exist. Test-only by contract: imported by no
- * runtime code (a Vitest `globalSetup` path in the integration configs only).
+ * The guard mirrors the schema guard: a database is created or dropped only on this machine
+ * (`LOCAL_DATABASE_HOSTS`; no override), only when its name is the base name plus the `__` separator
+ * and a slot (lower-case letters, digits and `_`, so the quoted identifier needs no escaping), and
+ * dropped only when it carries exactly `ISOLATION_MARKER` as its PostgreSQL comment, which only this
+ * setup writes, or is the unconnectable, unmarked leftover of a provision interrupted before its
+ * marking (see `provisionIsolatedDatabase`). Any other database of that name is refused and left
+ * alone. The maintenance connection is the base test database itself, which `DATABASE_URL` named and
+ * which must already exist. One base database per lane: two runs of one package on one base would
+ * replace each other's database. Test-only by contract: imported by no runtime code (a Vitest
+ * `globalSetup` path in the integration configs, and the E2E guard's host allowlist).
  */
 import { Client, escapeLiteral } from 'pg';
 
@@ -27,9 +30,33 @@ export const ISOLATION_MARKER =
 const SEPARATOR = '__';
 const NAME = /^([a-z][a-z0-9_]*?)__([a-z0-9_]+)$/;
 
-const COMMENT_SQL = `
-  SELECT shobj_description(d.oid, 'pg_database') AS comment
+const STATE_SQL = `
+  SELECT shobj_description(d.oid, 'pg_database') AS comment, d.datallowconn AS connectable
   FROM pg_catalog.pg_database d WHERE d.datname = $1`;
+
+/**
+ * The hosts a per-package database may be created on: this machine only (the allowlist of the E2E
+ * composition's guard, which reads it from here). CI's PostgreSQL service is reached as `localhost`.
+ * There is deliberately no override: a deployed database is never a target.
+ */
+export const LOCAL_DATABASE_HOSTS: ReadonlySet<string> = new Set([
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+  '::1',
+  '',
+]);
+
+/** Whether a connection URL names a database on this machine. */
+export function isLocalDatabaseHost(databaseUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(databaseUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return LOCAL_DATABASE_HOSTS.has(host);
+}
 
 export interface IsolatedDatabaseTarget {
   /** The per-package database the suites use. */
@@ -40,6 +67,11 @@ export interface IsolatedDatabaseTarget {
 
 /** The per-package database a `DATABASE_URL` names, or a refusal when it is not one. */
 export function isolatedDatabaseTarget(databaseUrl: string): IsolatedDatabaseTarget {
+  if (!isLocalDatabaseHost(databaseUrl)) {
+    throw new Error(
+      'refusing to provision or drop a per-package test database on a server that is not on this machine (localhost, 127.0.0.1 or ::1)',
+    );
+  }
   const url = new URL(databaseUrl);
   const name = decodeURIComponent(url.pathname.replace(/^\//, ''));
   const match = NAME.exec(name);
@@ -66,41 +98,67 @@ async function withMaintenance<T>(
   }
 }
 
-/** The comment of the database, `null` when it has none, `undefined` when it does not exist. */
-async function commentOf(client: Client, name: string): Promise<string | null | undefined> {
-  const result = await client.query<{ comment: string | null }>(COMMENT_SQL, [name]);
-  return result.rows.length === 0 ? undefined : (result.rows[0]?.comment ?? null);
+/** The database's comment and whether it accepts connections; `undefined` when it does not exist. */
+async function stateOf(
+  client: Client,
+  name: string,
+): Promise<{ readonly comment: string | null; readonly connectable: boolean } | undefined> {
+  const result = await client.query<{ comment: string | null; connectable: boolean }>(STATE_SQL, [
+    name,
+  ]);
+  const row = result.rows[0];
+  return row === undefined ? undefined : { comment: row.comment, connectable: row.connectable };
 }
 
-/** Drops the database when it carries the marker; nothing when absent; refuses an unmarked one. */
-async function dropMarked(client: Client, name: string): Promise<void> {
-  const comment = await commentOf(client, name);
-  if (comment === undefined) return;
-  if (comment !== ISOLATION_MARKER) {
+/**
+ * Drops the database when it is ours: it carries the marker, or it is the leftover of a provision
+ * interrupted between CREATE and COMMENT (created by this setup with connections refused, so nobody
+ * can have written to it). Nothing when absent. Any other database of that name is refused, and the
+ * refusal names the exact statement to run by hand once a person has checked it.
+ */
+async function dropOwned(client: Client, name: string): Promise<void> {
+  const state = await stateOf(client, name);
+  if (state === undefined) return;
+  const interrupted = state.comment === null && !state.connectable;
+  if (state.comment !== ISOLATION_MARKER && !interrupted) {
     throw new Error(
-      `refusing to drop database "${name}": it does not carry the per-package integration test marker`,
+      `refusing to drop database "${name}": it does not carry the per-package integration test marker. If it is a leftover of an interrupted run, check it and drop it by hand on the server DATABASE_URL names: DROP DATABASE "${name}";`,
     );
   }
   // FORCE ends sessions a crashed earlier run left behind; the marker proves the database is ours
   await client.query(`DROP DATABASE "${name}" WITH (FORCE)`);
 }
 
-/** Creates the per-package database empty (after dropping a marked leftover). */
+/**
+ * Creates the per-package database empty (after dropping a leftover of ours). PostgreSQL cannot
+ * create a database inside a transaction, so creation and marking are separate statements; the gap is
+ * closed by creating it with connections refused, marking it, and only then allowing connections. A
+ * run killed in between leaves an unconnectable, unmarked database, which only this setup makes and
+ * which the next run recognises and replaces. A statement that fails after the CREATE drops it at once.
+ */
 export async function provisionIsolatedDatabase(databaseUrl: string): Promise<void> {
   const target = isolatedDatabaseTarget(databaseUrl);
   await withMaintenance(target, async (client) => {
-    await dropMarked(client, target.name);
-    await client.query(`CREATE DATABASE "${target.name}" TEMPLATE template0`);
+    await dropOwned(client, target.name);
     await client.query(
-      `COMMENT ON DATABASE "${target.name}" IS ${escapeLiteral(ISOLATION_MARKER)}`,
+      `CREATE DATABASE "${target.name}" TEMPLATE template0 ALLOW_CONNECTIONS false`,
     );
+    try {
+      await client.query(
+        `COMMENT ON DATABASE "${target.name}" IS ${escapeLiteral(ISOLATION_MARKER)}`,
+      );
+      await client.query(`ALTER DATABASE "${target.name}" WITH ALLOW_CONNECTIONS true`);
+    } catch (error) {
+      await client.query(`DROP DATABASE IF EXISTS "${target.name}"`).catch(() => undefined);
+      throw error;
+    }
   });
 }
 
 /** Drops the per-package database when it carries the marker. */
 export async function dropIsolatedDatabase(databaseUrl: string): Promise<void> {
   const target = isolatedDatabaseTarget(databaseUrl);
-  await withMaintenance(target, (client) => dropMarked(client, target.name));
+  await withMaintenance(target, (client) => dropOwned(client, target.name));
 }
 
 /** The part of Vitest's `TestProject` this setup reads. */
