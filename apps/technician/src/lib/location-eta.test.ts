@@ -35,6 +35,53 @@ const code = (name: string): string =>
 /** The screen files: everything a person can read. */
 const screens = names.filter((n) => n.startsWith('components/') || n.startsWith('app/'));
 
+/**
+ * Every identifier-like token of `text` split into its lower-case words (camelCase, PascalCase and
+ * snake_case and kebab-case alike): `minutesToArrival` is `minutes to arrival`, `eta_minutes` is
+ * `eta minutes`, `arrival-estimate` is `arrival estimate`.
+ */
+function identifiers(text: string): { readonly token: string; readonly words: string[] }[] {
+  return [...text.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*(?:-[A-Za-z0-9_$]+)*/g)].map((m) => ({
+    token: m[0],
+    words: m[0]
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+      .split(/[\s_$-]+/)
+      .filter((w) => w !== '')
+      .map((w) => w.toLowerCase()),
+  }));
+}
+
+/** The form controls of a screen file, as `tag type id name` (attribute text as written). */
+function controlsOf(text: string): string[] {
+  const found: string[] = [];
+  for (const open of text.matchAll(/<(input|select|textarea)\b/g)) {
+    let depth = 0;
+    let end = open.index + open[0].length;
+    for (; end < text.length; end += 1) {
+      const ch = text[end];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      else if (ch === '>' && depth === 0) break;
+    }
+    const tag = text.slice(open.index, end);
+    const attr = (key: string): string => {
+      const at = new RegExp(`\\s${key}=`).exec(tag);
+      if (at === null) return '-';
+      const from = at.index + at[0].length;
+      if (tag[from] === '"') return tag.slice(from, tag.indexOf('"', from + 1) + 1);
+      let level = 0;
+      for (let k = from; k < tag.length; k += 1) {
+        if (tag[k] === '{') level += 1;
+        else if (tag[k] === '}' && (level -= 1) === 0) return tag.slice(from, k + 1);
+      }
+      return tag.slice(from);
+    };
+    found.push(`${open[1] ?? ''} type=${attr('type')} id=${attr('id')} name=${attr('name')}`);
+  }
+  return found;
+}
+
 describe('FIX-TECH-018 the guard', () => {
   it('states option A of both decisions and cannot be changed at run time', () => {
     expect(LOCATION_ETA).toEqual({
@@ -188,6 +235,41 @@ describe('FIX-TECH-018 source scans', () => {
     }
   });
 
+  it('review m1: no identifier, key or test id names a position, an arrival estimate or an ETA, in any case style', () => {
+    // a compound name holding one of these words is refused (`minutesToArrival`, `etaMinutes`,
+    // `arrival_estimate`, `user-lat`, `positionWatch`); the single words are the scan above
+    const BANNED =
+      /^(arrival|arrivals|arrive|arrives|arriving|eta|etas|lat|lng|lon|latitude|longitude|coord|coords|coordinate|coordinates|geo|position|positions|estimate|estimates|estimated|estimation)$/;
+    // the named exceptions, each the BOOKED arrival window (FIX-TECH-020), whose length the server
+    // states (`arrival_window_minutes`): a window the technician chooses, not an estimate of arrival
+    const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+      // the job read: parses the server's window length into `arrivalMinutes`
+      'lib/jobs.ts': ['arrival_window_minutes', 'arrivalMinutes', 'arrivalOf'],
+      // the visit-time rules: windows of exactly the server-stated length
+      'lib/visit-time.ts': ['arrivalMinutes'],
+      // the visit-time screen: the "no window length stated" state and its heading id
+      'components/visit-time.tsx': [
+        'arrivalMinutes',
+        'no_arrival',
+        'visit_no_arrival',
+        'visit-no-arrival',
+      ],
+      // the guard itself states that nothing is sent or offered
+      [GUARD]: ['LOCATION_ETA', 'sendsCoordinates', 'offersArrivalEstimate'],
+    };
+    for (const name of names) {
+      const text = code(name).replace(/from '\.\/location-eta';/g, '');
+      const found = [
+        ...new Set(
+          identifiers(text)
+            .filter((t) => t.words.length > 1 && t.words.some((w) => BANNED.test(w)))
+            .map((t) => t.token),
+        ),
+      ].sort();
+      expect(found, name).toEqual([...(ALLOWED[name] ?? [])].sort());
+    }
+  });
+
   it('no operation that carries a location or an estimate is ever called', () => {
     for (const name of names) {
       const text = code(name);
@@ -199,15 +281,57 @@ describe('FIX-TECH-018 source scans', () => {
     }
   });
 
-  it('offers no arrival estimate: the travel screen holds only the reschedule and cancel controls', () => {
-    const detail = code('components/appointment-detail.tsx');
-    const controls = [...detail.matchAll(/<(input|select|textarea)\b[^>]*>/g)].map((m) => {
-      const id = /\bid="([^"]*)"/.exec(m[0])?.[1];
-      const name = /\bname="([^"]*)"/.exec(m[0])?.[1];
-      return `${m[1] ?? ''}:${id ?? name ?? ''}`;
-    });
-    expect(controls).toEqual(['input:new-start', 'input:new-end', 'input:reason']);
-    expect(detail).not.toMatch(/<(select|textarea)\b/);
+  it('review m2: offers no arrival estimate: every form control of every screen is on a named list', () => {
+    // every screen file (components and pages); a file not listed holds NO form control, and a
+    // listed file holds exactly the controls named (tag, type, id, name as written)
+    const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+      // FIX-TECH-004: rescheduling (a new window, typed in UTC) and the cancel reason
+      'components/appointment-detail.tsx': [
+        'input type="datetime-local" id="new-start" name=-',
+        'input type="datetime-local" id="new-end" name=-',
+        'input type="radio" id=- name="reason"',
+      ],
+      // FIX-TECH-004: the technician's own availability windows
+      'components/availability.tsx': [
+        'input type="datetime-local" id={`start-${String(index)}`} name=-',
+        'input type="datetime-local" id={`end-${String(index)}`} name=-',
+      ],
+      // FIX-TECH-010: the evidence kind and the photo (camera or file)
+      'components/evidence.tsx': [
+        'input type="radio" id={`evidence-kind-${k}`} name="evidence-kind"',
+        'input type="file" id="evidence-camera" name=-',
+        'input type="file" id="evidence-file" name=-',
+      ],
+      // FIX-TECH-007: the finding text
+      'components/findings.tsx': ['textarea type=- id="finding-input" name=-'],
+      // FIX-TECH-011: a part's words (the shared field: text area or one-line text)
+      'components/parts.tsx': ['textarea type=- id=- name=-', 'input type="text" id=- name=-'],
+      // FIX-TECH-021: the technician's price entry
+      'components/price-fields.tsx': ['input type="text" id={id} name=-'],
+      // FIX-TECH-009: the scope after the change and the path after a rejection
+      'components/scope-change.tsx': [
+        'textarea type=- id="change-input" name=-',
+        'input type="radio" id="path-resume" name="path-choice"',
+        'input type="radio" id="path-cancel" name="path-choice"',
+      ],
+      // FIX-TECH-008: the scope text
+      'components/scope.tsx': ['textarea type=- id="scope-input" name=-'],
+      // FIX-TECH-001: sign-in (test token in development, emailed code, email address)
+      'components/sign-in-methods.tsx': [
+        'input type=- id={`${idPrefix}-fixture-token`} name="fixture-token"',
+        'input type=- id={`${idPrefix}-code`} name="code"',
+        'input type="email" id={`${idPrefix}-email`} name="email"',
+      ],
+      // FIX-TECH-020: the day and the start of the BOOKED arrival window (server-stated length)
+      'components/visit-time.tsx': [
+        'select type=- id="visit-date" name=-',
+        'select type=- id="visit-start" name=-',
+      ],
+    };
+    for (const listed of Object.keys(ALLOWED)) expect(screens, listed).toContain(listed);
+    for (const name of screens) {
+      expect(controlsOf(code(name)), name).toEqual(ALLOWED[name] ?? []);
+    }
   });
 
   it('no words that promise location or tracking; the one sentence about it denies it', () => {
