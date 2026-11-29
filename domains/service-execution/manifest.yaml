@@ -26,9 +26,6 @@ owns:
     - TechnicianCompletion
     - CustomerSignoff
     - ServiceOutcome
-    # Amendment 2026-11-28 (FIX-SVC-007; OD-W5-02 option B): the records a person must look at
-    - NeedsPersonRecord
-    - RefusedCompletion
 operations:
   # Section 7
   commands:
