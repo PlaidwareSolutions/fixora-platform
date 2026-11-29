@@ -663,3 +663,20 @@ dependencies (`--concurrency=2`): `typecheck` 13/13, `lint` 13/13, `test` 13/13 
 operations 266, management 191 unit tests); `test:architecture` 260 passed; workspace validation
 (58 packages) and the secret scan passed; `prettier --check` passed on every changed file. Browser:
 operations 60/60 (ports 5600 to 5603) and management 28/28 (ports 5604 to 5606), both unchanged.
+
+### 13.8 Review fix round (2b, draft PR #513)
+
+- Management's proxy test asserts FIX-MGMT-001 D11 again: the CSP has exactly `img-src 'self' data:;`
+  and `media-src 'self';` (the deleted management header test held it). Break: an evidence origin
+  passed in management's proxy, 1 failed.
+- The package's report scan forbids the union of both apps' old patterns (operations' `review_id`,
+  `reviewId`, `caseId`, `case_id`, `entry.`, `notes`, `guidance`, `read_url`, `assets` added). Break: a
+  shared report carrying a review id, 1 failed.
+- `@fixora/staff-shell/security-headers` is its own entry (no `'use client'`, no import), and both
+  proxies import it, so no React client module is in a proxy's import graph. Both apps build; both
+  proxy tests pass.
+- The access hook's epoch rule is the pure `nextStored(stored, epoch, answer)` (a two-line mechanical
+  extraction, no behaviour change), with three unit tests. Break: a grant carried over to a new person
+  epoch, 1 failed.
+- Results: staff-shell 77, operations 266, management 192 unit tests; operations browser 60/60,
+  management browser 28/28.
