@@ -32,8 +32,11 @@ export type StoreEntry = PendingEntry | SessionEntry;
  * Implementation bounds on the entries held at once; not policy (FIX-SEC-005 D4, review MINOR-3).
  * Sessions and pending sign-ins have separate bounds, so sends without a session (an email code was
  * asked for, nothing confirmed yet) can never use up session capacity or block a real sign-in. When
- * the pending bound is full, the OLDEST pending sign-in is evicted to make room (its code step then
- * answers `expired`); a full session bound refuses the new session.
+ * the pending bound is full, the oldest pending entry WITHOUT a provider attempt (an unknown address)
+ * is evicted first; a real pending sign-in (one the provider sent a code for) is evicted, oldest
+ * first, only when no such entry remains (its code step then answers `expired`). A full session
+ * bound refuses the new session. Known addresses sent in bulk can still push out real pending
+ * sign-ins: the send route has no rate limit of its own (G-SEC-005-4).
  */
 export const MAX_SESSION_ENTRIES = 10_000;
 export const MAX_PENDING_ENTRIES = 1_000;
@@ -93,11 +96,20 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
       if (entry.endsAt <= now()) return undefined;
       if (entry.kind === 'session' && sessions.size >= maxSessions) return undefined;
       if (entry.kind === 'pending') {
-        // the oldest pending sign-in makes room (a Map keeps insertion order)
+        // room is made first from decoys: the oldest pending entry without a provider attempt (an
+        // address the provider does not know), so unknown-address sends push out only each other;
+        // a real pending sign-in is evicted, oldest first, only when no decoy remains (re-review F1)
         while (pending.size >= maxPending) {
-          const oldest = pending.keys().next();
-          if (oldest.done === true) break;
-          pending.delete(oldest.value);
+          let victim: string | undefined;
+          for (const [id, held] of pending) {
+            if (held.kind === 'pending' && held.attempt === undefined) {
+              victim = id;
+              break;
+            }
+          }
+          victim ??= pending.keys().next().value;
+          if (victim === undefined) break;
+          pending.delete(victim);
         }
       }
       const key = randomKey();

@@ -6,6 +6,12 @@ import { BearerCredential } from '../credential.js';
 import { createSessionStore, storeDigest } from './store.js';
 
 const pending = (endsAt: number) => ({ kind: 'pending' as const, endsAt });
+/** A pending sign-in the provider sent a code for (it has an attempt), unlike an unknown address. */
+const real = (endsAt: number) => ({
+  kind: 'pending' as const,
+  attempt: new BearerCredential('method-1'),
+  endsAt,
+});
 const session = (endsAt: number) => ({
   kind: 'session' as const,
   session: {
@@ -69,6 +75,25 @@ describe('the server-side session store (FIX-SEC-005 D4)', () => {
     for (let i = 0; i < 50; i += 1) store.create(pending(100));
     expect(store.size).toBe(5);
     for (const key of sessionKeys) expect(store.get(key ?? '')?.kind).toBe('session');
+  });
+
+  it('a full pending bound evicts unknown-address entries first, real sign-ins only when none is left (re-review F1)', () => {
+    const store = createSessionStore({ now: () => 10, maxPending: 3 });
+    const r1 = store.create(real(100)) ?? '';
+    const d1 = store.create(pending(100)) ?? '';
+    const r2 = store.create(real(100)) ?? '';
+    // a flood of unknown-address sends pushes out only each other
+    const decoys = Array.from({ length: 20 }, () => store.create(pending(100)) ?? '');
+    expect(store.get(d1)).toBeUndefined();
+    expect(store.get(r1)?.kind).toBe('pending');
+    expect(store.get(r2)?.kind).toBe('pending');
+    expect(store.get(decoys.at(-1) ?? '')?.kind).toBe('pending');
+    expect(decoys.slice(0, -1).every((key) => store.get(key) === undefined)).toBe(true);
+    // with no decoy left, the oldest real sign-in makes room
+    const r3 = store.create(real(100)) ?? '';
+    const r4 = store.create(real(100)) ?? '';
+    expect(store.get(r1)).toBeUndefined();
+    for (const key of [r2, r3, r4]) expect(store.get(key)?.kind).toBe('pending');
   });
 
   it('indexes both maps by the SHA-256 of the cookie value, never the value (MINOR-2)', () => {

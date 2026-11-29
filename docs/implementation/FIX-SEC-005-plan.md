@@ -120,7 +120,11 @@ deployable, environment or spend.
   constant; no new value). An entry past its end is removed when read and by a sweep on every write.
   Implementation bounds, not policy (amended at the review, MINOR-3): 10 000 sessions (a new session is
   refused as unavailable when full) and, separately, 1 000 pending sign-ins (when full, the oldest
-  pending sign-in is evicted). Pending sends can never take session capacity or block a real sign-in.
+  pending sign-in is evicted). Pending sends never take session capacity. Amended at the re-review
+  (F1): when the pending bound is full, entries without a provider attempt (unknown addresses) are
+  evicted first, so random-address sends push out only each other; a burst of sends to addresses the
+  provider knows can still evict real pending sign-ins, because `/session/email-code` has no rate limit
+  of its own (G-SEC-005-4).
 - **D5. The cookie.** `__Host-fixora-ops` (Part 2: `__Host-fixora-mgmt`): `Secure`, `HttpOnly`,
   `SameSite=Strict`, `Path=/`, no `Domain`, `Max-Age` equal to the seconds left to the session's end
   (ten minutes for a pending sign-in). The value changes at sign-in (a new key for the session; the
@@ -361,3 +365,27 @@ Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/au
 `prettier --check` on every changed file passed. The operations browser project passed 60/60 (a first
 run spanned a five-hour machine sleep and lost 16 tests to it; the rerun is the evidence). No touched
 package has an integration suite, so none was run.
+
+## 11. Re-review fix round (independent re-review, 2026-11-28)
+
+No blocker or major.
+
+- **F1 (minor).** Pending eviction takes the oldest entry without a provider attempt first and a real
+  pending sign-in only when none remains (`platform/auth/src/staff-session/store.ts`). D4 is corrected:
+  sends to known addresses in bulk can still evict real pending sign-ins. The missing rate limit on
+  `/session/email-code` is registered as G-SEC-005-4 (edge or application; no value is set here).
+- **F2 (note).** `runsOnHostingPlatform` is described honestly: it covers the hosting platform's
+  services and fails open on any other host; the adapter's loopback-only rule is the backstop. No key is
+  added: the browser suite has no positive local opt-in other than `STAFF_PROVIDER_API_ORIGIN` itself.
+- **F3 (note).** A renewal no longer overwrites an entry that changed while the provider answered (the
+  authenticator step stored a session holding the factor): it answers with the current entry.
+- **F4 (note).** Kept retryable. The operations client re-sends a command with the same
+  `Idempotency-Key`: the key of a submission comes from the draft store and is reused on a retry of
+  the same body, the runner retrying a timeout, a network failure, a 429 and a 503 with it
+  (`apps/operations/src/lib/review/review-api.ts`, lines 20 to 26; browser test "a command that meets a
+  503, a 429 or a deadline keeps the text and reuses its key", `e2e/specs/review.spec.ts`). A retried
+  write after an oversized or redirecting answer is therefore deduplicated by the API.
+
+### 11.1 Break by hand (after the round's commit, each restored with `git checkout`)
+
+See the lane report; recorded below once run.

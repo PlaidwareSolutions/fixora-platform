@@ -27,8 +27,12 @@ export const staffSessionSection = defineSection('staff_session', {
  * named `RAILWAY_*` in every deployed service's environment (the manifests already rely on one,
  * `RAILWAY_GIT_COMMIT_SHA`, in every start command). The Development environment's deployed services
  * run with `APP_ENV=development`, so `APP_ENV` alone cannot tell a deployed process from a local one:
- * any non-empty `RAILWAY_*` variable marks the process as deployed. Fails closed: a variable set by
- * mistake on a local machine only refuses the development-only key.
+ * any non-empty `RAILWAY_*` variable marks the process as deployed. What it covers: every service on
+ * the hosting platform the manifests describe. What it does not: a process on any other host with
+ * `APP_ENV=development` and no `RAILWAY_*` variable is taken for a local one, so this check fails
+ * OPEN there (re-review F2). The backstop is the adapter, which accepts the override only as `http`
+ * on a loopback address, so the project secret can still only reach the vendor's hosts or the same
+ * machine. A `RAILWAY_*` variable set by mistake on a local machine only refuses the key.
  */
 export const HOSTING_PLATFORM_MARKER_PREFIX = 'RAILWAY_';
 

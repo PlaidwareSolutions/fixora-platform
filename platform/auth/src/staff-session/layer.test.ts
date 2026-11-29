@@ -707,6 +707,56 @@ describe('review fix round (MINOR-2, MINOR-3, notes)', () => {
   });
 });
 
+describe('re-review fix round (F1, F3)', () => {
+  it('unknown-address sends never push out a real waiting sign-in while they can push out each other', async () => {
+    const s = setup({ maxPending: 3 });
+    const sent = await s.layer.session(post('/session/email-code', { email: EMAIL }));
+    const waiting = cookieOf(sent)?.value ?? '';
+    s.provider.send = 'unknown';
+    for (let i = 0; i < 30; i += 1) {
+      await s.layer.session(
+        post('/session/email-code', { email: `nobody${String(i)}@example.test` }),
+      );
+    }
+    s.provider.send = 'known';
+    const confirmed = await s.layer.session(
+      post('/session/email-code/confirm', { code: CODE }, waiting),
+    );
+    expect(await confirmed.json()).toEqual({ outcome: 'signed_in' });
+  });
+
+  it('a renewal that finishes after the authenticator step keeps the session holding the factor', async () => {
+    const s = setup();
+    const key = await signIn(s);
+    clock += BEARER_RENEW_MS;
+    let release: (() => void) | undefined;
+    const original = s.provider.refresh.bind(s.provider);
+    s.provider.refresh = (token) =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(original(token));
+        };
+      });
+    // a forwarded call starts a renewal that waits on the provider
+    const forwarded = s.layer.forward(get('/api/v1/me', key));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(release).toBeDefined();
+    // meanwhile the authenticator step stores the session that holds the factor
+    const verified = await s.layer.session(
+      post('/session/second-factor/challenge', { code: TOTP }, key),
+    );
+    expect(await verified.json()).toEqual({ outcome: 'verified' });
+    const withFactor = s.store.get(key);
+    release?.();
+    await forwarded;
+    // the older renewal answer did not overwrite it
+    expect(s.store.get(key)).toBe(withFactor);
+    expect(s.upstream.requests.at(-1)?.headers.get('authorization')).toBe(
+      withFactor?.kind === 'session' ? `Bearer ${withFactor.session.bearer.reveal()}` : 'none',
+    );
+  });
+});
+
 describe('no session material leaves the server (AC-15 of FIX-SEC-004, D13)', () => {
   it('writes nothing to the console and returns no token, code or address in any answer', async () => {
     const methods = ['log', 'info', 'warn', 'error', 'debug'] as const;

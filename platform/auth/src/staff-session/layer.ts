@@ -244,6 +244,13 @@ export function createStaffSessionLayer(options: StaffSessionLayerOptions): Staf
           return { kind: 'ended' };
         }
         if (answer.kind === 'failed') return { kind: 'unavailable', entry };
+        // the entry changed while the provider answered (the authenticator step stored a session
+        // holding the factor): keep it, never overwrite it with the older answer (re-review F3)
+        const current = store.get(key);
+        if (current === undefined) return { kind: 'ended' };
+        if (current !== entry) {
+          return current.kind === 'session' ? { kind: 'live', entry: current } : { kind: 'ended' };
+        }
         const next: SessionEntry = {
           kind: 'session',
           session: answer.session,

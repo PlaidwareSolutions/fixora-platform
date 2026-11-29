@@ -398,6 +398,15 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Engineering recommendation.** None on spend (B is the owner's); C is the engineering alternative.
 - **Placeholder until decided (fails closed).** A: no manifest change; a staff member signs in again after a sleep or a redeploy.
 
+### G-SEC-005-4 No rate limit on the staff email-code send (lead; raised by the FIX-SEC-005 re-review, 2026-11-28)
+
+- **Question.** `POST /session/email-code` of the staff backend-for-frontend has no rate limit of its own. Unknown-address sends only push out each other (re-review F1), but a burst of sends to addresses the provider knows can evict real pending sign-ins from the bounded store, and each such send makes the provider email a code. Where is the send limited, and at what rate?
+- **Why.** The application adds no limit (FIX-SEC-005 D4 bounds only the store); the provider applies its own per-address limits; Cloudflare Access (ADR-0015) keeps everyone but the named staff away once the host is bound.
+- **Blocks.** Nothing at build; lifting rule R-1 should have the answer.
+- **Options.** (A) Rely on Cloudflare Access in front of the host and the provider's own limits. (B) An edge rate limit on the path at Cloudflare (owner configuration). (C) An application limit in the layer using the platform rate limiter (engineering work).
+- **Engineering recommendation.** A once the host is behind Access, with B or C if the live proof shows a need. No rate value is proposed here: a value is the owner's or set from evidence.
+- **Placeholder until decided (fails closed).** A: no limit beyond Access and the provider's; R-1 stands until the host is behind Access.
+
 ## 3. Carried from earlier waves (references only; each stays open or decided in its own register)
 
 - **OD-W2-05** (case review: alpha script, FIX-OPSW-001 and 005 before the beta; turnaround target open): Wave 8 lifts R-1 through FIX-SEC-005; the target is OD-W8-05.
