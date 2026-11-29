@@ -30,14 +30,16 @@ import { assertTransaction, write } from './sql.js';
  */
 
 const INSERT_NEEDS_PERSON_SQL = `INSERT INTO service.needs_person_records
-  (id, kind, reason_code, assignment_id, work_order_id, source_event_id, recorded_at)
-  VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`;
+  (id, kind, reason_code, service_request_id, assignment_id, work_order_id, source_event_id,
+   recorded_at)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`;
 const INSERT_REFUSED_SQL = `INSERT INTO service.refused_completions
   (id, work_order_id, service_request_id, technician_id, work_order_version, refusal_code, basis,
    policy_decision_id, attempted_at, recorded_at)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`;
 
-const LIST_NEEDS_PERSON_SQL = `SELECT r.id, r.kind, r.reason_code, r.assignment_id, r.work_order_id,
+const LIST_NEEDS_PERSON_SQL = `SELECT r.id, r.kind, r.reason_code, r.service_request_id,
+  r.assignment_id, r.work_order_id,
   r.source_event_id, r.recorded_at, w.state AS work_order_state
   FROM service.needs_person_records r
   LEFT JOIN service.work_orders w ON w.id = r.work_order_id
@@ -57,6 +59,7 @@ interface NeedsPersonRow extends QueryRow {
   readonly id: string;
   readonly kind: string;
   readonly reason_code: string;
+  readonly service_request_id: string;
   readonly assignment_id: string;
   readonly work_order_id: string | null;
   readonly source_event_id: string;
@@ -103,6 +106,12 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
       assertThat(isUuid(record.id), operation, 'id', 'a lowercase uuid');
       assertThat(isKind(record.kind), operation, 'kind', 'a needs-person kind');
       assertThat(isCode(record.reasonCode), operation, 'reasonCode', 'a code');
+      assertThat(
+        isUuid(record.serviceRequestId),
+        operation,
+        'serviceRequestId',
+        'a lowercase uuid',
+      );
       assertThat(isUuid(record.assignmentId), operation, 'assignmentId', 'a lowercase uuid');
       assertThat(
         record.kind === 'CREATION_NEEDS_PERSON'
@@ -118,6 +127,7 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
         record.id,
         record.kind,
         record.reasonCode,
+        record.serviceRequestId,
         record.assignmentId,
         record.workOrderId,
         record.sourceEventId,
@@ -180,6 +190,7 @@ export function createExceptionRecordRepository(): ExceptionRecordRepository {
               id: row.id,
               kind: row.kind,
               reasonCode: row.reason_code,
+              serviceRequestId: row.service_request_id,
               assignmentId: row.assignment_id,
               workOrderId: row.work_order_id,
               sourceEventId: row.source_event_id,

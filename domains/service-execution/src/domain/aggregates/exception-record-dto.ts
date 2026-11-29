@@ -33,7 +33,8 @@ export interface NeedsPersonRecordListDto {
     readonly record_id: string;
     readonly kind: NeedsPersonKind;
     readonly reason_code: string;
-    readonly assignment_id: string;
+    /** The request of the assignment (the assignment itself is never answered, FIX-SVC-002 D-19). */
+    readonly service_request_id: string;
     readonly work_order_id: string | null;
     /** The current state of the work order the record names; null when it names none. */
     readonly work_order_state: WorkOrderState | null;
@@ -50,7 +51,6 @@ export interface RefusedCompletionListDto {
     readonly record_id: string;
     readonly work_order_id: string;
     readonly service_request_id: string;
-    readonly technician_id: string;
     /** The version the refused attempt read. */
     readonly work_order_version: number;
     /** The current state of the work order (null if it cannot be found). */

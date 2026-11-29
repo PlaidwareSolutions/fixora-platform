@@ -30,7 +30,9 @@ CREATE TABLE service.needs_person_records (
     CHECK (kind IN ('CREATION_NEEDS_PERSON', 'VISIT_NOT_REACHED')),
   reason_code text NOT NULL CONSTRAINT needs_person_records_reason_code_check
     CHECK (reason_code ~ '^[A-Z][A-Z0-9_]{0,63}$'),
-  -- Marketplace Fulfillment assignment, by reference
+  -- Marketplace Fulfillment request and assignment, by reference (the assignment is never answered
+  -- to a client: staff reach it through Fulfillment's staff reads of the request)
+  service_request_id uuid NOT NULL,
   assignment_id uuid NOT NULL,
   -- the work order the record is about; none for a creation that was refused
   work_order_id uuid,

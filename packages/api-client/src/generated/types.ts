@@ -2501,7 +2501,7 @@ export type NeedsPersonRecordListResponse = {
     readonly record_id: string;
     readonly kind: "CREATION_NEEDS_PERSON" | "VISIT_NOT_REACHED";
     readonly reason_code: string;
-    readonly assignment_id: string;
+    readonly service_request_id: string;
     readonly work_order_id: string | null;
     readonly work_order_state: "CREATED" | "ACCEPTED" | "TECH_REVIEW" | "SCOPE_CONFIRMED" | "SCHEDULED" | "EN_ROUTE" | "ARRIVED" | "IN_PROGRESS" | "COMPLETED" | "CUSTOMER_REVIEW" | "CLOSED" | "SCOPE_CHANGE_PENDING" | "CUSTOMER_APPROVED" | "CUSTOMER_REJECTED" | "CANCELLED" | null;
     readonly source_event_id: string;
@@ -2516,7 +2516,6 @@ export type RefusedCompletionListResponse = {
     readonly record_id: string;
     readonly work_order_id: string;
     readonly service_request_id: string;
-    readonly technician_id: string;
     readonly work_order_version: number;
     readonly work_order_state: "CREATED" | "ACCEPTED" | "TECH_REVIEW" | "SCOPE_CONFIRMED" | "SCHEDULED" | "EN_ROUTE" | "ARRIVED" | "IN_PROGRESS" | "COMPLETED" | "CUSTOMER_REVIEW" | "CLOSED" | "SCOPE_CHANGE_PENDING" | "CUSTOMER_APPROVED" | "CUSTOMER_REJECTED" | "CANCELLED" | null;
     readonly refusal_code: string;

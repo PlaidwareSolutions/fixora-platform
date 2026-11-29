@@ -233,7 +233,6 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     expect(await refusedRecords()).toEqual([
       expect.objectContaining({
         service_request_id: requestId,
-        technician_id: technicianId,
         work_order_version: version,
         work_order_state: 'IN_PROGRESS',
         refusal_code: 'SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED',
@@ -241,6 +240,9 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         policy_decision_id: null,
       }),
     ]);
+    // FIX-SVC-002 D-19: no answer names the technician row or the assignment
+    expect(JSON.stringify(await refusedRecords())).not.toContain(technicianId);
+    expect(JSON.stringify(await refusedRecords())).not.toContain(assignmentId);
     const attemptKey = randomUUID();
     for (let i = 0; i < 2; i += 1) {
       const retried = await a().call({
