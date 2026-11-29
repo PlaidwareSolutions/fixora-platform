@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
@@ -62,11 +63,11 @@ describe('FIX-SUP-007: trade and skill retirement', () => {
 
   const sql = <T extends Record<string, unknown>>(text: string, params: readonly string[] = []) =>
     db().transaction(async (tx) => (await tx.query<T>(text, params)).rows);
-  const auditRows = (action: string, resourceId: string) =>
-    sql<{ reason: string | null; actor_id: string }>(
-      'SELECT reason, actor_id FROM platform.audit_events WHERE action = $1 AND resource_id = $2',
-      [action, resourceId],
-    );
+  /** The staff member's audit rows of one action on one resource, through the platform's test reader. */
+  const auditRows = async (action: string, resourceId: string) =>
+    (await readAuditEvents(db(), { actorId: staff }))
+      .filter((row) => row.action === action && row.resource_id === resourceId)
+      .map((row) => ({ reason: row.reason, actor_id: row.actor_id }));
 
   const createTrade = async (): Promise<{ id: string; trade_code: string }> =>
     (

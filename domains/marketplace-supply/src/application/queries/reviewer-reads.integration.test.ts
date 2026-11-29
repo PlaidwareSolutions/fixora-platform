@@ -1,5 +1,6 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import type { SignReadInput } from '@fixora/platform-storage';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
@@ -64,14 +65,13 @@ describe('FIX-SUP-007: the reviewer reads', () => {
   const admin = newId();
   const reviewer = newId();
 
-  const sql = <T extends Record<string, unknown>>(text: string, params: readonly string[] = []) =>
-    db().transaction(async (tx) => (await tx.query<T>(text, params)).rows);
-  const readAudits = (credentialId: string) =>
-    sql<{ actor_id: string; after_summary: unknown }>(
-      `SELECT actor_id, after_summary FROM platform.audit_events
-        WHERE action = 'credential-evidence.read' AND resource_id = $1 ORDER BY occurred_at`,
-      [credentialId],
-    );
+  /** The reviewer's evidence-read audit rows on one credential, oldest first (the platform's test reader). */
+  const readAudits = async (credentialId: string) =>
+    (await readAuditEvents(db(), { actorId: reviewer }))
+      .filter(
+        (row) => row.action === 'credential-evidence.read' && row.resource_id === credentialId,
+      )
+      .map((row) => ({ actor_id: row.actor_id, after_summary: row.after_summary }));
 
   async function contractor(): Promise<string> {
     const made = await r().run((tx) =>
@@ -372,13 +372,21 @@ describe('FIX-SUP-007: the reviewer reads', () => {
     expect((await wholeQueue('IDENTITY_PENDING')).map((i) => i.technician_id)).toContain(
       technician.id,
     );
-    // reading the queue writes nothing
-    expect(
-      await sql<{ n: string }>(
-        "SELECT count(*)::text AS n FROM platform.audit_events WHERE action LIKE '%review%' AND resource_id = $1",
-        [technician.id],
-      ),
-    ).toEqual([{ n: '0' }]);
+    // reading the queue writes nothing: an application whose audit writer counts its calls is never
+    // asked to write, with or without the filter
+    let audited = 0;
+    const counting = buildRig(db(), store, {
+      audit: () => {
+        audited += 1;
+        return Promise.resolve();
+      },
+    });
+    await counting.app.queries.listTechnicianActivationReview({ limit: 50 });
+    await counting.app.queries.listTechnicianActivationReview({
+      limit: 50,
+      status: 'IDENTITY_PENDING',
+    });
+    expect(audited).toBe(0);
   });
 
   test('the queue pages on a stable order: no technician twice, none skipped', async () => {
