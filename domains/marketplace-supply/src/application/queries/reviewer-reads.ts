@@ -3,7 +3,7 @@ import { AppError } from '@fixora/platform-errors';
 import type { ObjectStore } from '@fixora/platform-storage';
 
 import { toCredentialDto } from '../../domain/aggregates/dto.js';
-import type { EvidenceObject } from '../../domain/aggregates/model.js';
+import type { CredentialAggregate, EvidenceObject } from '../../domain/aggregates/model.js';
 import {
   SUPPLY_CREDENTIAL_NOT_FOUND,
   SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW,
@@ -21,6 +21,7 @@ import {
 import type {
   CredentialEvidenceItem,
   CredentialEvidenceResponse,
+  CredentialTypedDetail,
   TechnicianActivationReviewResponse,
 } from './dto.js';
 
@@ -82,6 +83,28 @@ function readableEvidence(evidence: readonly EvidenceObject[]): readonly Evidenc
   );
 }
 
+/**
+ * The typed licence or policy detail of a credential, for the reviewer's read only (OD-SUP-007-01,
+ * founder round 31, option A). RESTRICTED: returned into the response body and nowhere else.
+ */
+function toTypedDetail(found: CredentialAggregate): CredentialTypedDetail {
+  return Object.freeze({
+    license_number: found.license?.licenseNumber ?? null,
+    issuing_authority: found.license?.issuingAuthority ?? null,
+    jurisdiction: found.license?.jurisdiction ?? null,
+    carrier_name: found.insurance?.carrierName ?? null,
+    policy_number: found.insurance?.policyNumber ?? null,
+  });
+}
+
+/** The field names of the typed detail that carry a value, sorted: what the audit row records. */
+function shownFieldNames(detail: CredentialTypedDetail): string[] {
+  return Object.entries(detail)
+    .filter(([, value]) => value !== null)
+    .map(([field]) => field)
+    .sort();
+}
+
 export interface ReviewerReads {
   getCredentialEvidence(input: {
     readonly credentialId: string;
@@ -105,7 +128,9 @@ export function createReviewerReads(
      * `GetCredentialEvidence` (plan D-2): load, refuse unless a store is composed and the credential is
      * under review, write the audit row, then sign one short-lived link per readable document. The
      * audit row is written in this read's transaction **before** any link exists, so no link leaves
-     * without it; it names the credential, its status and a count, never a key or a link.
+     * without it; it names the credential, its status and a count, never a key or a link. The answer
+     * also carries the typed licence or policy detail (OD-SUP-007-01); the audit row names the fields
+     * shown, never their values.
      */
     getCredentialEvidence: (input) => {
       const actor = assertUserActor(input.actor, 'GetCredentialEvidence');
@@ -120,11 +145,17 @@ export function createReviewerReads(
           throw new AppError(SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW);
         }
         const documents = readableEvidence(found.evidence);
+        const typedDetail = toTypedDetail(found);
         await runtime.audit(tx, {
           actor: auditActor(actor),
           action: 'credential-evidence.read',
           resource: { type: 'credential', id: found.credential.id },
-          after: { status: found.credential.status, evidence_count: documents.length },
+          after: {
+            status: found.credential.status,
+            evidence_count: documents.length,
+            // the names of the RESTRICTED fields shown (OD-SUP-007-01), never a value
+            typed_detail_fields: shownFieldNames(typedDetail),
+          },
         });
         const evidence: CredentialEvidenceItem[] = documents.map((document) => {
           const signed = signWithLifetime(store, document.objectKey);
@@ -139,6 +170,7 @@ export function createReviewerReads(
         });
         return Object.freeze({
           credential: toCredentialDto(found.credential),
+          typed_detail: typedDetail,
           evidence: Object.freeze(evidence),
         });
       });

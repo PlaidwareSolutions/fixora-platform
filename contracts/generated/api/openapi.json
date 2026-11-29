@@ -18386,7 +18386,7 @@
       "get": {
         "operationId": "getCredentialEvidence",
         "summary": "The evidence of a credential under review (staff)",
-        "description": "GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.",
+        "description": "GetCredentialEvidence (FIX-SUP-007): for a credential under review (SUBMITTED or VERIFYING; otherwise SUPPLY_CREDENTIAL_NOT_UNDER_REVIEW), the restricted credential view, the licence or policy detail the company typed (typed_detail, OD-SUP-007-01; this read only) and, per confirmed document, its metadata and a short-lived signed read link (at most 300 seconds). Never the object key or bucket. Every read writes one audit row (status, document count, the names of the typed fields shown; never a value) before any link is issued. No store composed is SUPPLY_STORAGE_UNAVAILABLE. Permission credential.review.read, a staff route.",
         "security": [
           {
             "bearerAuth": []
@@ -38048,16 +38048,66 @@
         }
       },
       "CredentialEvidenceReadResponse": {
-        "description": "The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.",
+        "description": "The restricted view of a credential under review, the licence or policy detail the company typed (OD-SUP-007-01) and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum.",
         "type": "object",
         "required": [
           "credential",
+          "typed_detail",
           "evidence"
         ],
         "additionalProperties": false,
         "properties": {
           "credential": {
             "$ref": "#/components/schemas/SupplyCredentialResponse"
+          },
+          "typed_detail": {
+            "description": "RESTRICTED. The licence or policy detail the company typed, shown to the reviewer beside the document (OD-SUP-007-01, founder round 31, option A). In this read only: never in another read, an audit row, a log line or an event. A field the credential kind does not carry is null (OTHER: every field).",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "license_number",
+              "issuing_authority",
+              "jurisdiction",
+              "carrier_name",
+              "policy_number"
+            ],
+            "properties": {
+              "license_number": {
+                "description": "LICENSE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "issuing_authority": {
+                "description": "LICENSE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "jurisdiction": {
+                "description": "LICENSE only. ISO 3166-2.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "carrier_name": {
+                "description": "INSURANCE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "policy_number": {
+                "description": "INSURANCE only.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "evidence": {
             "type": "array",

@@ -1839,9 +1839,16 @@ export type RetireReferenceRequest = {
   readonly reason_code: string;
 };
 
-/** The restricted view of a credential under review and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum. */
+/** The restricted view of a credential under review, the licence or policy detail the company typed (OD-SUP-007-01) and, per confirmed document, its metadata and a short-lived signed read link (FIX-SUP-007). No object key, bucket or checksum. */
 export type CredentialEvidenceReadResponse = {
   readonly credential: SupplyCredentialResponse;
+  readonly typed_detail: {
+    readonly license_number: string | null;
+    readonly issuing_authority: string | null;
+    readonly jurisdiction: string | null;
+    readonly carrier_name: string | null;
+    readonly policy_number: string | null;
+  };
   readonly evidence: ReadonlyArray<{
     readonly evidence_id: string;
     readonly content_type: string;

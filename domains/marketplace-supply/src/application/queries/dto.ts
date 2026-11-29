@@ -380,9 +380,24 @@ export interface CredentialEvidenceItem {
   readonly expires_at: string;
 }
 
-/** `GetCredentialEvidence`: the restricted credential view and its documents' links. */
+/**
+ * The licence or policy detail the company typed, shown to the reviewer beside the document
+ * (OD-SUP-007-01, founder round 31, option A). RESTRICTED: in the reviewer's evidence read only,
+ * never in an audit row, a log line, an event or any other read. A field the credential's kind does
+ * not carry is `null` (an `OTHER` credential: every field).
+ */
+export interface CredentialTypedDetail {
+  readonly license_number: string | null;
+  readonly issuing_authority: string | null;
+  readonly jurisdiction: string | null;
+  readonly carrier_name: string | null;
+  readonly policy_number: string | null;
+}
+
+/** `GetCredentialEvidence`: the restricted credential view, the typed detail and the documents' links. */
 export interface CredentialEvidenceResponse {
   readonly credential: CredentialDto;
+  readonly typed_detail: CredentialTypedDetail;
   readonly evidence: readonly CredentialEvidenceItem[];
 }
 
