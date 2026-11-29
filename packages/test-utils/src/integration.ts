@@ -39,12 +39,13 @@ export const MAX_DATABASE_NAME_LENGTH = 63;
  * none of them 0 (the database a hand-run `REDIS_URL` usually names). A package that uses Redis and
  * is missing here is refused when Redis isolation is on, so it cannot share a database by accident.
  */
-export const REDIS_DATABASES: Readonly<Record<string, number>> = Object.freeze({
-  '@fixora/platform-queues': 1,
-  '@fixora/platform-security': 2,
-  '@fixora/api': 3,
-  '@fixora/worker': 4,
-  '@fixora/ai-worker': 5,
+export const REDIS_DATABASES: Readonly<Record<string, readonly number[]>> = Object.freeze({
+  '@fixora/platform-queues': [1],
+  '@fixora/platform-security': [2],
+  // one per Vitest worker of the package (`workers` in its integration config)
+  '@fixora/api': [3, 6],
+  '@fixora/worker': [4],
+  '@fixora/ai-worker': [5],
 });
 
 export interface IntegrationIsolationOptions {
@@ -64,8 +65,11 @@ export function packageSlot(packageName: string): string {
   return slot;
 }
 
-/** The package's own database URL: the base URL with the database name suffixed by the slot. */
-export function isolatedDatabaseUrl(baseUrl: string, packageName: string): string {
+/**
+ * The package's own database URL: the base URL with the database name suffixed by the slot, and by
+ * `_w<worker>` when the package runs its files on several Vitest workers (one database each).
+ */
+export function isolatedDatabaseUrl(baseUrl: string, packageName: string, worker?: number): string {
   let url: URL;
   try {
     url = new URL(baseUrl);
@@ -83,7 +87,8 @@ export function isolatedDatabaseUrl(baseUrl: string, packageName: string): strin
       `DATABASE_URL already names a per-package database ("${base}"); give the base test database`,
     );
   }
-  const name = `${base}${DATABASE_SEPARATOR}${packageSlot(packageName)}`;
+  const suffix = worker === undefined ? '' : `_w${String(worker)}`;
+  const name = `${base}${DATABASE_SEPARATOR}${packageSlot(packageName)}${suffix}`;
   if (name.length > MAX_DATABASE_NAME_LENGTH) {
     throw new Error(
       `the per-package database name "${name}" is longer than ${String(MAX_DATABASE_NAME_LENGTH)} characters`,
@@ -93,12 +98,15 @@ export function isolatedDatabaseUrl(baseUrl: string, packageName: string): strin
   return url.toString();
 }
 
-/** The package's own Redis URL: the base URL with the logical database of `REDIS_DATABASES`. */
-export function isolatedRedisUrl(baseUrl: string, packageName: string): string {
-  const index = REDIS_DATABASES[packageName];
+/**
+ * The package's own Redis URL: the base URL with the logical database of `REDIS_DATABASES` for the
+ * package's worker (1-based; the first when the package runs on one worker).
+ */
+export function isolatedRedisUrl(baseUrl: string, packageName: string, worker = 1): string {
+  const index = REDIS_DATABASES[packageName]?.[worker - 1];
   if (index === undefined) {
     throw new Error(
-      `package "${packageName}" has no logical Redis database in REDIS_DATABASES; add one before its suites use Redis`,
+      `package "${packageName}" has no logical Redis database for worker ${String(worker)} in REDIS_DATABASES; add one before its suites use Redis`,
     );
   }
   let url: URL;
@@ -129,11 +137,12 @@ export function isolatedIntegrationEnv(
   packageName: string,
   options: IntegrationIsolationOptions,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  worker?: number,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const database = env.DATABASE_URL;
   if (options.database && database !== undefined && database !== '') {
-    out.DATABASE_URL = isolatedDatabaseUrl(database, packageName);
+    out.DATABASE_URL = isolatedDatabaseUrl(database, packageName, worker);
   }
   const redis = env.REDIS_URL;
   if (
@@ -142,7 +151,47 @@ export function isolatedIntegrationEnv(
     redis !== undefined &&
     redis !== ''
   ) {
-    out.REDIS_URL = isolatedRedisUrl(redis, packageName);
+    out.REDIS_URL = isolatedRedisUrl(redis, packageName, worker);
   }
   return out;
+}
+
+/** The variable that carries each worker's environment (a JSON array, worker 1 first) to the workers. */
+export const WORKER_ENV_VARIABLE = 'FIXORA_INTEGRATION_WORKER_ENV';
+
+/** The variable that lists every database the global setup provisions (a JSON array of URLs). */
+export const DATABASE_URLS_VARIABLE = 'FIXORA_INTEGRATION_DATABASE_URLS';
+
+/** One isolated environment per Vitest worker of the package (`workers` >= 2). */
+export function isolatedWorkerEnvs(
+  packageName: string,
+  options: IntegrationIsolationOptions,
+  workers: number,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string>[] {
+  if (!Number.isInteger(workers) || workers < 2) {
+    throw new Error('isolatedWorkerEnvs is for a package that runs on two or more workers');
+  }
+  return Array.from({ length: workers }, (_, i) =>
+    isolatedIntegrationEnv(packageName, options, env, i + 1),
+  );
+}
+
+/**
+ * Applies this worker's environment inside a Vitest worker (`VITEST_POOL_ID`, 1-based, at most
+ * `maxWorkers`): run as a setup file, before each test file is imported, so the file's suites see
+ * only their worker's database and Redis database. Refuses a pool id it has no environment for.
+ */
+export function applyWorkerEnv(env: Record<string, string | undefined> = process.env): void {
+  const raw = env[WORKER_ENV_VARIABLE];
+  if (raw === undefined || raw === '') return;
+  const all = JSON.parse(raw) as Record<string, string>[];
+  const pool = Number(env.VITEST_POOL_ID);
+  const own = all[pool - 1];
+  if (!Number.isInteger(pool) || own === undefined) {
+    throw new Error(
+      `no isolated integration environment for Vitest worker ${String(env.VITEST_POOL_ID)} (${String(all.length)} configured)`,
+    );
+  }
+  Object.assign(env, own);
 }

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   REDIS_DATABASES,
+  WORKER_ENV_VARIABLE,
+  applyWorkerEnv,
+  isolatedWorkerEnvs,
   isolatedDatabaseUrl,
   isolatedIntegrationEnv,
   isolatedRedisUrl,
@@ -47,7 +50,7 @@ describe('per-package integration isolation', () => {
   });
 
   it('gives each Redis-using package a distinct, non-zero logical database', () => {
-    const numbers = Object.values(REDIS_DATABASES);
+    const numbers = Object.values(REDIS_DATABASES).flat();
     expect(new Set(numbers).size).toBe(numbers.length);
     expect(numbers.every((n) => Number.isInteger(n) && n > 0 && n < 16)).toBe(true);
     expect(isolatedRedisUrl('redis://localhost:6379/0', '@fixora/worker')).toBe(
@@ -85,5 +88,50 @@ describe('per-package integration isolation', () => {
     expect(packageNameAt(new URL('../vitest.config.ts', import.meta.url).href)).toBe(
       '@fixora/test-utils',
     );
+  });
+
+  it('gives each worker of a multi-worker package its own database and Redis database', () => {
+    const env = {
+      DATABASE_URL: 'postgres://fixora@localhost:5432/fixora_test',
+      REDIS_URL: 'redis://localhost:6379/0',
+      FIXORA_INTEGRATION_REDIS_ISOLATION: '1',
+    };
+    expect(isolatedWorkerEnvs('@fixora/api', { database: true, redis: true }, 2, env)).toEqual([
+      {
+        DATABASE_URL: 'postgres://fixora@localhost:5432/fixora_test__api_w1',
+        REDIS_URL: 'redis://localhost:6379/3',
+      },
+      {
+        DATABASE_URL: 'postgres://fixora@localhost:5432/fixora_test__api_w2',
+        REDIS_URL: 'redis://localhost:6379/6',
+      },
+    ]);
+    // a third worker has no Redis database of its own: refused, never shared
+    expect(() =>
+      isolatedWorkerEnvs('@fixora/api', { database: true, redis: true }, 3, env),
+    ).toThrow(/no logical Redis database for worker 3/);
+    expect(() =>
+      isolatedWorkerEnvs('@fixora/api', { database: true, redis: false }, 1, env),
+    ).toThrow(/two or more workers/);
+  });
+
+  it('applies the environment of the Vitest worker it runs in, and refuses an unknown worker', () => {
+    const all = [
+      { DATABASE_URL: 'postgres://h/b__api_w1' },
+      { DATABASE_URL: 'postgres://h/b__api_w2' },
+    ];
+    const worker2: Record<string, string | undefined> = {
+      [WORKER_ENV_VARIABLE]: JSON.stringify(all),
+      VITEST_POOL_ID: '2',
+      DATABASE_URL: 'postgres://h/b__api_w1',
+    };
+    applyWorkerEnv(worker2);
+    expect(worker2.DATABASE_URL).toBe('postgres://h/b__api_w2');
+    expect(() => {
+      applyWorkerEnv({ [WORKER_ENV_VARIABLE]: JSON.stringify(all), VITEST_POOL_ID: '3' });
+    }).toThrow(/no isolated integration environment for Vitest worker 3/);
+    const untouched: Record<string, string | undefined> = { DATABASE_URL: 'x' };
+    applyWorkerEnv(untouched);
+    expect(untouched).toEqual({ DATABASE_URL: 'x' });
   });
 });

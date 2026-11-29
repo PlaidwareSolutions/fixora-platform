@@ -109,15 +109,34 @@ interface ProjectLike {
 }
 
 /**
- * The Vitest global setup: provisions the database the config's `test.env.DATABASE_URL` names and
- * returns the teardown that drops it. Without that variable it does nothing, so each suite still
- * fails closed with its own message.
+ * The databases a config asks for: every URL of `FIXORA_INTEGRATION_DATABASE_URLS` (a package whose
+ * files run on several workers, one database each), otherwise its `DATABASE_URL`.
+ */
+export function requestedDatabases(env: Readonly<Record<string, unknown>> = {}): string[] {
+  const list = env.FIXORA_INTEGRATION_DATABASE_URLS;
+  if (typeof list === 'string' && list !== '') {
+    const parsed: unknown = JSON.parse(list);
+    if (!Array.isArray(parsed) || !parsed.every((url) => typeof url === 'string' && url !== '')) {
+      throw new Error('FIXORA_INTEGRATION_DATABASE_URLS must be a JSON array of database URLs');
+    }
+    return parsed as string[];
+  }
+  const single = env.DATABASE_URL;
+  return typeof single === 'string' && single !== '' ? [single] : [];
+}
+
+/**
+ * The Vitest global setup: provisions the database(s) the config's `test.env` names and returns the
+ * teardown that drops them. Without them it does nothing, so each suite still fails closed with its
+ * own message.
  */
 export default async function setup(
   project: ProjectLike,
 ): Promise<(() => Promise<void>) | undefined> {
-  const databaseUrl = project.config.env?.DATABASE_URL;
-  if (typeof databaseUrl !== 'string' || databaseUrl === '') return undefined;
-  await provisionIsolatedDatabase(databaseUrl);
-  return () => dropIsolatedDatabase(databaseUrl);
+  const databases = requestedDatabases(project.config.env);
+  if (databases.length === 0) return undefined;
+  for (const url of databases) await provisionIsolatedDatabase(url);
+  return async () => {
+    for (const url of databases) await dropIsolatedDatabase(url);
+  };
 }

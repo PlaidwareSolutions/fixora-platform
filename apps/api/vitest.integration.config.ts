@@ -17,5 +17,7 @@ export default defineFixoraIntegrationConfig({
   configUrl: import.meta.url,
   database: true,
   redis: true,
+  // the longest package (89 files): two workers, each with its own database and Redis database
+  workers: 2,
   overrides: { test: { testTimeout: 60_000 } },
 });

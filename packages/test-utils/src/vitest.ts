@@ -1,8 +1,11 @@
 import { defineConfig, mergeConfig, type ViteUserConfig } from 'vitest/config';
 
 import {
+  DATABASE_URLS_VARIABLE,
   type IntegrationIsolationOptions,
+  WORKER_ENV_VARIABLE,
   isolatedIntegrationEnv,
+  isolatedWorkerEnvs,
   packageNameAt,
 } from './integration.js';
 
@@ -40,6 +43,9 @@ export const INTEGRATION_TIMEOUTS: ViteUserConfig = {
 /** The Vitest global setup that creates and drops a package's own integration database. */
 export const ISOLATION_GLOBAL_SETUP = '@fixora/platform-database/testing-isolation';
 
+/** The setup file that gives each Vitest worker its own environment (`workers` >= 2). */
+export const WORKER_SETUP_FILE = '@fixora/test-utils/integration-worker';
+
 export interface FixoraIntegrationConfigOptions extends IntegrationIsolationOptions {
   /** `import.meta.url` of the package's `vitest.integration.config.ts`. */
   readonly configUrl: string;
@@ -47,6 +53,11 @@ export interface FixoraIntegrationConfigOptions extends IntegrationIsolationOpti
   readonly overrides?: ViteUserConfig;
   /** The global setup module; only `platform/database` itself points at its source. */
   readonly globalSetup?: string;
+  /**
+   * How many Vitest workers run the package's files at once, each in its own database (and Redis
+   * database) and each still one file at a time. 1 (the default) keeps one file at a time per package.
+   */
+  readonly workers?: number;
 }
 
 /**
@@ -63,15 +74,42 @@ export function defineFixoraIntegrationConfig(
     options.overrides ?? {},
   ) as ViteUserConfig;
   const name = packageNameAt(options.configUrl);
-  const env = isolatedIntegrationEnv(name, options);
+  const workers = options.workers ?? 1;
+  const globalSetup = options.database
+    ? { globalSetup: [options.globalSetup ?? ISOLATION_GLOBAL_SETUP] }
+    : {};
+  if (workers === 1) {
+    return {
+      ...base,
+      test: {
+        ...base.test,
+        include: ['src/**/*.integration.test.ts'],
+        fileParallelism: false,
+        env: { ...base.test?.env, ...isolatedIntegrationEnv(name, options) },
+        ...globalSetup,
+      },
+    };
+  }
+  const perWorker = isolatedWorkerEnvs(name, options, workers);
+  const databases = perWorker.flatMap((env) =>
+    env.DATABASE_URL === undefined ? [] : [env.DATABASE_URL],
+  );
   return {
     ...base,
     test: {
       ...base.test,
       include: ['src/**/*.integration.test.ts'],
-      fileParallelism: false,
-      env: { ...base.test?.env, ...env },
-      ...(options.database ? { globalSetup: [options.globalSetup ?? ISOLATION_GLOBAL_SETUP] } : {}),
+      fileParallelism: true,
+      maxWorkers: workers,
+      setupFiles: [WORKER_SETUP_FILE, ...[base.test?.setupFiles ?? []].flat()],
+      env: {
+        ...base.test?.env,
+        // worker 1's environment as the default; the setup file applies each worker's own
+        ...perWorker[0],
+        [WORKER_ENV_VARIABLE]: JSON.stringify(perWorker),
+        ...(databases.length > 0 ? { [DATABASE_URLS_VARIABLE]: JSON.stringify(databases) } : {}),
+      },
+      ...globalSetup,
     },
   };
 }

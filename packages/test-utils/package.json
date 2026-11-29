@@ -16,6 +16,10 @@
     "./integration": {
       "types": "./dist/integration.d.ts",
       "default": "./dist/integration.js"
+    },
+    "./integration-worker": {
+      "types": "./dist/integration-worker.d.ts",
+      "default": "./dist/integration-worker.js"
     }
   },
   "files": [
