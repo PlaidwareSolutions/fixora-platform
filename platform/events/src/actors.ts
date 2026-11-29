@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 28,
+  version: 29,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -706,6 +706,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 28,
       description:
         'The Service Execution participant in the account-deletion run (G-SVC-DEL-1, founder round 31; ADR-0017): on ACCOUNT_ERASURE_REQUESTED writes one audit row account-erasure.held that reports every Service Execution table held under its retention class from the registry (or expiring under an active one); erases nothing, writes and reads no service row, publishes no event.',
+    }),
+    // G-OPS-001-1 (reporting half): version 29 (version 28 is G-SVC-DEL-1's, the lead orders them at the train)
+    Object.freeze({
+      key: 'operations.erasure-held-report',
+      actor_id: '83821baa-82e7-45ac-a927-6eed02a7b5c9',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 29,
+      description:
+        'The Operations held report of the ADR-0017 account-deletion run (G-OPS-001-1, reporting half; founder round 31): the consumer of ACCOUNT_ERASURE_REQUESTED v1 that writes, once per account intent and generation, one account-erasure.held audit row naming every operations table as held under its retention class; it reads and writes no operations row and erases nothing.',
     }),
   ]),
 });

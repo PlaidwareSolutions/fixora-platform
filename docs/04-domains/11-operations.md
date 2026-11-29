@@ -344,3 +344,11 @@ Recorded under founder round 23, OD-W8-01 option A (correction W8-C14: the speci
 - **Queues (OD-W8-15, lead-adopted A).** No queue is seeded; FIX-OPS-002 creates the queues as the case kinds are named.
 - **Internal notes (OD-W8-07 option A).** Free text, staff only, never shown to customers, RESTRICTED, append only (a correction is a later note) and not indexed for search until OD-W8-06 and OD-W8-07 allow it.
 - **Section 5, the ManualAction machine.** Each step after the proposal (authorization, execution, result) is written once and never cleared, and an execution needs an authorization (the drawn `AUTHORIZED -> EXECUTING`). Where `REJECTED` may be reached from, and the second-person rule of OD-W8-04, are FIX-OPS-003's.
+
+# Amendment 2026-11-29: G-OPS-001-1 reporting half (founder round 31)
+
+Recorded under founder round 31 (2026-11-29, `docs/01-business/founder-decisions/founder-round-31.md`: "build the reporting now ... Nothing is erased and no retention period is named") and OD-W8-12 option A (founder round 23: Operations joins the ADR-0017 participant contract). The text above is unchanged and reads together with this note. The note adds no entity, state, command, published event or table; it records the plan `docs/implementation/FIX-OPS-001-erasure-report-plan.md`.
+
+- **Section 10, consumed events.** Operations also consumes `ACCOUNT_ERASURE_REQUESTED` (Customer & Identity, v1), through one consumer, `operations.erasure-held-report`, composed in `fixora-worker`.
+- **What it does.** Once per account intent and generation it writes one `platform.audit_events` row (action `account-erasure.held`, resource `user`, report `account-erasure-held.v1`, `erased: 0`) naming every `operations` table and its retention class, built from the retention registry at run time: a deferred class is `HELD` with its blocker, an active class `EXPIRES` with its window, both copied verbatim. It reads and writes no `operations` row and publishes nothing.
+- **What stays open.** The erasure half of G-OPS-001-1 (relaxing the DELETE guards under ADR-0017, the rule for notes whose text names a person, the privacy-export section after OD-W8-07). Account erasure is not activated for real users meanwhile (`docs/runbooks/account-erasure.md`).
