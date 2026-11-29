@@ -19057,11 +19057,70 @@ paths:
         - INTERNAL_UNEXPECTED
         - SERVICE_PORT_UNAVAILABLE
         - SERVICE_REQUEST_INVALID
+  /api/v1/work-orders/{workOrderId}/findings:
+    get:
+      operationId: getTechnicianFindingsAsHomeowner
+      summary: 'Get the technician findings of completed work (homeowner)'
+      description: "GetTechnicianFindings for the household: the technician's current findings of the work order (a finding another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TechnicianFindingsResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
   /api/v1/work-orders/{workOrderId}/outcome:
     get:
       operationId: getServiceOutcome
       summary: 'Get the service outcome'
-      description: 'GetServiceOutcome: the outcome nothing supersedes, or null. Permission work-order.read.'
+      description: "GetServiceOutcome: the outcome nothing supersedes, or null. FIX-HO-014 D-2 (OD-W7-09 placeholder C): of the household, only the request's creator reads it; any other household viewer answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. Permission work-order.read."
       security:
         - bearerAuth: []
       parameters:
@@ -19086,6 +19145,65 @@ paths:
                 properties:
                   data:
                     $ref: '#/components/schemas/ServiceOutcomeViewResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_REQUEST_TIMEOUT
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - INTERNAL_UNEXPECTED
+        - SERVICE_PORT_UNAVAILABLE
+        - SERVICE_REQUEST_INVALID
+  /api/v1/work-orders/{workOrderId}/parts:
+    get:
+      operationId: getInstalledPartsAsHomeowner
+      summary: 'Get the installed parts of completed work (homeowner)'
+      description: "GetInstalledParts for the household: the current parts installed on the work order (a part another one corrects is not listed, FIX-HO-014 review MINOR-1). Of the household only the request's creator reads it, and only once the work order is COMPLETED, CUSTOMER_REVIEW or CLOSED (FIX-HO-014 D-2; OD-W7-09 placeholder C: findings, parts and outcome as text, no evidence); any other household viewer, and the creator before completion, answers 403 AUTH_FORBIDDEN, as a caller who may not view the property. The technician write statements are false for a household viewer. Permission work-order.read."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: workOrderId
+          in: path
+          required: true
+          description: 'The work order id.'
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 'OK.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InstalledPartsResponse'
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
         '400':

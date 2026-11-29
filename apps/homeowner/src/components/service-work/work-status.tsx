@@ -3,7 +3,7 @@
 import Link from 'next/link';
 
 import { ROUTES } from '../../lib/routes';
-import type { WorkOutcome } from '../../lib/service-work/work-status';
+import { type WorkOutcome, workCompleted } from '../../lib/service-work/work-status';
 
 /**
  * The plain-words work status (FIX-HO-011 section 3; OD-W5-10 option A). Copy is presentation only:
@@ -74,6 +74,7 @@ export function WorkStatusCard({
   onRetry,
   scopeHref,
   changeHref,
+  completeHref,
 }: {
   readonly outcome: WorkOutcome;
   readonly stale: boolean;
@@ -82,9 +83,12 @@ export function WorkStatusCard({
   readonly scopeHref?: string;
   /** FIX-HO-012 D-1: the change page, offered while the server's state says a change waits. */
   readonly changeHref?: string;
+  /** FIX-HO-014 D-3: the completion page, offered while the server's state says the work is completed. */
+  readonly completeHref?: string;
 }) {
   const copy = WORK_COPY[outcome];
   const change = outcome === 'change_waiting' ? changeHref : undefined;
+  const complete = workCompleted(outcome) ? completeHref : undefined;
   return (
     <section
       data-testid="service-work"
@@ -110,6 +114,13 @@ export function WorkStatusCard({
         <p>
           <Link href={change} data-testid="service-work-change-link">
             See the change
+          </Link>
+        </p>
+      )}
+      {complete === undefined ? null : (
+        <p>
+          <Link href={complete} data-testid="service-work-complete-link">
+            See the completed work
           </Link>
         </p>
       )}
