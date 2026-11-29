@@ -30,6 +30,7 @@ export const NEEDS_PERSON_REASONS = Object.freeze([
   'CONFIRMED_FACT_DIFFERS',
   'VALUE_NOT_STORABLE',
   'CORRECTION_EQUIPMENT_CHANGED',
+  'CORRECTION_IDENTIFIER_CLEARED',
 ] as const);
 export type NoFactReason = (typeof NO_FACT_REASONS)[number];
 export type NeedsPersonReason = (typeof NEEDS_PERSON_REASONS)[number];

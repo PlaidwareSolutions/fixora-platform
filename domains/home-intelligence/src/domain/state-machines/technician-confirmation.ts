@@ -46,8 +46,9 @@ export interface TechnicianStatedValues {
   readonly serialNumber: string | null;
 }
 
-/** A person-path reason of one attribute (D-10). */
-export type AttributePersonReason = 'CONFIRMED_FACT_DIFFERS' | 'VALUE_NOT_STORABLE';
+/** A person-path reason of one attribute (D-10; review MINOR-1). */
+export type AttributePersonReason =
+  'CONFIRMED_FACT_DIFFERS' | 'VALUE_NOT_STORABLE' | 'CORRECTION_IDENTIFIER_CLEARED';
 
 export type AttributeAction =
   /** No current fact: a new `TECHNICIAN_CONFIRMED` fact. */
@@ -59,8 +60,12 @@ export type AttributeAction =
       readonly factId: string;
       readonly value: string;
     }
-  /** Already confirmed with this value: nothing to write. */
-  | { readonly kind: 'unchanged'; readonly attribute: TechnicianAttribute }
+  /** Already confirmed with this value (`factId` holds it): nothing to write. */
+  | {
+      readonly kind: 'unchanged';
+      readonly attribute: TechnicianAttribute;
+      readonly factId: string;
+    }
   /** A person must act; nothing is written for this attribute. */
   | {
       readonly kind: 'person';
@@ -81,8 +86,9 @@ function storable(attribute: TechnicianAttribute, value: string): boolean {
 }
 
 /**
- * Per attribute the part states, in `TECHNICIAN_ATTRIBUTES` order (an attribute the part left
- * empty is not listed):
+ * Per attribute, in `TECHNICIAN_ATTRIBUTES` order. An attribute the part left empty is not listed,
+ * unless its current fact is one the predecessor's chain holds (`predecessorFactIds`): that is a
+ * person's (`CORRECTION_IDENTIFIER_CLEARED`, review MINOR-1). For a stated value:
  *
  * - a value Home cannot store (an identifier over 128 characters or not plain text) is a person's;
  * - no current fact: `create`;
@@ -108,7 +114,15 @@ export function planTechnicianConfirmation(
   const actions: AttributeAction[] = [];
   for (const attribute of TECHNICIAN_ATTRIBUTES) {
     const value = stated(values, attribute);
-    if (value === null) continue;
+    if (value === null) {
+      // review MINOR-1: a correction that leaves out a value its predecessor's chain holds would
+      // leave the old fact current; nothing is unrecorded without a person
+      const held = currentFact(aggregate, subject, attribute);
+      if (held !== undefined && predecessorFactIds.has(held.id)) {
+        actions.push({ kind: 'person', attribute, reason: 'CORRECTION_IDENTIFIER_CLEARED' });
+      }
+      continue;
+    }
     if (!storable(attribute, value)) {
       actions.push({ kind: 'person', attribute, reason: 'VALUE_NOT_STORABLE' });
       continue;
@@ -122,12 +136,14 @@ export function planTechnicianConfirmation(
       actions.push({ kind: 'confirm', attribute, factId: current.id, value });
       continue;
     }
+    // a confirmed fact: the chain's own (`predecessorFactIds`: the facts the part it corrects wrote
+    // or found unchanged, down the chain, review MINOR-2) may be corrected; any other needs a person
     const currentValue =
       technicianIdentifierType(attribute) === undefined
         ? current.value
         : aggregate.identifiers.find((item) => item.factId === current.id)?.value;
     if (currentValue === value) {
-      actions.push({ kind: 'unchanged', attribute });
+      actions.push({ kind: 'unchanged', attribute, factId: current.id });
     } else if (predecessorFactIds.has(current.id)) {
       actions.push({ kind: 'confirm', attribute, factId: current.id, value });
     } else {

@@ -118,7 +118,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
   });
 
   test('a technician-confirmed current fact: the same value is unchanged, another value needs a person', () => {
-    const { aggregate, ids } = withMake('TECHNICIAN_CONFIRMED');
+    const { aggregate, ids, make } = withMake('TECHNICIAN_CONFIRMED');
     expect(
       planTechnicianConfirmation(
         aggregate,
@@ -126,7 +126,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
         stated({ manufacturer: 'Acme' }),
         NONE,
       ),
-    ).toEqual([{ kind: 'unchanged', attribute: 'manufacturer' }]);
+    ).toEqual([{ kind: 'unchanged', attribute: 'manufacturer', factId: make.id }]);
     expect(
       planTechnicianConfirmation(
         aggregate,
@@ -155,7 +155,7 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
     const { aggregate, equipmentId, factId } = withConfirmedSerial();
     expect(
       planTechnicianConfirmation(aggregate, equipmentId, stated({ serialNumber: 'SN-TC-1' }), NONE),
-    ).toEqual([{ kind: 'unchanged', attribute: 'identifier.serial' }]);
+    ).toEqual([{ kind: 'unchanged', attribute: 'identifier.serial', factId }]);
     expect(
       planTechnicianConfirmation(aggregate, equipmentId, stated({ serialNumber: 'SN-TC-2' }), NONE),
     ).toEqual([
@@ -227,5 +227,24 @@ describe('FIX-SVC-008 D-8: planTechnicianConfirmation', () => {
     expect(() =>
       planTechnicianConfirmation(aggregate, newId(), stated({ serialNumber: 'SN-SECRET' }), NONE),
     ).toThrow(/not an item of the property/);
+  });
+
+  // review MINOR-1: a correction must not leave its predecessor's value current by saying nothing
+  test("a correction that leaves out a value its predecessor's chain holds needs a person; a first part's empty field is ignored", () => {
+    const { aggregate, equipmentId, factId } = withConfirmedSerial();
+    expect(
+      planTechnicianConfirmation(
+        aggregate,
+        equipmentId,
+        stated({ manufacturer: 'Acme' }),
+        new Set([factId]),
+      ),
+    ).toEqual([
+      { kind: 'create', attribute: 'manufacturer', value: 'Acme' },
+      { kind: 'person', attribute: 'identifier.serial', reason: 'CORRECTION_IDENTIFIER_CLEARED' },
+    ]);
+    expect(
+      planTechnicianConfirmation(aggregate, equipmentId, stated({ manufacturer: 'Acme' }), NONE),
+    ).toEqual([{ kind: 'create', attribute: 'manufacturer', value: 'Acme' }]);
   });
 });

@@ -606,6 +606,97 @@ describe('FIX-SVC-008: technician-confirmed equipment facts (FIX-HOME-008 Part 2
     });
   });
 
+  test('review MINOR-1: a correction that clears a value its predecessor holds reaches a person and leaves the fact unchanged', async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    const workOrderId = newId();
+    const first = part({ requestId, workOrderId, equipmentId: home.equipmentId });
+    await deliver(first);
+    const before = await current(home.equipmentId);
+    const cleared = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      serial: null,
+      supersedes: partIdOf(first),
+    });
+    expect(await deliver(cleared)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(cleared))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CORRECTION_IDENTIFIER_CLEARED',
+    });
+    expect(await current(home.equipmentId)).toEqual(before);
+    // a correction that states nothing at all reaches a person the same way
+    const empty = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      manufacturer: null,
+      model: null,
+      serial: null,
+      supersedes: partIdOf(cleared),
+    });
+    expect(await deliver(empty)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(empty))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CORRECTION_IDENTIFIER_CLEARED',
+    });
+  });
+
+  test('review MINOR-2: the correction exception carries down a chain P1 -> P2 -> P3 of the same work order', async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    const workOrderId = newId();
+    const p1 = part({ requestId, workOrderId, equipmentId: home.equipmentId });
+    await deliver(p1);
+    // P2 corrects only the model: the serial is unchanged, held by P1's fact
+    const p2 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      model: 'EXM-40-T2',
+      supersedes: partIdOf(p1),
+    });
+    expect(await deliver(p2)).toBe('applied');
+    // P3 corrects the serial P1 recorded and P2 carried unchanged
+    const p3 = part({
+      requestId,
+      workOrderId,
+      equipmentId: home.equipmentId,
+      model: 'EXM-40-T2',
+      serial: 'SN-THIRD-0003',
+      supersedes: partIdOf(p2),
+    });
+    expect(await deliver(p3)).toBe('applied');
+    expect(await ledgerOf(partIdOf(p3))).toMatchObject({ outcome: 'APPLIED', reason_code: null });
+    expect(
+      (await current(home.equipmentId)).map((f) => [f.attribute, f.value ?? f.identifier]),
+    ).toEqual([
+      ['manufacturer', 'Example Heating Co'],
+      ['identifier.model', 'EXM-40-T2'],
+      ['identifier.serial', 'SN-THIRD-0003'],
+    ]);
+  });
+
+  test('review NIT-2: a predecessor of another work order lends no correction exception', async () => {
+    const home = await newHome();
+    const requestId = await link(home.propertyId);
+    const first = part({ requestId, equipmentId: home.equipmentId });
+    await deliver(first);
+    const foreign = part({
+      requestId,
+      equipmentId: home.equipmentId,
+      serial: 'SN-OTHER-ORDER-9',
+      supersedes: partIdOf(first),
+    });
+    expect(workOrderOf(foreign)).not.toBe(workOrderOf(first));
+    expect(await deliver(foreign)).toBe('skipped');
+    expect(await ledgerOf(partIdOf(foreign))).toMatchObject({
+      outcome: 'NEEDS_PERSON',
+      reason_code: 'CONFIRMED_FACT_DIFFERS',
+    });
+  });
+
   test('AC-6: the same event twice, without its marker and concurrently writes one set of facts and one audit row; a different copy throws', async () => {
     const home = await newHome();
     const requestId = await link(home.propertyId);

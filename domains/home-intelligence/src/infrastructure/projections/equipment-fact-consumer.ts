@@ -181,7 +181,7 @@ interface Written {
   readonly supersededFactId: string | null;
 }
 
-/** The fact ids a ledger row says its part wrote. */
+/** The fact ids a ledger row says hold its part's values (written or found unchanged). */
 function factIdsOf(record: EquipmentFactRecord): ReadonlySet<string> {
   return new Set(
     [record.manufacturerFactId, record.modelFactId, record.serialFactId].filter(
@@ -243,6 +243,11 @@ function runAction(
 
 interface Outcome {
   readonly written: readonly Written[];
+  /**
+   * Review MINOR-2: the facts that hold this part's values, the ones it wrote and the current ones
+   * it found unchanged; the ledger keeps them, so a later correction down the chain finds them.
+   */
+  readonly held: ReadonlyMap<TechnicianAttribute, string>;
   readonly reason: EquipmentFactReason | null;
   readonly propertyId: string | null;
 }
@@ -264,12 +269,21 @@ async function applyPart(
       );
     }
   }
-  const predecessorFacts = predecessor === undefined ? new Set<string>() : factIdsOf(predecessor);
-  // a correction that moves away from the equipment its predecessor wrote facts on (D-10)
+  // review NIT-2 (defence in depth): Service Execution lets a part correct only a part of its own
+  // work order; a predecessor of another work order lends its facts to no exception
+  const predecessorFacts =
+    predecessor?.workOrderId !== delivered.workOrderId ? new Set<string>() : factIdsOf(predecessor);
+  // a correction that moves away from the equipment its predecessor's facts are on (D-10)
   const moved = predecessorFacts.size > 0 && predecessor?.equipmentId !== delivered.equipmentId;
   const none = (reason: EquipmentFactReason): Outcome => ({
     written: [],
-    reason: moved ? 'CORRECTION_EQUIPMENT_CHANGED' : reason,
+    held: new Map(),
+    reason: moved
+      ? 'CORRECTION_EQUIPMENT_CHANGED'
+      : // review MINOR-1: a correction that clears every value its predecessor's facts hold
+        reason === 'NO_IDENTIFIERS' && predecessorFacts.size > 0
+        ? 'CORRECTION_IDENTIFIER_CLEARED'
+        : reason,
     propertyId: null,
   });
   if (delivered.equipmentId === null) return none('NO_EQUIPMENT');
@@ -293,12 +307,12 @@ async function applyPart(
     throw new Error(`${NAME}: the linked property ${propertyId} is not stored`);
   }
   if (aggregate.property.status === 'ARCHIVED') {
-    return { written: [], reason: 'PROPERTY_ARCHIVED', propertyId };
+    return { written: [], held: new Map(), reason: 'PROPERTY_ARCHIVED', propertyId };
   }
   const equipmentId = delivered.equipmentId;
   if (!aggregate.equipment.some((item) => item.id === equipmentId)) {
     // an unknown item or one of another property: never a fact (requirement rule 2)
-    return { written: [], reason: 'EQUIPMENT_NOT_OF_PROPERTY', propertyId };
+    return { written: [], held: new Map(), reason: 'EQUIPMENT_NOT_OF_PROPERTY', propertyId };
   }
   const actions = planTechnicianConfirmation(
     aggregate,
@@ -318,13 +332,17 @@ async function applyPart(
     confidence: null,
   });
   const written: Written[] = [];
+  const held = new Map<TechnicianAttribute, string>();
   let personReason: NeedsPersonReason | null = moved ? 'CORRECTION_EQUIPMENT_CHANGED' : null;
   for (const action of actions) {
     if (action.kind === 'person') {
       personReason ??= action.reason;
       continue;
     }
-    if (action.kind === 'unchanged') continue;
+    if (action.kind === 'unchanged') {
+      held.set(action.attribute, action.factId);
+      continue;
+    }
     const factId = runtime.newId();
     const result = runAction(aggregate, action, { factId, equipmentId, assertion, actor, options });
     const saved = await runtime.repository.saveProperty(tx, result.state);
@@ -339,10 +357,12 @@ async function applyPart(
       factId,
       supersededFactId: action.kind === 'confirm' ? action.factId : null,
     });
+    held.set(action.attribute, factId);
     aggregate = saved;
   }
   return {
     written,
+    held,
     reason: personReason ?? (written.length === 0 ? 'ALREADY_CONFIRMED' : null),
     propertyId,
   };
@@ -354,6 +374,7 @@ const NEEDS_PERSON: ReadonlySet<string> = new Set<NeedsPersonReason>([
   'CONFIRMED_FACT_DIFFERS',
   'VALUE_NOT_STORABLE',
   'CORRECTION_EQUIPMENT_CHANGED',
+  'CORRECTION_IDENTIFIER_CLEARED',
 ]);
 
 function logLine(runtime: CommandRuntime, level: 'info' | 'warn', fields: JsonObject): void {
@@ -400,10 +421,11 @@ export function createEquipmentFactConsumer(options: EquipmentFactConsumerOption
       }
       const outcome: Outcome =
         delivered.eventVersion === 1
-          ? { written: [], reason: 'VERSION_1', propertyId: null }
+          ? { written: [], held: new Map(), reason: 'VERSION_1', propertyId: null }
           : await applyPart(runtime, tx, delivered, operationOptions);
+      // the facts holding this part's values (written or found unchanged; review MINOR-2)
       const factOf = (attribute: TechnicianAttribute): string | null =>
-        outcome.written.find((item) => item.attribute === attribute)?.factId ?? null;
+        outcome.held.get(attribute) ?? null;
       const needsPerson = outcome.reason !== null && NEEDS_PERSON.has(outcome.reason);
       await equipmentFactRecords.insert(tx, {
         ...part(delivered),

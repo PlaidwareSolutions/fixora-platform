@@ -451,9 +451,10 @@ export interface InstalledPartInput extends WorkOrderCommandInput {
   /** FIX-SVC-008 D-1: the Home equipment item the part was fitted to; absent or `null` for none. */
   readonly equipmentId?: unknown;
   /**
-   * FIX-SVC-008 D-2 (ADR-0011 S4): the equipment ids of the work order's property, read by the
-   * route from Home Intelligence when `equipmentId` is given; `undefined` when not read. An
-   * `equipmentId` outside it is `SERVICE_REQUEST_INVALID`, checked after the actor and state.
+   * FIX-SVC-008 D-2 (ADR-0011 S4, P1): the equipment ids of the work order's property, read by the
+   * route on the decision pool when `equipmentId` is given; `undefined` when not read. An
+   * `equipmentId` outside it is `SERVICE_REQUEST_INVALID`, checked after the actor checks with the
+   * other input checks, before the state rule (review NIT-1).
    */
   readonly propertyEquipmentIds?: readonly string[];
 }
