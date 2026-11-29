@@ -19,6 +19,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/engagement.test-support.js';
 import { notificationRepository } from '../../infrastructure/repositories/notification-repository.js';
+import { preferenceProjectionRepository } from '../../infrastructure/repositories/preference-projection-repository.js';
 import { NOTICE_CONSUMERS, PREFERENCE_CHANGED_CONSUMER } from './consumers.js';
 import {
   decideFailedNotificationCommand,
@@ -276,25 +277,45 @@ describe('FIX-ENG-005: the Engagement failure battery', () => {
 
   describe('policy versions: configuration a decision reads fails closed and is recorded', () => {
     test('quiet hours (OD-W7-10), none configured: an email notice is withheld QUIET_HOURS_UNCONFIGURED; an in-app notice is not held', async () => {
+      // FIX-ENG-006 D-12: an EMAIL preference counts only after a switch-on record (none on main),
+      // so this proof composes a test record and a preference changed after it
+      const recipient = newId();
       const id = await uow(async (tx) => {
         const { templateVersion } = await createTemplateWithVersion(tx, 'EMAIL');
         const n = await notificationRepository.createNotification(tx, {
-          recipientUserId: newId(),
+          recipientUserId: recipient,
           notificationType: 'WORK_COMPLETED',
           channel: 'EMAIL',
           templateVersionId: templateVersion.id,
         });
+        await preferenceProjectionRepository.projectPreference(tx, {
+          userId: recipient,
+          channel: 'EMAIL',
+          topic: 'service_updates',
+          enabled: true,
+          sourceOccurredAt: new Date('2026-11-02T00:00:00.000Z'),
+        });
         return n.id;
       });
+      const switchedOn = composed({
+        contactFacts: {
+          contactFacts: () => Promise.resolve({ consent: 'NOT_REQUIRED', preference: 'ENABLED' }),
+        },
+        emailSwitchOn: { switchedOnAt: '2026-11-01T00:00:00.000Z', decisionRecord: 'test only' },
+      });
       await uow((tx) =>
-        app().commands.queueNotification(tx, {
+        switchedOn.commands.queueNotification(tx, {
           actor: CONSUMER,
           operationId: newId(),
           notificationId: id,
         }),
       );
       const sent = await uow((tx) =>
-        app().commands.sendMessage(tx, { actor: SENDER, operationId: newId(), notificationId: id }),
+        switchedOn.commands.sendMessage(tx, {
+          actor: SENDER,
+          operationId: newId(),
+          notificationId: id,
+        }),
       );
       expect([sent.outcome, sent.data.withheld_reason]).toEqual([
         'withheld',

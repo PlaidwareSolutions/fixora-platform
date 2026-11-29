@@ -350,9 +350,12 @@ describe('FIX-ENG-002: the Engagement application on real PostgreSQL', () => {
     const sent = await uow((tx) =>
       a().commands.sendMessage(tx, { actor: SYSTEM, operationId: newId(), notificationId: id }),
     );
+    // FIX-ENG-006 D-12: as merged (no email switch-on record) the EMAIL preference is ignored, which
+    // refuses before quiet hours are read; the quiet-hours refusal itself is proved with a switch-on
+    // record by failures.integration and email-channel.integration
     expect([sent.outcome, sent.data.withheld_reason]).toEqual([
       'withheld',
-      'QUIET_HOURS_UNCONFIGURED',
+      'PREFERENCE_NOT_ENABLED',
     ]);
     expect(await attemptsOf(id)).toEqual([]);
   });
