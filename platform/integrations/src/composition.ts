@@ -8,6 +8,9 @@ import { APP_ENVIRONMENTS, type AppEnvironment } from '@fixora/platform-config';
 export const SCRIPTED_PARTNER_ADAPTER_KEY = 'scripted-partner';
 export const TEST_RECEIVER_PARTNER = 'fixora-test-receiver';
 
+/** The webhook provider-label grammar (`platform/webhooks`), at most 64 characters. */
+const LABEL = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
 const NOT_IN_PRODUCTION: ReadonlySet<string> = new Set([
   SCRIPTED_PARTNER_ADAPTER_KEY,
   TEST_RECEIVER_PARTNER,
@@ -27,8 +30,16 @@ export function assertPartnerComposition(
       `partner composition: environment must be one of ${APP_ENVIRONMENTS.join(', ')}`,
     );
   }
-  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')) {
-    throw new TypeError('partner composition: names must be a list of labels');
+  // review R-5: only canonical labels, so no spelling ('Scripted-Partner', a trailing space, an
+  // underscore) can slip past the Production refusal
+  const list: unknown = names;
+  if (
+    !Array.isArray(list) ||
+    !list.every((name: unknown) => typeof name === 'string' && LABEL.test(name))
+  ) {
+    throw new TypeError(
+      'partner composition: every adapter key and partner label is lower-case letters, digits and hyphens (at most 64 characters)',
+    );
   }
   if (environment === 'production' && names.some((name) => NOT_IN_PRODUCTION.has(name))) {
     throw new Error(

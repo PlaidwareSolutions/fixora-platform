@@ -4,10 +4,11 @@ import {
   type ProviderCallContext,
   providerFailure,
 } from '@fixora/platform-adapters';
+import type { AppEnvironment } from '@fixora/platform-config';
 import type { JsonValue } from '@fixora/shared-types';
 
-import { SCRIPTED_PARTNER_ADAPTER_KEY } from './composition.js';
-import { type SecretKeyring, isSecretKeyring } from './keyring.js';
+import { SCRIPTED_PARTNER_ADAPTER_KEY, assertPartnerComposition } from './composition.js';
+import { type SecretKeyring, assertDistinctKeyrings, isSecretKeyring } from './keyring.js';
 import type { DeliveryOutcome } from './outcomes.js';
 import type {
   CatalogPage,
@@ -62,6 +63,13 @@ export interface ScriptedPartnerOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   /** The Staging mode: deliveries go through the real transport (to the test receiver). */
   readonly transport?: OutboundTransport;
+  /**
+   * Required with `transport` (review R-3): the secrets Fixora signs the scripted partner's outbound
+   * deliveries with. They must differ from `inboundKeyring` (separate secrets each way).
+   */
+  readonly outboundKeyring?: SecretKeyring;
+  /** The environment it is composed in; Production is refused (plan D-14, review R-2). */
+  readonly environment: AppEnvironment;
 }
 
 export interface InboundCallback {
@@ -97,9 +105,20 @@ export function createScriptedPartner(options: ScriptedPartnerOptions): Scripted
     !isSecretKeyring(options.inboundKeyring) ||
     typeof options.now !== 'function'
   ) {
-    throw new TypeError('createScriptedPartner: options need { partner, inboundKeyring, now }');
+    throw new TypeError(
+      'createScriptedPartner: options need { partner, inboundKeyring, now, environment }',
+    );
   }
-  const { partner, inboundKeyring, now, transport } = options;
+  // review R-2: refused at composition in Production, whatever composes it
+  assertPartnerComposition(options.environment, [SCRIPTED_PARTNER_ADAPTER_KEY, options.partner]);
+  const { partner, inboundKeyring, now, transport, outboundKeyring } = options;
+  if (transport !== undefined) {
+    // review R-3: the transport mode signs with its own secrets, never the inbound ones
+    if (outboundKeyring === undefined || !isSecretKeyring(outboundKeyring)) {
+      throw new TypeError('createScriptedPartner: a transport needs an outboundKeyring');
+    }
+    assertDistinctKeyrings(inboundKeyring, outboundKeyring);
+  }
   const sleep =
     options.sleep ??
     ((ms: number) =>
@@ -173,7 +192,12 @@ export function createScriptedPartner(options: ScriptedPartnerOptions): Scripted
     },
     deliver(request: PartnerDeliveryRequest, context) {
       calls.deliver += 1;
-      if (transport !== undefined) return transport.send({ ...request, context });
+      if (transport !== undefined) {
+        const keyring = request.keyring ?? outboundKeyring;
+        // a caller's keyring is held to the same rule as the composed one
+        if (keyring !== undefined) assertDistinctKeyrings(inboundKeyring, keyring);
+        return transport.send({ ...request, keyring, context });
+      }
       return deliverScripted(next('deliver'), context);
     },
     fetchCatalogPage(_request: CatalogPageRequest, context) {

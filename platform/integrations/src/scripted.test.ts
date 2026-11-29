@@ -16,12 +16,19 @@ const inboundKeyring = createKeyring([
   },
 ]);
 const context = { correlationId: 'c', cancellation: NEVER_CANCELLED };
+const outboundKeyring = createKeyring([
+  {
+    secret: new SecretValue('eco006-scripted-outbound-0123456789abcde'),
+    activeFrom: new Date('2026-11-01T00:00:00Z'),
+  },
+]);
 const make = (extra: Partial<Parameters<typeof createScriptedPartner>[0]> = {}) =>
   createScriptedPartner({
     partner: 'acme',
     inboundKeyring,
     now: () => NOW,
     sleep: () => Promise.resolve(),
+    environment: 'development',
     ...extra,
   });
 const request = {
@@ -33,6 +40,11 @@ const request = {
 };
 
 describe('the scripted partner', () => {
+  test('is refused at composition in Production, for any partner label (review R-2)', () => {
+    expect(() => make({ environment: 'production' })).toThrow(/never composed in production/);
+    expect(() => make({ partner: 'Acme' })).toThrow(TypeError);
+  });
+
   test('is the scripted-partner adapter behind the PartnerPort', () => {
     const partner = make();
     expect(partner.adapterKey).toBe('scripted-partner');
@@ -132,8 +144,14 @@ describe('the scripted partner', () => {
       },
       checkEndpoint: () => Promise.resolve({ ok: true }),
     };
-    const partner = make({ transport });
+    const partner = make({ transport, outboundKeyring });
     expect(await partner.deliver(request, context)).toEqual({ kind: 'ACKNOWLEDGED', status: 202 });
-    expect(seen).toEqual([{ ...request, context }]);
+    expect(seen).toEqual([{ ...request, keyring: outboundKeyring, context }]);
+    // a caller's keyring equal to the inbound one is refused (separate secrets each way)
+    expect(() => partner.deliver({ ...request, keyring: inboundKeyring }, context)).toThrow(
+      /must differ/,
+    );
+    // the transport mode needs its own outbound keyring
+    expect(() => make({ transport })).toThrow(/outboundKeyring/);
   });
 });

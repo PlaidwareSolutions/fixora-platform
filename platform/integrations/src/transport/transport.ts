@@ -124,7 +124,14 @@ export function createOutboundTransport(options: OutboundTransportOptions): Outb
     }
     // the guard at send (D-4): resolved once, every answer checked, one address pinned (D-6)
     const guard = await checkDestination(input.endpointUrl, resolver);
-    if (!guard.ok) return refusedBeforeSend('DESTINATION_REFUSED', guard.refusal);
+    if (!guard.ok) {
+      // review R-1: a lookup that failed or answered nothing may be transient (EAI_AGAIN); nothing was
+      // sent, the attempt counts, and it is retried. Every other refusal is final.
+      if (guard.refusal === 'RESOLUTION') {
+        return Object.freeze({ kind: 'NOT_DELIVERED', reason: 'CONNECT_FAILED' });
+      }
+      return refusedBeforeSend('DESTINATION_REFUSED', guard.refusal);
+    }
     const headers = {
       'content-type': 'application/json',
       'user-agent': 'fixora-webhooks/1',

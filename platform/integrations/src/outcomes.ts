@@ -18,7 +18,7 @@ export type DeliveryOutcome =
       readonly reason: 'DESTINATION_REFUSED' | 'NOT_DELIVERABLE' | 'SECRET_UNAVAILABLE';
       readonly refusal?: DestinationRefusal;
     }
-  /** Not delivered, and retrying may help: connect failure, 408, 429 or 5xx. */
+  /** Not delivered, and retrying may help: a failed or empty lookup or connect (`CONNECT_FAILED`), 408, 429 or 5xx. */
   | {
       readonly kind: 'NOT_DELIVERED';
       readonly reason: 'CONNECT_FAILED' | 'RETRYABLE_STATUS';

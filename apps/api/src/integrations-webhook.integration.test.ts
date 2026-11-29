@@ -93,6 +93,7 @@ describe('FIX-ECO-006 partner webhook ingress against the real database', () => 
     const compositions: IntegrationWebhookComposition[] = (Object.keys(SECRETS) as Partner[]).map(
       (partner) => {
         const scripted = createScriptedPartner({
+          environment: 'development',
           partner,
           inboundKeyring: createKeyring([
             {

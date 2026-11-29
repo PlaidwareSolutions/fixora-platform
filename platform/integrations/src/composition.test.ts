@@ -40,6 +40,26 @@ describe('assertPartnerComposition', () => {
     }).toThrow(TypeError);
   });
 
+  test('a name outside the label grammar is refused, so no spelling slips past the Production refusal (review R-5)', () => {
+    for (const name of [
+      'Scripted-Partner',
+      'scripted-partner ',
+      ' scripted-partner',
+      'scripted_partner',
+      'fixora-test-receiver\n',
+      '',
+      '-x',
+      'a'.repeat(65),
+    ]) {
+      expect(() => {
+        assertPartnerComposition('production', [name]);
+      }, JSON.stringify(name)).toThrow(TypeError);
+    }
+    expect(() => {
+      assertPartnerComposition('staging', ['a'.repeat(64)]);
+    }).not.toThrow();
+  });
+
   test('the two labels are the plan names', () => {
     expect([SCRIPTED_PARTNER_ADAPTER_KEY, TEST_RECEIVER_PARTNER]).toEqual([
       'scripted-partner',

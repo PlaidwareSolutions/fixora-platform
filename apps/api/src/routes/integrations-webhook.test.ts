@@ -179,17 +179,20 @@ describe('integrationWebhookRoutes', () => {
         { secret: new SecretValue(value), activeFrom: new Date('2026-11-01T00:00:00Z') },
       ]);
     const partner = createScriptedPartner({
+          environment: 'development',
       partner: 'acme',
       inboundKeyring: ring('eco006-route-acme-inbound-0123456789ab'),
       now: () => now,
     });
     const other = createScriptedPartner({
+          environment: 'development',
       partner: 'acme',
       inboundKeyring: ring('eco006-route-other-inbound-0123456789a'),
       now: () => now,
     });
     let clock = now;
     const late = createScriptedPartner({
+          environment: 'development',
       partner: 'acme',
       inboundKeyring: ring('eco006-route-acme-inbound-0123456789ab'),
       now: () => clock,
