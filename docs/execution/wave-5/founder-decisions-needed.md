@@ -176,7 +176,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Marketplace Fulfillment participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
 - **Retention classes (2026-11-29).** Eleven `fulfillment` tables had no retention class (migrations 0041, 0042, 0047); each is now registered under a deferred class blocked by the new OD-FUL-RET-01 (`docs/execution/wave-4/founder-decisions-needed.md`), so a held report can name every table under its class.
-- **Built 2026-11-29 (reporting half only; branch `req/G-FUL-DEL-1-held-report`, plan `docs/implementation/G-FUL-DEL-1-plan.md`; lead ruling with session A on the founder round 31 pattern).** The consumer `marketplace-fulfillment.erasure-held-report` (system actor, registry version 31) on `ACCOUNT_ERASURE_REQUESTED` writes one audit row `account-erasure.held` per intent and generation, of the shared `account-erasure-held.v1` shape, naming every `fulfillment` table held under its class from the retention registry (blocked by OD-FUL-RET-01, the ETA records and positions also by OD-W4-06 and OD-W4-05; `fulfillment.aggregate_operations` expiring under its window), `erased: 0`; it reads and writes no `fulfillment` row and publishes no event. The G-SVC-DEL-2 coverage test lists Marketplace Fulfillment as a held reporter. **The erasure half stays open and blocks real customers**: nothing is erased and no period is named until counsel answers on FD-14 and OD-FUL-RET-01 is decided.
+- **Built 2026-11-29 (reporting half only; branch `req/G-FUL-DEL-1-held-report`, plan `docs/implementation/G-FUL-DEL-1-plan.md`; session A's ruling on the round 31 pattern, 2026-11-29, not an owner decision).** The consumer `marketplace-fulfillment.erasure-held-report` (system actor, registry version 31) on `ACCOUNT_ERASURE_REQUESTED` writes one audit row `account-erasure.held` per intent and generation, of the shared `account-erasure-held.v1` shape, naming every `fulfillment` table held under its class from the retention registry (blocked by OD-FUL-RET-01, the ETA records and positions also by OD-W4-06 and OD-W4-05; `fulfillment.aggregate_operations` expiring under its window), `erased: 0`; it reads and writes no `fulfillment` row and publishes no event. The G-SVC-DEL-2 coverage test lists Marketplace Fulfillment as a held reporter. **The erasure half stays open and blocks real customers**: nothing is erased and no period is named until counsel answers on FD-14 and OD-FUL-RET-01 is decided.
 - **See also.** G-SVC-DEL-1, G-SVC-DEL-2, OD-FUL-RET-01.
 
 ### G-SUP-DEL-1 Marketplace Supply has no ADR-0017 deletion participant or held report (counsel through the founder; raised by session A with the G-SVC-DEL-1 review, 2026-11-29)
@@ -196,6 +196,42 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Resolved by.** The counsel answer on FD-14 and the domain's retention decision (a period and a rule), and at minimum a Ecosystem participant that REPORTS each table as held under its class in the deletion run, on the shape of G-SVC-DEL-1 (`docs/implementation/G-SVC-DEL-1-plan.md` section 2). The owner decides whether the reporting half is built now, as round 31 decided for Service Execution and Operations; session A puts it to the owner.
 - **Placeholder until decided (fails closed).** Rows kept, nothing erased or rewritten; account erasure stays switched off for real people.
 - **See also.** G-SVC-DEL-1, G-SVC-DEL-2.
+
+### G-DIAG-RET-1 Diagnosis & AI tables without a retention class (engineering; owner the Diagnosis lane lead; raised by the G-FUL-DEL-1 review, registered by session A's ruling, 2026-11-29)
+
+- **Gap.** 19 tables in the `diagnosis` schema have no retention class in the registry (list in `platform/retention/src/table-coverage.contract.test.ts`).
+- **Prior record.** The domain has an ADR-0017 participant, so this gap is about the registered class, not necessarily about deletion: for each table it is not yet established whether an existing decision (FD-14, FIX-DATA-007, the domain's own retention decisions) already covers it and only the registry entry is missing, or whether no rule exists.
+- **Blocks.** Real customers until that pass is done; not the build.
+- **Resolved by.** A per-table pass by the domain's lead that either registers the class its existing decision implies (citing it) or registers a deferred class under a named open decision.
+- **Placeholder until decided.** No table gets a class in this change; the coverage test lists each table under this gap, and the list may only shrink.
+- **See also.** G-FUL-DEL-1, G-SVC-DEL-2.
+
+### G-HOME-RET-1 Home Intelligence tables without a retention class (engineering; owner the Home Intelligence lane lead; raised by the G-FUL-DEL-1 review, registered by session A's ruling, 2026-11-29)
+
+- **Gap.** 17 tables in the `home` schema have no retention class in the registry (list in `platform/retention/src/table-coverage.contract.test.ts`).
+- **Prior record.** The domain has an ADR-0017 participant, so this gap is about the registered class, not necessarily about deletion: for each table it is not yet established whether an existing decision (FD-14, FIX-DATA-007, the domain's own retention decisions) already covers it and only the registry entry is missing, or whether no rule exists.
+- **Blocks.** Real customers until that pass is done; not the build.
+- **Resolved by.** A per-table pass by the domain's lead that either registers the class its existing decision implies (citing it) or registers a deferred class under a named open decision.
+- **Placeholder until decided.** No table gets a class in this change; the coverage test lists each table under this gap, and the list may only shrink.
+- **See also.** G-FUL-DEL-1, G-SVC-DEL-2.
+
+### G-ID-RET-1 Customer & Identity tables without a retention class (engineering; owner the Customer & Identity lane lead; raised by the G-FUL-DEL-1 review, registered by session A's ruling, 2026-11-29)
+
+- **Gap.** 21 tables in the `identity` schema have no retention class in the registry (list in `platform/retention/src/table-coverage.contract.test.ts`).
+- **Prior record.** The domain has an ADR-0017 participant, so this gap is about the registered class, not necessarily about deletion: for each table it is not yet established whether an existing decision (FD-14, FIX-DATA-007, the domain's own retention decisions) already covers it and only the registry entry is missing, or whether no rule exists.
+- **Blocks.** Real customers until that pass is done; not the build.
+- **Resolved by.** A per-table pass by the domain's lead that either registers the class its existing decision implies (citing it) or registers a deferred class under a named open decision.
+- **Placeholder until decided.** No table gets a class in this change; the coverage test lists each table under this gap, and the list may only shrink.
+- **See also.** G-FUL-DEL-1, G-SVC-DEL-2.
+
+### G-RISK-RET-1 Trust & Risk tables without a retention class (engineering; owner session A; raised by the G-FUL-DEL-1 review, registered by session A's ruling, 2026-11-29)
+
+- **Gap.** 9 tables in the `risk` schema have no retention class in the registry (list in `platform/retention/src/table-coverage.contract.test.ts`).
+- **Prior record.** The domain has an ADR-0017 participant, so this gap is about the registered class, not necessarily about deletion: for each table it is not yet established whether an existing decision (FD-14, FIX-DATA-007, the domain's own retention decisions) already covers it and only the registry entry is missing, or whether no rule exists.
+- **Blocks.** Real customers until that pass is done; not the build.
+- **Resolved by.** A per-table pass by the domain's lead that either registers the class its existing decision implies (citing it) or registers a deferred class under a named open decision.
+- **Placeholder until decided.** No table gets a class in this change; the coverage test lists each table under this gap, and the list may only shrink.
+- **See also.** G-FUL-DEL-1, G-SVC-DEL-2.
 
 ### OD-W5-12 Offline queue allowlist, conflict handling and data kept on the device (founder (privacy; engineering proposes))
 

@@ -14,14 +14,53 @@ import { describe, expect, test } from 'vitest';
 const migrations = fileURLToPath(
   new URL('../../../../../platform/database/migrations/', import.meta.url),
 );
+// every migration, whoever owns it: a fulfillment table created anywhere must be found
 const sql = readdirSync(migrations)
   .filter((name) => name.endsWith('.sql'))
+  .sort()
   .map((name) => readFileSync(`${migrations}${name}`, 'utf8'))
-  .filter((text) => /^-- owner: marketplace-fulfillment$/m.test(text))
   .join('\n');
-const tables = [...sql.matchAll(/^CREATE TABLE (fulfillment\.[a-z_]+) \(/gm)].map(
-  (m) => m[1] ?? '',
+/** Every CREATE TABLE form PostgreSQL accepts here (UNLOGGED, IF NOT EXISTS, indentation, digits). */
+const CREATE_TABLE =
+  /^[ \t]*CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s*\(/gim;
+/** Any CREATE ... TABLE at all: the parser must account for each one, so a missed form fails loudly. */
+const ANY_CREATE_TABLE = /CREATE\s+(?:\w+\s+)*TABLE\b/gi;
+const created = [...sql.matchAll(CREATE_TABLE)].map(
+  (m) => `${(m[1] ?? '').toLowerCase()}.${(m[2] ?? '').toLowerCase()}`,
 );
+const tables = created.filter((table) => table.startsWith('fulfillment.'));
+
+/** The changes a schema trigger refuses outright (the two unconditional refusal functions only). */
+type Change = 'UPDATE' | 'DELETE' | 'TRUNCATE';
+const REFUSERS = new Set(['fulfillment.reject_append_only_change', 'fulfillment.reject_delete']);
+const TRIGGER =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+\w+\s+BEFORE\s+([A-Z ]+?)\s+ON\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)[\s\S]*?EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+([a-z_][a-z0-9_.]*)\s*\(/gi;
+const refusedBySchema = (table: string): Set<Change> => {
+  const refused = new Set<Change>();
+  for (const m of sql.matchAll(TRIGGER)) {
+    if ((m[2] ?? '').toLowerCase() !== table || !REFUSERS.has((m[3] ?? '').toLowerCase())) continue;
+    for (const op of (m[1] ?? '').toUpperCase().split(/\s+OR\s+/)) refused.add(op.trim() as Change);
+  }
+  return refused;
+};
+const CHANGES: readonly Change[] = ['UPDATE', 'DELETE', 'TRUNCATE'];
+const changesIn = (text: string): Set<Change> =>
+  new Set(CHANGES.filter((change) => new RegExp(`\\b${change}\\b`).test(text)));
+/** What a class's reason claims: the changes it says the schema refuses, and those it says it does not. */
+const claimsOf = (
+  reason: string,
+): { refuses: Set<Change>; notRefused: Set<Change> | undefined } => {
+  if (reason.includes('The schema refuses no change on this table')) {
+    return { refuses: new Set(), notRefused: new Set(CHANGES) };
+  }
+  const refuses = /The schema refuses ([A-Z, ]+?(?: and [A-Z]+)?) on this table/.exec(reason)?.[1];
+  const notRefused = /it does not refuse ([A-Z, ]+?(?: or [A-Z]+)?)\./.exec(reason)?.[1];
+  return {
+    refuses: changesIn(refuses ?? ''),
+    notRefused: notRefused === undefined ? undefined : changesIn(notRefused),
+  };
+};
+
 const fulfillment = RETENTION_CLASSES.filter((entry) => entry.table.startsWith('fulfillment.'));
 
 describe('G-FUL-DEL-1: one retention class per fulfillment table', () => {
@@ -69,17 +108,35 @@ describe('G-FUL-DEL-1: one retention class per fulfillment table', () => {
     }
   });
 
-  test("each deferred reason states the schema's own guard on DELETE, exactly", () => {
+  test('the parser accounts for every CREATE TABLE of the migrations', () => {
+    expect(created.length).toBeGreaterThan(100);
+    expect(created).toHaveLength([...sql.matchAll(ANY_CREATE_TABLE)].length);
+  });
+
+  test("each deferred reason states exactly the changes the schema's triggers refuse outright", () => {
     for (const entry of fulfillment) {
       if (entry.status !== 'deferred') continue;
-      const refusesDelete = new RegExp(
-        `BEFORE (?:UPDATE OR )?DELETE ON ${entry.table.replace('.', '\\.')}\\b`,
-      ).test(sql);
-      expect(entry.reason, entry.id).toMatch(
-        refusesDelete
-          ? /The schema refuses [^.]*DELETE/
-          : /does not refuse DELETE|refuses no change/,
-      );
+      const refused = refusedBySchema(entry.table);
+      const claims = claimsOf(entry.reason);
+      expect(claims.refuses.size > 0 || claims.notRefused !== undefined, entry.id).toBe(true);
+      expect([...claims.refuses].sort(), entry.id).toEqual([...refused].sort());
+      if (claims.notRefused !== undefined) {
+        expect([...claims.notRefused].sort(), entry.id).toEqual(
+          CHANGES.filter((change) => !refused.has(change)).sort(),
+        );
+      }
     }
+    // the derivation itself, pinned on one table of each kind
+    expect([...refusedBySchema('fulfillment.service_requests')].sort()).toEqual([
+      'DELETE',
+      'TRUNCATE',
+    ]);
+    expect([...refusedBySchema('fulfillment.dispatch_attempts')].sort()).toEqual([
+      'DELETE',
+      'TRUNCATE',
+      'UPDATE',
+    ]);
+    expect([...refusedBySchema('fulfillment.eta_records')]).toEqual(['UPDATE']);
+    expect([...refusedBySchema('fulfillment.technician_operational_locations')]).toEqual([]);
   });
 });
