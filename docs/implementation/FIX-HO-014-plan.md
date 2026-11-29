@@ -128,3 +128,23 @@ Work tasks (review MINOR-4): the requirement's Primary Flow names "tasks", but n
 | B8 | a refused read shown as an empty record (the non-creator refusal hidden; homeowner rebuilt) | mocked "D-7, AC-3: a 403 on the record reads is the shared refusal ..."; **unmocked** "AC-3: a household member who did not book sees the refusal ..." |
 
 The brief's breaks for the stale version and the double submit have no subject in Part 1: the page sends no command (held by the scans of B7 and by the unmocked journeys' empty write lists). They belong to Part 2. "Offline never commits" is held by the mocked offline test (a lost read is the shared offline state; a lost refresh keeps the record labelled out of date; no request but GET is sent).
+
+### 8.2 Review fix round (2026-11-28; independent HIGH review: approved, no blocker or major)
+
+| Finding | What was done |
+| --- | --- |
+| MINOR-1 Superseded rows reached the household; only the client filtered them | `queries.ts` `currentForHousehold`: a household viewer reads only the findings and parts no other row supersedes (the `GetServiceOutcome` rule); technician and staff still read every row; the client filter stays as a second guard. OpenAPI descriptions of the two household operations updated and the contracts regenerated; the Service Execution amendment of 2026-11-28 says so. Domain integration (a corrected finding and part: the creator reads two of three, the technician three) and HTTP (`service-completion-policy`: the household reads only the correction) |
+| MINOR-2 `outcome_code` in the household answer | Left in place: removing or nulling a required response property is `OAS_BREAKING` (section 7, C-3) |
+| MINOR-3 Wider refusal loop | `service-completion-policy.integration.test.ts`: a former member (account closed, membership ended: rows are never deleted, migration 0012), the work order's own technician and staff each meet 403 `AUTH_FORBIDDEN` on the three household routes, in a completed state |
+| MINOR-4 Tasks | Section 5: no household work-task read exists and OD-W7-09 names findings, parts and outcome only |
+| NIT-1 Destructured price fields | `source-scan.test.ts` "review NIT-1": no price key reached by destructuring (a declaration or a parameter), a computed key or optional chaining, over every file of the lane |
+| NIT-2 S6 test title | Retitled, and the test now asserts that a staff viewer still reads while the Fulfillment port fails |
+| Conditions and lead rulings for Parts 2 and 3 | Section 4; the register entries G-HO-014-1 and G-HO-014-2 carry the lead's adoption of option A |
+
+**Break-by-hand of the round** (committed first, restored with `git checkout`):
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| R1 | the household reads superseded rows again (`currentForHousehold` returns every row) | domain integration "the creator reads the findings, parts and outcome of completed work ..." and "the creator keeps reading in CUSTOMER_REVIEW and CLOSED ..."; HTTP `service-completion-policy` "no active version refuses ... " (the household listed the corrected finding) |
+| R2 | `const { total } = item` in `completion.ts` | `source-scan.test.ts` "review NIT-1 ..." (the earlier scans missed it: the gap the nit named) |
+| R3 | a destructured parameter `({ currency }) => currency` in `completion.ts` | `source-scan.test.ts` "FIX-HO-014 D-6 ..." and "review NIT-1 ..." |
