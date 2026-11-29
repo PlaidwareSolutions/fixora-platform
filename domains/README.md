@@ -240,9 +240,12 @@ tested against a real PostgreSQL only; no in-memory `Transaction` double exists,
 repository must prove is PostgreSQL's own behaviour (constraints, triggers, `ON CONFLICT`, locks).
 
 - **Where.** `*.integration.test.ts` beside the repository, run by the package's
-  `vitest.integration.config.ts` (`fileParallelism: false`) through its `test:integration` script,
-  so the existing CI step `pnpm test:integration --concurrency=1` runs it against the dedicated
-  test database named by `DATABASE_URL`. The suite fails closed without the variable.
+  `vitest.integration.config.ts` (`defineFixoraIntegrationConfig` of `@fixora/test-utils/vitest`:
+  `fileParallelism: false`) through its `test:integration` script, so the CI step
+  `pnpm test:integration --concurrency=4` runs it against the package's own database
+  (`<base>__<package>`, created empty by the global setup on the server `DATABASE_URL` names and
+  dropped afterwards; since 2026-11, `docs/implementation/ci-run-time-2026-11.md`). The suite fails
+  closed without the variable.
 - **Lifecycle, per suite.** `beforeAll` creates the handle (`createDatabase`) and
   `createDatabaseTestAdmin(database, { applyBundledMigrations: true, tables:
 BUNDLED_MIGRATION_TABLES, functions: BUNDLED_MIGRATION_FUNCTIONS })`, then runs
