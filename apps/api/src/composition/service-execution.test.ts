@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
+
 import { PENDING_TRANSITION_SINK } from '@fixora/domain-service-execution/application';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { describe, expect, test } from 'vitest';
 
 import {
+  PROVISIONAL_CLOSE_REASONS,
   composeServiceApplication,
   createServiceFulfillmentAdapter,
+  createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from './service-execution.js';
 
@@ -122,5 +126,33 @@ describe('the Service Execution composition', () => {
     expect(app.transitionSink.kind).toBe('OUTBOX');
     expect(app.transitionSink).not.toBe(PENDING_TRANSITION_SINK);
     expect(() => composeServiceApplication({ logger })).toThrow(/outbox is required/);
+  });
+
+  test('OD-SVC-003-04 option D: the property-access adapter passes Customer & Identity property ids through; a failure propagates', async () => {
+    const port = createServicePropertyAccessAdapter({
+      getPropertyAccess: (userId: string) =>
+        userId === ID(9)
+          ? Promise.reject(new Error('identity down'))
+          : Promise.resolve({ userId, propertyIds: userId === ID(1) ? [ID(5), ID(6)] : [] }),
+    });
+    expect(await port.propertyIdsOfUser(ID(1))).toEqual([ID(5), ID(6)]);
+    expect(await port.propertyIdsOfUser(ID(2))).toEqual([]);
+    await expect(port.propertyIdsOfUser(ID(9))).rejects.toThrow('identity down');
+  });
+
+  test('founder round 25: the bootstrap composes the provisional close reasons and the property-access port over the decision-pool facade', async () => {
+    const source = readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8');
+    const service = source.slice(
+      source.indexOf('const serviceExecution = composeServiceApplication({'),
+    );
+    const deps = service.slice(0, service.indexOf('});'));
+    expect(deps).toMatch(/propertyAccess: createServicePropertyAccessAdapter\(identityFacade\),/);
+    expect(deps).toMatch(/closeReasons: PROVISIONAL_CLOSE_REASONS,/);
+    expect(source).toMatch(
+      /const identityFacade = createCustomerIdentityFacade\(\{ database: decisionDatabase \}\);/,
+    );
+    const list = await PROVISIONAL_CLOSE_REASONS.current();
+    expect(list?.codes).toHaveLength(5);
+    expect(list?.listVersion).toContain('provisional');
   });
 });

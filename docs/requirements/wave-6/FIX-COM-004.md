@@ -1,6 +1,6 @@
 # FIX-COM-004 - Commerce: canonical events and consumers
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 6 - Commerce
 **Sequence:** 08 of 15 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). After FIX-RISK-009, whose claim events it consumes (W6-C2).
 **Priority:** P0

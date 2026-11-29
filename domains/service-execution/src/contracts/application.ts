@@ -71,12 +71,15 @@ import {
 import type { EvidenceLimits, EvidenceStore } from '../application/ports/evidence-store.js';
 import type { ServiceFulfillmentPort } from '../application/ports/fulfillment.js';
 import {
+  PROVISIONAL_CLOSE_REASONS,
+  SERVICE_CLOSE_REASONS_PROVISIONAL,
   UNCONFIGURED,
   UNCONFIGURED_CLOSE_REASONS,
   type ServiceCloseReasonsPort,
   type ServiceOutcomeCodesPort,
 } from '../application/ports/governed-configuration.js';
 import type { ServicePolicyPort } from '../application/ports/policy.js';
+import type { ServicePropertyAccessPort } from '../application/ports/property-access.js';
 import type { ServiceTechnicianPort } from '../application/ports/technician-identity.js';
 import {
   PENDING_TRANSITION_SINK,
@@ -106,7 +109,7 @@ import {
   withRejectionPathLiveness,
 } from '../application/queries/queries.js';
 import {
-  listRejectedWorkOrders,
+  listCloseCandidates,
   withEndedAssignmentStatus,
 } from '../application/queries/ended-assignment.js';
 import { completionEvidenceRepository } from '../infrastructure/repositories/completion-evidence-repository.js';
@@ -169,6 +172,8 @@ export {
 } from '../application/commands/deferred.js';
 export { LIST_LIMIT, type WorkOrderViewer } from '../application/queries/queries.js';
 export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };
+// OD-SVC-003-03 option D (founder round 25): the provisional reasons the production composition passes
+export { PROVISIONAL_CLOSE_REASONS, SERVICE_CLOSE_REASONS_PROVISIONAL };
 export { CLOSE_AFTER_ASSIGNMENT_ENDED } from '../application/commands/ended-assignment-close.js';
 export {
   COMPLETION_EVIDENCE_POLICY_NAME,
@@ -199,6 +204,7 @@ export type {
   ServiceCloseReasonsPort,
   ServiceOutcomeCodesPort,
   ServiceOutcomeInput,
+  ServicePropertyAccessPort,
   ServiceTechnicianPort,
   StaffWorkOrderInput,
   TransitionSink,
@@ -235,8 +241,16 @@ export interface ServiceApplicationDeps {
   readonly policy?: ServicePolicyPort;
   /** Absent: no outcome is recorded (OD-SVC-002-02). */
   readonly outcomeCodes?: ServiceOutcomeCodesPort;
-  /** Absent (production today): no stranded work order is closed (OD-SVC-003-02 D-4, OD-SVC-003-03). */
+  /**
+   * Absent: no stranded work order is closed (OD-SVC-003-02 D-4). The production composition passes
+   * `PROVISIONAL_CLOSE_REASONS` (OD-SVC-003-03 option D, founder round 25).
+   */
   readonly closeReasons?: ServiceCloseReasonsPort;
+  /**
+   * Customer & Identity's property access (OD-SVC-003-04 option D): the staff close refuses the
+   * request's household. Absent: every staff close is `SERVICE_PORT_UNAVAILABLE`.
+   */
+  readonly propertyAccess?: ServicePropertyAccessPort;
   /** Composed only where the environment sets the storage section (FIX-DATA-004). */
   readonly objectStore?: EvidenceStore;
   /** OD-SVC-001-01; absent or `null` refuses every upload request. */
@@ -352,6 +366,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
+    propertyAccess: deps.propertyAccess,
     store: deps.objectStore,
     evidenceLimits: deps.evidenceLimits ?? null,
     transitions: sink,
@@ -470,7 +485,7 @@ export function composeServiceApplication(deps: ServiceApplicationDeps): Service
     listWorkOrdersWithEndedAssignment: async (viewerUserId, after) =>
       withEndedAssignmentStatus(
         runtime,
-        await read((tx) => listRejectedWorkOrders(runtime, tx, viewerUserId, after)),
+        await read((tx) => listCloseCandidates(runtime, tx, viewerUserId, after)),
       ),
   });
   const lookups: ServiceApplication['lookups'] = Object.freeze({

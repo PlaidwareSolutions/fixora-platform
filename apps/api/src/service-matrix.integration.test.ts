@@ -201,7 +201,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
   const executed = { allow: 0, deny: 0 };
   let day = 0;
   /** OD-SVC-003-02: the close reasons the suite's governed configuration answers (null: none). */
-  let closeReasons: { listName: string; listVersion: number; codes: string[] } | null = null;
+  let closeReasons: { listName: string; listVersion: string; codes: string[] } | null = null;
 
   const sql = <R extends Record<string, unknown>>(
     text: string,
@@ -1529,6 +1529,8 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       work_order_id: string;
       service_request_id: string;
       work_order_version: number;
+      state: string;
+      state_changed_at: string;
       rejected_at: string;
       recorded_path: string | null;
       assignment_ended_at: string | null;
@@ -1596,7 +1598,7 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
       const refused = await closeOver(r, person('staff').principal, row?.work_order_version);
       expect([refused.status, refused.code]).toEqual([422, 'SERVICE_CLOSE_REASONS_UNCONFIGURED']);
       expect(await fingerprint(r)).toBe(before);
-      closeReasons = { listName: 'test', listVersion: 1, codes: ['TEST_REASON_A'] };
+      closeReasons = { listName: 'test', listVersion: 'test-1', codes: ['TEST_REASON_A'] };
       try {
         expect((await strandedRows()).codes).toEqual(['TEST_REASON_A']);
         // the request's creator and the work order's technician are refused like strangers
@@ -1613,6 +1615,15 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
         );
         const colleague = await closeOver(r, formerColleague.principal, row?.work_order_version);
         expect(answer(colleague)).toBe(await forbiddenAnswer());
+        // OD-SVC-003-04 option D, over the REAL Customer & Identity facade: a staff member who is a
+        // member of the request's household is refused exactly like a stranger
+        const householdStaff = await world.staffUser();
+        await sql(
+          'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+          [ownerHousehold, householdStaff.userId, 'member'],
+        );
+        const relative = await closeOver(r, householdStaff.principal, row?.work_order_version);
+        expect(answer(relative)).toBe(await forbiddenAnswer());
         expect(await fingerprint(r)).toBe(before);
         const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
         expect(closed.status, JSON.stringify(closed.body)).toBe(200);
@@ -1638,6 +1649,36 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (38 routes x 14
           [person('staff').userId],
         );
         expect(Number(lists[0]?.n)).toBeGreaterThan(0);
+      } finally {
+        closeReasons = null;
+      }
+    });
+
+    test('OD-SVC-003-05 option A: the homeowner cancels during work; the work order IN_PROGRESS is listed with its state and closed by an independent person; while the assignment was live it was neither listed nor closable', async () => {
+      const r = await seed('IN_PROGRESS');
+      closeReasons = { listName: 'test', listVersion: 'test-1', codes: ['TEST_REASON_A'] };
+      try {
+        expect((await strandedRows()).rows.some((x) => x.work_order_id === r.workOrderId)).toBe(
+          false,
+        );
+        const [current] = await sql<{ version: number }>(
+          'SELECT version FROM service.work_orders WHERE id = $1',
+          [r.workOrderId],
+        );
+        const live = await closeOver(r, person('staff').principal, current?.version);
+        expect([live.status, live.code]).toEqual([409, 'SERVICE_PRECONDITION_NOT_MET']);
+        await homeownerCancels(r);
+        const row = (await strandedRows()).rows.find((x) => x.work_order_id === r.workOrderId);
+        expect(row).toMatchObject({
+          state: 'IN_PROGRESS',
+          recorded_path: null,
+          assignment_end_reason: 'REQUEST_CANCELLED',
+          status: 'CLOSABLE',
+        });
+        expect(row?.rejected_at).toBe(row?.state_changed_at);
+        const closed = await closeOver(r, person('staff').principal, row?.work_order_version);
+        expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+        expect(workOrderOf(closed).state).toBe('CANCELLED');
       } finally {
         closeReasons = null;
       }

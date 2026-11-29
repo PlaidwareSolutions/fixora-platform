@@ -26,6 +26,11 @@ Each adapter is on its own entry, so a client bundles only the one it composes:
   removed at sign-out. The homeowner app refuses it unless `PUBLIC_APP_ENV` is `development`.
 - the identity provider's adapter (OD-HO-001-04): the one module in the repository that imports the
   vendor's browser SDK (architecture rule `ARCH_VENDOR_SDK_SINGLE_MODULE`).
+- `@fixora/auth-client/server-session` (FIX-SEC-005; ADR-0013 option C): the browser half of a staff
+  application's backend-for-frontend. It talks only to the application's own `/session` routes with
+  `credentials: 'same-origin'`, holds no token (`credential()` is always `undefined`), names no vendor
+  and needs no CSP origin. `subject()` is an opaque per-person value the server returns, never the
+  provider's id. Methods: the email code and the second factor. The operations app composes it.
 
 ## Boundaries
 

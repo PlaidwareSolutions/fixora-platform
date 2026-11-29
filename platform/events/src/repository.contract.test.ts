@@ -126,10 +126,10 @@ describe('the repository event contracts', () => {
         const value: unknown = sources.read(path);
         if (path.endsWith('.examples.json') && Array.isArray(value)) {
           const [first, ...rest] = value as Record<string, unknown>[];
-          return [
-            { ...first, metadata: { ...(first?.metadata as object), producer: 'commerce' } },
-            ...rest,
-          ];
+          // a producer other than the owner (FIX-COM-004 registered commerce's own events)
+          const owner = (first?.metadata as { producer?: unknown } | undefined)?.producer;
+          const producer = owner === 'commerce' ? 'growth' : 'commerce';
+          return [{ ...first, metadata: { ...(first?.metadata as object), producer } }, ...rest];
         }
         return value;
       },
