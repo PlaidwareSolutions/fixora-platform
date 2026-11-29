@@ -1,19 +1,29 @@
 /**
- * G-SVC-DEL-2 (registered by `docs/implementation/G-SVC-DEL-1-plan.md` section 7): nothing in the
- * ADR-0017 account-deletion run knows which domains should answer it, so a domain with no consumer
- * of the account's events stays silent. This interim check makes every domain accounted for: each
- * domain directory is named once below, and each that owns a retention class is an erasure
- * participant, a held reporter, the arbiter, or an exemption with its reason. The manifests are the
- * evidence: a participant or reporter must consume the account's event, and an exempt domain that
- * starts consuming one fails until it is moved out of the exemptions. It proves each domain is
- * accounted for, not that an exempt domain's data is handled; the gap stays open. Runs under
- * `pnpm test` and `pnpm test:contract`.
+ * G-SVC-DEL-2 (the lead's ruling with session A, raised in the G-SVC-DEL-1 review, 2026-11-29;
+ * `docs/implementation/G-SVC-DEL-1-plan.md` section 7): nothing in the ADR-0017 account-deletion run
+ * knows which domains should answer it, so a domain with no consumer of the account's events stays
+ * silent. This interim check makes every domain accounted for.
+ *
+ * What it checks: every domain directory has exactly one row below; a domain that owns a retention
+ * class is a participant, a held reporter, the arbiter or a named exemption, and a domain marked as
+ * owning no table owns no class. A participant's manifest consumes `USER_DELETION_DUE` or
+ * `ACCOUNT_ERASURE_REQUESTED`; a held reporter's and the arbiter's consume
+ * `ACCOUNT_ERASURE_REQUESTED`, and a held reporter also has the registered consumer actor
+ * `<domain>.erasure-held-report` (so a manifest line alone does not pass); an exempt domain whose
+ * manifest starts consuming either event fails until its row is changed.
+ *
+ * What it does not prove: that a consumer is composed in `fixora-worker` or behaves correctly (the
+ * domains' own suites and the worker suites do), that a participant erases everything it holds, or
+ * that an exempt domain's data is handled. The gap stays open. Runs under `pnpm test` and
+ * `pnpm test:contract`.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
+
+import { SYSTEM_ACTORS } from '@fixora/platform-events';
 
 import { RETENTION_CLASSES } from './registry.js';
 
@@ -53,7 +63,7 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
 });
 
 /** The `consumes:` list of a domain manifest (a top-level YAML sequence of bare names). */
-export function consumesOf(manifest: string): string[] {
+function consumesOf(manifest: string): string[] {
   const block = /^consumes:\n((?:(?:[ \t]+.*|[ \t]*#.*|)\n)*)/m.exec(manifest)?.[1] ?? '';
   return [...block.matchAll(/^[ \t]+-[ \t]+([A-Z][A-Z0-9_]*)[ \t]*(?:#.*)?$/gm)].map(
     (m) => m[1] ?? '',
@@ -94,6 +104,12 @@ describe('G-SVC-DEL-2: every domain is accounted for in the account-deletion run
           expect(listens, `${domain} consumes neither account event`).toBe(true);
           break;
         case 'held-report':
+          expect(consumes, domain).toContain(ERASURE_REQUESTED);
+          expect(
+            SYSTEM_ACTORS.entries.find((e) => e.key === `${domain}.erasure-held-report`)?.kind,
+            `${domain}.erasure-held-report is not a registered consumer actor`,
+          ).toBe('consumer');
+          break;
         case 'arbiter':
           expect(consumes, domain).toContain(ERASURE_REQUESTED);
           break;
