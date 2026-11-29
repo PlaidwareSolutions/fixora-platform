@@ -326,7 +326,8 @@ a commit on both the checked history and `main`), `PROGRESS_AS_OF_MISMATCH`,
 `PROGRESS_COUNT_MISMATCH` (totals and every wave row of sections 3 and 5),
 `PROGRESS_DONE_MISMATCH`, `PROGRESS_FALSE_DONE`, `PROGRESS_STATUS_MISMATCH`,
 `PROGRESS_NEXT_MISMATCH`, `PROGRESS_COMPLETION_PR_MISMATCH` (a ledger row's
-`completed by pull request #N` against the merge that set DONE) and
+`completed by pull request #N` against the merge that set DONE), `PROGRESS_LEDGER_EVIDENCE_MISSING`,
+`PROGRESS_LEDGER_DATE_INVALID` and
 `PROGRESS_CLAIMS_BLOCK_MISSING`; evidence discrepancies are `DONE_WITHOUT_REACHABLE_COMMIT`,
 `MERGED_COMMIT_WITHOUT_DONE_STATUS`, `DONE_WITHOUT_PLAN_RECORD`, `DONE_WITHOUT_CODE_COMMIT` and
 `DONE_STATUS_QUALIFIED` (the last two for a requirement the change makes DONE), `NOT_IN_CATALOG`,
@@ -347,12 +348,15 @@ branch were merged; `--json` lists each DONE requirement's completion commit, da
 ## reconcile.mjs (governance)
 
 ```text
-node scripts/reconcile.mjs --sync                      # rewrite every computed part of the report
+node scripts/reconcile.mjs --sync [--pr <N>]           # rewrite every computed part of the report
+node scripts/reconcile.mjs --sync --dry-run            # before a merge: exit 1 if the report would change
 node scripts/reconcile.mjs --manifest <file.json>      # the same, plus a batched narrative refresh
 ```
 
-`--sync` is the one command a completing pull request runs after setting its status and its ledger
-row: it writes the claims block (all keys but `rollbacks`, `not_implementation` and `next_step`),
+`--sync` is the one command a completing pull request runs after setting its status. With
+`--pr <N>` (the pull request that merges to `main`, the batch pull request when there is one) it
+also sets every ledger row the branch makes DONE to `completed by pull request #N on <today>`. It
+is never blocked by findings inherited from `main` (they are printed). It it writes the claims block (all keys but `rollbacks`, `not_implementation` and `next_step`),
 the "As of `main` commit" and "Last updated" rows and the counts of the section 3 and 5 wave rows,
 and after `git merge origin/main` it first resolves a conflict that lies only in those lines or in
 ledger rows each side made DONE; any other conflict is refused with its line number.

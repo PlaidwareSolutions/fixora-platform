@@ -13,13 +13,13 @@
 
 ## Options considered
 
-- **Chosen:** the completing pull request sets the status and updates the progress report (ledger row, wave counts, totals, last completed requirement, change log) itself; no reconciliation pull request follows the merge.
+- **Chosen:** the proposal quoted above, as worded to the owner.
 - **Not chosen:** keep the separate post-merge reconciliation (the rule since 2026-10-31, batched and tool-assisted since 2026-11-01).
 
 ## Consequences (engineering reading, marked as such)
 
 - The rule "DONE there means merged to `main`" stands: a requirement is DONE on `main` exactly when the pull request that completes it merges. The rule "a feature branch never marks itself DONE" is replaced, for the pull request that completes its requirement, by the procedure of Operating Manual section 24, "Completing pull request". A branch that does not complete its requirement still never marks it DONE.
-- The tooling checks the commit it is given rather than comparing with `main`, so no pull request fails because another one merged. The merge commit and merge date are derived from git history, never hand-written; the ledger row names the pull request and the date it set DONE.
+- The tooling checks the commit it is given rather than comparing with `main`, so no pull request fails because another one merged. The merge commit and merge date are derived from git history, never hand-written; the ledger row names the pull request that merges to `main` (the batch pull request when there is one) and the date it set DONE. Which narrative parts of the report each completing pull request edits is not part of the decision: the default (daily batched refresh) is the lead's, pending the owner's answer to plan question Q1.
 - What guards against a false DONE, the finding codes that change, and the procedure are in `docs/implementation/done-in-completing-pr-plan.md`.
 - This decision changes governance documents, so the pull request that applies it carries the `needs-owner` label and is merged by the owner. The decision takes effect at that merge.
 
