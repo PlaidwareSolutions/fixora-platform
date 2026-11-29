@@ -327,9 +327,17 @@ describe('FIX-PLAT-009 the staff reads of platform records', () => {
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
         const response = await fetch(`${a().base}${path}`, {
           method,
-          headers: { authorization: `Bearer ${admin.token}`, 'idempotency-key': randomUUID() },
+          headers: { authorization: `Bearer ${admin.token}` },
         });
-        expect(response.status, `${method} ${path}`).toBe(405);
+        const body = (await response.json()) as { error?: { code?: string } };
+        // the API answers a wrong method 400 API_METHOD_NOT_ALLOWED (FIX-API-001; the body code is authoritative)
+        expect([response.status, body.error?.code], `${method} ${path}`).toEqual([
+          400,
+          'API_METHOD_NOT_ALLOWED',
+        ]);
+        expect((body.error as { details?: unknown } | undefined)?.details).toEqual({
+          allowed: ['GET'],
+        });
       }
     }
   });
