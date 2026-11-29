@@ -249,6 +249,13 @@ test.describe.serial('FIX-TECH-017 Sync Center on the real server', () => {
     expect(await queued(next)).toEqual([]);
     expect(sent).toHaveLength(1);
 
+    // the job's screen opened from here takes the answer (FIX-TECH-016): it shows it once
+    await review.getByTestId('sync-job-link').click();
+    await expect(next.getByTestId('finding-input')).toHaveValue(words);
+    // back on the Sync Center (in-app navigation: the tab's memory is kept) the conflict is still
+    // listed, and the review hands the words to the job's screen once more
+    await next.getByTestId('nav-sync').click();
+    await expect(review.getByTestId('sync-review-text')).toHaveText(words);
     await review.getByTestId('sync-reapply').click();
     await expect(next.getByRole('heading', { name: 'Findings', level: 1 })).toBeVisible();
     await expect(next.getByTestId('finding-input')).toHaveValue(words);
