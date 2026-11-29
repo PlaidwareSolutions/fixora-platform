@@ -477,3 +477,61 @@ For `management-web`, as for `operations-web` in section 7: seal `STYTCH_PROJECT
 `STYTCH_SECRET`; set `STYTCH_ENV`, `STAFF_APP_ORIGIN`, `PUBLIC_API_BASE_URL`,
 `PUBLIC_AUTH_PROVIDER=stytch`; never `STAFF_PROVIDER_API_ORIGIN`. `PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN` is
 no longer read by either staff app. At Part 3, with OD-W8-13.
+
+### 12.6 Implementation record (2a)
+
+**Built.**
+- `@fixora/platform-auth-stytch/staff-app` (`platform/auth-stytch/src/staff-app.ts`, with tests): the
+  `staff_session` section, `runsOnHostingPlatform`, `assertProviderOverrideAllowed`,
+  `staffAppServerSettings`, `createStaffAppLayer`, `heldStaffAppLayer` (one holder per application
+  name), `withStaffAppLayer`. `apps/operations` moved onto it; its `src/lib/server/staff-session-config.ts`
+  is removed and its `server-settings.ts` and `server/staff-session.ts` now only pass its own values.
+- `apps/management`: `src/app/session/[[...action]]/route.ts`, `src/app/api/v1/[...path]/route.ts`,
+  `src/lib/server/{staff-session,forwarded-operations}.ts`, `server-settings.ts`; settings, the browser
+  composition (the server-session adapter), the proxy (`connect-src 'self'`, no provider origins), the
+  app context (`credentials: 'same-origin'`) and the public section (no token) switched as Part 1 did
+  for Operations; `.env.example` and the README updated. Unit tests: composition (override matrix,
+  keys, cookie, origin, operations), settings, browser composition, proxy (CSP and Origin pass-through),
+  health (the provider without its keys is 503), source scan (no vendor SDK, the forwarded list equal
+  to the calls, the server modules reached only from the route handlers).
+- `@fixora/test-utils/staff-session-stubs`: the shared browser-suite stubs; both apps' `e2e/fixtures.ts`
+  are thin wrappers (their entry permission and admission read). Management's browser suite moved onto
+  them; `e2e/specs/session-transport.spec.ts` added; the storage spec is stricter (P2-D4).
+- `ARCH_VENDOR_SDK_SINGLE_MODULE` admits management's two server modules, as Part 1 did for Operations.
+- Lockfile: management's two workspace links, written by hand as in Part 1. Because `pnpm install` is
+  not allowed in this round, the two links in `apps/management/node_modules/@fixora` were made by hand
+  (the same relative symlinks pnpm makes; untracked). Note for the lead: one `pnpm exec next typegen`
+  run printed pnpm's own dependency check ("Verifying lockfile ... supply-chain policies", "Done") before
+  running; it changed no tracked file and wrote nothing to the package metadata cache, but whether it
+  reached the registry cannot be shown from here.
+- No migration, no contract change, no event, no manifest change.
+
+**Not built.** Part 2b (the client shell extraction, section 12.2). Part 3.
+
+### 12.7 Break by hand (2a; after `d700d6d8`, each restored with `git checkout`)
+
+| Break | Caught by |
+| --- | --- |
+| Q1 the override allowed on a deployed Development service (shared rule) | shared test 1 failed; operations composition 1 failed; management composition 1 failed |
+| Q2 one process holder shared by both apps | shared test 1 failed |
+| Q3 management's forwarded list drifts from its calls | management source scan 1 failed |
+| Q4 management's CSP names the API origin | management proxy test 1 failed |
+| Q5 management's browser receives the API origin | management settings 2 failed |
+| Q6 management loads the vendor browser SDK | management source scan 1 failed |
+| Q7 the 1 MiB cap removed (shared layer) | layer test 1 failed |
+| M1 the cookie without `HttpOnly` (browser, management) | "AC-11" failed |
+| M2 a missing `Origin` accepted (browser, management) | "AC-12: a state-changing call ..." failed |
+| M3 the age refusal keeps the session (browser, management) | "the server itself ends the session ..." failed |
+
+The pending-bound eviction order, the renewal race guard and the redirect handling are in the one
+layer both apps compose; their Part 1 breaks (sections 10.1, 11.1) apply unchanged, and their tests pass
+in this round's `test` run.
+
+### 12.8 Checks (2a)
+
+Filtered to `@fixora/platform-auth`, `@fixora/platform-auth-stytch`, `@fixora/auth-client`,
+`@fixora/api-client`, `@fixora/test-utils`, `@fixora/operations-web`, `@fixora/management-web`
+(`--concurrency=2`): `typecheck` 16/16, `lint` 16/16, `test` 16/16 (operations 316, management 249
+unit tests among them); `test:architecture` passed; workspace validation passed; the Railway manifest
+tests 286 passed, 0 failed; the secret scan passed; `prettier --check` passed on every changed file.
+Browser: operations 60/60, management 28/28 (21 FIX-MGMT-001 tests kept, 7 new), each on its own ports.
