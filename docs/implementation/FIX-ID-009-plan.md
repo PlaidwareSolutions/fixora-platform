@@ -87,4 +87,41 @@ Hand-offs: **H-1** FIX-OPS-002 grants its case and queue keys to `ops_agent` (an
 
 ## 6. Implementation record
 
-Written when the build is done.
+### 6.1 What was added
+
+- **Migrations** (reserved numbers, renumbered by the lead at merge): `0106_identity-ops-agent-and-staff-reads.sql` (role `ops_agent`, staff, platform; its seven links; `user.read`, `user.find-by-email`, `user.contact.reveal`, `role-assignment.read`, `platform_admin` only) and `0107_identity-role-change-requests.sql` (`identity.role_change_requests`, its guard `identity.role_change_requests_guard()` for update, delete and truncate, the `role_change_requests_second_person_check` CHECK, the open-proposal index; `role-change.propose`, `role-change.decide`, `platform_admin` only). `role_assignment_id` is a plain reference with no foreign key: a key would make `TRUNCATE identity.role_assignments` fail on the key before its own refusal trigger (FIX-ID-003 D6 suite). `BUNDLED_MIGRATION_TABLES` and `BUNDLED_MIGRATION_FUNCTIONS` list the table and the function.
+- **Domain** (`domains/customer-identity`): `application/queries/staff-reads.ts` (`ListUsers`, `GetUser`, `FindUsersByEmail`, `RevealUserContactDetails`, `ListRoleAssignments`, `ListRoleChangeRequests`, each audited in its own transaction; the four read permissions); `application/commands/role-change.ts` (`ProposeRoleChange`, `ApproveRoleChange`, `DeclineRoleChange`; `role-change.propose`, `role-change.decide`); `roles.ts` split into `applyRoleAssignment` and `applyRoleRevocation`, shared by the one-person commands and the approval, and `AssignRole`/`RevokeRole` refuse a staff role; `infrastructure/repositories/staff-read-repository.ts`, `role-change-repository.ts`; three errors (`IDENTITY_SECOND_PERSON_REQUIRED` 409, `IDENTITY_ROLE_CHANGE_REQUEST_NOT_FOUND` 404, `IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED` 409, mapped from `role_change_requests_open_key`; the second-person CHECK is deliberately unmapped); application entry wiring and the permission list; manifest commands and queries.
+- **API**: nine routes in `apps/api/src/routes/identity.ts` (`listUsers`, `getUser`, `findUsersByEmail`, `revealUserContactDetails`, `listRoleAssignments`, `listRoleChangeRequests`, `proposeRoleChange`, `approveRoleChange`, `declineRoleChange`); `proposeRoleChange` and `approveRoleChange` are power actions; `assignRole` and `revokeRole` publish `IDENTITY_SECOND_PERSON_REQUIRED`. `contracts/api/openapi.yaml` and the regenerated `contracts/generated/api/*` and `packages/api-client/src/generated/*`.
+- **Documents**: ADR-0012 role table rows and the dated amendment of 2026-11-28; specification amendment of 2026-11-28; register entries OD-ID-009-01 and G-ID-009-1 (`docs/execution/wave-8/founder-decisions-needed.md`, new subsection (e)); requirement status IN PROGRESS.
+- **Pinned lists updated**: identity errors (32 to 35), constraint map, identity route table and permission count (38 to 44), staff routes (96 to 105) and `POWER_ACTIONS` (+ `approveRoleChange`, `proposeRoleChange`), published operations (263 to 272), the authorization matrix (`ops_agent` row, six `platform_admin` keys), the seeds suite (roles, 166 permissions, `platform_admin` 103 links, `ops_agent` 7), identity tables, versioned tables and triggers, the amended command and query lists of `scripts/validate-workspace.domains.test.mjs`, the privileged-route probes of `identity-authorization.integration.test.ts`.
+- **Existing tests adjusted to the new rule** (no weakening): suites that assigned `platform_admin` through `AssignRole` to exercise the one-person command now use a customer fixture role (`identity-events`, `access`, `audit-coverage`) or the proposal and a second administrator (`apps/api/src/identity-access.integration.test.ts`).
+
+### 6.2 Tests
+
+- Unit: `commands.test.ts` ("AssignRole and RevokeRole refuse a staff role before any write"), errors and constraint-map pins.
+- PostgreSQL: `domains/customer-identity/src/application/queries/staff-reads.integration.test.ts` (5 tests), `application/commands/role-change.integration.test.ts` (5 tests), `seeds.integration.test.ts` ("FIX-ID-009 D-2, D-3").
+- API: `apps/api/src/identity-staff-reads.integration.test.ts` (4 tests: every new route refused for anonymous, a homeowner and an operations agent with nothing written; reads and the reveal with whole-table audit, idempotency, outbox and log scans; the role change over the routes including a stale sign-in; closure), plus the updated matrix and privileged-route suites.
+
+### 6.3 Break by hand (committed at `3de67b1e` first, restored with `git checkout` after; the named test failed)
+
+| # | Rule broken | Failing test |
+| --- | --- | --- |
+| 1 | The reveal writes no audit row | "D-8, D-9: the reveal alone answers the address, and writes exactly one audit row" |
+| 2 | `listUsers` authorised by `account.read` (a homeowner key) | API "D-4, D-5: every new route refuses ... a homeowner (403)" (`listUsers homeowner: expected [200] ...`) |
+| 3 | The approval does not refuse the proposer | "D-12: the proposer and the subject cannot approve ..." and the revocation test (`IDENTITY_WRITE_REJECTED` from the database CHECK instead of `IDENTITY_SECOND_PERSON_REQUIRED`) |
+| 4 | The approval does not refuse the subject | the same two D-12 tests (`expected undefined to be 'IDENTITY_SECOND_PERSON_REQUIRED'`) |
+| 5 | The database second-person CHECK removed | "D-11: the schema refuses an approval by the proposer ..." |
+| 6 | `AssignRole` no longer refuses a staff role | "D-14: assignRole and revokeRole refuse a staff role and write nothing" |
+| 7 | Closure accepts a missing reason | API "D-15: account closure is one person, with a reason ..." (`expected [200] to deeply equal [422, 'IDENTITY_REASON_REQUIRED']`) |
+| 8 | Closure not a power action | API D-15 (`expected [200] to deeply equal [401, 'AUTH_RECENT_SIGN_IN_REQUIRED']`) and `staff-routes.test.ts` (power actions) |
+| 9 | `GetUser` answers the contact addresses | "D-6, D-9: ListUsers and GetUser answer identifiers, status and active assignments only" |
+| 10 | `ops_agent` gains `payment.capture` | seeds "FIX-ID-009 D-2, D-3" and the permission count |
+| 11 | The email lookup's audit row carries the address | "D-7: FindUsersByEmail ... the audit row holds a count" |
+
+### 6.4 The migration numbers on the branch
+
+The reserved numbers `0106` and `0107` leave a gap after `0081` on this branch alone. Every integration run and the `platform-database` unit run used a temporary local rename to `0082`/`0083` (never committed; the committed files carry the reserved numbers). `pnpm db:validate` fails on the committed files only with `MIGRATION_VERSION_GAP` and passes with the rename. The lead renumbers contiguously at merge and re-derives the pinned counts.
+
+### 6.5 Checks
+
+Filtered to the touched packages (`@fixora/domain-customer-identity`, `@fixora/api`, `@fixora/worker`, `@fixora/platform-database`, `@fixora/api-client`, concurrency 2, per the lead's rule of 2026-11-28): `build` (37 tasks), `typecheck` (40), `lint` (40) pass; `test` passes except `platform-database`'s four version-gap tests, which pass with the rename (403 tests). Root: `pnpm format:check`, `pnpm test:architecture` (34 tests), `pnpm events:validate`, `node scripts/engineering-control/check-planning-docs.mjs` pass. `contracts:validate` and the contract suite pass against the branch base `597191de` (275 operations, artefacts current); against the local `origin/main` (`5ab97829`, moved on by another lane after this branch was cut) they report `OAS_BREAKING` on `/api/v1/manage/ended-assignment-work-orders` only, a path this change does not touch, which the merge of `main` resolves. Integration (under the slot script, with the rename): `@fixora/domain-customer-identity` whole suite (30 files; the last failures were in the two new files and were fixed, those two files then re-run: 10 passed); `apps/api` the 27 files that read the role tables, then the two changed files re-run after fixes (16 passed, then `identity-staff-reads` 4 passed). Not run locally: the whole-repository battery and `apps/worker` integration (not touched); CI on the pull request is the full gate.
