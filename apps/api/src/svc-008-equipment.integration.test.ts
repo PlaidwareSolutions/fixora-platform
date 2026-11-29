@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { publishedCase, setUpDiagnosisActors } from './test-support/diagnosis-actors.js';
 import { ADDRESS, createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type CallResult,
@@ -35,6 +36,8 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
   let furnaceId = '';
   let coilId = '';
   let foreignEquipmentId = '';
+  /** A published case whose equipment is the furnace (the brief names it). */
+  let furnaceCaseId = '';
   const store = createMemoryObjectStore({ ttlSeconds: 900 });
   const DEADLINE_MS = 4000;
 
@@ -83,13 +86,13 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
 
   let seedDay = 0;
   /** A request of the owner's property assigned to `technicianRow`, with an ARRIVED visit. */
-  async function seedAssigned(technicianRow: string = technicianId) {
+  async function seedAssigned(technicianRow: string = technicianId, caseId: string = randomUUID()) {
     const requestId = randomUUID();
     await sql(
       `INSERT INTO fulfillment.service_requests
          (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
        VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
-      [requestId, ownerUserId, propertyId, randomUUID()],
+      [requestId, ownerUserId, propertyId, caseId],
     );
     const candidateId = randomUUID();
     await sql(
@@ -148,6 +151,12 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     [furnaceId = '', coilId = ''] = home.equipment;
     const neighbour = await homeowner(a());
     [foreignEquipmentId = ''] = (await homeWith(neighbour, ['furnace'])).equipment;
+    const fixtures = await setUpDiagnosisActors(a());
+    furnaceCaseId = (await publishedCase(a(), fixtures)).caseId;
+    await sql('UPDATE diagnosis.diagnostic_cases SET equipment_id = $2 WHERE id = $1', [
+      furnaceCaseId,
+      furnaceId,
+    ]);
   }, 180_000);
   afterAll(async () => {
     await api?.close();
@@ -214,21 +223,36 @@ describe('FIX-SVC-008: the equipment a part was fitted to, over HTTP', () => {
     return { ...order, requestId: seeded.requestId };
   }
 
-  test('D-11: the assigned technician lists the equipment of the request property, ids and category keys only', async () => {
-    const { requestId } = await seedAssigned();
+  test('D-11, review MAJOR-2 (OD-W4-16 placeholder): the assigned technician lists every equipment id, a category only for the case own equipment, and the system categories', async () => {
+    const { requestId } = await seedAssigned(technicianId, furnaceCaseId);
     const got = await equipmentList(requestId, company.tech);
     expect(got.status, JSON.stringify(got.body)).toBe(200);
     expect(got.data).toEqual({
       request_id: requestId,
       equipment: [
         { equipment_id: furnaceId, category_key: 'furnace' },
-        { equipment_id: coilId, category_key: 'heat_pump' },
+        { equipment_id: coilId, category_key: null },
       ],
+      systems: [{ category_key: 'heating_cooling' }],
     });
     const text = JSON.stringify(got.body);
-    for (const secret of [propertyId, ownerUserId, ADDRESS.line1, 'BRIEF-SERIAL-NEEDLE']) {
+    for (const secret of [
+      propertyId,
+      ownerUserId,
+      ADDRESS.line1,
+      'BRIEF-SERIAL-NEEDLE',
+      'heat_pump',
+    ]) {
       expect(text, secret).not.toContain(secret);
     }
+    // a request whose case names no equipment of the property shows no equipment category at all
+    const other = await seedAssigned();
+    const none = await equipmentList(other.requestId, company.tech);
+    expect(none.status, JSON.stringify(none.body)).toBe(200);
+    expect(none.data.equipment).toEqual([
+      { equipment_id: furnaceId, category_key: null },
+      { equipment_id: coilId, category_key: null },
+    ]);
   });
 
   test('D-11: anyone but the live assignee answers the same 403: a colleague, another company, an unknown request, an ended assignment', async () => {

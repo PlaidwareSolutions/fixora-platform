@@ -153,14 +153,17 @@ export interface TechnicianPropertyContextResponse {
 }
 
 /**
- * FIX-SVC-008 D-11: the equipment items an assigned technician may name a part was fitted to: each
- * item's id and category key only, in recording order (no model, serial, fact, provenance or actor).
+ * FIX-SVC-008 D-11 (review MAJOR-2; OD-W4-16 placeholder, G-SVC-008-1): the equipment items an
+ * assigned technician may name a part was fitted to, in recording order: every item's id, the
+ * category key of the case's own equipment only (`null` for every other item), and the systems'
+ * category keys, as the brief shows them. No model, serial, fact, provenance or actor.
  */
 export interface TechnicianEquipmentListResponse {
   readonly equipment: readonly {
     readonly equipment_id: string;
-    readonly category_key: string;
+    readonly category_key: string | null;
   }[];
+  readonly systems: readonly { readonly category_key: string }[];
 }
 
 export interface EquipmentListResponse {

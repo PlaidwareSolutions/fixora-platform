@@ -1097,7 +1097,9 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     }),
     // FIX-SVC-008 D-11: the equipment items a part may name it was fitted to, under the brief's
     // access rule exactly (FIX-TECH-006): the live assignment, an ACTIVE assignee, the brief
-    // permission, proved again at read time; ids and category keys only (OD-W4-16; G-SVC-008-1)
+    // permission, proved again at read time. Review MAJOR-2 (OD-W4-16 placeholder; G-SVC-008-1):
+    // every id, a category only for the case's own equipment (as the brief shows it), the systems'
+    // categories; nothing else until the owner rules
     route({
       method: 'GET',
       path: '/technician/service-requests/:requestId/equipment',
@@ -1108,6 +1110,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         REQUEST_INVALID,
         error('FULFILLMENT_ACTOR_NOT_PERMITTED'),
         error('FULFILLMENT_PORT_UNAVAILABLE'),
+        ...technicianBrief.errors,
       ],
       handle: async (request) => {
         const userId = actingUser(request).userId;
@@ -1115,7 +1118,11 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         await proveActiveAssignee(userId, requestId);
         const facts = await lookups.requestFacts(requestId);
         if (facts === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
-        const list = await technicianBrief.equipment(facts.propertyId);
+        // the case's own equipment, as the brief names it: none for an unknown or stopped case
+        const brief = await technicianBrief.brief(facts.diagnosticCaseId);
+        const caseEquipmentId =
+          brief === undefined || brief.state === 'STOPPED' ? null : brief.equipment_id;
+        const list = await technicianBrief.equipment(facts.propertyId, caseEquipmentId);
         if (list === undefined) throw new AppError(error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
         // no property id, address, household, requester, model, serial or fact is ever part of it
         return ok({
@@ -1124,6 +1131,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
             equipment_id: item.equipment_id,
             category_key: item.category_key,
           })),
+          systems: list.systems.map((system) => ({ category_key: system.category_key })),
         });
       },
     }),

@@ -24,16 +24,20 @@ export interface BriefHomeQueries {
     equipmentId: string | null,
   ): Promise<BriefPropertyContext>;
   /** FIX-SVC-008 D-11: `ListEquipmentForTechnician`. */
-  listEquipmentForTechnician(propertyId: string): Promise<BriefEquipmentList>;
+  listEquipmentForTechnician(
+    propertyId: string,
+    caseEquipmentId: string | null,
+  ): Promise<BriefEquipmentList>;
 }
 
 /** The equipment list, `undefined` for an unknown or archived property; every other failure propagates. */
 async function equipmentListOf(
   home: { readonly queries: BriefHomeQueries },
   propertyId: string,
+  caseEquipmentId: string | null,
 ): Promise<BriefEquipmentList | undefined> {
   try {
-    return await home.queries.listEquipmentForTechnician(propertyId);
+    return await home.queries.listEquipmentForTechnician(propertyId, caseEquipmentId);
   } catch (error) {
     if (isAppError(error) && error.code === 'HOME_PROPERTY_NOT_FOUND') return undefined;
     throw error;
@@ -48,7 +52,8 @@ export async function equipmentIdsOf(
   home: { readonly queries: BriefHomeQueries },
   propertyId: string,
 ): Promise<readonly string[]> {
-  const list = await equipmentListOf(home, propertyId);
+  // ids only: no category is needed for the check
+  const list = await equipmentListOf(home, propertyId, null);
   return Object.freeze((list?.equipment ?? []).map((item) => item.equipment_id));
 }
 
@@ -95,7 +100,8 @@ export function composeTechnicianBrief(deps: {
         throw error;
       }
     },
-    equipment: (propertyId) => equipmentListOf(deps.home, propertyId),
+    equipment: (propertyId, caseEquipmentId) =>
+      equipmentListOf(deps.home, propertyId, caseEquipmentId),
   };
   return Object.freeze(readers);
 }

@@ -43,12 +43,16 @@ export interface BriefPropertyContext {
   }[];
 }
 
-/** FIX-SVC-008 D-11: the property's equipment items a technician may name, id and category only. */
+/**
+ * FIX-SVC-008 D-11 (review MAJOR-2): the property's equipment items a technician may name: every
+ * id, the category of the case's own equipment only (`null` for the others), the systems' categories.
+ */
 export interface BriefEquipmentList {
   readonly equipment: readonly {
     readonly equipment_id: string;
-    readonly category_key: string;
+    readonly category_key: string | null;
   }[];
+  readonly systems: readonly { readonly category_key: string }[];
 }
 
 /**
@@ -75,5 +79,8 @@ export interface TechnicianBriefReaders {
    * FIX-SVC-008 D-11: the property's equipment list for `listTechnicianPropertyEquipment`, under the
    * brief's access rule; `undefined` when the property is unknown or archived.
    */
-  readonly equipment: (propertyId: string) => Promise<BriefEquipmentList | undefined>;
+  readonly equipment: (
+    propertyId: string,
+    caseEquipmentId: string | null,
+  ) => Promise<BriefEquipmentList | undefined>;
 }

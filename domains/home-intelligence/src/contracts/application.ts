@@ -308,11 +308,13 @@ export interface HomeIntelligenceQueries {
     equipmentId: string | null,
   ) => Promise<TechnicianPropertyContextResponse>;
   /**
-   * FIX-SVC-008 D-11: `ListEquipmentForTechnician`, the property's equipment ids and category keys
-   * (an archived or unknown property is `HOME_PROPERTY_NOT_FOUND`). The route authorises.
+   * FIX-SVC-008 D-11 (review MAJOR-2): `ListEquipmentForTechnician`, the property's equipment ids,
+   * the category of `caseEquipmentId` only, and the systems' categories (an archived or unknown
+   * property is `HOME_PROPERTY_NOT_FOUND`). The route authorises.
    */
   readonly listEquipmentForTechnician: (
     propertyId: string,
+    caseEquipmentId: string | null,
   ) => Promise<TechnicianEquipmentListResponse>;
   // FIX-HOME-006
   readonly checkServiceability: (postalCode: unknown) => Promise<ServiceabilityResponse>;
@@ -421,7 +423,8 @@ export function createHomeIntelligenceApplication(
     listPropertiesByIds: (propertyIds) => listPropertiesByIds(reads, propertyIds),
     getPropertyContextForTechnician: (propertyId, equipmentId) =>
       getTechnicianPropertyContext(reads, propertyId, equipmentId),
-    listEquipmentForTechnician: (propertyId) => listEquipmentForTechnician(reads, propertyId),
+    listEquipmentForTechnician: (propertyId, caseEquipmentId) =>
+      listEquipmentForTechnician(reads, propertyId, caseEquipmentId),
     checkServiceability: (postalCode) => checkServiceability(geographyReads, postalCode),
     listMyWaitlistEntries: (userId) => listMyWaitlistEntries(geographyReads, userId),
     listMarkets: () => listMarkets(geographyReads),
