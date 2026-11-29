@@ -10285,7 +10285,7 @@
       "post": {
         "operationId": "approvePolicyVersion",
         "summary": "Approve a validated policy version",
-        "description": "ApprovePolicyVersion (FIX-RISK-005, ADR-0010 PE-19, OD-0010-1): by someone other than its creator, with a reason; the route reads whether the approver is the sole ACTIVE holder of policy-version.approve and passes it with the environment. A Development self-approval by a sole holder is accepted and marked in the audit row; Staging and Production require two people. Until FIX-ID-005 the sole-holder read answers false, so every self-approval is refused. Audited. Permission policy-version.approve on the version.",
+        "description": "ApprovePolicyVersion (FIX-RISK-005, ADR-0010 PE-19, OD-0010-1): by someone other than its creator, with a reason; the route reads whether the approver is the sole ACTIVE holder of policy-version.approve and passes it with the environment. A Development self-approval by a sole holder is accepted and marked in the audit row; Staging and Production require two people. Until FIX-ID-005 the sole-holder read answers false, so every self-approval is refused. A version holding a value or list entry that begins TEST_ (after leading white space, in any letter case) is approved in Development and Staging only; in Production (and in any environment that is not exactly development or staging) it is POLICY_TEST_VALUES_NOT_PERMITTED (founder round 25, 2026-11-28: the TEST lists). Audited. Permission policy-version.approve on the version.",
         "security": [
           {
             "bearerAuth": []
@@ -10361,6 +10361,9 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -10395,6 +10398,7 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
           "POLICY_APPROVAL_SEPARATION_REQUIRED",
+          "POLICY_TEST_VALUES_NOT_PERMITTED",
           "POLICY_VERSION_NOT_FOUND",
           "POLICY_VERSION_TRANSITION_INVALID",
           "RISK_ACTOR_NOT_PERMITTED",
@@ -10410,7 +10414,7 @@
       "post": {
         "operationId": "activatePolicyVersion",
         "summary": "Activate an approved policy version",
-        "description": "ActivatePolicyVersion (FIX-RISK-005, ADR-0010 PE-7, PE-16): the APPROVED version becomes ACTIVE for its window, with a reason, closing its predecessor at the same scope; appends POLICY_VERSION_ACTIVATED. Audited. Permission policy-version.activate on the version.",
+        "description": "ActivatePolicyVersion (FIX-RISK-005, ADR-0010 PE-7, PE-16): the APPROVED version becomes ACTIVE for its window, with a reason, closing its predecessor at the same scope; appends POLICY_VERSION_ACTIVATED. A version holding a value or list entry that begins TEST_ (after leading white space, in any letter case) activates in Development and Staging only; elsewhere it is POLICY_TEST_VALUES_NOT_PERMITTED (founder round 25). Audited. Permission policy-version.activate on the version.",
         "security": [
           {
             "bearerAuth": []
@@ -10524,6 +10528,7 @@
           "INTERNAL_UNEXPECTED",
           "POLICY_EFFECTIVE_WINDOW_INVALID",
           "POLICY_SCOPE_CONFLICT",
+          "POLICY_TEST_VALUES_NOT_PERMITTED",
           "POLICY_VERSION_IMMUTABLE",
           "POLICY_VERSION_NOT_FOUND",
           "POLICY_VERSION_TRANSITION_INVALID",
@@ -11801,7 +11806,7 @@
       "post": {
         "operationId": "decideClaim",
         "summary": "Decide a claim",
-        "description": "DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. The person who opened the claim may not decide it (a placeholder under OD-RISK-009-03). Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.",
+        "description": "DecideClaim (FIX-RISK-009; OD-W6-16): moves a claim from REVIEW to DECISION with an outcome code from the closed list the founder, counsel and the broker approve (the ACTIVE version of the policy trust-risk.claim-outcomes), at the version the client read. In Production the person who opened the claim may not decide it (CLAIM_DECISION_SEPARATION_REQUIRED); in Development and Staging one person may do both; the configured server environment decides, never the request, and any other value is Production (OD-RISK-009-03, founder round 25). Until a list is approved every request is refused (CLAIM_OUTCOMES_NOT_APPROVED), so no claim is decided or closed. No remediation follows automatically. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Audited; publishes CLAIM_DECIDED. Staff only. Permission risk.claim.decide.",
         "security": [
           {
             "bearerAuth": []
@@ -12051,7 +12056,7 @@
       "post": {
         "operationId": "closeClaim",
         "summary": "Close a claim",
-        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes (a placeholder under OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
+        "description": "CloseClaim (FIX-RISK-009): moves a claim from REMEDIATION to CLOSED at the version the client read. Audited; publishes CLAIM_CLOSED, on which Commerce releases the claim's payout hold. Needs a sign-in within 15 minutes in every environment (OD-RISK-009-03). Staff only. Permission risk.claim.progress.",
         "security": [
           {
             "bearerAuth": []

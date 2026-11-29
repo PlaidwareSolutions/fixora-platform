@@ -86,6 +86,7 @@ function applied(
 function activation(scope: PolicyScope, effectiveTo: Date | null = null) {
   const version = versionIn('APPROVED', { scope });
   const transition = activate(version, {
+    environment: 'development' as const,
     actor: APPROVER,
     at: AT,
     reason: 'Reviewed',
@@ -182,6 +183,7 @@ describe('FIX-RISK-004 AC-01: the producer builds valid events from real aggrega
     const predecessor = versionIn('ACTIVE', { scope: US_SCOPE, effectiveFrom: day(-30) });
     const version = versionIn('APPROVED', { scope: US_SCOPE, versionNumber: 2 });
     const transition = activate(version, {
+      environment: 'development' as const,
       actor: APPROVER,
       at: AT,
       reason: 'Reviewed',

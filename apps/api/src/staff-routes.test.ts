@@ -52,11 +52,9 @@ const POWER_ACTIONS = [
   // FIX-COM-002 D-14: founder round 18, OD-W6-08 option A: every money action needs two factors and a
   // sign-in within 15 minutes (the founder's decision, not a lead extension of the list)
   'capturePayment',
-  // FIX-RISK-009 review MINOR-6: deciding and closing a claim (closing releases its payout hold,
-  // FIX-COM-004). Whether either is a money action under OD-W6-08 option A is the owner's question
-  // OD-RISK-009-03; the founder's list does not name them, and the lead applied the stricter rule
-  // (fail closed) pending the owner's word, as FIX-COM-002 D-14 did for capture and refund. A
-  // placeholder, not a founder extension of the list
+  // FIX-RISK-009 review MINOR-6, decided by the owner in founder round 25 (2026-11-28,
+  // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
+  // need a sign-in within 15 minutes in every environment
   'closeClaim',
   'closeUserAccount',
   // FIX-ENG-002 D-10: a template version changes what every later notice says, and a suppression
@@ -69,7 +67,7 @@ const POWER_ACTIONS = [
   'createSkill',
   'createSuppression',
   'createTrade',
-  // FIX-RISK-009 review MINOR-6 (placeholder under OD-RISK-009-03, as closeClaim)
+  // FIX-RISK-009 review MINOR-6; OD-RISK-009-03 (3), founder round 25 (as closeClaim)
   'decideClaim',
   'overrideEligibilityBlock',
   'placeRetentionHold',
