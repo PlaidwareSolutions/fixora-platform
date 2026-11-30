@@ -1,0 +1,123 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { SYSTEM_ACTORS } from '@fixora/platform-events';
+import { describe, expect, test } from 'vitest';
+
+import { CONSUMED_EVENT_TYPES } from '../../contracts/events.js';
+import { CASE_KINDS } from '../../domain/value-objects/catalogue.js';
+import { CASE_SIGNALS } from './case-signals.js';
+
+/**
+ * FIX-OPS-004 Part A1, plan D-2 to D-4, D-10, D-13: the signals that open or link a case, their
+ * kinds and subjects, and the ones deliberately not consumed.
+ */
+const ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000400101';
+const OTHER = '5e7d1c2b-3a4f-4b6c-9d8e-000000400201';
+const byConsumer = (name: string) => {
+  const found = CASE_SIGNALS.find((s) => s.consumer === name);
+  if (found === undefined) throw new Error(name);
+  return found;
+};
+
+describe('FIX-OPS-004 D-2: the case signals', () => {
+  test('exactly the five signals, each to its kind', () => {
+    expect(CASE_SIGNALS.map((s) => [s.eventType, s.caseKind, s.consumer])).toEqual([
+      [
+        CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
+        'DISPATCH',
+        'operations.manual-dispatch-required',
+      ],
+      [CONSUMED_EVENT_TYPES.CREDENTIAL_REJECTED, 'CREDENTIAL', 'operations.credential-rejected'],
+      [CONSUMED_EVENT_TYPES.CREDENTIAL_EXPIRED, 'CREDENTIAL', 'operations.credential-expired'],
+      [
+        CONSUMED_EVENT_TYPES.NOTIFICATION_FAILED,
+        'NOTIFICATION_FAILURE',
+        'operations.notification-failed',
+      ],
+      [CONSUMED_EVENT_TYPES.SAFETY_ESCALATED, 'SAFETY', 'operations.safety-escalated'],
+    ]);
+    for (const s of CASE_SIGNALS) expect(s.version).toBe(1);
+  });
+
+  test('D-3, D-4: HUMAN_REVIEW_REQUESTED and TECHNICIAN_SUSPENDED open no case', () => {
+    const types = CASE_SIGNALS.map((s) => s.eventType);
+    expect(types).not.toContain('fixora.diagnosis_ai.human_review_requested');
+    expect(types).not.toContain('fixora.marketplace_supply.technician_suspended');
+  });
+
+  test('D-10: every consumer is a registered Operations consumer actor of version 34', () => {
+    for (const s of CASE_SIGNALS) {
+      const entry = SYSTEM_ACTORS.entries.find((e) => e.key === s.consumer);
+      expect(entry, s.consumer).toMatchObject({ kind: 'consumer', owner: 'operations', since: 34 });
+    }
+  });
+
+  test('every subject a signal names is one the kind allows (invariant 1)', () => {
+    const samples: Record<string, unknown> = {
+      'operations.manual-dispatch-required': { service_request_id: ID },
+      'operations.credential-rejected': { technician_id: ID, contractor_id: OTHER },
+      'operations.credential-expired': { technician_id: null, contractor_id: OTHER },
+      'operations.notification-failed': { notification_id: ID, escalate: true },
+      'operations.safety-escalated': { diagnostic_case_id: ID },
+    };
+    for (const s of CASE_SIGNALS) {
+      const subject = s.subjectOf(samples[s.consumer]);
+      const kind = CASE_KINDS.find((k) => k.kind === s.caseKind);
+      expect(kind?.subjectTypes, s.consumer).toContain(subject?.subjectType);
+    }
+  });
+
+  test('subjects: the request, the technician or else the contractor, the notice, the diagnostic case', () => {
+    expect(
+      byConsumer('operations.manual-dispatch-required').subjectOf({ service_request_id: ID }),
+    ).toEqual({ subjectType: 'SERVICE_REQUEST', subjectId: ID });
+    const rejected = byConsumer('operations.credential-rejected');
+    expect(rejected.subjectOf({ technician_id: ID, contractor_id: OTHER })).toEqual({
+      subjectType: 'TECHNICIAN',
+      subjectId: ID,
+    });
+    expect(rejected.subjectOf({ technician_id: null, contractor_id: OTHER })).toEqual({
+      subjectType: 'CONTRACTOR',
+      subjectId: OTHER,
+    });
+    expect(
+      byConsumer('operations.safety-escalated').subjectOf({
+        diagnostic_case_id: ID.toUpperCase(),
+      }),
+    ).toEqual({ subjectType: 'DIAGNOSTIC_CASE', subjectId: ID });
+  });
+
+  test('NOTIFICATION_FAILED: only an escalated (final) failure needs a person', () => {
+    const failed = byConsumer('operations.notification-failed');
+    expect(failed.subjectOf({ notification_id: ID, escalate: true })).toEqual({
+      subjectType: 'NOTIFICATION',
+      subjectId: ID,
+    });
+    expect(failed.subjectOf({ notification_id: ID, escalate: false })).toBeUndefined();
+    expect(() => failed.subjectOf({ notification_id: ID })).toThrow(TypeError);
+  });
+
+  test('a payload without its id is a TypeError (a programming fault; the router validated it)', () => {
+    expect(() =>
+      byConsumer('operations.manual-dispatch-required').subjectOf({ service_request_id: 'x' }),
+    ).toThrow(TypeError);
+    expect(() => byConsumer('operations.safety-escalated').subjectOf(null)).toThrow(TypeError);
+  });
+
+  test('the manifest lists every consumed signal', () => {
+    const manifest = readFileSync(
+      fileURLToPath(new URL('../../../manifest.yaml', import.meta.url)),
+      'utf8',
+    );
+    for (const constant of [
+      'MANUAL_DISPATCH_REQUIRED',
+      'CREDENTIAL_REJECTED',
+      'CREDENTIAL_EXPIRED',
+      'NOTIFICATION_FAILED',
+      'SAFETY_ESCALATED',
+    ]) {
+      expect(manifest).toMatch(new RegExp(`^  - ${constant}$`, 'm'));
+    }
+  });
+});

@@ -55,6 +55,14 @@ export const OPERATIONS_PUBLISHED_EVENTS: readonly OperationsEventIdentity[] = O
   OPS_CASE_CLOSED,
 ]);
 
+/** The state a case is in after each event (a type, never a value: the case's saved state is sent). */
+export type OpsCaseCreatedState = 'OPEN';
+export type OpsCaseAssignedState =
+  'ASSIGNED' | 'IN_PROGRESS' | 'WAITING_EXTERNAL' | 'WAITING_CUSTOMER' | 'ESCALATED';
+export type OpsCaseEscalatedState = 'ESCALATED';
+export type OpsCaseResolvedState = 'RESOLVED';
+export type OpsCaseClosedState = 'CLOSED';
+
 interface CaseEventBase {
   readonly case_id: string;
   readonly case_kind: string;
@@ -65,27 +73,26 @@ interface CaseEventBase {
 export interface OpsCaseCreatedPayload extends CaseEventBase {
   readonly subject_type: string;
   readonly subject_id: string;
-  readonly state: 'OPEN';
+  readonly state: OpsCaseCreatedState;
 }
 
 export interface OpsCaseAssignedPayload extends CaseEventBase {
   readonly assignment_id: string;
   readonly assignee_user_id: string;
   readonly previous_assignment_id: string | null;
-  readonly state:
-    'ASSIGNED' | 'IN_PROGRESS' | 'WAITING_EXTERNAL' | 'WAITING_CUSTOMER' | 'ESCALATED';
+  readonly state: OpsCaseAssignedState;
 }
 
 export interface OpsCaseEscalatedPayload extends CaseEventBase {
   readonly escalation_id: string;
   readonly reason_code: string;
-  readonly state: 'ESCALATED';
+  readonly state: OpsCaseEscalatedState;
 }
 
 export interface OpsCaseResolvedPayload extends CaseEventBase {
-  readonly state: 'RESOLVED';
+  readonly state: OpsCaseResolvedState;
 }
 
 export interface OpsCaseClosedPayload extends CaseEventBase {
-  readonly state: 'CLOSED';
+  readonly state: OpsCaseClosedState;
 }

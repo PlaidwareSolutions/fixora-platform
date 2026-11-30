@@ -54,7 +54,7 @@ function input(
     // D-15: an Operations case is not market scoped yet
     market_id: null,
     causation_id: null,
-    payload: { ...payload } as Readonly<Record<string, unknown>>,
+    payload: { ...payload },
   });
 }
 
@@ -63,7 +63,7 @@ export function caseCreatedEvent(c: OpsCase, actor: OperationsActor): OutboxEven
     ...base(c),
     subject_type: c.subjectType,
     subject_id: c.subjectId,
-    state: 'OPEN',
+    state: c.state as OpsCaseCreatedPayload['state'],
   };
   return input(OPS_CASE_CREATED, c, actor, c.openedAt, payload);
 }
@@ -98,18 +98,24 @@ export function caseEscalatedEvent(
     ...base(c),
     escalation_id: escalation.escalationId,
     reason_code: escalation.reasonCode,
-    state: 'ESCALATED',
+    state: c.state as OpsCaseEscalatedPayload['state'],
   };
   return input(OPS_CASE_ESCALATED, c, actor, at, payload);
 }
 
 export function caseResolvedEvent(c: OpsCase, actor: OperationsActor, at: Date): OutboxEventInput {
-  const payload: OpsCaseResolvedPayload = { ...base(c), state: 'RESOLVED' };
+  const payload: OpsCaseResolvedPayload = {
+    ...base(c),
+    state: c.state as OpsCaseResolvedPayload['state'],
+  };
   return input(OPS_CASE_RESOLVED, c, actor, at, payload);
 }
 
 export function caseClosedEvent(c: OpsCase, actor: OperationsActor, at: Date): OutboxEventInput {
-  const payload: OpsCaseClosedPayload = { ...base(c), state: 'CLOSED' };
+  const payload: OpsCaseClosedPayload = {
+    ...base(c),
+    state: c.state as OpsCaseClosedPayload['state'],
+  };
   return input(OPS_CASE_CLOSED, c, actor, at, payload);
 }
 
