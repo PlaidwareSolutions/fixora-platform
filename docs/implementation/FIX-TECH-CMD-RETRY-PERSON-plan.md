@@ -1,7 +1,7 @@
 # FIX-TECH-CMD-RETRY-PERSON - Phase 1 Plan (technician: every send and every retry bound to the person of the user action)
 
 **Gap:** G-CMD-RETRY-PERSON-1, `docs/execution/wave-5/founder-decisions-needed.md` (lead item, engineering; lead ruling, session A, 2026-11-29), the technician part (`docs/implementation/G-CMD-RETRY-PERSON-1-plan.md` section 8, "For session D"), with the lead's addendum of 2026-11-29 from session A's HIGH review of the package head: **bind once per USER ACTION, not once per command call**; wrappers accept an already bound session; every loop checks `current()` at the top of each iteration and after each long await and stops without flushing or retrying once it is false; a stored intent kept after `aborted` is never picked up by another person's run; `bind` is REQUIRED in the production type; every browser state asserts no page error. No requirement row. Review tier: **HIGH** (what is sent to the server and under whose session).
-**Status:** IN PROGRESS.
+**Status:** IN PROGRESS (built; implementation record section 11).
 **Branch / worktree:** `fix/tech-cmd-retry-person`, `/Users/nawaz/projects/fixora-wt-techcmd`, first cut from `origin/fix/command-retry-person-bound` at `d590b574`; re-cut by the lead on `fb0c90f3` (the package's review fix round 1; `packages/auth-client/src/session.ts` and `packages/api-client/src/command.ts` unchanged since `d590b574`, only the auth-client README moved). Browser runs: ports 5960 to 5969, database `fixora_test_techcmd_e2e`, Redis database 7.
 
 ## 0. Amendment 1 (lead GO, 2026-11-29, session A's final review): supersedes D-1 to D-6 and D-8 where they differ
@@ -193,3 +193,39 @@ Reads and polls (R5); the server-side binding of an idempotency key to its first
 ## 10. Estimated size
 
 Production: about 150 changed lines over 16 files (most helpers 3 to 5 lines; `lib/owner.ts` about 40; evidence, invitation and the replayer 10 to 20 each). Tests: about 600 to 800 lines (the new unit file about 350, the invitation component test about 150, updates about 100, ten browser states about 400). One pull request.
+
+## 11. Implementation record (amendment 1 built)
+
+**Built as amended (section 0).** Production: `apps/technician/src/lib/owner.ts` (`SendSession`, `boundOf`, `runBound`, the gate on one binding, `OwnerGate.current`, `stopped()` reads it), `lib/app-context.tsx` (`useMountBinding`), `lib/protected-view.ts` (new: `Protected`'s render decision as a pure function) and `components/protected.tsx` (uses it), the 11 helper files (16 helpers, each on `runBound`; the local `sessionExpired` copies removed: `runBound` uses `isExpiredAnswer`, the same rule), the nine gated screens plus completion and evidence (`useMountBinding`, the binding to the gate and the helpers, `gate.current()` after each re-read that follows a send: appointment, offer, availability, visit time), `components/job-offer-detail.tsx` (the check after `loadOffer`), `components/invitation-acceptance.tsx` (per-tap binding, both calls on `runBound`, no write-back when stale, an `aborted` intent dropped), `lib/offline-replay.ts` (per-round binding; `same()` compares the person through the binding only). No package, API, contract, migration, event, manifest or wording change.
+
+**Deviations from the plan.** D-4's catch of `SessionChangedError` is not needed: `runBound` asks the binding before attempt 1 and `runCommand` before every retry, so a stale bound `withRenewal` is never called (pinned by the scan and by the "no page error" browser assertions, which fail when `stillCurrent` is dropped: break BK1). The invitation and evidence multi-step actions are tested in the browser (held-step states) instead of a component test: the app's component tests render to static markup with no DOM, so a click flow cannot run there. No `lib/test-sessions.ts`: the fakes gained `current: () => true` (or `bind`) in place.
+
+**Tests added.** Unit `lib/send-person-bound.test.ts` (129 cases, real controller): every helper x {sign-out, sign-out then B, another call's renewal to B} during the wait: one request, `aborted`; {no change, same-person renewal}: three requests as A; the three helpers without options on fake timers; a helper given a stale binding sends nothing; the gate on a stale binding, a 503 then a change through `gate.session`, a change between the owner read and the send; hole 1 (the replayer): not retried AND not present; stored entries after an abort: every device store empty, B's tap a new key; section 0.2 proof: nine generation-moving paths (stale and screen dropped) and three same-person paths (current and kept). `lib/source-scan.test.ts` "G-CMD-RETRY-PERSON-1" (6 pins, including the import walk from every mount-bound component to its pages, each `<Protected>`). `owner-renewal.test.ts`: the D-10 expectation. Browser (12 states, every one asserts no `pageerror`): `tech-000` (503 wait; held registration), `tech-003`, `tech-004-schedule`, `tech-005` (503 wait; another call's renewal to another provider person), `tech-007-findings-states`, `tech-010-evidence-states` (503 wait; held upload), `tech-012-complete-states`, `tech-016-offline-queue-states` (hole 1: one POST and the queue gone), `tech-020-visit-time-states`. Harness: `tests/e2e/src/harness/person-change.ts` (imported directly, kept out of `harness/index.ts` so the exit-journey no-mock scan does not reach it).
+
+### 11.1 Break-by-hand (committed tree first; each restored with `git checkout`, the technician app rebuilt for browser breaks)
+
+| Break | Failed |
+| --- | --- |
+| BK1 `runBound` without `stillCurrent` | unit 70; browser: the three tech-005 and tech-007 states run, each on a page error (`SessionChangedError`) |
+| BK2 a fresh binding per attempt, no `stillCurrent` (the per-command rule) | unit 70 |
+| BK3 `runBound` without the stale pre-check | unit 8 (stale binding before attempt 1; gate change before the send) |
+| BK4 the gate ignores a stale binding (entry and after the owner read) | unit 2 |
+| BK5 `stopped()` ignores the binding | unit 8 (D-10 included) |
+| BK6 the replayer compares the epoch, not the binding | unit 2 (hole 1 `sign_out_then_b`, the scan); browser tech-016 passes (the round's sends are still bound by `runBound`). BK6c, the replayer AND the runner unbound (the code before this change): tech-016 fails, A's finding sent twice with one key, the second under B |
+| BK7 the evidence loop without `bound.current()` | the scan; browser tech-010 passes (the unmount aborts the upload and `runBound` refuses a stale binding). BK7c, also no abort on unmount and the attach on a fresh binding: the held-upload state fails |
+| BK8 the invitation's acceptance on a fresh binding per call | the scan; browser tech-000 held-registration state: two accept POSTs (the repeat under B) |
+| BK9 `Protected`'s key without the epoch | unit 5 (four section 0.2 paths that pass through no unmounting status, and the scan) |
+
+### 11.2 Evidence (local, scoped; CI is the full gate)
+
+| Check | Result |
+| --- | --- |
+| Technician unit suite (`turbo run test --filter=@fixora/technician-web`) | 89 files, 1650 passed, 1 todo (1515 at the base; +135) |
+| `turbo run typecheck lint` for `@fixora/technician-web` and `@fixora/e2e-tests` | 10 tasks successful (with the unit suite) |
+| `pnpm format:check` | pass |
+| `pnpm --filter @fixora/architecture-tests run test` (whole); `pnpm test:architecture` | 38 files, 251 passed; 42 tasks successful |
+| `node --test scripts/*.test.mjs` | 240 tests, 239 pass, 1 skipped, 0 fail (after the harness helper moved out of `harness/index.ts`: before that, `exit-journey-no-mock` failed on it) |
+| `node scripts/engineering-control/check-planning-docs.mjs` | OK (219 files) |
+| Browser, whole `technician` and `technician-pwa` projects, `--no-deps`, ports 5960 to 5966, `fixora_test_techcmd_e2e`, Redis database 7, technician app rebuilt first | 474 passed (14.5 min), no flaky test |
+| Browser, the 12 G-CMD-RETRY-PERSON-1 states again after the harness import move | 12 passed |
+| Not run | integration suites (no package, API or database change); `contracts:validate`, `events:validate`, `db:validate` (no contract, event or database file touched) |
