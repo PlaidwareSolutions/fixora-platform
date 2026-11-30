@@ -104,9 +104,11 @@ Built as decided (D-1 to D-13), one pull request for Part 1. No server, contract
 
 A `MATCHING` request is never in the exception list (F1), so after "Start matching" the request left the list and "Generate candidates" could not be offered from the list alone, which would have broken AC-1. Every dispatch command returns the request's state and version, so the workbench keeps the request the server returned to this screen's last command and uses it only while the list does not hold the request; the list's entry wins, and any refusal that re-reads drops it. A request in neither still has no action (G-OPSW-006-2). Rejected: inventing a state after a command (the client would hold a rule), and a server read of one request (a server change, out of scope).
 
+Also found on self-review: the assign form could send a technician kept in the draft store that the refreshed candidate list no longer offers (the select would show another); it now sends what the select shows. And the page is keyed by the request id, so moving from one request to another on the same route starts a new workbench (nothing typed, answered or refused carries over).
+
 ### 9.3 Tests
 
-- Unit and component (`apps/operations`, `vitest run`): 386 tests in 27 files (330 before; new files `offer.test.ts` 5, `refusals.test.ts` 7, `dispatch-api.test.ts` 12, `case-link.test.ts` 1, `dispatch-workbench.test.tsx` 24; `access.test.ts`, `seed.contract.test.ts` and `source-scan.test.ts` extended).
+- Unit and component (`apps/operations`, `vitest run`): 387 tests in 27 files (330 before; new files `offer.test.ts` 5, `refusals.test.ts` 7, `dispatch-api.test.ts` 12, `case-link.test.ts` 1, `dispatch-workbench.test.tsx` 23; `access.test.ts`, `seed.contract.test.ts` and `source-scan.test.ts` extended).
 - Browser (`e2e/specs/dispatch.spec.ts`, Chromium, axe WCAG 2.2 AA tags on every data screen, port base 5640): 12 of 12; the whole operations suite 86 of 86.
 
 | Criterion | Named tests that passed |
@@ -132,14 +134,16 @@ A `MATCHING` request is never in the exception list (F1), so after "Start matchi
 | B9 | Offline no longer switches actions off | browser "offline: actions are switched off ..." |
 | B10 | The case link seam made available | `case-link.test.ts` |
 | B11 | A page imports the data module | `source-scan.test.ts` "every component file under app/ ... no data import" |
+| B12 | The assign select sends a kept choice that is no longer offered | `dispatch-workbench.test.tsx` "a kept choice that is no longer offered is not what is sent ..." |
 
 ### 9.5 Checks run on this branch
 
 Filtered runs only (lane rule), `--concurrency=2`; `pnpm install --frozen-lockfile --offline`.
 
-- `pnpm exec turbo run typecheck lint test test:contract --filter=@fixora/operations-web`: 13 of 13 tasks; operations unit 386 of 386.
+- `pnpm exec turbo run typecheck lint test test:contract --filter=@fixora/operations-web`: 13 of 13 tasks; operations unit 387 of 387.
 - `pnpm --filter @fixora/operations-web build` (Next.js production build): pass. Browser suite (`OPERATIONS_E2E_PORT_BASE=5640`): `dispatch.spec.ts` 12 of 12; the whole operations suite 86 of 86.
 - Architecture suite whole: `pnpm --filter @fixora/architecture-tests run test` 251 of 251 (38 files); `pnpm test:architecture` 42 of 42 tasks.
+- `node --test scripts/*.test.mjs` 240 of 240; `node scripts/validate-workspace.mjs` OK (60 packages, unchanged).
 - `pnpm format:check` clean; `node scripts/engineering-control/check-planning-docs.mjs` OK (221 files); `pnpm contracts:validate` OK (286 operations, generated artefacts current, baseline compared); `pnpm events:validate` and `pnpm db:validate` pass (cache hits of unchanged inputs).
 - Not run: integration suites (no package with database or API integration tests changed), the API count-pin files (nothing they count was added), the whole-repository build, test and e2e (CI on the exact head is the full gate), a second browser (G-MGMT-001-3), and a recorded screen-reader pass (OD-W8-26 A; to be recorded before the screen goes live, with Part 3).
 
