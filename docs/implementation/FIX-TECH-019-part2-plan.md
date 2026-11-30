@@ -104,3 +104,31 @@ Any server, contract or event-catalog (canonical) change; a vendor or sink (the 
 | Minor 4: the new JSDoc and `unsentStage` had been inserted between each screen's own docstring and the screen function | Each block moved above the screen's original docstring, which is again attached to the screen function (nine files; visit time was not affected) | - |
 
 Checks (fix round): technician `vitest run` 92 files, 1679 passed, 1 todo; `tsc`, `eslint .`, `prettier --check` on technician `src` and the touched docs clean. Browser runs still held (the lead's "train 3 gate done" not yet received).
+
+## 8. Browser run (after the lead's "train 3 gate done", 2026-11-30; `beaa3848` merged first)
+
+Technician project, `--no-deps`, ports 5900 to 5906, database `fixora_test_tech019p2_e2e`, one run at a time.
+
+### 8.1 The three untested assumptions, settled
+
+| Assumption | Result |
+| --- | --- |
+| The old page's unmount and the `usePathname` update land in one passive-effect flush (D-3) | **Holds.** Every route-change test reports exactly once (findings by its own link, evidence and completion by the main navigation, the offer by its back link); the break below proves the report comes from the watcher |
+| A report sent during `pagehide` on `page.reload()` reaches Playwright's console listener | **Does not hold, a harness limit, not an app defect.** A diagnostic page (not committed) showed the app does print `workflow_abandoned` at the `pagehide` of a reload, but the unloading document's console message never reaches the listener (and its object handle cannot be read). Both specs now also keep every report the development sink prints in the tab's sessionStorage (an init script around the sink, test side only) and read the left document's report back after the reload |
+| The mocked spec's "My jobs" link and the "Keep the offer" button work as written | **Hold** |
+
+### 8.2 Defects the browser run found (fixed, unit tests added)
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| A screen with no revision (completion, offer, appointment, evidence, availability, visit time) never reported again after one report: the release bound to `revision: undefined` and nothing changed it | A release (or a report) now holds only until the stage **or** the revision changes (D-5 amended) | `abandonment.test.ts` T-AB-6b |
+| After "Forget it" on a kept finding, the findings re-read fails offline and the screen shows the words as "Your text that was not saved": the words are in memory and on the page, but D-4 counted them only on the ready form | On the four text screens (findings, scope, scope change, parts) typed words count in every phase; an open confirmation still counts only on the ready form (D-4 amended). `unsentStage` of findings and parts no longer takes the screen | `abandonment-stages.test.ts` T-ST-1 to 4 |
+
+### 8.3 Results
+
+| Run | Result |
+| --- | --- |
+| `tech-019-abandonment` and `tech-019-abandonment-states` (after the fixes, app rebuilt) | 12 of 12 passed |
+| Regressions: `tech-007`, `tech-019` (all four specs), `tech-020` | 165 of 165 passed (5.2 min), no failure, skip or flake |
+| Break-by-hand B7 (browser, committed first, app rebuilt): the route-change watcher's `depart()` removed from `app-context.tsx` | R2 failed (findings words then leave), with the three mocked route-change states (photo, kind alone, completion confirm); restored with `git checkout`, rebuilt, 12 of 12 passed again |
+| Unit, after the fixes | technician 92 files, 1680 passed, 1 todo; `tsc`, `eslint`, `prettier` clean |
