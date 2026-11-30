@@ -79,7 +79,7 @@ function signalFor(
   overrides: Record<string, unknown> = {},
 ): EventEnvelope {
   const example = exampleOf(definition.eventType);
-  const payload: Record<string, unknown> = { ...(example.payload) };
+  const payload: Record<string, unknown> = { ...example.payload };
   switch (definition.consumer) {
     case 'operations.manual-dispatch-required':
       payload.service_request_id = subjectId;

@@ -127,7 +127,7 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
       readFileSync(`${root}/contracts/events/${entry?.examples ?? 'missing'}`, 'utf8'),
     ) as EventEnvelope[];
     if (example === undefined) throw new Error(eventType);
-    const payload: Record<string, unknown> = { ...(example.payload) };
+    const payload: Record<string, unknown> = { ...example.payload };
     for (const field of [
       'service_request_id',
       'technician_id',

@@ -700,6 +700,14 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         '@fixora/domain-operations',
         'operations.runbook_references',
         'INTERNAL',
+      ],
+      // FIX-OPS-004 Part A1 (migration 0104): the signals a case received, deferred (OD-W8-12)
+      [
+        'operations-case-signal',
+        'deferred',
+        '@fixora/domain-operations',
+        'operations.ops_case_signals',
+        'INTERNAL',
       ], // G-SUP-DEL-1 (found 2026-11-29): every other supply table, deferred (OD-W3-09, OD-SUP-RET-01)
       [
         'supply-trade',
@@ -1099,6 +1107,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'operations-manual-action',
         'operations-sla',
         'operations-runbook-reference',
+        'operations-case-signal',
       ].map((id): [string, unknown] => [id, expect.stringContaining('OD-W8-12') as unknown]), // G-SUP-DEL-1: the documents wait for OD-W3-09, every other supply record for OD-SUP-RET-01
       ...[
         'supply-trade',
