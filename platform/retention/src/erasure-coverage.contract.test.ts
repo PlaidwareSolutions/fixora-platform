@@ -54,7 +54,8 @@ const COVERAGE: Readonly<Record<string, Coverage>> = Object.freeze({
   engagement: { role: 'participant' },
   'trust-risk': { role: 'arbiter' },
   'service-execution': { role: 'held-report' },
-  commerce: { role: 'exempt', reason: GAP('G-COM-DEL-1') },
+  // G-COM-DEL-1 reporting half (2026-11-29); the erasure half stays open
+  commerce: { role: 'held-report' },
   ecosystem: { role: 'exempt', reason: GAP('G-ECO-DEL-1') },
   'marketplace-fulfillment': { role: 'held-report' },
   'marketplace-supply': { role: 'held-report' },

@@ -327,6 +327,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce.claim-opened',
         'commerce.claim-closed',
         'commerce.eligibility-block-created',
+        // G-COM-DEL-1 (reporting half): the Commerce held report of the ADR-0017 run
+        'commerce.erasure-held-report',
       ]) as string[],
     });
     // FIX-ENG-004 review M-4: the Engagement erasure pass is never scheduled by the build (the
