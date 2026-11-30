@@ -9,6 +9,7 @@ import {
   recordTransactionWrites,
 } from '@fixora/platform-database/testing';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
+import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -316,7 +317,11 @@ describe('FIX-ID-009 staff administration reads', () => {
     expect(JSON.stringify(h().sink.records)).not.toContain(address);
     // the reason is in the audit row only: no log line and no outbox row holds it
     expect(JSON.stringify(h().sink.records)).not.toContain(reason);
-    expect(JSON.stringify(await sql('SELECT * FROM platform.outbox_events'))).not.toContain(reason);
+    // the reveal writes no event; the person's outbox rows (through the platform helper) hold no
+    // reason (the API suite checks the whole outbox table)
+    expect(JSON.stringify(await readOutboxEvents(db(), { aggregateId: person }))).not.toContain(
+      reason,
+    );
     // a person without an address answers an empty list
     const bare = (await userAt(h(), 'ACTIVE')).userId;
     expect(
