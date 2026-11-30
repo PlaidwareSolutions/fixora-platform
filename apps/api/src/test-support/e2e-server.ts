@@ -303,7 +303,12 @@ function createMintingProvider(): MintingProvider {
     renew(token: string, overrides?: FactOverrides) {
       const record = credentials.get(token);
       if (record === undefined) return undefined;
-      const next = `fixture-${randomUUID()}`;
+      // the renewed token keeps the minted uuid (FIX-AUTH-CLIENT-RENEWAL-SUBJECT): the browser's
+      // fixture adapter names the person by it, so the same person renews as the same subject
+      const stem = /^fixture-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.exec(
+        token,
+      )?.[1];
+      const next = `fixture-${stem ?? randomUUID()}-${randomUUID().slice(0, 8)}`;
       credentials.set(next, {
         subject: record.subject,
         authentication: factsFor(profiles.get(record.subject) ?? 'homeowner', overrides),
