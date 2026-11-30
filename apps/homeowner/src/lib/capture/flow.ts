@@ -6,9 +6,9 @@ import type {
   MediaAssetResponse,
   SubmittedDiagnosticCaseResponse,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
+import type { BoundSession, SessionController } from '@fixora/auth-client';
 
-import { isExpiredAnswer, submitCommand } from '../commands';
+import { type SubmitSession, isExpiredAnswer, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
 import { purposeOf } from './limits';
@@ -82,7 +82,8 @@ export interface UploadHooks {
 
 export interface CaptureDeps {
   readonly api: Pick<ApiClient, 'call'>;
-  readonly session: Pick<SessionController, 'withRenewal'>;
+  /** `bind` is required: one upload run binds once for all its commands (G-CMD-RETRY-PERSON-1). */
+  readonly session: Pick<SessionController, 'withRenewal' | 'bind'>;
   readonly reporter: ClientReporter;
   readonly transport: Transport;
   readonly now?: () => number;
@@ -127,6 +128,8 @@ export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }
     default:
       break;
   }
+  // G-CMD-RETRY-PERSON-1: the person may have changed; nothing more is sent for this action
+  if (outcome.state === 'aborted') return { reason: 'cancelled', retryable: false };
   if (outcome.state === 'session_expired') return { reason: 'session', retryable: true };
   if (outcome.state === 'offline') return { reason: 'offline', retryable: true };
   if (['unavailable', 'timeout', 'rate_limited', 'in_progress'].includes(outcome.state)) {
@@ -155,10 +158,11 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
+    session: SubmitSession = deps.session,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
-      session: deps.session,
+      session,
       send,
       ...(known === undefined ? {} : { intent: known }),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -309,15 +313,21 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         } else if (state === 'UPLOAD_AUTHORIZED') go('reauthorize');
       };
 
-      const flushAbandons = async (): Promise<void> => {
+      const flushAbandons = async (session: BoundSession): Promise<void> => {
         for (const id of [...pendingAbandons]) {
-          const outcome = await run<MediaAssetResponse>(`abandon:${id}`, '', (intent) =>
-            deps.api.call('abandonMediaUpload', {
-              params: { diagnosticId: caseId, assetId: id },
-              body: {},
-              idempotencyKey: intent.idempotencyKey,
-              correlationId: intent.correlationId,
-            }),
+          // another person (or none) now: nothing of this person's is freed under their session
+          if (!session.current()) return;
+          const outcome = await run<MediaAssetResponse>(
+            `abandon:${id}`,
+            '',
+            (intent) =>
+              deps.api.call('abandonMediaUpload', {
+                params: { diagnosticId: caseId, assetId: id },
+                body: {},
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+              }),
+            session,
           );
           // a refusal that says there is nothing to free (gone, verified, case closed) ends the entry;
           // a transient failure keeps it for the next attempt
@@ -331,7 +341,9 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         }
       };
 
-      const requestLink = async (): Promise<UploadResult | 'retry' | undefined> => {
+      const requestLink = async (
+        session: BoundSession,
+      ): Promise<UploadResult | 'retry' | undefined> => {
         const body = {
           content_type: file.contentType,
           size_bytes: file.blob.size,
@@ -347,6 +359,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
+          session,
         );
         if (!outcome.ok) {
           if (isVersionConflict(outcome)) {
@@ -370,7 +383,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         return undefined;
       };
 
-      const confirm = async (): Promise<UploadResult | undefined> => {
+      const confirm = async (session: BoundSession): Promise<UploadResult | undefined> => {
         const id = assetId;
         if (id === undefined) return fail('unexpected', false);
         const outcome = await run<MediaAssetResponse>(
@@ -383,6 +396,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
+          session,
         );
         if (!outcome.ok) {
           if (codeOf(outcome) === 'DIAGNOSIS_MEDIA_NOT_UPLOADED') {
@@ -417,46 +431,58 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       };
 
       /** A link that ended before use: counted, replaced, and the last one fails the file (M-3). */
-      const expire = async (): Promise<UploadResult | undefined> => {
+      const expire = async (session: BoundSession): Promise<UploadResult | undefined> => {
         expiries += 1;
         discardLink();
-        await flushAbandons();
+        await flushAbandons(session);
         return expiries >= MAX_EXPIRIES ? fail('attempts_exhausted', false) : undefined;
       };
 
       /** Every cancelled exit frees the asset it holds, so none is left unverified to block the send (N-3). */
-      const cancelExit = async (): Promise<UploadResult> => {
+      const cancelExit = async (session: BoundSession): Promise<UploadResult> => {
         if (assetId !== undefined) pendingAbandons.push(assetId);
         assetId = undefined;
         link = undefined;
-        await flushAbandons();
+        await flushAbandons(session);
         return fail('cancelled', false);
       };
 
+      /**
+       * G-CMD-RETRY-PERSON-1: the person this run was started for may have gone (another person
+       * signed in, or a sign-out). The run stops here: nothing is requested, confirmed, freed or
+       * retried under whoever holds the session now.
+       */
+      const personGone = (): UploadResult => fail('cancelled', false);
+
       const work = async (): Promise<UploadResult> => {
         if (state === 'UPLOADED') return fail('unexpected', false);
+        // one press of upload (or retry), one person: every command of this run is bound to them
+        const bound = deps.session.bind();
         if (state === 'SELECTED_OR_CAPTURED') go('validate');
         else if (state === 'FAILED') go('retry');
         for (;;) {
-          if (isCancelled()) return await cancelExit();
-          await flushAbandons();
+          if (!bound.current()) return personGone();
+          if (isCancelled()) return await cancelExit(bound);
+          await flushAbandons(bound);
+          if (!bound.current()) return personGone();
           if (!stored) {
             if (link !== undefined && now() >= link.expiresAt.getTime()) {
-              const ended = await expire();
+              const ended = await expire(bound);
               if (ended !== undefined) return ended;
             } else if (link !== undefined && linkFailures >= MAX_FAILURES_PER_LINK) {
               discardLink();
-              await flushAbandons();
+              await flushAbandons(bound);
             }
+            if (!bound.current()) return personGone();
             if (link === undefined) {
               if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
-              const refused = await requestLink();
+              const refused = await requestLink(bound);
               if (refused === 'retry') continue;
               if (refused !== undefined) return refused;
             }
             const current = link;
             if (current === undefined) return fail('unexpected', false);
-            if (isCancelled()) return await cancelExit();
+            if (isCancelled()) return await cancelExit(bound);
             if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
             putAttempts += 1;
             toUploading();
@@ -474,12 +500,14 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
                 hooks.onProgress?.(sent, total);
               },
             });
-            if (isCancelled()) return await cancelExit();
+            // the PUT is the long wait of a run: the person may have changed during it
+            if (!bound.current()) return personGone();
+            if (isCancelled()) return await cancelExit(bound);
             if (put.kind === 'stored' || put.kind === 'exists') {
               stored = true;
             } else if (put.kind === 'expired') {
               putAttempts -= 1;
-              const ended = await expire();
+              const ended = await expire(bound);
               if (ended !== undefined) return ended;
               continue;
             } else if (put.kind === 'mismatch') {
@@ -492,9 +520,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
               continue;
             }
           }
-          if (isCancelled()) return await cancelExit();
+          if (!bound.current()) return personGone();
+          if (isCancelled()) return await cancelExit(bound);
           toUploading();
-          const done = await confirm();
+          const done = await confirm(bound);
           if (done !== undefined) return done;
         }
       };
@@ -510,7 +539,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
           if (assetId !== undefined) pendingAbandons.push(assetId);
           assetId = undefined;
           link = undefined;
-          await flushAbandons();
+          await flushAbandons(deps.session.bind());
         },
         cancel() {
           cancelled = true;

@@ -29,9 +29,8 @@ import { type Refusal, refusalOf } from './refusals';
 
 export interface ReviewDeps {
   readonly api: ApiClient;
-  /** The real controller binds each submission to its person (G-CMD-RETRY-PERSON-1). */
-  readonly session: Pick<SessionController, 'withRenewal'> &
-    Partial<Pick<SessionController, 'bind'>>;
+  /** `bind` is required: each submission is bound to its person (G-CMD-RETRY-PERSON-1). */
+  readonly session: Pick<SessionController, 'withRenewal' | 'bind'>;
   readonly drafts: DraftStore;
   /** Test seam: the wait between retries. */
   readonly sleep?: (ms: number) => Promise<void>;
@@ -75,20 +74,21 @@ async function submit<T>(
 ): Promise<ReviewResult<T>> {
   const intent = deps.drafts.intentFor(scope, JSON.stringify(body), () => createIntent());
   // G-CMD-RETRY-PERSON-1: a retry after a person change or a sign-out during the wait is not sent
-  const bound = deps.session.bind?.();
-  const session = bound ?? deps.session;
+  const bound = deps.session.bind();
   const outcome = await runCommand(
-    (attempt) => session.withRenewal(() => send(attempt), isExpiredAnswer),
+    (attempt) => bound.withRenewal(() => send(attempt), isExpiredAnswer),
     {
       intent,
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
-      ...(bound === undefined ? {} : { stillCurrent: bound.current }),
+      stillCurrent: bound.current,
     },
   );
   if (outcome.ok) {
     deps.drafts.forgetIntent(scope);
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
+  // the person may have changed: this key and body are never sent again, for anyone
+  if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
   return { ok: false, refusal: refusalOf(outcome.failure) };
 }
 

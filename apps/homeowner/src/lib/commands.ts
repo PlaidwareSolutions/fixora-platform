@@ -3,9 +3,10 @@ import {
   type CommandOutcome,
   type Intent,
   classifyFailure,
+  createIntent,
   runCommand,
 } from '@fixora/api-client';
-import type { SessionController } from '@fixora/auth-client';
+import type { BoundSession, SessionController } from '@fixora/auth-client';
 
 /**
  * The pure core of a screen's submission (FIX-HO-001 D12): kept out of the React hook so it is
@@ -19,13 +20,15 @@ export function isExpiredAnswer(answer: ApiResult<unknown>): boolean {
   return !answer.ok && classifyFailure(answer.failure) === 'session_expired';
 }
 
+/**
+ * What a submission is sent with (G-CMD-RETRY-PERSON-1): the controller itself (the submission binds
+ * to the person signed in now) or a session a user action has already bound with `session.bind()`,
+ * so that every command of that one action goes out for the same person. There is no unbound form.
+ */
+export type SubmitSession = Pick<SessionController, 'withRenewal' | 'bind'> | BoundSession;
+
 export interface SubmitOptions<T> {
-  /**
-   * The real controller binds the submission to the person signed in now (G-CMD-RETRY-PERSON-1);
-   * a test fake that has only `withRenewal` keeps the unbound behaviour.
-   */
-  readonly session: Pick<SessionController, 'withRenewal'> &
-    Partial<Pick<SessionController, 'bind'>>;
+  readonly session: SubmitSession;
   readonly send: (intent: Intent) => Promise<ApiResult<T>>;
   /** The intent of an earlier failed attempt of this same submission, if any. */
   readonly intent?: Intent;
@@ -34,17 +37,30 @@ export interface SubmitOptions<T> {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
+/** A session already bound by the caller's user action (it has `current`), else the controller. */
+export function boundOf(session: SubmitSession): BoundSession {
+  return 'current' in session ? session : session.bind();
+}
+
 export async function submitCommand<T>(options: SubmitOptions<T>): Promise<CommandOutcome<T>> {
-  // G-CMD-RETRY-PERSON-1: every attempt goes out for the person signed in now; a retry after a
-  // person change or a sign-out during the wait is not sent (the run ends as `aborted`)
-  const bound = options.session.bind?.();
-  const session = bound ?? options.session;
+  // G-CMD-RETRY-PERSON-1: every attempt goes out for the person the action was started for; once
+  // the person may have changed (or signed out) nothing more is sent and the run ends as `aborted`
+  const bound = boundOf(options.session);
+  if (!bound.current()) {
+    const intent = options.intent ?? createIntent();
+    return {
+      ok: false,
+      state: 'aborted',
+      failure: { kind: 'aborted', correlationId: intent.correlationId },
+      intent,
+    };
+  }
   const outcome = await runCommand(
-    (intent) => session.withRenewal(() => options.send(intent), isExpiredAnswer),
+    (intent) => bound.withRenewal(() => options.send(intent), isExpiredAnswer),
     {
       ...(options.intent === undefined ? {} : { intent: options.intent }),
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
-      ...(bound === undefined ? {} : { stillCurrent: bound.current }),
+      stillCurrent: bound.current,
     },
   );
   if (!outcome.ok && outcome.state === 'conflict') options.refetch?.();

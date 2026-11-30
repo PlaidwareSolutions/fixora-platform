@@ -6,7 +6,7 @@ import type {
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import { submitCommand } from '../commands';
+import { type SubmitSession, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import type { ClientReporter } from '../reporting';
 import type { Change } from './answers';
@@ -23,7 +23,8 @@ import { ROUTES } from '../routes';
  */
 export interface FlowDeps {
   readonly api: Pick<ApiClient, 'call'>;
-  readonly session: Pick<SessionController, 'withRenewal'>;
+  /** `bind` is required: a user action of several commands binds once (G-CMD-RETRY-PERSON-1). */
+  readonly session: Pick<SessionController, 'withRenewal' | 'bind'>;
   readonly reporter: ClientReporter;
   /** Test seam: the wait between the retries of a transient failure. */
   readonly sleep?: (ms: number) => Promise<void>;
@@ -54,10 +55,11 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
+    session: SubmitSession = deps.session,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
-      session: deps.session,
+      session,
       send,
       ...(known === undefined ? {} : { intent: known }),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -90,6 +92,9 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
     ): Promise<SaveResult> {
       let version = startVersion;
       let latest: DiagnosticCaseResponse | undefined;
+      // one user action, one person: every answer of this save goes out for the person who pressed
+      // save; once that person may have changed the next answer is not sent (aborted)
+      const bound = deps.session.bind();
       for (const change of changes) {
         const expected = version;
         const key = change.question.question_key;
@@ -103,6 +108,7 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
+          bound,
         );
         if (!outcome.ok) return { ok: false, outcome, version, case: latest };
         version = outcome.data.version;

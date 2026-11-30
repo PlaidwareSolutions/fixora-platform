@@ -275,8 +275,11 @@ export function UploadControl({
       return;
     }
     setState({ phase: 'working' });
+    // one upload, one person (G-CMD-RETRY-PERSON-1): the request and the confirm go out for the
+    // person who chose the file; after a person change nothing more is sent
+    const bound = session.bind();
     const asked = await submitCommand({
-      session,
+      session: bound,
       send: (intent) =>
         api.call('requestCredentialEvidenceUpload', {
           params: { credentialId },
@@ -300,13 +303,15 @@ export function UploadControl({
       transport: xhrTransport,
       now: Date.now,
     });
+    // the PUT is the long wait: if the person changed during it the screen has started afresh
+    if (!bound.current()) return;
     // an earlier attempt of this same object landed (the store refuses to overwrite): confirm it
     if (sent.kind !== 'stored' && sent.kind !== 'exists') {
       setState({ phase: 'problem', problem: sent.kind === 'expired' ? 'try_again' : 'not_stored' });
       return;
     }
     const confirmed = await submitCommand({
-      session,
+      session: bound,
       send: (intent) =>
         api.call('confirmCredentialEvidenceUpload', {
           params: { credentialId, evidenceId: asked.data.evidence_id },
