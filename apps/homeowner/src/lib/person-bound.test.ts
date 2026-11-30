@@ -301,7 +301,9 @@ describe('an intent book never keeps the intent of an aborted run', () => {
 
 describe("the completion page's command book belongs to the mounted screen (session B's FIX-HO-014 controls)", () => {
   /** The book of one mount of the screen, as `useCommandBook` runs it (the hook without React). */
-  function mountOf(session: Parameters<typeof submitCommand>[0]['session']) {
+  /** One mount of the screen: bound once, as `useCommandBook` does (`useState(() => session.bind())`). */
+  function mountOf(session: ReturnType<typeof createSessionController>) {
+    const owner = session.bind();
     const book = createIntentBook();
     return {
       run: async (
@@ -311,7 +313,7 @@ describe("the completion page's command book belongs to the mounted screen (sess
       ) => {
         const known = book.intentFor(step, payload);
         const outcome = await submitCommand({
-          session,
+          session: owner,
           send,
           ...(known === undefined ? {} : { intent: known }),
         });
@@ -370,6 +372,23 @@ describe("the completion page's command book belongs to the mounted screen (sess
     await session.signIn({ method: 'email_code', step: 'confirm', code: '1' });
     expect(epochOf()).not.toBe(mountedAt);
     refuse = false;
+    // the SAME (old) mount runs again after B signed in in place: nothing is sent, it is aborted
+    const before = keys.length;
+    const stale = await second.run(`signoff:${WO}`, '8', () =>
+      Promise.reject(new Error('must not be called')),
+    );
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) expect(stale.state).toBe('aborted');
+    expect(
+      (
+        await attemptAction({ api: api as never, online: () => true, run: second.run }, WO, {
+          ...action,
+          version: 8,
+        })
+      ).kind,
+    ).toBe('failed');
+    expect(keys.length).toBe(before);
+    // the remount (a new mount, bound to B) sends with a new key, never A's kept one
     const remounted = mountOf(session);
     await attemptAction({ api: api as never, online: () => true, run: remounted.run }, WO, {
       ...action,
