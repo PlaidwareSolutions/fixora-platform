@@ -5,6 +5,7 @@ import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/applicatio
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
+import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
 import { TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import {
   HOME_GEOGRAPHY_PERMISSIONS,
@@ -88,6 +89,8 @@ describe('FIX-HOME-002 permission rows (AC-13)', () => {
         // FIX-PLAT-009: the two platform record reads
         AUDIT_EVENT_READ.key,
         JOB_FAILURE_READ.key,
+        // FIX-OPS-002 Part 1: the eight Operations case and queue keys
+        ...OPERATIONS_PERMISSIONS.map((declared) => declared.permission.key),
       ].sort(byCodePoint),
     );
   });

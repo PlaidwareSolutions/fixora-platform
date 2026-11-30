@@ -1,0 +1,360 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  type IdentityApi,
+  type Principal,
+  activeUser,
+  sessionAs,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+
+/**
+ * FIX-OPS-002 Part 1 over the real pipeline, PostgreSQL and the real Customer & Identity
+ * `Authorizer` (plan sections 3 and 5):
+ *
+ * - a `platform_admin` runs a case from creation to closure through the eleven routes;
+ * - invariant 5: assigning a case to a person who holds no key does not let them act, and their
+ *   refused attempts write nothing;
+ * - every route is refused (403) to a user with no role and to an `ops_agent` without links, and (staff
+ *   rules) to an administrator signed in with one factor;
+ * - escalation is refused while no reason list exists (OD-OPS-002-01);
+ * - an idempotent replay returns the stored answer and opens no second case;
+ * - a note's text never reaches an audit row.
+ */
+const BASE = '/api/v1/manage/ops';
+const NEEDLE = 'NEEDLE-ops-route-note-8f2e';
+
+describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let admin: Principal;
+  let adminId = '';
+  let nobody: Principal;
+  let nobodyId = '';
+  let opsAgent: Principal;
+
+  async function assignRole(userId: string, roleKey: string): Promise<void> {
+    await a().admin.rows(
+      "INSERT INTO identity.role_assignments (user_id, role_id, scope_type) SELECT $1, r.id, 'platform' FROM identity.roles r WHERE r.key = $2 AND NOT EXISTS (SELECT 1 FROM identity.role_assignments x WHERE x.user_id = $1 AND x.role_id = r.id AND x.revoked_at IS NULL) RETURNING id",
+      [userId, roleKey],
+    );
+  }
+
+  const call = (
+    principal: Principal | undefined,
+    operationId: string,
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    key?: string,
+  ) =>
+    a().call({
+      operationId,
+      method,
+      path: `${BASE}${path}`,
+      ...(principal === undefined ? {} : { principal }),
+      ...(body === undefined ? {} : { body }),
+      ...(key === undefined ? {} : { key }),
+    });
+
+  const create = (principal: Principal, subjectId = randomUUID(), key?: string) =>
+    call(
+      principal,
+      'createOpsCase',
+      'POST',
+      '/cases',
+      { case_kind: 'DISPATCH', subject_type: 'SERVICE_REQUEST', subject_id: subjectId },
+      key,
+    );
+  const caseOf = (data: Record<string, unknown>) =>
+    data.case as { id: string; version: number; state: string; ops_queue_id: string };
+  const caseRow = async (id: string) =>
+    (
+      await a().admin.rows<{ state: string; version: number }>(
+        'SELECT state, version FROM operations.ops_cases WHERE id = $1',
+        [id],
+      )
+    )[0];
+  const auditCount = async (actorId: string) =>
+    Number(
+      (
+        await a().admin.rows<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.audit_events WHERE actor_id = $1 AND action LIKE 'operations.%'",
+          [actorId],
+        )
+      )[0]?.n,
+    );
+
+  beforeAll(async () => {
+    api = await startIdentityApi({
+      sessions: {
+        'one-factor': {
+          authenticatedAt: new Date().toISOString(),
+          factors: ['email_code'],
+          emailVerified: false,
+          sessionStartedAt: new Date().toISOString(),
+        },
+      },
+    });
+    const first = await activeUser(a());
+    admin = first.principal;
+    adminId = first.userId;
+    await assignRole(adminId, 'platform_admin');
+    const second = await activeUser(a());
+    nobody = second.principal;
+    nobodyId = second.userId;
+    // OD-W8-03 B: ops_agent is FIX-ID-009's; until it is seeded this suite creates the role with no
+    // links, so the refusal holds either way (the FIX-PLAT-009 suite's fixture)
+    const agent = await activeUser(a());
+    opsAgent = agent.principal;
+    await a().admin.rows(
+      "INSERT INTO identity.roles (key, kind, scope_type) VALUES ('ops_agent', 'staff', 'platform') ON CONFLICT (key) DO NOTHING RETURNING id",
+    );
+    await assignRole(agent.userId, 'ops_agent');
+    // the real Customer & Identity Authorizer over the seeded keys (migration identity-operations-permissions)
+    a().authorizer.useReal();
+  }, 120_000);
+
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  test('a platform_admin runs a case from creation to closure through the routes', async () => {
+    const queues = await call(admin, 'listOpsQueues', 'GET', '/queues');
+    expect(queues.status, JSON.stringify(queues.body)).toBe(200);
+    const keys = (queues.data.queues as { queue_key: string }[]).map((q) => q.queue_key);
+    expect(keys).toEqual(expect.arrayContaining(['DISPATCH', 'CREDENTIAL', 'SAFETY']));
+
+    const created = await create(admin);
+    expect(created.status).toBe(201);
+    const opened = caseOf(created.data);
+    expect(opened).toMatchObject({ state: 'OPEN', version: 1 });
+
+    const page = await call(
+      admin,
+      'listOpsQueueCases',
+      'GET',
+      `/queues/${opened.ops_queue_id}/cases?limit=100`,
+    );
+    expect(page.status).toBe(200);
+    expect((page.data.cases as { id: string }[]).map((c) => c.id)).toContain(opened.id);
+
+    const taken = await call(admin, 'assignOpsCase', 'POST', `/cases/${opened.id}/assignment`, {
+      assignee_user_id: adminId,
+      expected_version: 1,
+    });
+    expect(taken.status).toBe(200);
+    expect(caseOf(taken.data)).toMatchObject({ state: 'ASSIGNED', version: 3 });
+
+    const note = await call(admin, 'addOpsCaseNote', 'POST', `/cases/${opened.id}/notes`, {
+      body_text: `${NEEDLE} called the customer`,
+      expected_version: 3,
+    });
+    expect(note.status).toBe(200);
+    expect(note.data.note_id).toEqual(expect.any(String));
+
+    const view = await call(admin, 'getOpsCase', 'GET', `/cases/${opened.id}`);
+    expect(view.status).toBe(200);
+    expect((view.data.notes as { body_text: string }[])[0]?.body_text).toContain(NEEDLE);
+    expect((view.data.current_assignment as { assignee_user_id: string }).assignee_user_id).toBe(
+      adminId,
+    );
+
+    const sla = await call(admin, 'getOpsCaseSlaStatus', 'GET', `/cases/${opened.id}/sla-status`);
+    expect(sla.status).toBe(200);
+    expect(Object.keys(sla.data).sort()).toEqual([
+      'age_seconds',
+      'case_id',
+      'measured_at',
+      'opened_at',
+      'state',
+    ]);
+    const actions = await call(
+      admin,
+      'getOpsCaseManualActions',
+      'GET',
+      `/cases/${opened.id}/manual-actions`,
+    );
+    expect(actions.data).toEqual({ case_id: opened.id, manual_actions: [] });
+
+    const resolved = await call(admin, 'resolveOpsCase', 'POST', `/cases/${opened.id}/resolution`, {
+      expected_version: 4,
+    });
+    expect(caseOf(resolved.data)).toMatchObject({ state: 'RESOLVED', version: 5 });
+    const closed = await call(admin, 'closeOpsCase', 'POST', `/cases/${opened.id}/closure`, {
+      expected_version: 5,
+    });
+    expect(caseOf(closed.data)).toMatchObject({ state: 'CLOSED', version: 6 });
+
+    const audits = await a().admin.rows<{ action: string; summary: string }>(
+      "SELECT action, coalesce(before_summary::text, '') || coalesce(after_summary::text, '') || coalesce(reason, '') AS summary FROM platform.audit_events WHERE resource_type = 'ops_case' AND resource_id = $1 ORDER BY occurred_at, audit_id",
+      [opened.id],
+    );
+    expect(audits.map((r) => r.action)).toEqual([
+      'operations.case.created',
+      'operations.case.assigned',
+      'operations.case.note-added',
+      'operations.case.viewed',
+      'operations.case.resolved',
+      'operations.case.closed',
+    ]);
+    expect(audits.some((r) => r.summary.includes(NEEDLE))).toBe(false);
+  });
+
+  test('GetOpsCase on a fresh case answers current_assignment null and writes one viewed row with note_count 0', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const before = Number(
+      (
+        await a().admin.rows<{ n: string }>(
+          "SELECT count(*)::text AS n FROM platform.audit_events WHERE action = 'operations.case.viewed' AND resource_id = $1",
+          [opened.id],
+        )
+      )[0]?.n,
+    );
+    expect(before).toBe(0);
+    // the harness checks every answer against the contract's response schema
+    const view = await call(admin, 'getOpsCase', 'GET', `/cases/${opened.id}`);
+    expect(view.status).toBe(200);
+    expect(Object.keys(view.data)).toContain('current_assignment');
+    expect(view.data.current_assignment).toBeNull();
+    const rows = await a().admin.rows<{ actor_id: string; after_summary: unknown }>(
+      "SELECT actor_id, after_summary FROM platform.audit_events WHERE action = 'operations.case.viewed' AND resource_id = $1",
+      [opened.id],
+    );
+    expect(rows).toEqual([{ actor_id: adminId, after_summary: { version: 1, note_count: 0 } }]);
+  });
+
+  test('invariant 5: a person assigned a case who holds no key cannot act on it, and writes nothing', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const assigned = await call(admin, 'assignOpsCase', 'POST', `/cases/${opened.id}/assignment`, {
+      assignee_user_id: nobodyId,
+      expected_version: 1,
+    });
+    expect(assigned.status).toBe(200);
+    const before = await caseRow(opened.id);
+    const attempts = [
+      call(nobody, 'getOpsCase', 'GET', `/cases/${opened.id}`),
+      call(nobody, 'addOpsCaseNote', 'POST', `/cases/${opened.id}/notes`, {
+        body_text: 'mine now',
+        expected_version: 3,
+      }),
+      call(nobody, 'resolveOpsCase', 'POST', `/cases/${opened.id}/resolution`, {
+        expected_version: 3,
+      }),
+      call(nobody, 'assignOpsCase', 'POST', `/cases/${opened.id}/assignment`, {
+        assignee_user_id: randomUUID(),
+        expected_version: 3,
+      }),
+    ];
+    for (const result of await Promise.all(attempts)) {
+      expect(result.status).toBe(403);
+      expect(result.code).toBe('AUTH_FORBIDDEN');
+    }
+    expect(await caseRow(opened.id)).toEqual(before);
+    expect(await auditCount(nobodyId)).toBe(0);
+  });
+
+  test('every route is refused to a user with no role, an ops_agent without links, and one sign-in factor', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const id = opened.id;
+    const routes: [string, 'GET' | 'POST', string, unknown?][] = [
+      ['listOpsQueues', 'GET', '/queues'],
+      ['listOpsQueueCases', 'GET', `/queues/${opened.ops_queue_id}/cases`],
+      [
+        'createOpsCase',
+        'POST',
+        '/cases',
+        { case_kind: 'DISPATCH', subject_type: 'SERVICE_REQUEST', subject_id: randomUUID() },
+      ],
+      ['getOpsCase', 'GET', `/cases/${id}`],
+      ['getOpsCaseSlaStatus', 'GET', `/cases/${id}/sla-status`],
+      ['getOpsCaseManualActions', 'GET', `/cases/${id}/manual-actions`],
+      [
+        'assignOpsCase',
+        'POST',
+        `/cases/${id}/assignment`,
+        { assignee_user_id: randomUUID(), expected_version: 1 },
+      ],
+      [
+        'escalateOpsCase',
+        'POST',
+        `/cases/${id}/escalations`,
+        { reason_code: 'ANY', expected_version: 1 },
+      ],
+      ['addOpsCaseNote', 'POST', `/cases/${id}/notes`, { body_text: 'x', expected_version: 1 }],
+      ['resolveOpsCase', 'POST', `/cases/${id}/resolution`, { expected_version: 1 }],
+      ['closeOpsCase', 'POST', `/cases/${id}/closure`, { expected_version: 1 }],
+    ];
+    for (const [operationId, method, path, body] of routes) {
+      for (const principal of [nobody, opsAgent]) {
+        const result = await call(principal, operationId, method, path, body);
+        expect(result.status, operationId).toBe(403);
+        expect(result.code, operationId).toBe('AUTH_FORBIDDEN');
+      }
+      const weak = await call(sessionAs(admin, 'one-factor'), operationId, method, path, body);
+      expect(weak.status, `${operationId} one factor`).toBe(401);
+      expect(weak.code, `${operationId} one factor`).toBe('AUTH_MULTI_FACTOR_REQUIRED');
+      expect((await call(undefined, operationId, method, path, body)).status).toBe(401);
+    }
+    expect(await caseRow(id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+
+  test('OD-OPS-002-01: escalation is refused while no reason list exists, writing nothing', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const refused = await call(
+      admin,
+      'escalateOpsCase',
+      'POST',
+      `/cases/${opened.id}/escalations`,
+      {
+        reason_code: 'NEEDS_SENIOR_REVIEW',
+        expected_version: 1,
+      },
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.code).toBe('OPERATIONS_ESCALATION_REASON_UNKNOWN');
+    expect(await caseRow(opened.id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+
+  test('an idempotent replay returns the stored answer and opens no second case; a duplicate is refused', async () => {
+    const subjectId = randomUUID();
+    const key = randomUUID();
+    const first = await create(admin, subjectId, key);
+    const replay = await create(admin, subjectId, key);
+    expect(replay.status).toBe(201);
+    expect(caseOf(replay.data).id).toBe(caseOf(first.data).id);
+    const duplicate = await create(admin, subjectId);
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.code).toBe('OPERATIONS_CASE_DUPLICATE');
+    const rows = await a().admin.rows('SELECT id FROM operations.ops_cases WHERE subject_id = $1', [
+      subjectId,
+    ]);
+    expect(rows).toHaveLength(1);
+  });
+
+  test('a versioned command without expected_version, an unknown body key or query parameter is refused 400', async () => {
+    const opened = caseOf((await create(admin)).data);
+    const missing = await call(
+      admin,
+      'resolveOpsCase',
+      'POST',
+      `/cases/${opened.id}/resolution`,
+      {},
+    );
+    expect(missing.status).toBe(400);
+    const extra = await call(admin, 'closeOpsCase', 'POST', `/cases/${opened.id}/closure`, {
+      expected_version: 1,
+      state: 'CLOSED',
+    });
+    expect(extra.status).toBe(400);
+    const query = await call(admin, 'getOpsCase', 'GET', `/cases/${opened.id}?notes=all`);
+    expect(query.status).toBe(400);
+    expect(query.code).toBe('OPERATIONS_REQUEST_INVALID');
+    expect(await caseRow(opened.id)).toEqual({ state: 'OPEN', version: 1 });
+  });
+});

@@ -12,6 +12,7 @@ import { SUPPLY_PERMISSIONS } from '@fixora/domain-marketplace-supply/applicatio
 import { SERVICE_PERMISSIONS } from '@fixora/domain-service-execution/application';
 import { ENGAGEMENT_PERMISSIONS } from '@fixora/domain-engagement/application';
 import { COMMERCE_PERMISSIONS } from '@fixora/domain-commerce/application';
+import { OPERATIONS_PERMISSIONS } from '@fixora/domain-operations/application';
 import { PERMISSION_TABLE as TRUST_RISK_PERMISSIONS } from '@fixora/domain-trust-risk/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
@@ -284,6 +285,16 @@ const ROLE_MATRIX: Readonly<Record<string, readonly string[]>> = Object.freeze({
     'technician.availability.override',
     // FIX-SUP-007 (0091): the reviewer's reads; ops_agent holds it too since founder round 32
     'credential.review.read',
+    // FIX-OPS-002 Part 1 (the identity-operations-permissions migration): the Operations case and
+    // queue keys, platform_admin only until FIX-ID-009 seeds ops_agent (OD-W8-03 B)
+    'ops-queue.read',
+    'ops-case.read',
+    'ops-case.create',
+    'ops-case.assign',
+    'ops-case.escalate',
+    'ops-case.note.add',
+    'ops-case.resolve',
+    'ops-case.close',
   ],
 });
 
@@ -359,6 +370,7 @@ const DECLARED = new Map<string, string | null>(
     ...ENGAGEMENT_PERMISSIONS,
     ...COMMERCE_PERMISSIONS,
     ...PLATFORM_RECORD_PERMISSIONS,
+    ...OPERATIONS_PERMISSIONS,
   ].map((declared) => [declared.permission.key, declared.resourceType]),
 );
 

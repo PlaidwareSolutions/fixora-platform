@@ -14,6 +14,11 @@ composition of the sign-in provider to `buildStaffServices`, and wraps its pages
 configuration, its sign-in provider composition (the one module that names the identity vendor), its
 entry permission and navigation, its admission reads, its shell frame and its screens.
 
+The entry permission, and the permission of each navigation entry, is one key or a list of keys of
+which any one is enough (`EntryPermission`; an empty list admits nobody). Management passes one key;
+Operations passes its two surface keys (founder round 32). `holdsAny` is the same test for an
+application's own page gates. All of it is presentation: the server authorises every call.
+
 ## Boundaries
 
 - Browser-safe: `@fixora/tsconfig/library.json` with the DOM library; no Node built-in, no server

@@ -1,13 +1,16 @@
 activatePolicyVersion
 activateTechnician
+addOpsCaseNote
 approvePolicyVersion
 approveRoleChange
 approveTechnician
+assignOpsCase
 assignRole
 assignTechnician
 capturePayment
 closeClaim
 closeComplaint
+closeOpsCase
 closeServiceRegion
 closeUserAccount
 closeWithSafetyGuidance
@@ -20,6 +23,7 @@ confirmRejectionPath
 createContractor
 createEligibilityBlock
 createMessageTemplateVersion
+createOpsCase
 createPolicyVersion
 createSkill
 createSuppression
@@ -28,6 +32,7 @@ createWorkOrder
 decideClaim
 declineRoleChange
 escalateManualDispatch
+escalateOpsCase
 findUsersByEmail
 generateMatchCandidates
 getAITrace
@@ -39,6 +44,9 @@ getEligibilityBlocks
 getIncident
 getMatchCandidates
 getNotificationDeliveryStatus
+getOpsCase
+getOpsCaseManualActions
+getOpsCaseSlaStatus
 getOverrideHistory
 getPaymentAsStaff
 getPolicyDecision
@@ -61,6 +69,8 @@ listMarkets
 listNeedsPersonRecords
 listOpenCustomerConcerns
 listOpenDispatchExceptions
+listOpsQueueCases
+listOpsQueues
 listPendingScopeChanges
 listPolicies
 listPolicyVersions
@@ -96,6 +106,7 @@ releaseRetentionHold
 renameCommunity
 renameServiceRegion
 resolveComplaint
+resolveOpsCase
 retirePolicyVersion
 retireSkill
 retireTrade

@@ -47,16 +47,19 @@ session state and the server's answer to `getCurrentUserContext` (`GET /api/v1/m
 | `signed_out`                                                      | the person signed out                                                                                             |
 | `session_expired`                                                 | the API refused the credential and one renewal failed; the shell is removed                                       |
 | `provider_unavailable`                                            | the sign-in service cannot answer                                                                                 |
-| `forbidden`                                                       | the server's permission list lacks the entry permission (a homeowner, for example), or 403                        |
+| `forbidden`                                                       | the server's permission list holds neither entry permission (a homeowner, for example), or 403                    |
 | `not_registered`                                                  | the server knows no user for this sign-in                                                                         |
 | `account_restricted`                                              | account status other than `ACTIVE`                                                                                |
 | `second_factor_required`                                          | the server answers `AUTH_MULTI_FACTOR_REQUIRED` (its own screen, with enrolment or the code; not "sign in again") |
 | `unavailable`, `offline`, `timeout`, `rate_limited`, `unexpected` | the server or network failed; retry, and the correlation id as the support reference                              |
-| the shell                                                         | signed in, registered, `ACTIVE`, and the entry permission is in the server's list                                 |
+| the shell                                                         | signed in, registered, `ACTIVE`, and either entry permission is in the server's list                              |
 
 **Admission is two reads (FIX-SEC-004 D7, FIX-OPSW-001 hand-off H-10).** `GET /me` cannot say whether the
-session has a second factor or is within the staff 8 hours, so after it grants, the gate also reads the
-review queue (`listHumanReviewQueue`, a staff route that declares both rules) and discards the data. Its
+session has a second factor or is within the staff 8 hours, so after it grants, the gate also makes one
+staff-only read that declares both rules and discards the data: the AI review queue
+(`listHumanReviewQueue`) for a holder of `diagnostic.review.read`, otherwise the credential review queue
+(`listTechnicianActivationReview`, one entry) for a person admitted by `credential.review.read` alone, so
+no diagnosis read is sent for them. Its
 `AUTH_MULTI_FACTOR_REQUIRED` opens the second-factor screen; its `AUTH_SESSION_TOO_OLD` (from any call,
 `@fixora/staff-shell` `session-limit.ts`) signs the person out at the provider, drops what was typed and says that the
 8-hour staff session ended, so the next sign-in is a new provider session.
@@ -75,11 +78,19 @@ screens. The key, the recovery codes and the codes are held in component state o
 the support path of the runbook. The staff form uses the provider's login-only email send: it never creates a
 provider user, and an unknown address gets the same answer as a known one (FIX-OPSW-001 M-1).
 
-The entry permission (`src/lib/access.ts`) is `diagnostic.review.read`, the reviewer key of the
-permission seed (migration 0024; a reviewer is a `platform_admin` in Wave 2, ADR-0012 R12). It is used
-for presentation only; the server authorises every later call. `src/lib/seed.contract.test.ts` ties it
-to the seed. The app holds no role name. The shell re-asks the server when the tab becomes visible, when
-the browser comes back online, for a different person and on retry.
+**The entry rule (founder round 32).** A person enters the shell when the server's list holds either
+`diagnostic.review.read` (the reviewer key of the permission seed, migration 0024) or
+`credential.review.read` (migration 0091); `OPERATIONS_ENTRY_PERMISSIONS` in `src/lib/access.ts`. Each
+surface stays gated by its own key: the "AI review" entry and the `/ops/ai-review` pages need
+`diagnostic.review.read`; the "Credential review" entry and the `/ops/credentials` pages need
+`credential.review.read`. The home links only the surfaces the list allows and names no other. A person
+who types the address of a surface their list does not allow gets the refusal state ("You do not have
+access to this page", `src/components/require-permission.tsx`) and the screen is not mounted, so none of
+its reads is sent. All of this is presentation only (ADR-0012 R19); the server authorises every call.
+`src/lib/seed.contract.test.ts` ties both keys to the seed (declared, staff roles only, in no household
+cell). The app holds no role name. The shell re-asks the server when the tab becomes visible, when the
+browser comes back online, for a different person and on retry. Record:
+`docs/implementation/FIX-OPSW-entry-rule-plan.md`.
 
 ## The AI review queue and workbench (FIX-OPSW-005)
 

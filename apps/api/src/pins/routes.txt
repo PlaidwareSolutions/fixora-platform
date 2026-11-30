@@ -9,6 +9,7 @@ activatePolicyVersion
 activateProperty
 activateTechnician
 addEquipment
+addOpsCaseNote
 addPropertySystem
 adjustAuthorization
 approvePolicyVersion
@@ -16,6 +17,7 @@ approveRoleChange
 approveScopeChange
 approveTechnician
 archiveProperty
+assignOpsCase
 assignRole
 assignTechnician
 assignTechnicianSkills
@@ -31,6 +33,7 @@ checkCaseSafety
 checkServiceability
 closeClaim
 closeComplaint
+closeOpsCase
 closeOwnAccount
 closeServiceRegion
 closeUserAccount
@@ -54,6 +57,7 @@ createDiagnosticCase
 createEligibilityBlock
 createHousehold
 createMessageTemplateVersion
+createOpsCase
 createPayment
 createPolicyVersion
 createProperty
@@ -69,6 +73,7 @@ declineJobOffer
 declineRoleChange
 disputePropertyFact
 escalateManualDispatch
+escalateOpsCase
 findUsersByEmail
 generateMatchCandidates
 getAITrace
@@ -113,6 +118,9 @@ getMyAvailability
 getMyCredentialStatus
 getMyTechnician
 getNotificationDeliveryStatus
+getOpsCase
+getOpsCaseManualActions
+getOpsCaseSlaStatus
 getOrganizationMemberships
 getOverrideHistory
 getPayment
@@ -185,6 +193,8 @@ listNeedsPersonRecords
 listNotifications
 listOpenCustomerConcerns
 listOpenDispatchExceptions
+listOpsQueueCases
+listOpsQueues
 listOrganizationMembers
 listPendingScopeChanges
 listPolicies
@@ -252,6 +262,7 @@ requestScopeChangeV2
 rescheduleAppointmentAsHomeowner
 rescheduleAppointmentAsTechnician
 resolveComplaint
+resolveOpsCase
 retirePolicyVersion
 retireSkill
 retireTrade

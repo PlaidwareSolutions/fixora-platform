@@ -56,6 +56,14 @@ message-template.version.create
 notification.delivery-status.read
 notification.mark-read
 notification.read
+ops-case.assign
+ops-case.close
+ops-case.create
+ops-case.escalate
+ops-case.note.add
+ops-case.read
+ops-case.resolve
+ops-queue.read
 organization-invitation.accept
 organization-invitation.create
 organization-invitation.revoke

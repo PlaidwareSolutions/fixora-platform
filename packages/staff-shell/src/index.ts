@@ -10,10 +10,11 @@ export {
   SESSION_TOO_OLD_CODE,
   accessFromResult,
   decideContext,
+  holdsAny,
   navigationFor,
   nextAccess,
 } from './access.js';
-export type { AccessState, DenialState, KeptDenial, NavEntry } from './access.js';
+export type { AccessState, DenialState, EntryPermission, KeptDenial, NavEntry } from './access.js';
 export { gate } from './gate.js';
 export type { GateOutcome, RetryKind, ScreenState } from './gate.js';
 export { createDraftStore } from './drafts.js';
