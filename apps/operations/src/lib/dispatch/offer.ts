@@ -30,8 +30,9 @@ export function dispatchOffer(state: string): readonly DispatchAction[] {
 }
 
 /**
- * The states the open exceptions list ALWAYS holds (FIX-OPSW-006 review I-1): the server lists every
- * `MANUAL_DISPATCH` request unconditionally (`listServiceRequestsNeedingDispatch`, first bind value of
+ * The states the open exceptions list holds unless the list is full (FIX-OPSW-006 review I-1, N-A;
+ * the server caps the list, and the client does not repeat the cap): the server lists every
+ * `MANUAL_DISPATCH` request with no other condition (`listServiceRequestsNeedingDispatch`, first bind value of
  * `DISPATCH_STATES`); `OFFERING`, `CREATED`, `ASSIGNED` and `SCHEDULED` only under conditions the
  * screen cannot see, and `MATCHING` never. `offer.test.ts` holds this to the repository's source.
  */
@@ -39,7 +40,8 @@ export const ALWAYS_LISTED: readonly string[] = Object.freeze(['MANUAL_DISPATCH'
 
 /**
  * Whether the server's answer to a command on this screen still stands after a successful read that
- * does not list the request: not for a state the list must hold (the read contradicts it).
+ * does not list the request: not for a state the list holds unless it is full (the read contradicts
+ * it; a full list then drops an answer it could have kept, which fails closed).
  */
 export const answerOutlivesRead = (state: string): boolean => !ALWAYS_LISTED.includes(state);
 
@@ -61,7 +63,7 @@ export interface KeptAnswer {
  * What a successful read does to a kept answer (review I-1). The workbench calls it only for reads
  * started after the command (an earlier read in flight is discarded by the command's refresh). A read
  * that lists the request replaces the answer (the list's entry is newer); one that does not list it
- * contradicts an answer in a state the list must hold. Only an answer in a state the list may not show
+ * contradicts an answer in a state the list holds unless it is full (failing closed when it is). Only an answer in a state the list may not show
  * (`MATCHING`, an `OFFERING` with a live offer) outlives such a read; a refusal that re-reads drops it
  * elsewhere.
  */

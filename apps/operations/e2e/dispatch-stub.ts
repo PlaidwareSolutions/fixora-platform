@@ -164,6 +164,8 @@ export class DispatchStub {
   recentSignIn = true;
   /** Hold every answer of the exception list this long (a slow read). */
   listDelayMs = 0;
+  /** Per-read delays of the next list reads, in order, before `listDelayMs` applies (review N-B). */
+  listDelays: number[] = [];
   failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
   private counter = 0;
@@ -213,7 +215,9 @@ export class DispatchStub {
 
   private slow(data: unknown): ApiAnswer {
     const answer = ok(data);
-    return this.listDelayMs > 0 ? { ...answer, delayMs: this.listDelayMs } : answer;
+    // the answer is computed now, as the server would, and only held back
+    const delay = this.listDelays.shift() ?? this.listDelayMs;
+    return delay > 0 ? { ...answer, delayMs: delay } : answer;
   }
 
   private view(r: StubRequest) {

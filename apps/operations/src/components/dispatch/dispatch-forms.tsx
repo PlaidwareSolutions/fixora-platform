@@ -141,9 +141,11 @@ function Decision<T extends { readonly request: AnsweredRequest }>({
   );
 }
 
-/** The longest code the server's pattern accepts (`^[A-Z][A-Z0-9_]{0,63}$`). */
-const MAX_CODE_LENGTH = 64;
-
+/**
+ * A typed reason code (G-OPSW-006-1). No `maxLength` (review N-D): a pasted code that is too long is
+ * shown whole with the error below, never cut silently into another code; the pattern check
+ * (`CODE_PATTERN`, at most 64 characters) keeps it from being sent.
+ */
 function ReasonCodeField({
   id,
   value,
@@ -160,7 +162,6 @@ function ReasonCodeField({
       <input
         id={id}
         value={value}
-        maxLength={MAX_CODE_LENGTH}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={invalid}

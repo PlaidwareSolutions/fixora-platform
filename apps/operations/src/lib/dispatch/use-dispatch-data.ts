@@ -89,6 +89,9 @@ function useRead<T>(
     succeeded.current = onSuccess;
   }, [onSuccess]);
   const refresh = useCallback(() => {
+    // review N-C: a read already in flight is superseded at once, not when the next one starts, so
+    // a read started before a command can never answer (or judge the command's answer) after it
+    latest.current += 1;
     setTick((value) => value + 1);
   }, []);
   const offline = useRefreshTriggers(refresh);

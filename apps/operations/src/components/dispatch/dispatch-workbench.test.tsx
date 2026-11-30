@@ -159,9 +159,9 @@ describe('the takeover (D-8; AC-2)', () => {
 });
 
 describe('reason codes (review N-5)', () => {
-  it('the field is limited to 64 characters and an invalid code has its own visible error, tied to the field', () => {
+  it('a code that is too long or malformed is shown whole, never cut, with its own visible error tied to the field (review N-5, N-D)', () => {
     const { services } = testServices(scriptedProvider(), CONFIGURED);
-    services.drafts.set('dispatch-test:escalate-reason', 'not a code');
+    services.drafts.set('dispatch-test:escalate-reason', `A${'B'.repeat(70)}`);
     const deps = { drafts: services.drafts } as unknown as DispatchDeps;
     const markup = render(
       services,
@@ -181,7 +181,8 @@ describe('reason codes (review N-5)', () => {
         />
       </ShellContext.Provider>,
     );
-    expect(markup).toContain('maxLength="64"');
+    expect(markup).not.toContain('maxLength');
+    expect(markup).toContain(`value="A${'B'.repeat(70)}"`);
     expect(markup).toContain('data-testid="escalate-reason-error"');
     expect(markup).toContain('aria-describedby="escalate-reason-error escalate-reason-hint"');
     expect(markup).toContain('aria-invalid="true"');

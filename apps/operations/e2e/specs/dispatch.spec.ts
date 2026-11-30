@@ -526,3 +526,62 @@ test('review N-3: actions are off while a read is in flight and come back when i
   await expect(button).toBeEnabled({ timeout: 10_000 });
   expect(posts(ds)).toHaveLength(0);
 });
+
+test('review N-B: only the latest read is shown; an earlier slow read that answers after a later one is discarded', async ({
+  page,
+}) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', version: 5, candidates: [stubCandidate(1)] }),
+  ];
+  await enter(page, ds, workbench(1));
+  await expect(page.getByTestId('request-version')).toHaveText('5');
+  const reads = listReads(ds);
+  // read A: slow, computed while the request is still at version 5
+  ds.listDelays = [4_000];
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => listReads(ds)).toBeGreaterThan(reads);
+  // the request changes; read B starts later and answers first
+  const record = ds.find(requestId(1));
+  if (record !== undefined) {
+    record.state = 'OFFERING';
+    record.reason = null;
+    record.version = 6;
+  }
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('request-version')).toHaveText('6');
+  await expect(page.getByTestId('request-state')).toHaveText('Offering');
+  // read A answers now, with the old state: it must not replace what B showed
+  await page.waitForTimeout(5_000);
+  await expect(page.getByTestId('request-version')).toHaveText('6');
+  await expect(page.getByTestId('request-state')).toHaveText('Offering');
+  await expect(panel(page, 'assign')).toHaveCount(0);
+  expect(posts(ds)).toHaveLength(0);
+});
+
+test('review M7: a refusal that re-reads drops the server’s earlier answer', async ({ page }) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.pool = [technicianId(1)];
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'CREATED', jobFailed: true, reason: 'JOB_FAILED', version: 1 }),
+  ];
+  await enter(page, ds, workbench(1));
+  await confirm(page, 'start-matching');
+  await decided(page, 'Matching started');
+  await expect(page.getByTestId('from-answer')).toBeVisible();
+  // the matching job moved it on meanwhile; the next command is refused and the screen re-reads
+  const record = ds.find(requestId(1));
+  if (record !== undefined) {
+    record.state = 'OFFERING';
+    record.liveOffer = true;
+    record.version += 1;
+  }
+  await confirm(page, 'generate-candidates');
+  await expect(refusal(page)).toHaveAttribute('data-refusal', 'state_changed');
+  // the answer is no longer evidence: nothing is offered from it, and the list cannot show the request
+  await expect(page.getByTestId('from-answer')).toHaveCount(0);
+  await expect(page.getByTestId('not-listed')).toBeVisible();
+  await expect(panel(page, 'generate-candidates')).toHaveCount(0);
+  noViolations(ds);
+});
