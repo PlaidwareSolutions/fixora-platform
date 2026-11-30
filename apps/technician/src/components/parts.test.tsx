@@ -13,6 +13,7 @@ import {
   SETTLED_TITLES,
   type Screen,
   EQUIPMENT_EARLIER_GONE,
+  EQUIPMENT_EARLIER_NOT_READ,
   EQUIPMENT_GONE,
   EQUIPMENT_NOT_READ,
   type EquipmentGone,
@@ -506,6 +507,20 @@ describe('FIX-SVC-008 Part B: "Fitted to" (D-1, D-5)', () => {
     expect(html).not.toContain('no longer listed by Fixora');
   });
 
+  it('C-6e review m-4: a correction while the list could not be read says only that, and claims no earlier choice', () => {
+    const html = render(ready({}, BOTH), EMPTY_DRAFT, undefined, undefined, {
+      gone: 'earlier_not_read',
+    });
+    expect(EQUIPMENT_EARLIER_NOT_READ).toBe(
+      "The equipment list could not be read just now, so Fitted to is set to None of these for this correction. Read the parts again to choose the earlier part's item, or record the part without it.",
+    );
+    expect(html).toContain(escaped(EQUIPMENT_EARLIER_NOT_READ));
+    expect(liveOf(html)).toContain(escaped(EQUIPMENT_EARLIER_NOT_READ));
+    expect(html).not.toContain('set back');
+    expect(html).not.toContain('no longer');
+    expect(html).not.toContain('you chose');
+  });
+
   it('C-6d the reason follows what the list says: an answer, or only that it could not be read', () => {
     const list = { kind: 'list', items: [] } as const;
     expect(goneReason(list, false)).toBe('not_offered');
@@ -514,7 +529,8 @@ describe('FIX-SVC-008 Part B: "Fitted to" (D-1, D-5)', () => {
     expect(goneReason({ kind: 'not_listed' }, true)).toBe('earlier_not_offered');
     for (const kind of ['failed', 'unreadable', 'not_read'] as const) {
       expect(goneReason({ kind }, false), kind).toBe('not_read');
-      expect(goneReason({ kind }, true), kind).toBe('not_read');
+      // review m-4: a correction chose nothing, so it has its own words
+      expect(goneReason({ kind }, true), kind).toBe('earlier_not_read');
     }
   });
 });
@@ -596,10 +612,10 @@ describe('FIX-SVC-008 Part B: one label everywhere (D-7, ruling 3)', () => {
       draft: { equipmentId: null },
       gone: 'earlier_not_offered',
     });
-    // review m1: a list that could not be read is not "no longer offered"
+    // review m1, m-4: a list that could not be read is not "no longer offered", and nothing was chosen
     expect(correctionOf({ ...part, equipmentId: E2 }, { kind: 'failed' })).toMatchObject({
       draft: { equipmentId: null },
-      gone: 'not_read',
+      gone: 'earlier_not_read',
     });
     expect(correctionOf({ ...part, equipmentId: null }, MIXED).gone).toBeUndefined();
     expect(isEmptyDraft({ ...EMPTY_DRAFT, equipmentId: E2 })).toBe(false);

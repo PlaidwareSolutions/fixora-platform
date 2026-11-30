@@ -346,6 +346,33 @@ test.describe('"Fitted to" (mocked states)', () => {
     await checkAccessibility();
   });
 
+  test('T-M-5d review m-4: "Correct this part" while the list could not be read says only that', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = partPosts(page);
+    await mock(page, {
+      parts: (r) =>
+        answer(
+          r,
+          200,
+          partsBody({ parts: [part(P1, { equipment_id: E2 })], correctable_part_ids: [P1] }),
+        ),
+      equipment: (r) => answer(r, 500, error('INTERNAL_UNEXPECTED')),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await page.getByTestId('correct-part').click();
+    await expect(page.getByTestId('part-equipment-gone')).toHaveText(
+      "The equipment list could not be read just now, so Fitted to is set to None of these for this correction. Read the parts again to choose the earlier part's item, or record the part without it.",
+    );
+    await expect(page.getByTestId('part-equipment-none')).toBeChecked();
+    await expect(page.locator('main')).not.toContainText('set back');
+    expect(posts).toHaveLength(0);
+    await checkAccessibility();
+  });
+
   test('T-M-5c review m2: "Correct this part" when the earlier part\'s item is not offered names the earlier part', async ({
     page,
     signInAs,

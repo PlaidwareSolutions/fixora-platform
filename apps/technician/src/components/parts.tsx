@@ -255,16 +255,24 @@ export const EQUIPMENT_EARLIER_GONE =
   'The equipment item on the earlier part is no longer offered, so Fitted to is set to None of these.';
 
 /**
+ * Review m-4: said after "Correct this part" when the list could not be read, so the earlier part's
+ * item cannot be offered; nothing was chosen on this form, so nothing is said to be "set back".
+ */
+export const EQUIPMENT_EARLIER_NOT_READ =
+  "The equipment list could not be read just now, so Fitted to is set to None of these for this correction. Read the parts again to choose the earlier part's item, or record the part without it.";
+
+/**
  * Why "Fitted to" was set back to none (FIX-SVC-008 Part B D-3, review m1 and m2): the list was
  * answered and does not offer the item; the list could not be read; or a correction's earlier item
  * is not offered.
  */
-export type EquipmentGone = 'not_offered' | 'not_read' | 'earlier_not_offered';
+export type EquipmentGone = 'not_offered' | 'not_read' | 'earlier_not_offered' | 'earlier_not_read';
 
 const GONE_WORDS: Readonly<Record<EquipmentGone, string>> = Object.freeze({
   not_offered: EQUIPMENT_GONE,
   not_read: EQUIPMENT_NOT_READ,
   earlier_not_offered: EQUIPMENT_EARLIER_GONE,
+  earlier_not_read: EQUIPMENT_EARLIER_NOT_READ,
 });
 
 /** The words of a gone notice. */
@@ -280,7 +288,7 @@ export function goneReason(equipment: EquipmentState, correction: boolean): Equi
   if (equipment.kind === 'list' || equipment.kind === 'not_listed') {
     return correction ? 'earlier_not_offered' : 'not_offered';
   }
-  return 'not_read';
+  return correction ? 'earlier_not_read' : 'not_read';
 }
 
 /** The label of an item by id in the current list, or the words for an item this list cannot name. */
