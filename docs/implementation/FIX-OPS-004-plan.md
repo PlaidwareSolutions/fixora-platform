@@ -107,3 +107,15 @@ G-OPS-004-1 (linking and new cases, adopted A), G-OPS-004-2 (four events stay pe
 ## 8. Out of scope
 
 Part B; Part A2; notifications to staff beyond in-app signals (OD-W8-25); any automatic resolution of a case; the needs-person audit rows of other domains (they become cases when their owners publish events).
+
+## 9. Implementation record (2026-11-30)
+
+**Branch head:** see `git log` on `req/FIX-OPS-004-case-producers` (cut from `origin/train/3-base` `1219a31c`; the first cut from `afaf4a84` was reset before any commit, on the lead's instruction).
+
+**Built.** As section 4, with these refinements: the signal table lives in `application/commands/case-signals.ts` (it reads the consumed event types of `contracts/events.ts`, which the domain layer may not import); the intake writes two audit rows when it opens a case (`operations.case.created`, then `operations.case.signal-recorded`); the case a signal opens takes an id derived from the consumer and the event id (RFC 4122 version 5), so a replay names the same case; the intake is composed by a new `createOperationsCaseIntake` beside the held report (`createOperationsWorker` is unchanged); `@fixora/platform-outbox` is a new dependency of the domain (the lockfile entry is a workspace link) and is admitted to the application layer by the boundary scan.
+
+**Migration renumbered.** `0102` became `0104` on the lead's instruction (2026-11-30: `0102` and `0103` belong to FIX-ID-009). Until FIX-ID-009's two files are on the train, `db:validate` reports `MIGRATION_VERSION_GAP` (expected `0102`, found `0104`) and four `@fixora/platform-database` unit tests fail on the same gap; with the file temporarily named `0102` all of them pass (`db:validate OK: 102 migrations`, 407 tests).
+
+**Pins changed.** System-actor registry version 33 -> 34 (five entries); retention registry nine operations classes (`registry.contract.test.ts`, `retention.test.ts`, held-report unit and integration tables); `BUNDLED_MIGRATION_TABLES` (+`operations.ops_case_signals`); the repository method count of `transaction-required.test.ts` (+4); the catalogue's subject types (+`CONTRACTOR`); the public contract's export lists; `CONFLICT_CONSTRAINTS` (+3); the schema suite (tables, columns, keys, indexes, classifications, TRUNCATE). No route, permission key, staff route or published API operation was added, so the API count pins are unchanged.
+
+**Hand-breaks run so far (unit).** (a) `NOTIFICATION_FAILED` opening a case without `escalate`: `case-signals.test.ts` fails, restored. (b) `SLAMonitor` flagging a case with no target: both inert-run tests of `sla-jobs.test.ts` fail, restored. The integration hand-breaks of section 6 (inner idempotency, outbox atomicity, the version-conflict retry, a new case after `RESOLVED`) wait for the integration run, held by the lead while the train gate runs.
