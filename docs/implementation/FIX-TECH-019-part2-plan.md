@@ -93,3 +93,14 @@ Any server, contract or event-catalog (canonical) change; a vendor or sink (the 
 | `check-planning-docs.mjs` | OK (224 files) |
 | `@fixora/architecture-tests` `test`; `turbo run test:architecture --concurrency=2` | 38 files, 251 passed; 42 of 42 tasks |
 | `pnpm contracts:validate` | OK, 297 operations, generated artefacts current |
+
+## 7. Review fix round (review of `d798b9fb`: no blocker or major; four minors)
+
+| Item | Change | Test that fails when the fix is removed (broken by hand, restored) |
+| --- | --- | --- |
+| Minor 1: no test proved the hook passes the revision | `lib/telemetry/use-holds-unsent.test.ts` runs `useHoldsUnsent` through a hook harness (React's `useContext`, `useState`, `useEffect` replaced by one component instance that keeps state across renders, runs effects after each render and cleanups at unmount): T-HU-1 "Forget it", the words put back, nothing reported, then a new edit re-arms. T-TS-10 now also requires findings, scope, scope change and parts to pass `draft` as the third argument | M7: `holder.set(stage, undefined)` in the hook: T-HU-1 failed. M7b: the revision removed from the parts call: T-TS-10 failed |
+| Minor 2: no unit test of a person change or sign-out before a route change | T-HU-4: the screen remounted under a new key (person change), and unmounted alone (sign-out); the task ends, then a route change reports nothing | the deferred drop disabled in `abandonment.ts`: T-HU-4 failed |
+| Minor 3: the photo exception was not stated | The specification amendment (section 20), the register note and section 1 of this plan say it: a photo counts as `photo_unsent` while its upload runs, because leaving aborts the upload | - |
+| Minor 4: the new JSDoc and `unsentStage` had been inserted between each screen's own docstring and the screen function | Each block moved above the screen's original docstring, which is again attached to the screen function (nine files; visit time was not affected) | - |
+
+Checks (fix round): technician `vitest run` 92 files, 1679 passed, 1 todo; `tsc`, `eslint .`, `prettier --check` on technician `src` and the touched docs clean. Browser runs still held (the lead's "train 3 gate done" not yet received).
