@@ -60,8 +60,8 @@ export interface BoundSession {
    * `SessionChangedError` is thrown (check `current()` first).
    */
   withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
-  /** `true` while no person change and no sign-out has happened since `bind()`. */
-  current(): boolean;
+  /** `true` while no person change and no sign-out has happened since `bind()` (a function property: pass it as is). */
+  readonly current: () => boolean;
 }
 
 export interface SessionController {
