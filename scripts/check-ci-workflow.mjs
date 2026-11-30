@@ -245,6 +245,37 @@ export function conditions(text) {
 const STEP_START = /^ {6}- [A-Za-z0-9_-]+:(?:\s|$)/;
 
 /**
+ * One non-comment line of a step below its dash line. The reader reads every value from its own
+ * line, so a value may not go on to the next line (a plain scalar continued there would be read as
+ * the first line alone, for example `- run: pnpm lint` followed by `|| true`). A line at eight
+ * spaces is a key of the step; a line at ten spaces is a key under an eight-space key whose value is
+ * empty (a mapping such as `with:` or `env:`, never `run` or `if`); a line at twelve or more belongs
+ * only to a `|` block-scalar input at ten spaces. Every other line is a problem.
+ */
+function nesting(step, line, indent, problems) {
+  const key = /^ *([A-Za-z0-9_-]+):(?:\s+(.*?))?\s*$/.exec(line);
+  if (indent === 8) {
+    if (key) {
+      step.key8 = { name: key[1], value: key[2] ?? '' };
+      step.key10 = undefined;
+    } else {
+      problems.push(`"${line.trim()}" is not a key of its step (a value goes on one line)`);
+    }
+    return;
+  }
+  const mapping =
+    step.key8 !== undefined && step.key8.value === '' && !['run', 'if'].includes(step.key8.name);
+  if (indent === 10 && mapping && key) {
+    step.key10 = { value: key[2] ?? '' };
+    return;
+  }
+  if (indent >= 12 && mapping && step.key10?.value === '|') return;
+  problems.push(
+    `"${line.trim()}" continues a value on another line (only with:, env: and a | input hold more-indented lines)`,
+  );
+}
+
+/**
  * The steps of a job and the lines the step reader cannot account for. `steps:` is the job's last
  * key. Each step runs from its six-space `- key:` line over the lines indented eight spaces or more;
  * a comment at six spaces ends the step before it. Every other line inside the section is a problem,
@@ -257,8 +288,18 @@ export function stepsLayout(jobText) {
   const lines = jobText.split('\n');
   const steps = [];
   const problems = [];
-  const at = lines.findIndex((line) => /^ {4}steps:\s*$/.test(line));
-  if (at === -1) return { steps, problems };
+  const headers = lines.flatMap((line, i) => (/^ {4}steps:/.test(line) ? [i] : []));
+  if (headers.length !== 1) {
+    problems.push(
+      `a job has exactly one steps: line at four spaces (found ${String(headers.length)})`,
+    );
+    return { steps, problems };
+  }
+  const at = headers[0];
+  if (!/^ {4}steps:\s*$/.test(lines[at])) {
+    problems.push(`"${lines[at].trim()}": steps: carries no value, anchor or comment`);
+    return { steps, problems };
+  }
   let current;
   let closed = false;
   for (let i = at + 1; i < lines.length; i += 1) {
@@ -280,7 +321,7 @@ export function stepsLayout(jobText) {
         if (!/^ {6}- (?:run|uses):/.test(line)) {
           problems.push(`"${line.trim()}": a step's first key is run or uses`);
         }
-        current = { lines: [line], at: [i] };
+        current = { lines: [line], at: [i], key8: undefined, key10: undefined };
         steps.push(current);
       } else {
         problems.push(`"${line.trim()}" is not a step of the form "- key: value" at six spaces`);
@@ -289,6 +330,7 @@ export function stepsLayout(jobText) {
       if (/^\s*(?:run|uses):/.test(line)) {
         problems.push(`"${line.trim()}": run and uses appear only on a step's dash line`);
       }
+      if (!comment) nesting(current, line, indent, problems);
       current.lines.push(line);
       current.at.push(i);
     } else if (!comment) {
@@ -350,6 +392,9 @@ export function artifactStepProblems(step) {
       stepKey = pair[1];
       input = undefined;
       keys.push(pair[1]);
+      if (pair[1] === 'with' && pair[2] !== '') {
+        problems.push(`with: carries no value (found "${pair[2]}")`);
+      }
       if (pair[1] === 'if') {
         ifLine = step.at[n + 1];
         if (`if: ${pair[2]}` !== ARTIFACT_STEP.condition) {

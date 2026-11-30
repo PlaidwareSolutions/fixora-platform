@@ -829,6 +829,92 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       }
     });
 
+    test('a value continued on the next, more-indented line (round 3)', () => {
+      const continued = 'continues a value on another line';
+      const notKey = 'is not a key of its step';
+      const gateStep = `      - run: ${GATE_COMMAND}\n`;
+      const cases = [
+        // the gate, which would always pass
+        [workflow.replace(gateStep, `${gateStep}              || true\n`), continued],
+        [workflow.replace(gateStep, `${gateStep}        || true\n`), notKey],
+        // a work job's root command
+        [
+          workflow.replace(
+            '      - run: pnpm lint\n',
+            '      - run: pnpm lint\n          || true\n',
+          ),
+          continued,
+        ],
+        // a condition on the e2e and the integration step that would always skip it
+        [
+          workflow.replace(
+            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            "      - run: pnpm test:e2e\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
+          ),
+          continued,
+        ],
+        [
+          workflow.replace(
+            "&& pnpm test:integration:recovery\n        if: steps.scope.outputs.docs_only != 'true'\n",
+            "&& pnpm test:integration:recovery\n        if: steps.scope.outputs.docs_only != 'true'\n          && false\n",
+          ),
+          continued,
+        ],
+        // a with: input continued, and a mapping under a non-block input
+        [
+          workflow.replace(
+            '          key: playwright-${{ runner.os }}-1.64.1\n',
+            '          key: playwright-${{ runner.os }}-1.64.1\n            -other\n',
+          ),
+          continued,
+        ],
+      ];
+      for (const [text, phrase] of cases) {
+        assert.notEqual(text, workflow);
+        assert.ok(unreadable(text, phrase), phrase);
+      }
+      // the legitimate shapes still pass: with:, env:, restore-keys: |, path: |, deep comments
+      assert.deepEqual(checkWorkflow(workflow), []);
+      assert.deepEqual(
+        checkWorkflow(
+          workflow.replace(
+            '          fetch-depth: 0\n',
+            '          fetch-depth: 0\n              # a deep comment\n',
+          ),
+        ),
+        [],
+      );
+    });
+
+    test('a steps: line with a value, anchor or comment, or none at all (round 3)', () => {
+      for (const job of ['browser', 'static']) {
+        for (const header of ['    steps: # note\n', '    steps: &s\n']) {
+          const start = workflow.indexOf(`\n  ${job}:\n`);
+          const at = workflow.indexOf('    steps:\n', start);
+          const text = workflow.slice(0, at) + header + workflow.slice(at + '    steps:\n'.length);
+          assert.ok(
+            names(
+              text,
+              'CI_STEPS_UNREADABLE',
+              `${job}: "${header.trim()}": steps: carries no value`,
+            ),
+            `${job} ${header}`,
+          );
+        }
+      }
+      const gateAt = workflow.indexOf('    steps:\n', workflow.indexOf('\n  checks:\n'));
+      const noSteps =
+        workflow.slice(0, gateAt) +
+        '     steps:\n' +
+        workflow.slice(gateAt + '    steps:\n'.length);
+      assert.ok(names(noSteps, 'CI_STEPS_UNREADABLE', 'checks: a job has exactly one steps: line'));
+    });
+
+    test('a value after with: on the upload step (round 3)', () => {
+      const anchored = changed((text) => text.replace('        with:\n', '        with: &a\n'));
+      assert.ok(names(anchored, 'CI_ARTIFACT_STEP_INVALID', 'with: carries no value'));
+    });
+
     test('an upload-artifact line anywhere outside the validated step', () => {
       const commented = workflow.replace(step, step + '          # actions/upload-artifact@v4\n');
       assert.ok(names(commented, 'CI_ARTIFACT_STEP_MISPLACED', 'found 2 lines, 1 steps'));
