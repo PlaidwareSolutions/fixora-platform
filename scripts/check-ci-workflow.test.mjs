@@ -925,6 +925,37 @@ describe('the failure-artifact step (owner decision, founder round 32, 2026-11-3
       assert.ok(names(noSteps, 'CI_STEPS_UNREADABLE', 'checks: a job has exactly one steps: line'));
     });
 
+    test('a quoted value spread over several lines, and a comment standing in for a key (round 4)', () => {
+      const real = '          persist-credentials: false\n';
+      const quoted = workflow.replace(
+        real,
+        '          ssh-known-hosts: "x\n          persist-credentials: false"\n',
+      );
+      assert.ok(unreadable(quoted, 'a quoted or flow value closes on its own line'));
+      assert.ok(names(quoted, 'CI_CHECKOUT_PERSISTS_CREDENTIALS', 'persist-credentials: false'));
+      const single = workflow.replace(
+        real,
+        "          ssh-known-hosts: 'x\n" + real.replace('\n', "'\n"),
+      );
+      assert.ok(unreadable(single, 'a quoted or flow value closes on its own line'));
+      const commented = workflow.replace(real, '          # persist-credentials: false\n');
+      assert.ok(commented.includes('# persist-credentials: false'));
+      assert.ok(
+        names(commented, 'CI_CHECKOUT_PERSISTS_CREDENTIALS', 'static: actions/checkout must set'),
+      );
+    });
+
+    test('a job with two steps: lines (round 4)', () => {
+      const twice = workflow.replace('    steps:\n', '    steps:\n    steps:\n');
+      assert.ok(
+        names(
+          twice,
+          'CI_STEPS_UNREADABLE',
+          'static: a job has exactly one steps: line at four spaces (found 2)',
+        ),
+      );
+    });
+
     test('a value after with: on the upload step (round 3)', () => {
       const anchored = changed((text) => text.replace('        with:\n', '        with: &a\n'));
       assert.ok(names(anchored, 'CI_ARTIFACT_STEP_INVALID', 'with: carries no value'));

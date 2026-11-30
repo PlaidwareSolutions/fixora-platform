@@ -252,6 +252,20 @@ const STEP_START = /^ {6}- [A-Za-z0-9_-]+:(?:\s|$)/;
  * empty (a mapping such as `with:` or `env:`, never `run` or `if`); a line at twelve or more belongs
  * only to a `|` block-scalar input at ten spaces. Every other line is a problem.
  */
+/**
+ * Whether a key line's value opens a quoted or flow value it does not close on the same line (YAML
+ * would carry it over the next lines, which the line reader would take as keys of their own).
+ */
+export function opensMultiLineValue(line) {
+  const value = /^\s*(?:-\s+)?[A-Za-z0-9_-]+:\s+(.*?)\s*$/.exec(line)?.[1];
+  if (value === undefined) return false;
+  if (value.startsWith('"')) return !/^"(?:[^"\\]|\\.)*"(?:\s+#.*)?$/.test(value);
+  if (value.startsWith("'")) return !/^'(?:[^']|'')*'(?:\s+#.*)?$/.test(value);
+  if (value.startsWith('[')) return !/^\[[^\]]*\](?:\s+#.*)?$/.test(value);
+  if (value.startsWith('{')) return !/^\{[^}]*\}(?:\s+#.*)?$/.test(value);
+  return false;
+}
+
 function nesting(step, line, indent, problems) {
   const key = /^ *([A-Za-z0-9_-]+):(?:\s+(.*?))?\s*$/.exec(line);
   if (indent === 8) {
@@ -317,6 +331,9 @@ export function stepsLayout(jobText) {
       current = undefined;
       if (comment) continue;
       if (STEP_START.test(line)) {
+        if (opensMultiLineValue(line)) {
+          problems.push(`"${line.trim()}": a quoted or flow value closes on its own line`);
+        }
         // the command or action is on the dash line, where the command and action lists read it
         if (!/^ {6}- (?:run|uses):/.test(line)) {
           problems.push(`"${line.trim()}": a step's first key is run or uses`);
@@ -330,7 +347,12 @@ export function stepsLayout(jobText) {
       if (/^\s*(?:run|uses):/.test(line)) {
         problems.push(`"${line.trim()}": run and uses appear only on a step's dash line`);
       }
-      if (!comment) nesting(current, line, indent, problems);
+      if (!comment) {
+        nesting(current, line, indent, problems);
+        if (opensMultiLineValue(line)) {
+          problems.push(`"${line.trim()}": a quoted or flow value closes on its own line`);
+        }
+      }
       current.lines.push(line);
       current.at.push(i);
     } else if (!comment) {
@@ -663,7 +685,18 @@ function checkWorkJob(id, jobText, spec, fail, artifact) {
       `${id}: services must be exactly ${spec.services.join(', ') || 'none'} (found: ${services.join(', ') || 'none'})`,
     );
   }
-  if (!/persist-credentials:\s*false/.test(jobText)) {
+  // the key itself, at ten spaces directly under the checkout step's with: (a comment or a line of
+  // another value does not count)
+  const persists = (step) => {
+    let parent;
+    return step.lines.slice(1).some((line) => {
+      const key8 = /^ {8}([A-Za-z0-9_-]+):/.exec(line);
+      if (key8) parent = key8[1];
+      return parent === 'with' && /^ {10}persist-credentials:\s*false\s*$/.test(line);
+    });
+  };
+  const checkouts = stepBlocks(jobText).filter((step) => step.uses === ALLOWED_ACTIONS[0]);
+  if (checkouts.length === 0 || !checkouts.every(persists)) {
     fail(
       'CI_CHECKOUT_PERSISTS_CREDENTIALS',
       `${id}: actions/checkout must set persist-credentials: false`,
