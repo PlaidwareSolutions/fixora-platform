@@ -241,7 +241,7 @@ retention class `delivered-outbox-event`: they carry identifiers (case, queue, a
 escalation and, on creation, the subject record of another domain), the case kind, a closed reason
 code, the state and the case version. Never note text, a subject's own detail or contact data. The
 producers are the Operations case commands (staff) and, for `ops_case_created`, the Operations case
-intake consumers (registered system actors; `causation_id` names the failure signal). No consumer
+intake consumers (registered system actors; the outbox fills `causation_id` from the consumer's unit of work, which is the failure signal's event id). No consumer
 exists yet. `MANUAL_ACTION_PROPOSED`, `MANUAL_ACTION_EXECUTED`, `MANUAL_ACTION_FAILED` and
 `SLA_AT_RISK` stay `pending` (G-OPS-004-2).
 

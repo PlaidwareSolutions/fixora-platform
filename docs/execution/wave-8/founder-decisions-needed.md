@@ -620,6 +620,7 @@ Raised by `docs/implementation/FIX-OPS-004-plan.md` (2026-11-30). No founder, le
 - **Gap.** OD-W8-14 A says one case per subject and kind; the FIX-OPS-002 note left linking and reopening to FIX-OPS-004.
 - **Options.** (A) A signal links to the working case of the kind about the subject (any state but `RESOLVED` and `CLOSED`); once that case is `RESOLVED` or `CLOSED` a new case opens; nothing is reopened; a partial unique key holds at most one working case. (B) Reopen a `RESOLVED` case (`RESOLVED -> OPEN`: a new arrow into the initial state, an event the catalog lacks, and the last holder's assignment to settle). (C) Link to a resolved case without a move.
 - **Engineering recommendation.** A.
+- **Order.** The decision reads the cases as they are when the signal is handled, never the signal's `occurred_at` (delivery order is not guaranteed): a signal older than a case's resolution, delivered after it, opens a new case; a redelivered signal already recorded is skipped.
 - **As built: A, adopted under the owner's standing rule of 2026-11-30; the owner may reopen.** `CreateOpsCase` follows the same rule.
 
 ### G-OPS-004-2 Four Operations events stay pending; no event for a link (lead; raised by the FIX-OPS-004 plan, D-8)

@@ -13,7 +13,7 @@ import {
 import type { OpsCase, OpsCaseSignalEffect } from '../../domain/aggregates/model.js';
 import { caseSubjectReference } from '../../domain/state-machines/invariants.js';
 import { isDate, isUuid } from '../../domain/value-objects/checks.js';
-import { openCase } from './case-commands.js';
+import { openCase, publishCaseCreated } from './case-commands.js';
 import { CASE_SIGNALS, type SignalDefinition } from './case-signals.js';
 import { type OperationsRuntime, type SystemActor, auditCase, observed } from './runtime.js';
 
@@ -31,7 +31,10 @@ import { type OperationsRuntime, type SystemActor, auditCase, observed } from '.
  *     (inner idempotency: an expired marker or a republished envelope writes nothing);
  *  4. links the signal to the working case of the kind about the subject (any state but `RESOLVED`
  *     and `CLOSED`), or opens a new case `OPEN` in the kind's queue with the signal as its first
- *     record and `OPS_CASE_CREATED`. No case moves, no person is assigned and no case is reopened.
+ *     record and then `OPS_CASE_CREATED` at the version the case commits with (D-16). No case moves,
+ *     no person is assigned and no case is reopened. The decision reads the cases as they are now,
+ *     never the signal's `occurred_at` (D-5): a signal older than a case's resolution, delivered
+ *     after it, opens a new case like any later one.
  *
  * A link compares and bumps the case version; when a concurrent staff command moved it
  * (`VERSION_CONFLICT`) the intake reloads and retries once, and a second conflict fails the delivery
@@ -164,6 +167,11 @@ export async function intakeSignal(
           subjectId,
         });
         await recordAndAudit(runtime, tx, actor, created, signal, 'OPENED');
+        // D-16: the event carries the case as it commits, after its first signal record
+        const recorded = await runtime.cases.loadCase(tx, created.id);
+        if (recorded === undefined)
+          throw new Error('the case intake cannot read the case it wrote');
+        await publishCaseCreated(runtime, tx, recorded, actor);
         return Object.freeze({
           effect: 'applied' as const,
           signal: 'OPENED' as const,

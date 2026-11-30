@@ -134,8 +134,9 @@ export interface CreateOpsCaseInput {
 
 /**
  * Opens a case of `entry`'s kind about the subject, in the kind's queue (QueueRouting, plan D-11:
- * a queue, never a person), audits it and appends `OPS_CASE_CREATED`. The caller holds the subject
- * lock and has found no working case (D-5, D-7). Shared by CreateOpsCase and the case intake.
+ * a queue, never a person) and audits it. The caller holds the subject lock, has found no working
+ * case (D-5, D-7) and appends `OPS_CASE_CREATED` (`publishCaseCreated`) once the case is as it will
+ * commit (D-16). Shared by CreateOpsCase and the case intake.
  */
 export async function openCase(
   runtime: OperationsRuntime,
@@ -171,8 +172,17 @@ export async function openCase(
       ops_queue_id: queue.id,
     },
   });
-  await publish(runtime, tx, caseCreatedEvent(created, input.actor));
   return created;
+}
+
+/** Appends `OPS_CASE_CREATED` for the case as it will commit (D-16: its version included). */
+export async function publishCaseCreated(
+  runtime: OperationsRuntime,
+  tx: Transaction,
+  created: OpsCase,
+  actor: OperationsActor,
+): Promise<void> {
+  await publish(runtime, tx, caseCreatedEvent(created, actor));
 }
 
 export function createOpsCaseCommand(
@@ -204,6 +214,7 @@ export function createOpsCaseCommand(
       throw new AppError(OPERATIONS_CASE_DUPLICATE, { details: { case_id: working.id } });
     }
     const created = await openCase(runtime, tx, { actor, id, entry, subjectType, subjectId });
+    await publishCaseCreated(runtime, tx, created, actor);
     return Object.freeze({
       outcome: 'created' as const,
       aggregateId: created.id,

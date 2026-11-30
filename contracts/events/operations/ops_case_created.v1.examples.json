@@ -19,7 +19,7 @@
       "subject_id": "5e7d1c2b-3a4f-4b6c-9d8e-000000400201",
       "ops_queue_id": "9a8b7c6d-5e4f-4a3b-8c2d-000000400301",
       "state": "OPEN",
-      "case_version": 1
+      "case_version": 2
     },
     "metadata": {
       "producer": "operations",

@@ -30626,7 +30626,7 @@
       "post": {
         "operationId": "createOpsCase",
         "summary": "Open an Operations case (staff)",
-        "description": "CreateOpsCase (Operations specification section 7; FIX-OPS-002 D-3, D-5, D-9): opens a case OPEN in its kind's queue about a record of another domain, by reference only (invariant 1). One case per subject and kind while it is not CLOSED (OD-W8-14 A): another is refused 409 OPERATIONS_CASE_DUPLICATE naming the open case. Permission ops-case.create. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
+        "description": "CreateOpsCase (Operations specification section 7; FIX-OPS-002 D-3, D-5, D-9): opens a case OPEN in its kind's queue about a record of another domain, by reference only (invariant 1). One working case per subject and kind (OD-W8-14 A; FIX-OPS-004 D-5: any state but RESOLVED and CLOSED): another is refused 409 OPERATIONS_CASE_DUPLICATE naming the working case; once that case is RESOLVED or CLOSED a new one may open. Writes OPS_CASE_CREATED through the outbox in the same transaction (FIX-OPS-004 D-8). Permission ops-case.create. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A).",
         "security": [
           {
             "bearerAuth": []

@@ -196,7 +196,8 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
         subject_type: subjectType,
         subject_id: subjectId,
         state: 'OPEN',
-        case_version: 1,
+        // D-16: the version the case commits with (the signal record bumped it)
+        case_version: 2,
       });
       const audits = (await readAuditEvents(db(), { actorId: actorIdOf(name) })).filter(
         (a) => a.resource_id === opened.id,
@@ -293,6 +294,84 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
       'CLOSED',
       'OPEN',
     ]);
+  });
+
+  /** A staff member takes and resolves the case, through the case commands. */
+  async function takeAndResolve(caseId: string): Promise<void> {
+    const app = composeOperationsApplication({
+      database: db(),
+      logger,
+      escalationReasons: [],
+      outbox,
+    });
+    const staff = { type: 'user' as const, userId: newId() };
+    const run = <T>(work: (tx: Transaction) => Promise<T>) =>
+      runWithContext({ correlation_id: newId(), request_id: `r-${newId()}` }, () =>
+        db().transaction(work),
+      );
+    const current = await inTx((tx) => opsCaseRepository.loadCase(tx, caseId));
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor: staff,
+        caseId,
+        expectedVersion: current?.version,
+        assignmentId: newId(),
+        assigneeUserId: staff.userId,
+      }),
+    );
+    const taken = await inTx((tx) => opsCaseRepository.loadCase(tx, caseId));
+    await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor: staff, caseId, expectedVersion: taken?.version }),
+    );
+  }
+
+  test('D-5 out of order: a signal older than the resolution, delivered after it, opens a new case; the older duplicate redelivered is skipped', async () => {
+    const def = definition('operations.manual-dispatch-required');
+    const consumer = consumerOf(def.consumer);
+    const subjectId = newId();
+    const later = { ...signalFor(def, subjectId), occurred_at: '2026-11-30T12:00:00.000Z' };
+    const earlier = { ...signalFor(def, subjectId), occurred_at: '2026-11-30T09:00:00.000Z' };
+    await deliver(later, consumer);
+    const [first] = await casesAbout(subjectId, 'SERVICE_REQUEST');
+    if (first === undefined) throw new Error('no case');
+    await takeAndResolve(first.id);
+    // the earlier signal arrives after the resolution: the decision reads the cases as they are now
+    expect(await deliver(earlier, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
+    const cases = await casesAbout(subjectId, 'SERVICE_REQUEST');
+    expect(cases.map((c) => c.state)).toEqual(['RESOLVED', 'OPEN']);
+    const second = cases[1];
+    if (second === undefined) throw new Error('no second case');
+    expect(
+      (await signalsOf(second.id)).map((x) => [x.eventId, x.occurredAt.toISOString()]),
+    ).toEqual([[earlier.event_id, '2026-11-30T09:00:00.000Z']]);
+    // the first signal redelivered (its marker gone) is recorded already: skipped, nothing new
+    expect(await handleAgain(later, consumer)).toBe('skipped');
+    expect(await handleAgain(earlier, consumer)).toBe('skipped');
+    expect(await casesAbout(subjectId, 'SERVICE_REQUEST')).toHaveLength(2);
+    expect((await signalsOf(first.id)).map((x) => x.eventId)).toEqual([later.event_id]);
+  });
+
+  test('D-7, D-9 concurrency: two signals about one subject delivered at once end with one working case, two signal records and one OPS_CASE_CREATED', async () => {
+    const def = definition('operations.credential-expired');
+    const consumer = consumerOf(def.consumer);
+    for (let round = 0; round < 3; round += 1) {
+      const subjectId = newId();
+      const a = signalFor(def, subjectId);
+      const b = signalFor(def, subjectId);
+      const outcomes = await Promise.all([deliver(a, consumer), deliver(b, consumer)]);
+      expect(outcomes).toEqual([
+        { outcome: 'applied', result: 'applied' },
+        { outcome: 'applied', result: 'applied' },
+      ]);
+      const cases = await casesAbout(subjectId, 'TECHNICIAN');
+      expect(cases).toHaveLength(1);
+      const [only] = cases;
+      if (only === undefined) throw new Error('no case');
+      expect((await signalsOf(only.id)).map((x) => x.effect).sort()).toEqual(['LINKED', 'OPENED']);
+      expect(
+        (await readOutboxEvents(db(), { aggregateId: only.id })).map((e) => e.event_type),
+      ).toEqual(['fixora.operations.ops_case_created']);
+    }
   });
 
   test('a signal that needs no person writes nothing: NOTIFICATION_FAILED with escalate false', async () => {
