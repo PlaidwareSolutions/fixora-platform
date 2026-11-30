@@ -7,14 +7,16 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
   expect,
-  pageErrors,
-  pastTheWait,
-  signOutThenSignInB,
-  unavailableWithWait,
   fulfillmentRows,
   seedOffers,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-003 in the browser: the offer detail with accept and decline.

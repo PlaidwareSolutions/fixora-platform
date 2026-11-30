@@ -5,15 +5,17 @@ import {
   CONTRACTOR_ORIGIN,
   TECHNICIAN_WEB_ORIGIN,
   expect,
-  pageErrors,
-  pastTheWait,
-  signOutThenSignInB,
-  unavailableWithWait,
   expirePrincipal,
   mintPrincipal,
   renewPrincipal,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * The organization invitation acceptance screen in the browser (Invitation acceptance D1 to D7).

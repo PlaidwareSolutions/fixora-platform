@@ -6,14 +6,16 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
-  pageErrors,
-  pastTheWait,
-  signOutThenSignInB,
-  unavailableWithWait,
   mintPrincipal,
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-016 Part 1: the states of the offline queue that the real server cannot be driven to on

@@ -5,14 +5,16 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
-  pageErrors,
-  pastTheWait,
-  signOutThenSignInB,
-  unavailableWithWait,
   servesMalformedOnPurpose,
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-004 in the browser: the schedule, the appointment detail, the technician-side

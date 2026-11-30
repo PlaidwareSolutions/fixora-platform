@@ -5,13 +5,15 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+import {
   pageErrors,
   pastTheWait,
   signOutThenSignInB,
   unavailableWithWait,
-  takeContractViolations,
-  test,
-} from '../harness/index.js';
+} from '../harness/person-change.js';
 
 /**
  * The fixture market's zone (seeded by migration 0017), built rather than written out: the

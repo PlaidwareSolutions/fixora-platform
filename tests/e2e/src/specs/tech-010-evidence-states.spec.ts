@@ -6,13 +6,15 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+import {
   pageErrors,
   pastTheWait,
   signOutThenSignInB,
   unavailableWithWait,
-  takeContractViolations,
-  test,
-} from '../harness/index.js';
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-010: the states of the evidence screen that the real server cannot be driven to on

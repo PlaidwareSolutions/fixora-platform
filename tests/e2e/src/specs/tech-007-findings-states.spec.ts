@@ -6,14 +6,16 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
-  pageErrors,
-  pastTheWait,
-  signOutThenSignInB,
-  unavailableWithWait,
   mintPrincipal,
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import {
+  pageErrors,
+  pastTheWait,
+  signOutThenSignInB,
+  unavailableWithWait,
+} from '../harness/person-change.js';
 
 /**
  * FIX-TECH-007: the states of the findings screen that the real server cannot be driven to on demand
