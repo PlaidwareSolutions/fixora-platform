@@ -125,4 +125,15 @@ Built as decided (D-1 to D-14), one pull request for Part 1. No server, contract
 
 ### 8.5 Checks run on this branch
 
-Recorded in section 8.6 after the final run.
+Filtered runs only (lane rule), `--concurrency=2`; `pnpm install --frozen-lockfile --offline`.
+
+- `pnpm exec turbo run typecheck lint test` for `@fixora/operations-web`, `@fixora/test-utils` and `@fixora/management-web` (the other consumer of the stub type): 19 of 19 tasks; tests 323, 24 and 192, all passing. `test:contract` for the same three: 10 of 10 tasks.
+- `pnpm --filter @fixora/operations-web build` (Next.js production build): pass, both new routes listed. Browser suite (`OPERATIONS_E2E_PORT_BASE=3471`): `credentials.spec.ts` 12 of 12; the whole operations suite 73 of 73.
+- Architecture suite whole: `pnpm --filter @fixora/architecture-tests run test` 251 of 251 (38 files); `pnpm test:architecture` 42 of 42 tasks.
+- `node --test scripts/*.test.mjs` 240 of 240; `node scripts/validate-workspace.mjs` OK (60 packages, unchanged).
+- `pnpm format:check` clean; `node scripts/engineering-control/check-planning-docs.mjs` OK (220 files); `pnpm contracts:validate` OK (286 operations, generated artefacts current, baseline compared); `pnpm events:validate` OK; `pnpm db:validate` OK (99 migrations, none added).
+- Not run: integration suites (no package with database or API integration tests changed: the change is one client app and one test-support type), the API count-pin files (no route, operation, permission, table, actor or port edge added), the whole-repository build, test and e2e (CI on the exact head is the full gate), a second browser (G-MGMT-001-3), and a recorded screen-reader pass (OD-W8-26 A asks for one per screen; to be recorded before the screen goes live, with Part 3).
+
+### 8.6 Review tier
+
+HIGH, as the requirement states: staff authority over a technician's onboarding and eligibility, RESTRICTED typed licence and policy detail on screen, and a power action's fresh sign-in. No server rule changed; the one behaviour change outside the new screens is that `ActionPanel` also waits for a read in flight when a screen says so (the review screens never set it).
