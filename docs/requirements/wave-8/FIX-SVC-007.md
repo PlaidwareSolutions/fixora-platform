@@ -1,6 +1,6 @@
 # FIX-SVC-007 - Service Execution: staff reads of needs-person records and of refused completions
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** unnumbered row (`-`) before sequence 15 of the Wave 8 sequence (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Part of the minimal Operations surface before invited users, with FIX-OPSW-011 (OD-W8-16 A); lands before FIX-OPSW-011 so that its lists are case sources.
 **Priority:** P1
