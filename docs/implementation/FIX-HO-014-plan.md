@@ -318,3 +318,25 @@ The client breaks are listed in 11.6.
 | CB7 | one key for an edited text (the text left out of the payload) | unit "one intent per action and work order ..."; "offline never commits: ..." |
 | CB8 | a step-up or a lost send drops the attempt (a new key on the next confirm) | unit "a step-up, a lost connection or a failure keeps the attempt ..." |
 | CB9 | an optimistic "recorded" notice whatever the answer (homeowner rebuilt) | mocked browser "H-6: a stale version (409) ...", "H-6, H-8 offline never commits: ...", "H-8: report a problem: ..." |
+
+### 11.7 Review fix round (2026-11-29; server HIGH: no blocker or major; client STANDARD: no blocker, two major)
+
+| Finding | What was done |
+| --- | --- |
+| Client MAJOR-1: the confirm-close and the re-read guard had no browser proof | Mocked specs "review MAJOR-1: a re-read stating another version closes the open confirm state ..." (a re-read at version 2 while the version 1 confirm is open, then the problem offer withdrawn, then the sign-off offer withdrawn: the notice, focus on it, no confirm, no POST) and "review MAJOR-1: after a 200 no new attempt opens until a read newer than the send has landed" (the outcome read held back: the control stays disabled; released: enabled, and the next send carries the new version) |
+| Client MAJOR-2: the double tap | Mocked spec "review MAJOR-2: two clicks dispatched in the same tick on a confirm button send ONE command" (two synchronous `click()` calls in one `evaluate`) |
+| Client MINOR-3: runtime leak check | Mocked spec "review MINOR-3: the statement leaves the device only in the POST body ...": a unique marker statement is absent from the console, local and session storage, cookies, every request URL and the page once recorded, and appears in exactly one POST body. The source scan of C-10 is narrower: it holds only the three files it reads (no reporter, console or storage call there), not the API client, the session layer or the browser; the runtime check covers what one journey exercises, not every path |
+| Client MINOR-4: focus | A re-read that closes an open confirm state moves focus to the notice; a step-up, a lost or offline send and a failed answer keep the confirm state and put focus on its confirm button (it was disabled while sending). Keyboard assertions: the offline spec (focus on the button, Enter sends with the same key) and "review MINOR-4: a failed send (503) ..." |
+| Client MINOR-5: a refused attempt and its key | Stated, no change. A refused attempt at the same version and text keeps its key (the command book drops a key only on success; the step-up and offline cases rely on it). The server never replays a refusal: `runIdempotent` stores a record only when the handler commits a success; a handler that throws releases its claim and the request transaction rolls back, so only committed successes are replayed (`platform/idempotency/src/http.ts`, API specification section 8), and the recent sign-in is refused before the route reads anything (`apps/api/src/http/router.ts`). A retry with the same key after the cause is fixed therefore runs as a first request. A 409 conflict, a 422, a 403 and a 400 close the attempt (`keepsAttempt` false), so the next confirm is a new attempt with a new key anyway |
+| Client MINOR-6 | The Part 1 amendment of the Homeowner App Specification is marked partly superseded by the 2026-11-29 amendment |
+| Server MINOR-2 | As for `can_sign_off` (section 9.1, limits): the read cannot see the route's key, so a creator who is no longer a household owner would read `can_report_problem` true and be refused by the route. It cannot happen today: only owners create requests, and the only role move is member to owner |
+| Server MINOR-1 (lead ruling: keep) | A failed independence read while either statement is possible stays the retryable `SERVICE_PORT_UNAVAILABLE` (Part 2 S6). Consequence registered under G-HO-014-1 (point 8) for the owner: while Supply is unavailable the creator's completion page shows the shared unavailable state instead of the record; the softer alternative (both flags false on a failed independence read, the record still shown) is the option recorded there. No code change |
+
+**Break-by-hand of the round** (committed first at `ce2d5662`; homeowner rebuilt for each; restored with `git checkout`):
+
+| # | Rule broken | Named test that failed |
+| --- | --- | --- |
+| RB1 | `view?.actions.version !== confirming.version ||` removed (the confirm survives a version change) | mocked "review MAJOR-1: a re-read stating another version closes ..." |
+| RB2 | `revision <= rereadAfter &&` removed | mocked "review MAJOR-1: after a 200 no new attempt opens ..." (the control never came back: the guard held for good) |
+| RB2b | the re-read guard dropped from `busy` (a new attempt may open before the newer read) | mocked "review MAJOR-1: after a 200 no new attempt opens ..." |
+| RB3 | the `sending.current` guard removed | mocked "review MAJOR-2: two clicks ... send ONE command" |
