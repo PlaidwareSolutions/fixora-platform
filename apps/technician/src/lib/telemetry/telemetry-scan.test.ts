@@ -324,6 +324,14 @@ describe('the event catalog against the source (D-3)', () => {
       'components/parts.tsx',
     ]) {
       const text = readFileSync(join(SRC, file), 'utf8');
+      // review fix round minor 1: the release binds to the draft, so the call passes it as revision
+      const call = /\buseHoldsUnsent\(([\s\S]*?)\);/.exec(text)?.[1] ?? '';
+      const parts = call
+        .split(/,(?![^(]*\))/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      expect(parts, file).toHaveLength(3);
+      expect(parts[2], file).toBe('draft');
       const handler = /\n {4}forget: \(\) => \{\n([\s\S]*?)\n {4}\},/.exec(text)?.[1] ?? '';
       expect(handler, file).toMatch(/^\s*(?:\/\/.*\n\s*)*unsent\.release\(\);/);
     }

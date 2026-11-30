@@ -859,7 +859,6 @@ export function ActionButtons({
   );
 }
 
-/** The appointment detail: read on load, act only as the server allows, answer through the server. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the appointment screen holds unsent: the reschedule or cancel step
  * open (nothing is sent until it is submitted).
@@ -868,6 +867,7 @@ export function unsentStage(detail: Detail): AbandonStage | undefined {
   return detail.phase === 'ready' && detail.form !== 'none' ? 'confirm_open' : undefined;
 }
 
+/** The appointment detail: read on load, act only as the server allows, answer through the server. */
 export function AppointmentDetailScreen({ appointmentId }: { readonly appointmentId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

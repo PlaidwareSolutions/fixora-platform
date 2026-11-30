@@ -891,7 +891,6 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
   return outcome.kind !== 'pending' || outcome.initial !== true;
 }
 
-/** The scope of one job: find its work order, read the scope, send one command at a time, show the server's answer. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the scope screen holds unsent: the in-place confirmation open, or
  * words or a price typed in the form shown with no send in flight or waiting for an answer.
@@ -908,6 +907,7 @@ export function unsentStage(
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
+/** The scope of one job: find its work order, read the scope, send one command at a time, show the server's answer. */
 export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

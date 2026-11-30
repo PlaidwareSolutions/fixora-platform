@@ -536,12 +536,12 @@ export function loadedStep(
   return { stored, step: onLoadStep(stored, offer.state) };
 }
 
-/** The offer detail: read on load, answer through the server, reconcile a stored intent (plan D6). */
 /** FIX-TECH-019 Part 2 D-4: what the offer screen holds unsent: the decline confirmation open. */
 export function unsentStage(detail: Detail): AbandonStage | undefined {
   return detail.phase === 'ready' && detail.confirmingDecline ? 'confirm_open' : undefined;
 }
 
+/** The offer detail: read on load, answer through the server, reconcile a stored intent (plan D6). */
 export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

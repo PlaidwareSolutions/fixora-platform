@@ -741,7 +741,6 @@ export function EvidenceBody(props: EvidenceBodyProps) {
   );
 }
 
-/** The photos of one job: find its work order, read the evidence, add one photo at a time. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the evidence screen holds unsent: a photo in memory that Fixora has
  * not attached (also while its upload runs: leaving stops it), or what the photo shows chosen alone.
@@ -755,6 +754,7 @@ export function unsentStage(
   return screen.phase === 'ready' && kind !== null ? 'entry_unsent' : undefined;
 }
 
+/** The photos of one job: find its work order, read the evidence, add one photo at a time. */
 export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter, settings } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

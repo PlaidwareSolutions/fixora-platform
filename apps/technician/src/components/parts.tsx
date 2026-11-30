@@ -1143,7 +1143,6 @@ export function firstProblemField(problems: Problems): string | undefined {
   return undefined;
 }
 
-/** The parts of one job: find its work order, read the parts, record one at a time, show the server's answer. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the parts screen holds unsent: any field typed or an equipment item
  * chosen in the form shown, with no send in flight or waiting for an answer.
@@ -1157,6 +1156,7 @@ export function unsentStage(
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
+/** The parts of one job: find its work order, read the parts, record one at a time, show the server's answer. */
 export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

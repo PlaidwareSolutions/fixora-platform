@@ -313,7 +313,6 @@ export function saveRefusal(
   };
 }
 
-/** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the availability screen holds unsent: windows that differ from what
  * Fixora holds, while the editor is ready (a save in flight or waiting for an answer was sent).
@@ -334,6 +333,7 @@ export function unsentStage(
   return same ? undefined : 'entry_unsent';
 }
 
+/** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
   technicianId,
   ownerId,

@@ -844,7 +844,6 @@ export function takesFocus(outcome: Outcome | undefined): boolean {
   return (outcome.kind !== 'pending' && outcome.kind !== 'queued') || outcome.initial !== true;
 }
 
-/** Findings of one job: find its work order, read the findings, save one at a time, show the server's answer. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the findings screen holds unsent: words typed in the form shown, with
  * no send of them in flight or waiting for an answer (a stored send was sent; the device keeps it).
@@ -858,6 +857,7 @@ export function unsentStage(
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
+/** Findings of one job: find its work order, read the findings, save one at a time, show the server's answer. */
 export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter, offline } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

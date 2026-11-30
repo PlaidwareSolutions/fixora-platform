@@ -12,7 +12,7 @@ The route alone cannot tell a finished visit from an abandoned one (Part 1 plan,
 
 1. one shared signal per form screen, `useHoldsUnsent(route, stage, revision?)`, set from the screen's own state on every commit;
 2. one catalogued event, `workflow_abandoned` (kind `funnel`), carrying only the route template and a closed stage code, through the same strict reporter;
-3. emission only on a real departure (a route change, or the page being hidden for good: `pagehide`) while a screen holds unsent work; never when nothing is held, never after a successful send, never after the person's "Forget it" (`forget()`).
+3. emission only on a real departure (a route change, or the page being hidden for good: `pagehide`) while a screen holds unsent work; never when nothing is held, never after a successful send, never after the person's "Forget it" (`forget()`). A send of words or a choice that is in flight or waiting for an answer is not unsent work (the device keeps it and resends it with the same key); **the one exception is a photo**, which counts as `photo_unsent` while its upload runs, because leaving the screen aborts the upload and nothing of it is kept (D-4).
 
 ### 1.1 Facts from the code (base `afaf4a84`)
 

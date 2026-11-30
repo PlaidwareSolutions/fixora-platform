@@ -457,7 +457,6 @@ export function CompletionBody(props: CompletionBodyProps) {
   );
 }
 
-/** The completion of one job: find its work order, read the statement, complete through a confirm. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the completion screen holds unsent: the in-place confirmation open
  * (nothing is sent until Yes).
@@ -469,6 +468,7 @@ export function unsentStage(
   return screen.phase === 'ready' && confirming !== undefined ? 'confirm_open' : undefined;
 }
 
+/** The completion of one job: find its work order, read the statement, complete through a confirm. */
 export function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)

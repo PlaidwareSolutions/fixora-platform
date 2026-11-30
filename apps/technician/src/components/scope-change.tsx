@@ -1108,7 +1108,6 @@ function screenOf(answer: ScopeChangeAnswer): Screen {
   return answer.kind === 'changes' ? { phase: 'ready', view: answer.view } : { phase: answer.kind };
 }
 
-/** The changes of one job: find its work order, read them, send one command at a time, show the server's answer. */
 /**
  * FIX-TECH-019 Part 2 D-4: what the scope-change screen holds unsent: the in-place confirmation open,
  * or words, a price or a chosen path in the form shown with no send in flight or waiting for an answer.
@@ -1128,6 +1127,7 @@ export function unsentStage(
   return outcome?.kind === 'sending' || outcome?.kind === 'pending' ? undefined : 'entry_unsent';
 }
 
+/** The changes of one job: find its work order, read them, send one command at a time, show the server's answer. */
 export function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
   const { api, session, reporter } = useServices();
   // G-CMD-RETRY-PERSON-1: the screen's ONE binding, taken at mount (plan section 0)
