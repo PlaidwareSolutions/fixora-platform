@@ -87,3 +87,7 @@ The residue of D-2 (server-only person change under an unchanged provider subjec
 | 3. The app's cleanups not registered in the unit world | unit: the 7 other-person cases (stores still held) |
 | 5. `Protected` ignores the epoch (`mountId` without it) | browser: the four other-person states fail on A's words in `main` |
 
+
+### 6.3 Break-by-hand of the package branch's tech-005 state (lead request)
+
+`packages/auth-client/src/session.ts` replaced by its `24f48f5b` version (`origin/train/2-base`, before FIX-AUTH-CLIENT-RENEWAL-SUBJECT), technician app rebuilt, never committed. `tech-005-enroute` "FIX-AUTH-CLIENT-RENEWAL-SUBJECT: the send answers 401 and the renewal holds ANOTHER provider person" fails: as written, on the mount id (`expect.poll(...).not.toBe(mounted)`, line 503: the screen was not remounted); with the POST count checked first (a temporary, uncommitted reorder), `Expected length: 1, Received length: 2` (A's request resent under B). In the same run the four FIX-TECH-OWNER-BIND-3 other-person states fail on A's words in `main`, and the same-person state passes. Restored with `git checkout`, rebuilt: those 6 states pass.
