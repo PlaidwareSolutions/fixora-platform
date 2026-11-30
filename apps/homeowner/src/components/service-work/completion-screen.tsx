@@ -49,7 +49,7 @@ import {
 function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const { api, settings } = useServices();
   const status = useSessionStatus();
-  const { state, retry } = useRevalidatingLoad(
+  const { state, retry, revision } = useRevalidatingLoad(
     (correlationId, signal) => loadServiceCompletion(api, requestId, correlationId, signal),
     `service-complete:${requestId}`,
   );
@@ -66,6 +66,13 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
   const [formOpen, setFormOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState<StatementProblem | undefined>(undefined);
+  // after an answer that re-reads, no new attempt opens until a read newer than the send has
+  // landed, so a confirm state is never opened at the version the answer just made stale
+  const [rereadAfter, setRereadAfter] = useState<number | undefined>(undefined);
+  const rereading =
+    rereadAfter !== undefined &&
+    revision <= rereadAfter &&
+    !(state.phase === 'success' && state.stale);
   // focus moves after the render that shows its target (Client Experience Standard section 22)
   const [focus, setFocus] = useState<{ readonly id: string; readonly n: number } | undefined>(
     undefined,
@@ -126,6 +133,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
     if (sending.current || open === undefined || data.kind !== 'completed') return;
     const action = open;
     sending.current = true;
+    const sentAt = revision;
     setBusy(true);
     setNotice(undefined);
     setStepUp(false);
@@ -158,6 +166,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
       }
       // the command book already re-read on a conflict; every other answer re-reads here
       if (result.kind !== 'conflict') retry();
+      setRereadAfter(sentAt);
     }
     focusOn(IDS.notice);
   }
@@ -174,7 +183,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
         <SignoffSection
           offered={signoffOffered}
           confirming={open?.kind === 'signoff'}
-          busy={busy || commands.pending !== undefined}
+          busy={busy || rereading || commands.pending !== undefined}
           onChoose={() => {
             clearAnswer();
             setConfirming({ kind: 'signoff', version: view.actions.version });
@@ -193,7 +202,7 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
           stage={open?.kind === 'concern' ? 'confirm' : formOpen ? 'form' : 'closed'}
           draft={draft}
           problem={problem}
-          busy={busy || commands.pending !== undefined}
+          busy={busy || rereading || commands.pending !== undefined}
           onOpen={() => {
             clearAnswer();
             setFormOpen(true);

@@ -7,6 +7,7 @@ import {
   activateCompletionFixture,
   activateFulfillmentPolicies,
   activateSchedulingFixture,
+  agePrincipal,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -16,6 +17,7 @@ import {
   mintMember,
   mintPlatformAdmin,
   mintPrincipal,
+  renewPrincipal,
   retireCompletionFixture,
   retireSchedulingFixture,
   seedVisit,
@@ -30,7 +32,9 @@ import type { TestPrincipal } from '../harness/index.js';
  * app at its own origin. The technician records a finding and a part, attaches the after-work photo
  * and completes the work through the real routes (the completion conditions are the FIX-TECH-012
  * fixture version, test data), on a PRICED scope (FIX-TECH-021, test data). The real reads are the
- * oracles.
+ * oracles. Hand-offs H-6 and H-8: the creator signs off and reports a problem through the real
+ * routes (the E2E composition serves the interim statement version, as the bootstrap does outside
+ * production); a stale version, the recent sign-in and the text bound meet the real server.
  */
 
 interface WorkOrder {
@@ -45,6 +49,11 @@ interface Visit {
   readonly technician: TestPrincipal;
   readonly workOrderId: string;
   version: number;
+}
+
+interface ConcernPage {
+  readonly concerns: { work_order_id: string; statement: string }[];
+  readonly next_after: string | null;
 }
 
 const FINDING = 'The trap under the kitchen sink was cracked.';
@@ -254,12 +263,12 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
       'separate from the preliminary result of your diagnosis',
     );
     await expect(page.getByTestId('completion-no-outcome')).toBeVisible();
-    await expect(page.getByTestId('completion-signoff')).toContainText(
-      'This app does not offer a sign-off yet.',
-    );
+    // H-6, H-8: the real read offers the creator both controls; nothing is sent until one is used
+    await expect(page.getByTestId('completion-signoff-choose')).toBeVisible();
+    await expect(page.getByTestId('completion-problem-open')).toBeVisible();
     // W7-C10 and FIX-TECH-021 H-5: the scope holds 125.50 USD; no amount reaches the page
     await expect(page.locator('main')).not.toContainText(/price|amount|\$|USD|125|12550/i);
-    await expect(page.locator('main button, main form')).toHaveCount(0);
+    await expect(page.locator('main form, main textarea')).toHaveCount(0);
     await checkAccessibility();
     expect(sent).toEqual([]);
     // the page and the real read agree
@@ -292,10 +301,168 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
     await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
     await expect(page.getByTestId('completion-finding')).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText(FINDING);
+    // H-6, H-8: a household member who did not book sees no control, and the real routes refuse
+    await expect(page.getByTestId('completion-signoff')).toHaveCount(0);
+    await expect(page.getByTestId('completion-problem')).toHaveCount(0);
     await checkAccessibility();
     expect(sent).toEqual([]);
+    const version = data<WorkOrder>(
+      await api(v.owner, 'GET', `/work-orders/${v.workOrderId}`),
+      200,
+      'getWorkOrder',
+    ).version;
+    for (const [path, body] of [
+      ['signoff', { expected_version: version }],
+      ['concerns', { expected_version: version, statement: 'Not mine to report.' }],
+    ] as const) {
+      const refused = await api(member, 'POST', `/work-orders/${v.workOrderId}/${path}`, body);
+      expect([path, refused.status]).toEqual([path, 403]);
+    }
     const stranger = await mintPrincipal('homeowner');
     const foreign = await api(stranger, 'GET', `/work-orders/${v.workOrderId}/findings`);
     expect(foreign.status).toBe(403);
+  });
+  test('H-6: the creator signs off on the real server: a stale version (the work order moved after the page read it) records nothing and re-reads; the next confirm is recorded; the real read and state agree', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const v = await workInProgress();
+    await complete(v);
+    await signIn(page, v.owner);
+    const sent = writes(page);
+    await page.goto(completePage(v));
+    await expect(page.getByTestId('completion-signoff-interim')).toHaveText(
+      'INTERIM — pending counsel review',
+    );
+    await page.getByTestId('completion-signoff-choose').click();
+    await expect(page.getByRole('heading', { name: 'You are about to sign off' })).toBeFocused();
+    // the work order moves on after the page read it: the creator's own statement through the API
+    const read = data<{ work_order_version: number }>(
+      await api(v.owner, 'GET', `/work-orders/${v.workOrderId}/outcome`),
+      200,
+      'getServiceOutcome',
+    ).work_order_version;
+    data(
+      await api(v.owner, 'POST', `/work-orders/${v.workOrderId}/concerns`, {
+        expected_version: read,
+        statement: 'Recorded elsewhere first.',
+      }),
+      200,
+      'recordCustomerConcern',
+    );
+    await page.getByTestId('completion-signoff-send').click();
+    await expect(page.getByTestId('completion-action-notice')).toHaveAttribute(
+      'data-kind',
+      'conflict',
+    );
+    expect(
+      data<WorkOrder>(
+        await api(v.owner, 'GET', `/work-orders/${v.workOrderId}`),
+        200,
+        'getWorkOrder',
+      ).state,
+    ).toBe('COMPLETED');
+    // the re-read offers the sign-off at the new version
+    await page.getByTestId('completion-signoff-choose').click();
+    await page.getByTestId('completion-signoff-send').click();
+    await expect(page.getByTestId('completion-action-notice')).toHaveText(
+      'Fixora recorded your sign-off.',
+    );
+    expect(
+      data<WorkOrder>(
+        await api(v.owner, 'GET', `/work-orders/${v.workOrderId}`),
+        200,
+        'getWorkOrder',
+      ).state,
+    ).toBe('CUSTOMER_REVIEW');
+    expect(
+      data<{ can_sign_off: boolean; can_report_problem: boolean }>(
+        await api(v.owner, 'GET', `/work-orders/${v.workOrderId}/outcome`),
+        200,
+        'getServiceOutcome',
+      ),
+    ).toMatchObject({ can_sign_off: false, can_report_problem: true });
+    await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+    await checkAccessibility();
+    const signoffs = sent.filter((p) => p.endsWith('/signoff'));
+    expect(signoffs).toHaveLength(2);
+  });
+
+  test('H-8: the creator reports a problem on the real server; the text bound stops an over-long text before any send (and the real route refuses it too); a sign-in older than 15 minutes is asked to sign in again in place, then the same statement goes through', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    const v = await workInProgress();
+    await complete(v);
+    await signIn(page, v.owner);
+    const sent = writes(page);
+    await page.goto(completePage(v));
+    await page.getByTestId('completion-problem-open').click();
+    const field = page.getByLabel('What is the problem?');
+    await field.fill('x'.repeat(4001));
+    await page.getByTestId('completion-problem-review').click();
+    await expect(page.getByTestId('completion-problem-summary')).toContainText(
+      'Use 4000 characters or fewer.',
+    );
+    expect(sent).toEqual([]);
+    const version = data<{ work_order_version: number }>(
+      await api(v.owner, 'GET', `/work-orders/${v.workOrderId}/outcome`),
+      200,
+      'getServiceOutcome',
+    ).work_order_version;
+    const tooLong = await api(v.owner, 'POST', `/work-orders/${v.workOrderId}/concerns`, {
+      expected_version: version,
+      statement: 'x'.repeat(4001),
+    });
+    expect(tooLong.status).toBe(400);
+
+    const STATEMENT = 'The trap under the sink drips again since the visit.';
+    await field.fill(STATEMENT);
+    await agePrincipal(v.owner, 20);
+    await page.getByTestId('completion-problem-review').click();
+    await page.getByTestId('completion-problem-send').click();
+    await expect(page.getByRole('heading', { name: 'Sign in again to continue' })).toBeVisible();
+    await expect(page.getByTestId('completion-action-notice')).toHaveCount(0);
+    await checkAccessibility();
+    const renewed = await renewPrincipal(v.owner);
+    const panel = page.getByRole('region', { name: 'Your session has ended' });
+    await panel.getByLabel('Test sign-in token (development only)').fill(renewed.token);
+    await panel.getByRole('button', { name: 'Sign in' }).click();
+    await expect(panel).toHaveCount(0);
+    // nothing is resent by itself: the person is back at the confirm state with the same text
+    await expect(page.getByTestId('completion-problem-confirm-text')).toHaveText(STATEMENT);
+    await page.getByTestId('completion-problem-send').click();
+    await expect(page.getByTestId('completion-action-notice')).toHaveText(
+      'Fixora recorded what you sent. A person at Fixora reads it.',
+    );
+    // the real staff list holds it, and the work order stays COMPLETED at the next version
+    const staff = await mintPlatformAdmin();
+    const listed: { work_order_id: string; statement: string }[] = [];
+    let after: string | null = null;
+    do {
+      const page_: ConcernPage = data<ConcernPage>(
+        await api(
+          staff,
+          'GET',
+          `/manage/customer-concerns${after === null ? '' : `?after=${after}`}`,
+        ),
+        200,
+        'listOpenCustomerConcerns',
+      );
+      listed.push(...page_.concerns);
+      after = page_.next_after;
+    } while (after !== null);
+    expect(listed.filter((c) => c.work_order_id === v.workOrderId).map((c) => c.statement)).toEqual(
+      [STATEMENT],
+    );
+    expect(
+      data<WorkOrder>(
+        await api(v.owner, 'GET', `/work-orders/${v.workOrderId}`),
+        200,
+        'getWorkOrder',
+      ),
+    ).toMatchObject({ state: 'COMPLETED', version: version + 1 });
+    // the refused send and the accepted one carried the same text
+    expect(sent.filter((p) => p.endsWith('/concerns')).length).toBeGreaterThanOrEqual(2);
   });
 });

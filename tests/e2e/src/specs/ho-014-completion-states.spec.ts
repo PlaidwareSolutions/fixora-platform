@@ -14,6 +14,9 @@ import {
  * cheaply (a corrected finding, a recorded outcome, a refusal, an unreadable body, offline, a priced
  * scope that must never be read). Every 2xx body is held to the published contract by the control
  * server (FIX-FUL-007 review m4). The unmocked journey is `ho-014-completion-live.spec.ts`.
+ * Hand-offs H-6 and H-8: the sign-off and "report a problem" controls in the states the real
+ * composition cannot reach on demand (a production-like read with no statement, a 422, a refused
+ * send, a lost send, the browser offline, the text bound).
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC' });
@@ -27,6 +30,7 @@ const F2 = '99999999-1111-4111-8111-111111111112';
 const P1 = '99999999-2222-4222-8222-222222222221';
 const O1 = '99999999-3333-4333-8333-333333333331';
 const V1 = '77777777-7777-4777-8777-777777777771';
+const C1 = '99999999-4444-4444-8444-444444444441';
 const AT = '2030-03-01T15:30:00.000Z';
 const CORS = {
   'access-control-allow-origin': WEB_ORIGIN,
@@ -51,6 +55,15 @@ interface Stub {
   offline: boolean;
   /** Every API request the page sent, as `METHOD path`. */
   readonly calls: string[];
+  /** H-6, H-8: the outcome read's version and statements. */
+  version: number;
+  canSignOff: boolean;
+  canReport: boolean;
+  /** What the sign-off and concern routes answer: a status and code, or a lost answer. */
+  signoff: { status: number; code?: string } | 'abort';
+  concern: { status: number; code?: string } | 'abort';
+  /** Every command the page sent, with its key and body. */
+  readonly sent: { path: string; key: string | undefined; body: unknown }[];
 }
 
 test.afterEach(() => {
@@ -83,6 +96,12 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
     refuse: null,
     offline: false,
     calls: [],
+    version: 7,
+    canSignOff: false,
+    canReport: false,
+    signoff: { status: 200 },
+    concern: { status: 200 },
+    sent: [],
     ...over,
   };
   page.on('request', (request) => {
@@ -191,10 +210,68 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
               recorded_at: AT,
               supersedes_outcome_id: null,
             },
-      // FIX-HO-014 Part 2: the version and the server's sign-off statement (the page offers none yet)
-      work_order_version: 7,
-      can_sign_off: false,
+      // FIX-HO-014 Part 2 and H-8: the version and the server's two statements
+      work_order_version: stub.version,
+      can_sign_off: stub.canSignOff,
+      can_report_problem: stub.canReport,
     }),
+  );
+  // H-6, H-8: the two commands; each send is recorded with its key and body
+  await page.route(
+    new RegExp(`${API_ORIGIN}/api/v1/work-orders/${WO}/(signoff|concerns)$`),
+    async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: CORS });
+        return;
+      }
+      const path = new URL(route.request().url()).pathname;
+      stub.sent.push({
+        path,
+        key: route.request().headers()['idempotency-key'],
+        body: route.request().postDataJSON() as unknown,
+      });
+      const isSignoff = path.endsWith('/signoff');
+      const answerWith = isSignoff ? stub.signoff : stub.concern;
+      if (answerWith === 'abort') {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      if (answerWith.status !== 200) {
+        await answer(
+          route,
+          answerWith.status,
+          failure(answerWith.status, answerWith.code ?? 'INTERNAL_UNEXPECTED'),
+        );
+        return;
+      }
+      const body = route.request().postDataJSON() as { statement?: string };
+      stub.version += 1;
+      if (isSignoff) {
+        stub.state = 'CUSTOMER_REVIEW';
+        stub.canSignOff = false;
+      }
+      await answer(route, 200, {
+        data: {
+          work_order: {
+            id: WO,
+            service_request_id: REQUEST,
+            state: stub.state,
+            state_changed_at: AT,
+            version: stub.version,
+          },
+          ...(isSignoff
+            ? {}
+            : {
+                customer_concern: {
+                  id: C1,
+                  work_order_id: WO,
+                  statement: body.statement ?? '',
+                  reported_at: AT,
+                },
+              }),
+        },
+      });
+    },
   );
   // D-6: a priced scope exists; the completion page must never read it
   await page.route(`${API_ORIGIN}/api/v1/work-orders/${WO}/scope`, (route) =>
@@ -271,6 +348,9 @@ test('D-7, AC-3: a 403 on the record reads is the shared refusal, with nothing o
   await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('completion-finding')).toHaveCount(0);
   await expect(page.getByTestId('completion-signoff')).toHaveCount(0);
+  // H-6, H-8: a refused reader sees neither control
+  await expect(page.getByTestId('completion-problem')).toHaveCount(0);
+  await expect(page.locator('main textarea')).toHaveCount(0);
   await checkAccessibility();
 });
 
@@ -321,4 +401,223 @@ test('D-8 offline: a lost read is the shared offline state; a later lost refresh
   await expect(page.getByTestId('service-work-stale')).toContainText('This may be out of date.');
   await expect(page.getByTestId('completion-finding-text')).toHaveText('The trap was cracked.');
   expect(stub.calls.filter((c) => !c.startsWith('GET '))).toEqual([]);
+});
+
+const signoffPath = `/api/v1/work-orders/${WO}/signoff`;
+const concernPath = `/api/v1/work-orders/${WO}/concerns`;
+const outcomeReads = (stub: Stub) =>
+  stub.calls.filter((c) => c === `GET /api/v1/work-orders/${WO}/outcome`);
+
+test('H-6: the creator signs off: the interim statement is labelled; Sign off opens the confirm state and sends nothing; Confirm (keyboard) sends once with expected_version and a key; the outcome only from the 200; the page re-reads and offers no second sign-off', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  const section = page.getByTestId('completion-signoff');
+  await expect(section.getByRole('note')).toHaveText('INTERIM — pending counsel review');
+  await expect(page.getByTestId('completion-signoff-statement')).toHaveText(
+    'The work was completed as described.',
+  );
+  await checkAccessibility();
+  await page.getByTestId('completion-signoff-choose').click();
+  // the confirm heading takes focus; nothing is sent yet
+  await expect(page.getByRole('heading', { name: 'You are about to sign off' })).toBeFocused();
+  expect(stub.sent).toEqual([]);
+  await checkAccessibility();
+  // Go back sends nothing and returns focus to the control that opened it
+  await page.getByTestId('completion-signoff-back').click();
+  await expect(page.getByTestId('completion-signoff-choose')).toBeFocused();
+  expect(stub.sent).toEqual([]);
+  // keyboard only: open, then confirm
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('completion-signoff-confirm')).toBeVisible();
+  await page.getByTestId('completion-signoff-send').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toBeFocused();
+  expect(stub.sent).toEqual([
+    {
+      path: signoffPath,
+      key: expect.any(String) as unknown as string,
+      body: { expected_version: 7 },
+    },
+  ]);
+  // the re-read states no second sign-off
+  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  await expect(page.getByTestId('completion-signoff-choose')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(MONEY);
+  await checkAccessibility();
+});
+
+test('H-6: a stale version (409) records nothing, says so and re-reads; a 422 (no approved statement) is explained and records nothing; production-like (can_sign_off false) has no sign-off control while report a problem stays offered', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canSignOff: true,
+    canReport: true,
+    signoff: { status: 409, code: 'VERSION_CONFLICT' },
+  });
+  await open(page);
+  const readsBefore = outcomeReads(stub).length;
+  await page.getByTestId('completion-signoff-choose').click();
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveAttribute(
+    'data-kind',
+    'conflict',
+  );
+  await expect(page.getByTestId('completion-action-notice')).toContainText('Nothing was recorded.');
+  await expect(page.getByTestId('completion-action-notice')).not.toContainText('recorded your');
+  await expect.poll(() => outcomeReads(stub).length).toBeGreaterThan(readsBefore);
+  expect(stub.sent).toHaveLength(1);
+
+  stub.signoff = { status: 422, code: 'SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED' };
+  await page.getByTestId('completion-signoff-choose').click();
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Sign-off is not available in this app yet. Nothing was recorded.',
+  );
+
+  // production-like: the server serves no statement, so the read says can_sign_off false
+  stub.canSignOff = false;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  await expect(page.getByTestId('completion-signoff-interim')).toHaveCount(0);
+  await expect(page.getByTestId('completion-signoff-statement')).toHaveCount(0);
+  await expect(page.getByTestId('completion-problem-open')).toBeVisible();
+});
+
+test('H-6, H-8 offline never commits: with the browser offline nothing is sent and the page says it needs a connection; a lost send keeps its key, and the next confirm sends the same key', async ({
+  page,
+  context,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canSignOff: true, canReport: true });
+  await open(page);
+  await expect(page.getByTestId('completion-signoff-choose')).toBeVisible();
+  await context.setOffline(true);
+  await page.getByTestId('completion-signoff-choose').click();
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toContainText('needs a connection');
+  expect(stub.sent).toEqual([]);
+  // the confirm state stays for the same attempt
+  await expect(page.getByTestId('completion-signoff-confirm')).toBeVisible();
+  await context.setOffline(false);
+
+  // online, but the answer is lost: never shown as recorded; the same key on the next confirm
+  stub.signoff = 'abort';
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toContainText('needs a connection');
+  await expect(page.getByTestId('completion-action-notice')).not.toContainText('recorded your');
+  const lost = stub.sent.length;
+  expect(lost).toBeGreaterThanOrEqual(1);
+  stub.signoff = { status: 200 };
+  await page.getByTestId('completion-signoff-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded your sign-off.',
+  );
+  expect(new Set(stub.sent.map((p) => p.key)).size).toBe(1);
+  expect(new Set(stub.sent.map((p) => JSON.stringify(p.body)))).toEqual(
+    new Set([JSON.stringify({ expected_version: 7 })]),
+  );
+});
+
+test('H-8: report a problem: the labelled field with its counter; Review opens the confirm state with the exact text; Confirm sends expected_version and the statement once; the outcome only from the 200; a 403 records nothing', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    canReport: true,
+    concern: { status: 403, code: 'AUTH_FORBIDDEN' },
+  });
+  await open(page);
+  await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
+  await page.getByTestId('completion-problem-open').click();
+  const field = page.getByLabel('What is the problem?');
+  await expect(field).toBeFocused();
+  await field.fill('The cabinet floor is wet again.');
+  await expect(page.getByTestId('completion-problem-count')).toHaveText(
+    '31 of 4000 characters used',
+  );
+  await checkAccessibility();
+  await page.getByTestId('completion-problem-review').click();
+  await expect(
+    page.getByRole('heading', { name: 'You are about to send this to Fixora' }),
+  ).toBeFocused();
+  await expect(page.getByTestId('completion-problem-confirm-text')).toHaveText(
+    'The cabinet floor is wet again.',
+  );
+  expect(stub.sent).toEqual([]);
+  await checkAccessibility();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'You do not have access to do this. Nothing was recorded.',
+  );
+
+  stub.concern = { status: 200 };
+  // the text is kept after a refusal; Review and confirm again
+  await expect(field).toHaveValue('The cabinet floor is wet again.');
+  await page.getByTestId('completion-problem-review').click();
+  await page.getByTestId('completion-problem-send').click();
+  await expect(page.getByTestId('completion-action-notice')).toHaveText(
+    'Fixora recorded what you sent. A person at Fixora reads it.',
+  );
+  expect(stub.sent.map((p) => [p.path, p.body])).toEqual([
+    [concernPath, { expected_version: 7, statement: 'The cabinet floor is wet again.' }],
+    [concernPath, { expected_version: 7, statement: 'The cabinet floor is wet again.' }],
+  ]);
+  // the form closed and its text is gone; the control is offered again from the re-read
+  await expect(page.locator('main textarea')).toHaveCount(0);
+  await expect(page.getByTestId('completion-problem-open')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(MONEY);
+});
+
+test('H-8 bounded text: an empty statement and one over 4000 characters are stopped by Review with an error summary and nothing is sent; exactly 4000 characters reach the confirm state', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { canReport: true });
+  await open(page);
+  await page.getByTestId('completion-problem-open').click();
+  const field = page.getByLabel('What is the problem?');
+  await field.fill('   ');
+  await page.getByTestId('completion-problem-review').click();
+  const summary = page.getByTestId('completion-problem-summary');
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText('Enter what the problem is.');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await checkAccessibility();
+  // the summary links the field
+  await summary.getByRole('link').click();
+  await expect(field).toBeFocused();
+
+  await field.fill('x'.repeat(4001));
+  await expect(page.getByTestId('completion-problem-count')).toHaveText(
+    '4001 of 4000 characters used',
+  );
+  await page.getByTestId('completion-problem-review').click();
+  await expect(summary).toContainText('Use 4000 characters or fewer.');
+  expect(stub.sent).toEqual([]);
+
+  await field.fill('x'.repeat(4000));
+  await page.getByTestId('completion-problem-review').click();
+  await expect(page.getByTestId('completion-problem-confirm')).toBeVisible();
+  // Go back keeps the text and returns to the form's Review button
+  await page.getByTestId('completion-problem-back').click();
+  await expect(page.getByTestId('completion-problem-review')).toBeFocused();
+  await expect(field).toHaveValue('x'.repeat(4000));
+  expect(stub.sent).toEqual([]);
 });
