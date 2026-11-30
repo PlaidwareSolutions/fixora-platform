@@ -38,6 +38,7 @@ import {
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 import { composeServiceApplication } from '@fixora/domain-service-execution/application';
+import { composeOperationsApplication } from '@fixora/domain-operations/application';
 import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
@@ -871,6 +872,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           engagement: { application: engagementApplication },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
+          // FIX-OPS-002 Part 1: the Operations routes, as the bootstrap (no escalation reason)
+          operations: {
+            application: composeOperationsApplication({
+              database,
+              logger,
+              escalationReasons: [],
+            }),
+          },
           // FIX-CON-009: the job report, three owner reads on the decision pool, as the bootstrap
           contractorJobReport: {
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),

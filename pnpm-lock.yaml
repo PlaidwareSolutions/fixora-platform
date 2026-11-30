@@ -347,6 +347,9 @@ importers:
       '@fixora/domain-marketplace-supply':
         specifier: workspace:*
         version: link:../../domains/marketplace-supply
+      '@fixora/domain-operations':
+        specifier: workspace:*
+        version: link:../../domains/operations
       '@fixora/domain-service-execution':
         specifier: workspace:*
         version: link:../../domains/service-execution

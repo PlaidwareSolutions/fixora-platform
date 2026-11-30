@@ -146,6 +146,7 @@ import {
   composeServiceApplication,
 } from '@fixora/domain-service-execution/application';
 import type { EngagementApplication } from '@fixora/domain-engagement/application';
+import { composeOperationsApplication } from '@fixora/domain-operations/application';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import {
   COMMERCE_DECIDED_VALUE_POLICIES,
@@ -492,6 +493,8 @@ export interface IdentityApi {
 const POOL = 120;
 
 export interface StartIdentityApiOptions {
+  /** FIX-OPS-002 D-13: the escalation reasons a suite composes; none by default (OD-OPS-002-01). */
+  readonly operationsEscalationReasons?: readonly string[];
   /** The request deadline; 10 seconds by default (a deadline test shortens it). */
   readonly requestTimeoutMs?: number;
   /** FIX-HOME-006: the request pool's settings; the driver default when absent. */
@@ -1155,6 +1158,15 @@ export async function startIdentityApi(
         engagement: { application: engagementApplication },
         // FIX-PLAT-009: the staff reads of platform records over the fault harness, as the bootstrap
         platformRecords: { reads: createPlatformRecordReads({ database: faults }) },
+        // FIX-OPS-002 Part 1: the Operations routes over the harness's database; the escalation
+        // reasons are the suite's (none by default, as the bootstrap: OD-OPS-002-01)
+        operations: {
+          application: composeOperationsApplication({
+            database: faults,
+            logger,
+            escalationReasons: options.operationsEscalationReasons ?? [],
+          }),
+        },
         // FIX-CON-009: the job report over the harness's database, as the bootstrap composes it
         contractorJobReport: {
           contractorExists: (contractorId: string) => serviceSupply.contractorExists(contractorId),
