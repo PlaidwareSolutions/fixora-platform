@@ -51,6 +51,7 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       'OPERATIONS_HELD_REPORT_CONSUMER',
       'OPERATIONS_HELD_REPORT_INTENT_CLAIM',
       'OPERATIONS_PERMISSIONS',
+      'OPERATIONS_RULE_ERRORS',
       'OPS_CASE_ASSIGN',
       'OPS_CASE_CLOSE',
       'OPS_CASE_CREATE',

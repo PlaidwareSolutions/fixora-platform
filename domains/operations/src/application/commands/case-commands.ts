@@ -5,22 +5,21 @@ import { type OpsCaseCommandData, toCaseSummary } from '../../domain/aggregates/
 import type { OpsCase } from '../../domain/aggregates/model.js';
 import {
   OPERATIONS_CASE_DUPLICATE,
-  OPERATIONS_CASE_KIND_UNKNOWN,
   OPERATIONS_ESCALATION_REASON_UNKNOWN,
-  OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED,
 } from '../../domain/errors/operations-application-errors.js';
 import {
   OPERATIONS_CASE_ALREADY_ASSIGNED,
   OPERATIONS_CASE_NOT_FOUND,
 } from '../../domain/errors/operations-errors.js';
 import {
-  assignMove,
-  closeMove,
-  escalateMove,
-  noteMove,
-  resolveMove,
-} from '../../domain/state-machines/case-moves.js';
-import { caseKindEntry } from '../../domain/value-objects/catalogue.js';
+  type CaseFacts,
+  assignOrReassignCase,
+  closeCase,
+  escalateCase,
+  noteCase,
+  resolveCase,
+} from '../../domain/state-machines/case-machine.js';
+import { caseSubjectReference } from '../../domain/state-machines/invariants.js';
 import { isCode, isNoteText, isUuid, isVersionNumber } from '../../domain/value-objects/checks.js';
 import type { OpsCaseState } from '../../domain/value-objects/vocabulary.js';
 import {
@@ -38,7 +37,7 @@ import {
  * The case commands of FIX-OPS-002 Part 1 (specification section 7; plan D-4, D-5, D-8, D-11, D-13,
  * D-14). Each follows the section 7 order: the route authenticated and authorised the actor's own key
  * before the transaction opened; the command reads its input, loads the case, compares the expected
- * version, applies the case move of `case-moves.ts` and the command's invariants, then writes under
+ * version, applies the case move of the FIX-OPS-003 machine (`case-machine.ts`) and the command's invariants, then writes under
  * the version it read (every child write compares and bumps the case version) and audits in the same
  * transaction. A refusal writes nothing. No event is written (FIX-OPS-004 attaches the outbox rows).
  */
@@ -136,13 +135,12 @@ export function createOpsCaseCommand(
     if (!isCode(input.subjectType)) invalid.push('subject_type');
     if (!isUuid(input.subjectId)) invalid.push('subject_id');
     if (invalid.length > 0 || id === undefined) throw requestInvalid(invalid);
-    const entry = caseKindEntry(input.caseKind);
-    if (entry === undefined) throw new AppError(OPERATIONS_CASE_KIND_UNKNOWN);
-    const subjectType = input.subjectType as string;
-    const subjectId = input.subjectId as string;
-    if (!entry.subjectTypes.includes(subjectType)) {
-      throw new AppError(OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED);
-    }
+    // invariant 1 (FIX-OPS-003 D-11): the subject is one of the kind's record kinds, by reference
+    const { entry, subjectType, subjectId } = caseSubjectReference(
+      input.caseKind as string,
+      input.subjectType as string,
+      input.subjectId as string,
+    );
     const queue = await runtime.queues.findQueueByKey(tx, entry.queueKey);
     if (queue === undefined) {
       throw new Error('an Operations case kind has no queue: the queue migration is not applied');
@@ -212,7 +210,7 @@ export function assignOpsCaseCommand(
       const { actor, caseId, expectedVersion } = readTarget(input, name, extra);
       const assigneeUserId = input.assigneeUserId as string;
       const found = await loadForCommand(runtime, tx, caseId, expectedVersion);
-      const next = assignMove(found.state);
+      const next = assignOrReassignCase(found.state);
       const current = await runtime.cases.currentAssignment(tx, caseId);
       if (current?.assigneeUserId === assigneeUserId) {
         throw new AppError(OPERATIONS_CASE_ALREADY_ASSIGNED);
@@ -281,7 +279,7 @@ export function escalateOpsCaseCommand(
       const { actor, caseId, expectedVersion } = readTarget(input, name, extra);
       const reasonCode = input.reasonCode as string;
       const found = await loadForCommand(runtime, tx, caseId, expectedVersion);
-      const next = escalateMove(found.state);
+      const next = escalateCase(found.state);
       // D-13: the reason must be one of the owner's list; none exists yet, so this refuses all
       if (!runtime.escalationReasons.includes(reasonCode)) {
         throw new AppError(OPERATIONS_ESCALATION_REASON_UNKNOWN);
@@ -337,7 +335,7 @@ export function addInternalNoteCommand(
       if (!isUuid(input.noteId)) extra.push('note_id');
       const { actor, caseId, expectedVersion } = readTarget(input, name, extra);
       const found = await loadForCommand(runtime, tx, caseId, expectedVersion);
-      noteMove(found.state);
+      noteCase(found.state);
       const written = await runtime.cases.addNote(tx, caseId, expectedVersion, {
         id: input.noteId as string,
         authorUserId: actor.userId,
@@ -367,7 +365,7 @@ export function addInternalNoteCommand(
 function stateCommand(
   name: 'ResolveOpsCase' | 'CloseOpsCase',
   action: string,
-  move: (state: OpsCaseState) => OpsCaseState,
+  move: (state: OpsCaseState, facts: CaseFacts) => OpsCaseState,
 ) {
   return (
     runtime: OperationsRuntime,
@@ -381,7 +379,9 @@ function stateCommand(
       async () => {
         const { actor, caseId, expectedVersion } = readTarget(input, name);
         const found = await loadForCommand(runtime, tx, caseId, expectedVersion);
-        const next = move(found.state);
+        // FIX-OPS-003 D-4: the work moves need the case taken (a current assignment)
+        const taken = (await runtime.cases.currentAssignment(tx, caseId)) !== undefined;
+        const next = move(found.state, { taken });
         const saved = await moveTo(runtime, tx, found, expectedVersion, next);
         await auditCase(runtime, tx, {
           actor,
@@ -405,10 +405,10 @@ export type CloseOpsCaseInput = CaseTarget;
 export const resolveOpsCaseCommand = stateCommand(
   'ResolveOpsCase',
   'operations.case.resolved',
-  resolveMove,
+  resolveCase,
 );
 export const closeOpsCaseCommand = stateCommand(
   'CloseOpsCase',
   'operations.case.closed',
-  closeMove,
+  closeCase,
 );

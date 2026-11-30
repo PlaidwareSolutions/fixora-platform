@@ -414,6 +414,43 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect(audit?.after_summary).toMatchObject({ reason_code: TEST_REASON, state: 'ESCALATED' });
   });
 
+  test('FIX-OPS-003 D-4: an escalated case nobody took is not resolved (OPERATIONS_CASE_NOT_TAKEN, nothing written); taken, it is', async () => {
+    const created = await openCase();
+    const actor = user();
+    await run((tx) =>
+      app.commands.escalateOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 1,
+        escalationId: newId(),
+        reasonCode: TEST_REASON,
+      }),
+    );
+    const before = await snapshot(created.id);
+    const refused = await appRejection(
+      run((tx) =>
+        app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 3 }),
+      ),
+    );
+    expect(refused.code).toBe('OPERATIONS_CASE_NOT_TAKEN');
+    expect(refused.details).toEqual({ state: 'ESCALATED' });
+    expect(await snapshot(created.id)).toEqual(before);
+    expect(await auditsOf(actor.userId)).toHaveLength(1);
+    await run((tx) =>
+      app.commands.assignOpsCase(tx, {
+        actor,
+        caseId: created.id,
+        expectedVersion: 3,
+        assignmentId: newId(),
+        assigneeUserId: actor.userId,
+      }),
+    );
+    const resolved = await run((tx) =>
+      app.commands.resolveOpsCase(tx, { actor, caseId: created.id, expectedVersion: 4 }),
+    );
+    expect(resolved.data.case).toMatchObject({ state: 'RESOLVED', version: 5 });
+  });
+
   test('OD-OPS-002-01: with no reason list composed every escalation is refused and writes nothing', async () => {
     const created = await openCase();
     const actor = user();

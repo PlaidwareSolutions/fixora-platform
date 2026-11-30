@@ -113,6 +113,8 @@ export {
 export type { OperationsPermission } from '../application/commands/permissions.js';
 export { OPERATIONS_APPLICATION_ERRORS } from '../domain/errors/operations-application-errors.js';
 export { OPERATIONS_ERRORS } from '../domain/errors/operations-errors.js';
+// FIX-OPS-003 D-13: the refusals of the machines, invariants and the separation-of-duties check
+export { OPERATIONS_RULE_ERRORS } from '../domain/errors/operations-rule-errors.js';
 export { CASE_KINDS, ESCALATION_REASONS } from '../domain/value-objects/catalogue.js';
 export { QUEUE_PAGE_DEFAULT, QUEUE_PAGE_LIMIT } from '../application/queries/queries.js';
 export type {

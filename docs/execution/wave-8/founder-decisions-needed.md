@@ -576,9 +576,37 @@ Raised by `docs/implementation/FIX-OPS-002-plan.md` (2026-11-30).
 - **Placeholder (fails closed).** Only the moves of the amendment; no command moves a case to `IN_PROGRESS` or a waiting state.
 - **For FIX-OPS-003 to decide (HIGH review of the Part 1 build, 2026-11-30).** (a) A case nobody took can reach `RESOLVED` through `OPEN -> ESCALATED -> RESOLVED`, although resolve refuses `OPEN`; it cannot happen today because every escalation is refused (OD-OPS-002-01), and FIX-OPS-003 decides whether resolving an escalated case needs a current assignment. (b) Resolve and close never end the current assignment, so a `CLOSED` case keeps one; FIX-OPS-003 decides whether closing (or resolving) ends it.
 
+- **Addressed by FIX-OPS-003 (plan D-2 to D-5; closes when that branch merges).** The machine replaces the interim moves; (a) is refused (`OPERATIONS_CASE_NOT_TAKEN`: resolving needs a current assignment); (b) is kept as built (the drawing does not speak of assignments; the last holder stays recorded and gains nothing).
+
 ### G-OPS-002-3 An assignee is not checked to be staff (lead; raised by the FIX-OPS-002 plan, D-8)
 
 - **Gap.** `AssignOpsCase` records any user id as the assignee: Customer & Identity has no read another domain may use to ask whether a person holds a staff key. Invariant 5 holds (an assignment grants nothing; every command authorizes its own caller), but a case can be assigned to someone who cannot act on it.
 - **Options.** (A) The staff screen picks the assignee from FIX-ID-009's staff read, and a later row adds a Customer & Identity facade read the command checks. (B) Leave as is.
 - **Engineering recommendation.** A.
 - **Placeholder.** As built: no check; the assignee gains nothing.
+
+## 10. Raised at planning: FIX-OPS-003 (Operations state machines and invariants)
+
+Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, legal or commercial value is registered: the money amount stays under OD-W8-04 and the kinds under OD-W8-17.
+
+### G-OPS-003-1 The reading of the `\-> ESCALATED` branch (lead; ratification; raised by the FIX-OPS-003 plan, D-2)
+
+- **Gap.** In specification section 5 the branch's backslash sits under `RESOLVED`, so a column reading gives `RESOLVED -> ESCALATED`. The plan does not adopt it (escalation asks for help with open work) and the dated amendment of 2026-11-30 reads the branch as escalation from `OPEN`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_EXTERNAL` and `WAITING_CUSTOMER`, as FIX-OPS-002's interim moves did.
+- **Options.** (A) Ratify the amendment's reading. (B) The literal reading (a resolved case can be escalated; reopening would then be implied, which is FIX-OPS-004's).
+- **Engineering recommendation.** A.
+- **Placeholder (as built).** A: never from `RESOLVED`, `CLOSED` or `ESCALATED`.
+- **Lead-ratified 2026-11-30: option A** (the reading as built, matching FIX-OPS-002's interim moves); reversible by a dated amendment. Not an owner decision.
+- **Also lead-ratified 2026-11-30 (FIX-OPS-003 plan D-8, under OD-W8-04):** while the money amount slot is empty, a money kind is refused at authorization for every authorizer; no second-person rule for money is applied. Reversible by a dated amendment. Not an owner decision; the amount stays the owner's under OD-W8-04.
+
+### G-OPS-003-2 No arrow or column for a person declining a proposal (lead; product mechanics; raised by the FIX-OPS-003 plan, D-6)
+
+- **Gap.** The drawing reaches `REJECTED` only from `EXECUTING` (the owning domain refused). A staff member who declines a proposal has no arrow, and `operations.manual_actions` has no column naming who declined.
+- **Options.** (A) With the manual-action screen (FIX-OPSW-011) or FIX-OPS-002 Part 2: `PROPOSED -> REJECTED` (and perhaps `AUTHORIZED -> REJECTED`) by a dated amendment, with an expand migration for the person and time. (B) No decline: an unwanted proposal stays `PROPOSED`.
+- **Engineering recommendation.** A, when the screen that offers it is built.
+- **Placeholder (as built, fails closed).** B: a proposal nobody authorizes stays `PROPOSED`; nothing runs without an authorization.
+
+### G-OPS-003-3 No reconciliation arrow for an action whose answer is unknown (lead; raised by the FIX-OPS-003 plan, D-9)
+
+- **Gap.** An execution answer that is not exactly known (a timeout, a lost reply, an answer to another call) leaves the action `EXECUTING` and flags it for a person (section 17). Asking the owning domain again by the action's operation id, and what a person does with an action that stays unresolved, are not built.
+- **What would close it.** FIX-OPS-002 Part 2 (the port contract: `REFUSED` and `FAILED` mean nothing was committed; a repeat call with the same idempotency key answers the first result) and FIX-OPS-004 (a job that re-asks and opens a case).
+- **Placeholder (fails closed).** The action stays `EXECUTING`, never `SUCCEEDED`, `FAILED` or `REJECTED` on a guess.

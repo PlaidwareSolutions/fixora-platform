@@ -1,6 +1,7 @@
 import {
   OPERATIONS_APPLICATION_ERRORS,
   OPERATIONS_ERRORS,
+  OPERATIONS_RULE_ERRORS,
   OPS_CASE_ASSIGN,
   OPS_CASE_CLOSE,
   OPS_CASE_CREATE,
@@ -44,7 +45,10 @@ export interface OperationsRoutesOptions {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const byCode = new Map(
-  [...OPERATIONS_ERRORS, ...OPERATIONS_APPLICATION_ERRORS].map((d) => [d.code, d]),
+  [...OPERATIONS_ERRORS, ...OPERATIONS_APPLICATION_ERRORS, ...OPERATIONS_RULE_ERRORS].map((d) => [
+    d.code,
+    d,
+  ]),
 );
 function error(code: string): ErrorDefinition {
   const definition = byCode.get(code);
@@ -309,7 +313,8 @@ export function operationsRoutes(options: OperationsRoutesOptions): RouteDefinit
       operationId: 'resolveOpsCase',
       permission: OPS_CASE_RESOLVE,
       versioned: true,
-      errors: caseCommandErrors(),
+      // FIX-OPS-003 D-4: a case nobody holds cannot be resolved
+      errors: caseCommandErrors(error('OPERATIONS_CASE_NOT_TAKEN')),
       handle: async (request) => {
         readBody(request.body, ['expected_version']);
         const result = await commands.resolveOpsCase(transactionOf(request), {

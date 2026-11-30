@@ -1,0 +1,165 @@
+import { AppError } from '@fixora/platform-errors';
+
+import type { ManualAction } from '../aggregates/model.js';
+import {
+  OPERATIONS_CASE_KIND_UNKNOWN,
+  OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED,
+} from '../errors/operations-application-errors.js';
+import {
+  OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN,
+  OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED,
+} from '../errors/operations-rule-errors.js';
+import { type CaseKindEntry, caseKindEntry } from '../value-objects/catalogue.js';
+import { isCode, isDate, isUuid } from '../value-objects/checks.js';
+import { type Duty, isDuty } from './separation-of-duties.js';
+
+/**
+ * The six invariants of specification section 6 as pure rules (FIX-OPS-003 plan D-11, section 5).
+ * Invariant 4 (the timeline is a projection) has no function: no rule takes a timeline input, and
+ * `sources.test.ts` holds that no machine module names one.
+ */
+
+// Invariant 1: Operations owns the human case, not the underlying business entity --------------
+
+export interface CaseSubjectReference {
+  readonly entry: CaseKindEntry;
+  readonly subjectType: string;
+  readonly subjectId: string;
+}
+
+/**
+ * A case's subject is one of its kind's record kinds and an id, by reference only: nothing of the
+ * owning domain's record is read, copied or decided here.
+ */
+export function caseSubjectReference(
+  caseKind: string,
+  subjectType: string,
+  subjectId: string,
+): CaseSubjectReference {
+  const entry = caseKindEntry(caseKind);
+  if (entry === undefined) throw new AppError(OPERATIONS_CASE_KIND_UNKNOWN);
+  if (!entry.subjectTypes.includes(subjectType)) {
+    throw new AppError(OPERATIONS_SUBJECT_TYPE_NOT_ALLOWED);
+  }
+  if (!isUuid(subjectId)) throw new TypeError('caseSubjectReference: subjectId is not a uuid');
+  return Object.freeze({ entry, subjectType, subjectId });
+}
+
+// Invariants 2 and 6: one declared owning-domain operation per kind -----------------------------
+
+/** The domains a manual action may change, by their workspace names; never Operations itself. */
+export const OWNING_DOMAINS = Object.freeze([
+  'commerce',
+  'customer-identity',
+  'diagnosis-ai',
+  'ecosystem',
+  'engagement',
+  'growth',
+  'home-intelligence',
+  'intelligence',
+  'marketplace-fulfillment',
+  'marketplace-supply',
+  'service-execution',
+  'trust-risk',
+] as const);
+export type OwningDomain = (typeof OWNING_DOMAINS)[number];
+
+/**
+ * One manual-action kind (OD-W8-17 A): exactly one existing owning-domain staff operation, reached
+ * through a declared port (FIX-OPS-002 Part 2), on one record type of that domain, with its duty
+ * (OD-W8-04).
+ */
+export interface ManualActionKindDeclaration {
+  readonly kind: string;
+  readonly owningDomain: OwningDomain;
+  /** The port operation's name, `camelCase`. */
+  readonly operation: string;
+  readonly targetType: string;
+  readonly duty: Duty;
+}
+
+/**
+ * The declared kinds on `main`: **none**. FIX-OPS-002 Part 2 adds each kind with its port
+ * (G-OPS-002-1); until then every proposal is refused. Compositions pass this constant; tests
+ * compose their own list.
+ */
+export const MANUAL_ACTION_KINDS: readonly ManualActionKindDeclaration[] = Object.freeze([]);
+
+const OPERATION_NAME = /^[a-z][A-Za-z0-9]{1,63}$/;
+
+/** A list of declarations is well formed: every field valid, each kind once. A bad list is a programming error. */
+export function validateKindDeclarations(
+  kinds: readonly ManualActionKindDeclaration[],
+): readonly ManualActionKindDeclaration[] {
+  const seen = new Set<string>();
+  for (const k of kinds) {
+    const valid =
+      isCode(k.kind) &&
+      (OWNING_DOMAINS as readonly string[]).includes(k.owningDomain) &&
+      typeof k.operation === 'string' &&
+      OPERATION_NAME.test(k.operation) &&
+      isCode(k.targetType) &&
+      isDuty(k.duty);
+    if (!valid) throw new TypeError(`validateKindDeclarations: ${k.kind} is malformed`);
+    if (seen.has(k.kind)) throw new TypeError(`validateKindDeclarations: ${k.kind} twice`);
+    seen.add(k.kind);
+  }
+  return kinds;
+}
+
+/** The one declaration of `actionKind`, or `OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`. */
+export function declaredKind(
+  kinds: readonly ManualActionKindDeclaration[],
+  actionKind: string,
+): ManualActionKindDeclaration {
+  const found = validateKindDeclarations(kinds).filter((k) => k.kind === actionKind);
+  const [only] = found;
+  if (only === undefined) throw new AppError(OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN);
+  return only;
+}
+
+/** The target is the record type the kind's operation changes. */
+export function requireDeclaredTarget(
+  declaration: ManualActionKindDeclaration,
+  targetType: string,
+): void {
+  if (declaration.targetType !== targetType) {
+    throw new AppError(OPERATIONS_MANUAL_ACTION_TARGET_NOT_ALLOWED);
+  }
+}
+
+// Invariant 3: a high-impact manual action records actor, reason, authorization and result -----
+
+/**
+ * A finished action names its proposer and reason, its authorizer and time, its execution operation
+ * and start, and its outcome and finish. A record without one of them is a programming error: the
+ * machine never builds it.
+ */
+export function requireAccountable(action: ManualAction): void {
+  const accountable =
+    isUuid(action.proposedByUserId) &&
+    isCode(action.reasonCode) &&
+    isUuid(action.authorizedByUserId) &&
+    isDate(action.authorizedAt) &&
+    isUuid(action.executionOperationId) &&
+    isDate(action.executionStartedAt) &&
+    isCode(action.outcomeCode) &&
+    isDate(action.finishedAt);
+  if (!accountable) {
+    throw new TypeError('requireAccountable: a finished manual action lacks a recorded step');
+  }
+}
+
+// Invariant 5: queue assignment does not grant permissions beyond the actor's role -------------
+
+export interface ActorAuthorityFacts {
+  /** The permission keys the actor's roles hold (Customer & Identity, via the route). */
+  readonly roleKeys: readonly string[];
+  /** Whether the actor holds the case's current assignment: never an authority. */
+  readonly isCurrentAssignee: boolean;
+}
+
+/** The keys an actor may use: their roles' keys; an assignment adds none. */
+export function effectivePermissions(facts: ActorAuthorityFacts): readonly string[] {
+  return Object.freeze([...new Set(facts.roleKeys)]);
+}
