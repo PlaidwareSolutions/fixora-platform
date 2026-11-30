@@ -4,7 +4,7 @@
 **Branch / worktree:** `req/FIX-TECH-018-location-eta-permissions`, `/Users/nawaz/projects/fixora-wt-tech018`, from `origin/main` at `1664d133`.
 **Decision rule:** the owner removed the plan-approval gate; every decision below is the recommended option. OD-W4-05 (location) and OD-W4-06 (ETA) are **open** (`docs/execution/wave-4/founder-decisions-needed.md`), so per the requirement's precondition ("or the no-location, no-ETA behaviour is built") and `docs/execution/wave-5/execution-sequence.md` ("with them unanswered it ships the no-location behaviour") this row builds option A of each. No founder, legal or commercial value is set.
 **Server, contract, migration, permission, route, event:** none.
-**Split:** Part 1 is this branch (the no-location, no-ETA behaviour pinned); the rest waits on the founder's OD-W4-05 and OD-W4-06 (sections 0.1 and 6).
+**Split:** Part 1 is this branch (the no-location, no-ETA behaviour pinned). The rest was waiting on the founder's OD-W4-05 and OD-W4-06; since founder round 31 (2026-11-29) both are decided option A for the alpha, so the rest is not built for the alpha and is looked at again before the invited beta (sections 0.1 and 6).
 
 ## 0. Status of this row and what it leaves for FIX-TECH-016
 
@@ -12,7 +12,9 @@
 
 By the lead's ruling (2026-11-29), the requirement stays **IN PROGRESS**, recorded as "Part 1: the no-location, no-ETA behaviour pinned". The acceptance criterion "Where allowed, location stops on arrival" cannot be met while OD-W4-05 and OD-W4-06 are open. Both go to the owner in the next question round. The requirement completes with whatever they decide (plan section 6), or is closed as built if the founder decides there is never location. Nothing in this branch marks it DONE.
 
-### 0.2 What this row leaves for FIX-TECH-016 Parts 3 and 4 (not built, by lead ruling)
+**Update 2026-11-30 (founder round 31).** OD-W4-05 and OD-W4-06 were decided by the owner on 2026-11-29 (`docs/01-business/founder-decisions/founder-round-31.md`): "option A for both, for the alpha. No location is captured and no ETA is shown; en route and arrival are taps. To be decided again before the invited beta." The criterion "Where allowed, location stops on arrival" is therefore not applicable for the alpha (no location is ever allowed, so nothing has to stop), and is revisited when OD-W4-05 is decided again before the invited beta. That is a deferral with a named revisit point, not a met criterion. The requirement stays IN PROGRESS; the lead decides at reconciliation. The per-criterion status is in the requirement's Parts section.
+
+### 0.2 What this row leaves for FIX-TECH-016 Parts 3 and 4 (not built, by lead ruling; for the alpha by founder round 31 and the lead rulings of 2026-11-30)
 
 FIX-TECH-016 Parts 1 and 2 are merged. Parts 3 and 4 are **not built** by the lead's ruling, and this row builds nothing of theirs:
 
@@ -54,7 +56,7 @@ A technician on the appointment detail taps "I'm on my way" and later "I've arri
 | --- | --- |
 | With location disallowed, no permission request and no coordinates are sent | unit `lib/location-eta.test.ts` "the progress taps send exactly the frozen empty body" and "carriesLocation"; scans "no geolocation or Permissions API", "no coordinate or estimate field in any source", "no operation that carries a location or an estimate"; browser `tech-018-location-eta.spec.ts` both cases (API call counters at 0; every request body checked) |
 | Denial and revocation leave the en-route and arrival taps working | browser `tech-018-location-eta.spec.ts` "not granted": both taps confirmed by the real server; "granted": the same |
-| Where allowed, location stops on arrival | not applicable while OD-W4-05 is open: nothing is ever sent, so nothing has to stop. Pinned by the same scans; the "when decided" hand-off (section 6) carries it |
+| Where allowed, location stops on arrival | not applicable while OD-W4-05 is open (since 2026-11-29: not applicable under OD-W4-05 option A for the alpha, founder round 31; revisit before the invited beta): nothing is ever sent, so nothing has to stop. Pinned by the same scans; the "when decided" hand-off (section 6) carries it |
 | No ETA offered (OD-W4-06) | scans "no arrival estimate input or word" |
 | No words promising location | scan "no copy that promises location or tracking" |
 
@@ -66,9 +68,11 @@ Break-by-hand (commit first, restore after): (B1) `sendProgress` sends `{ latitu
 
 ## 5. Open decisions and gaps
 
-- **OD-W4-05** (location) and **OD-W4-06** (ETA) stay open and fail closed exactly as registered: `UpdateOperationalLocation` refuses; no ETA is shown. No new register entry.
+- **OD-W4-05** (location) and **OD-W4-06** (ETA) stay open and fail closed exactly as registered: `UpdateOperationalLocation` refuses; no ETA is shown. No new register entry. **Decided 2026-11-29, option A for both, for the alpha (founder round 31); to be decided again before the invited beta.** The behaviour is unchanged: `UpdateOperationalLocation` still refuses and no ETA is shown.
 
 ## 6. When OD-W4-05 or OD-W4-06 is decided (hand-off)
+
+**2026-11-30:** both were decided option A for the alpha in founder round 31, which needs no client work beyond Part 1. The items below apply if the decision taken again before the invited beta chooses option B or C.
 
 - **OD-W4-05 option B** needs, before any client work: counsel's consent wording, a founder-set retention (FD-14 does not name location), the retention class on `fulfillment.technician_operational_locations`, a server `UpdateOperationalLocation` that accepts, and a change to `Permissions-Policy` (`geolocation=(self)`). The client then asks for permission at the en-route tap only, with the purpose stated, sends only while `EN_ROUTE`, stops on the arrival answer and on leaving the screen, and shows a clear state on denial or revocation while the taps keep working. `LOCATION_ETA.requestsLocationPermission` and `sendsCoordinates` change with it, and the scans in `location-eta.test.ts` are amended deliberately (the allowed file named), as FIX-TECH-005 D4 did for the maps link. Option C is a native-client question (requirement, out of scope).
 - **OD-W4-06 option B** needs a contract field for the estimate and its server bounds; the en-route tap then offers it, validated locally against the server-stated limits. Option C (a routing provider) is a vendor and spend decision with an adapter on the server; the client shows only what the server returns.
@@ -110,3 +114,7 @@ Background location, a routing provider, any server, contract or header change, 
 | B3 no permission query | `navigator.permissions.query({ name: 'geolocation' })` in the en-route handler | the same scan; browser (with B2): `permissions.query:geolocation` |
 | B4 no arrival estimate | a minutes-until-arrival input next to the en-route tap | scan "offers no arrival estimate" |
 | B5 no words promising location | "Fixora shares your location while you are on your way." added | scan "no words that promise location or tracking" |
+
+### 8.3 Hand-off after founder round 31 (2026-11-30)
+
+No code changes with this note. OD-W4-05 and OD-W4-06 are decided, option A for both, for the alpha (founder round 31, 2026-11-29): "option A for both, for the alpha. No location is captured and no ETA is shown; en route and arrival are taps. To be decided again before the invited beta." Part 1's pins stay as they are and are now the decided behaviour for the alpha, not a fail-closed stand-in. Before the invited beta the two questions are asked again; if either answer is option B or C, section 6 is the starting list. Until then the criterion "Where allowed, location stops on arrival" stays not applicable for the alpha, and the requirement stays IN PROGRESS for the lead's reconciliation.
