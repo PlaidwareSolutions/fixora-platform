@@ -396,9 +396,7 @@ describe('a refusal that is the deployment, not the person (FIX-HO-001 review 18
 describe('the provider user id through a renewal (FIX-AUTH-CLIENT-RENEWAL-SUBJECT; structural, not the live SDK)', () => {
   /** A vendor stand-in holding one live session whose user id the test sets (`undefined`: absent). */
   function liveSdk(userId: () => string | undefined) {
-    let restores = 0;
     return {
-      restores: () => restores,
       ...fakeSdk({
         session: {
           getTokens: () => ({ session_token: 's', session_jwt: 'a.b.c' }),
@@ -408,10 +406,7 @@ describe('the provider user id through a renewal (FIX-AUTH-CLIENT-RENEWAL-SUBJEC
               ? { started_at: '2026-11-01T00:00:00Z' }
               : { started_at: '2026-11-01T00:00:00Z', user_id: id };
           },
-          authenticate: () => {
-            restores += 1;
-            return Promise.resolve({});
-          },
+          authenticate: () => Promise.resolve({}),
           revoke: () => Promise.resolve({}),
         },
       }),

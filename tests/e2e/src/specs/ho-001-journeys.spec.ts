@@ -9,6 +9,7 @@ import {
   mintPrincipal,
   renewPrincipal,
   restoreProvider,
+  WEB_ORIGIN,
   test,
 } from '../harness/index.js';
 
@@ -219,6 +220,55 @@ test("FIX-AUTH-CLIENT-RENEWAL-SUBJECT: a renewal that finds ANOTHER person in th
   await page.waitForTimeout(1_500);
   expect(posts).toHaveLength(1);
   await expect(page.getByRole('region', { name: 'Your session has ended' })).toHaveCount(0);
+});
+
+test("G-CMD-RETRY-PERSON-1: a 503, then A signs out and B signs in during the wait: A's household creation is never retried under B (exactly one POST)", async ({
+  page,
+}) => {
+  // review MINOR 1: the run must end by the runner's own check (aborted), not by a rejected send
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const posts: string[] = [];
+  let first = true;
+  await page.route(`${API_ORIGIN}/api/v1/households`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posts.push(route.request().headers().authorization ?? '');
+    if (!first) return route.continue();
+    first = false;
+    // the server asks for a wait long enough to change the person in the meantime
+    return route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: {
+        'access-control-allow-origin': WEB_ORIGIN,
+        'access-control-expose-headers': 'x-correlation-id, retry-after',
+        'retry-after': '6',
+        'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
+      },
+      body: JSON.stringify({
+        error: { code: 'SERVICE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+      }),
+    });
+  });
+  const a = await mintPrincipal('homeowner');
+  await signInThroughScreen(page, a.token);
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.getByRole('button', { name: 'Accept and continue' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/household$/);
+  await page.getByRole('button', { name: 'Create my household' }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  const startedAt = Date.now();
+  // within the wait, without a page load (the run's closure stays alive): A signs out, B signs in
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  const b = await mintPrincipal('homeowner');
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
+  await page.getByLabel('Test sign-in token (development only)').fill(b.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await page.waitForTimeout(Math.max(0, 8_000 - (Date.now() - startedAt)));
+  expect(posts).toHaveLength(1); // the earlier runner sent attempt 2 under B's token
+  expect(pageErrors).toEqual([]);
 });
 
 test('AC-12: sign-out ends the session, clears the tab, and back navigation shows nothing protected', async ({

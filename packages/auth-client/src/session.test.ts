@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createFixtureSignInProvider, fixtureSubject } from './adapters/fixture.js';
 import { DESTINATION_KEY, createDestinationStore, isSafePath } from './destination.js';
 import type { SignInProvider } from './port.js';
-import { createSessionController } from './session.js';
+import { SessionChangedError, createSessionController } from './session.js';
 
 function memoryStorage(): Map<string, string> & {
   getItem(k: string): string | null;
@@ -568,6 +568,119 @@ describe('one comparison for every way into signed_in (FIX-AUTH-CLIENT-RENEWAL-S
     expect(sent.count).toBe(1);
     expect(counts.cleaned).toBe(1);
     expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+
+  it('second review m1: a call sent AFTER a person change that joins the renewal started before it gets one fresh renewal and its resend', async () => {
+    // boot names A; B's sign-in on the held session; the pending renewal R1; the fresh renewal R2
+    const { controller, counts, provider } = await signedIn([
+      'user-a',
+      'user-b',
+      'user-b',
+      'user-b',
+    ]);
+    const release = provider.holdNext();
+    const x = sender(['expired', 'ok']);
+    const pendingX = controller.withRenewal(x.call, expired); // sent as A; starts R1
+    await Promise.resolve();
+    expect(provider.calls.restore).toBe(1);
+    await controller.signIn(request); // B on A's held session: changed, the generation moves
+    const z = sender(['expired', 'ok']);
+    const pendingZ = controller.withRenewal(z.call, expired); // sent as B; joins R1
+    await Promise.resolve();
+    release();
+    expect(await pendingX).toBe('expired');
+    expect(x.sent.count).toBe(1); // A's call never resent
+    expect(await pendingZ).toBe('ok');
+    expect(z.sent.count).toBe(2); // B's own call renewed afresh and resent once
+    expect(provider.calls.restore).toBe(2);
+    expect(counts.cleaned).toBe(1);
+    expect(controller.getState()).toEqual({ status: 'signed_in', epoch: 1 });
+  });
+});
+
+describe('bind(): a run of calls bound to the person signed in when it started (G-CMD-RETRY-PERSON-1)', () => {
+  type Answer = 'ok' | 'expired';
+  const expired = (answer: Answer) => answer === 'expired';
+  const request = { method: 'email_code', step: 'confirm', code: '1' } as const;
+
+  function people(list: (string | undefined)[]) {
+    let current: string | undefined;
+    const value: SignInProvider = {
+      name: 'scripted',
+      methods: ['email_code'],
+      oauthProviders: [],
+      contentSecurityOrigins: { connect: [], frame: [], script: [] },
+      restore: () => {
+        current = list.shift();
+        return Promise.resolve('signed_in');
+      },
+      signIn: () => {
+        current = list.shift();
+        return Promise.resolve({ kind: 'signed_in' });
+      },
+      subject: () => current,
+      credential: () => Promise.resolve('c'),
+      signOut: () => Promise.resolve(),
+    };
+    return value;
+  }
+  const once = (answers: Answer[]) => {
+    const sent = { count: 0 };
+    return {
+      sent,
+      call: () => {
+        sent.count += 1;
+        return Promise.resolve<Answer>(answers.shift() ?? 'expired');
+      },
+    };
+  };
+
+  it('stays current through a same-person renewal, and its calls resend once as usual', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    const c = once(['expired', 'ok']);
+    expect(await bound.withRenewal(c.call, expired)).toBe('ok');
+    expect(c.sent.count).toBe(2);
+    expect(bound.current()).toBe(true);
+  });
+
+  it("is no longer current after another call's renewal found another person: its next call is refused without a request", async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-b']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.withRenewal(once(['expired']).call, expired); // another call: A to B
+    expect(bound.current()).toBe(false);
+    const c = once(['ok']);
+    await expect(bound.withRenewal(c.call, expired)).rejects.toBeInstanceOf(SessionChangedError);
+    expect(c.sent.count).toBe(0);
+  });
+
+  it('is no longer current after a sign-out, even when the same person signs in again', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.signOut();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(false);
+  });
+
+  it('a person-changing sign-in on the held session ends it too; a later bind is current again', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-b']) });
+    await controller.restore();
+    const bound = controller.bind();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(false);
+    expect(controller.bind().current()).toBe(true);
+  });
+
+  it('an expiry and the same person signing in again in place keeps it current', async () => {
+    const controller = createSessionController({ provider: people(['user-a', 'user-a']) });
+    await controller.restore();
+    const bound = controller.bind();
+    controller.markExpired();
+    await controller.signIn(request);
+    expect(bound.current()).toBe(true);
   });
 });
 

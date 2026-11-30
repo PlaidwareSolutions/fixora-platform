@@ -34,6 +34,12 @@ export interface RunCommandOptions {
   readonly backoffMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly generateId?: IdGenerator;
+  /**
+   * G-CMD-RETRY-PERSON-1: asked before every attempt after the first (after the wait). `false` ends
+   * the run as `aborted` with nothing sent: the person the run was started for may no longer be
+   * the one signed in (pass the session controller's `bind().current`). Absent: never asked.
+   */
+  readonly stillCurrent?: () => boolean;
 }
 
 /**
@@ -64,6 +70,14 @@ export async function runCommand<Data>(
   const sleep = options.sleep ?? defaultSleep;
   let backoff = options.backoffMs ?? 500;
   for (let attempt = 1; ; attempt += 1) {
+    if (attempt > 1 && options.stillCurrent !== undefined && !options.stillCurrent()) {
+      return {
+        ok: false,
+        state: 'aborted',
+        failure: { kind: 'aborted', correlationId: intent.correlationId },
+        intent,
+      };
+    }
     const result = await send(intent);
     if (result.ok) return { ok: true, data: result.data, replayed: result.replayed, intent };
     const failure = result.failure;

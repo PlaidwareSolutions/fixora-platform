@@ -44,6 +44,26 @@ export interface SessionState {
 
 export type SessionListener = (state: SessionState) => void;
 
+/** Thrown by a bound `withRenewal` asked to send after the person may have changed; nothing is sent. */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('the person signed in may have changed since this run started; nothing was sent');
+    this.name = 'SessionChangedError';
+  }
+}
+
+/** One run bound to the person signed in when it started (`SessionController.bind()`). */
+export interface BoundSession {
+  /**
+   * As the controller's `withRenewal`, with every call sent under the generation of `bind()`: a
+   * renewal resends only while that generation holds. Once it has moved the call is NOT made and
+   * `SessionChangedError` is thrown (check `current()` first).
+   */
+  withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
+  /** `true` while no person change and no sign-out has happened since `bind()` (a function property: pass it as is). */
+  readonly current: () => boolean;
+}
+
 export interface SessionController {
   getState(): SessionState;
   subscribe(listener: SessionListener): () => void;
@@ -79,6 +99,13 @@ export interface SessionController {
    * start afresh), the session stays signed in for the new person, and the first answer is returned.
    */
   withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T>;
+  /**
+   * G-CMD-RETRY-PERSON-1: binds a run of several calls (one submission and its retries) to the
+   * person signed in now. Its `withRenewal` sends every call under the generation of this moment;
+   * its `current()` answers `false` once the person may have changed since (a person-changing
+   * arrival, or a sign-out). A run checks `current()` before each retry and ends without sending.
+   */
+  bind(): BoundSession;
   /** Ends the session at the provider, forgets the deep link, runs the sign-out cleanups. */
   signOut(): Promise<void>;
   /** Registers a cleanup run at sign-out (the app clears its in-memory copies of user data). */
@@ -205,6 +232,33 @@ export function createSessionController(options: SessionControllerOptions): Sess
     return renewing;
   }
 
+  /**
+   * Runs one call sent under generation `sentAs` and, if it answers "expired", renews where the
+   * provider allows it and resends once, only while `sentAs` still holds (review MAJOR 1).
+   */
+  async function withRenewalAt<T>(
+    sentAs: number,
+    call: () => Promise<T>,
+    isExpired: (answer: T) => boolean,
+  ): Promise<T> {
+    let answer = await call();
+    if (!isExpired(answer)) return answer;
+    // a late answer: the person it was sent as has already gone (another call's renewal, or a
+    // sign-out); nothing is renewed for it, resent or marked expired
+    if (generation !== sentAs) return answer;
+    let renewal = await renew();
+    // second review m1: the renewal this call joined had started before the generation moved, and
+    // this call was sent after the move; that renewal says nothing about this call's person, so
+    // one fresh renewal is asked for (the shared one has settled)
+    if (renewal === 'changed' && generation === sentAs) renewal = await renew();
+    // another (or an unnamed) person now holds the session: the first person's call is not
+    // resent, and the new person is not asked to sign in again; the remount discards the caller
+    if (renewal === 'changed' || generation !== sentAs) return answer;
+    if (renewal === 'same') answer = await call();
+    if (isExpired(answer) && generation === sentAs) markExpired();
+    return answer;
+  }
+
   /** A second-factor call: only for a signed-in person, and a failure of the call never throws. */
   async function secondFactorStep<T extends StartEnrolmentOutcome | SecondFactorOutcome>(
     step: (port: NonNullable<SignInProvider['secondFactor']>) => Promise<T>,
@@ -326,21 +380,19 @@ export function createSessionController(options: SessionControllerOptions): Sess
       }
     },
     markExpired,
-    async withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
+    withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean) {
       // the generation the call is sent under: it may be resent only while that one still holds
-      const sentAs = generation;
-      let answer = await call();
-      if (!isExpired(answer)) return answer;
-      // a late answer: the person it was sent as has already gone (another call's renewal, or a
-      // sign-out); nothing is renewed for it, resent or marked expired
-      if (generation !== sentAs) return answer;
-      const renewal = await renew();
-      // another (or an unnamed) person now holds the session: the first person's call is not
-      // resent, and the new person is not asked to sign in again; the remount discards the caller
-      if (renewal === 'changed' || generation !== sentAs) return answer;
-      if (renewal === 'same') answer = await call();
-      if (isExpired(answer) && generation === sentAs) markExpired();
-      return answer;
+      return withRenewalAt(generation, call, isExpired);
+    },
+    bind(): BoundSession {
+      const at = generation;
+      return Object.freeze({
+        withRenewal<T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> {
+          if (generation !== at) return Promise.reject(new SessionChangedError());
+          return withRenewalAt(at, call, isExpired);
+        },
+        current: () => generation === at,
+      });
     },
     async signOut() {
       generation += 1; // a call sent before the sign-out is never resent after it

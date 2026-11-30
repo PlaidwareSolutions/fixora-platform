@@ -26,6 +26,10 @@ export type SendState =
 export function useSend(caseId: string, offer: BookingOffer) {
   const { api, session, reporter } = useServices();
   const book = useRef(createIntentBook());
+  // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
+  // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
+  // goes out for someone else, and after a sign-out this mount sends nothing more
+  const [owner] = useState(() => session.bind());
   const guard = useRef(createGuard());
   const [state, setState] = useState<SendState>({ phase: 'idle' });
 
@@ -38,7 +42,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
         const signature = signatureOf(caseId, offer, windows);
         const known = book.current.intentFor('create', signature);
         const outcome = await submitCommand({
-          session,
+          session: owner,
           ...(known === undefined ? {} : { intent: known }),
           send: (intent) =>
             api.call('createServiceRequest', {
@@ -71,7 +75,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
       });
       return ran;
     },
-    [api, session, reporter, caseId, offer],
+    [api, owner, reporter, caseId, offer],
   );
   return {
     state,

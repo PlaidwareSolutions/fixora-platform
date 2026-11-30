@@ -99,6 +99,10 @@ export function useCommand<T>(
 } {
   const { session } = useServices();
   const intent = useRef<Intent | undefined>(undefined);
+  // G-CMD-RETRY-PERSON-1: the commands of this mounted screen go out for the person it was mounted
+  // for (a person change remounts it under `Protected`); a multi-step action or a kept intent never
+  // goes out for someone else, and after a sign-out this mount sends nothing more
+  const [owner] = useState(() => session.bind());
   const reload = useRef(refetch);
   useEffect(() => {
     reload.current = refetch;
@@ -109,19 +113,20 @@ export function useCommand<T>(
     async (send: (intent: Intent) => Promise<ApiResult<T>>) => {
       setPending(true);
       const result = await submitCommand({
-        session,
+        session: owner,
         send,
         ...(intent.current === undefined ? {} : { intent: intent.current }),
         refetch: () => {
           reload.current?.();
         },
       });
-      intent.current = result.ok ? undefined : result.intent;
+      // an aborted run's key is never sent again, for anyone
+      intent.current = result.ok || result.state === 'aborted' ? undefined : result.intent;
       setOutcome(result);
       setPending(false);
       return result;
     },
-    [session],
+    [owner],
   );
   return { pending, outcome, submit };
 }
