@@ -2,6 +2,8 @@ import {
   type ApiClient,
   type ApiFailure,
   type ApiResult,
+  type ClientState,
+  classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
@@ -60,6 +62,12 @@ export interface OwnerRefusal {
   readonly other: (ownerId: string) => void;
   /** The server did not say who is signed in: the screen's ordinary error. */
   readonly failed: (failure: ApiFailure) => void;
+  /**
+   * G-OWNER-BIND-2 review M-1 and second review MAJ-1: the owner read failed AFTER a renewal, during
+   * the send (`stopped()`) or during the owner read before it, so the person now signed in is
+   * unknown; when given, it is run instead of `failed`.
+   */
+  readonly failedAfterRenewal?: (failure: ApiFailure) => void;
 }
 
 /** A send of a stored key that the owner check let through (`ownerAllows`). */
@@ -97,9 +105,22 @@ export async function ownerAllows(
   correlationId: string,
   refuse: OwnerRefusal,
 ): Promise<OwnerGate | undefined> {
-  const who = await checkOwner(api, session, ownerId, correlationId);
+  // second review MAJ-1: whether the owner read itself was renewed (its call made twice): a renewal
+  // may have signed in someone else, so a failure after it is a failure after a renewal
+  let ownerReads = 0;
+  const counted: Pick<SessionController, 'withRenewal'> = {
+    withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> =>
+      session.withRenewal(() => {
+        ownerReads += 1;
+        return call();
+      }, isExpired),
+  };
+  const who = await checkOwner(api, counted, ownerId, correlationId);
   if (who.kind === 'other') refuse.other(who.ownerId);
-  if (who.kind === 'failed') refuse.failed(who.failure);
+  if (who.kind === 'failed') {
+    if (ownerReads > 1) (refuse.failedAfterRenewal ?? refuse.failed)(who.failure);
+    else refuse.failed(who.failure);
+  }
   if (who.kind !== 'same') return undefined;
   let stop: Exclude<OwnerCheck, { kind: 'same' }> | undefined;
   const bound: Pick<SessionController, 'withRenewal'> = {
@@ -126,8 +147,66 @@ export async function ownerAllows(
     stopped: () => {
       if (stop === undefined) return false;
       if (stop.kind === 'other') refuse.other(stop.ownerId);
-      else refuse.failed(stop.failure);
+      else (refuse.failedAfterRenewal ?? refuse.failed)(stop.failure);
       return true;
+    },
+  };
+}
+
+/** What a job-intent screen (findings, scope, scope change, parts) does when the gate stops a send. */
+export interface JobSendScreen {
+  /** Drops the outcome shown for the send (the "sending" or "not confirmed" view). */
+  readonly clearOutcome: () => void;
+  /**
+   * Review M-1: drops everything the earlier person left in this screen's memory (their typed words,
+   * the outcome, a chosen path, a notice, an open confirm state). The stored entry is NOT touched: it
+   * goes when the right person's read of the store deletes it.
+   */
+  readonly forget: () => void;
+  /** The screen's loading or ordinary error state. */
+  readonly show: (
+    next:
+      | { readonly phase: 'loading' }
+      | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string },
+  ) => void;
+  /** Runs the screen's own load again. */
+  readonly reload: () => void;
+}
+
+/**
+ * G-OWNER-BIND-2: the one refusal of the four job-intent screens, for `ownerAllows` (before the
+ * send) and `gate.stopped()` (a retry dropped after a renewal).
+ * - Another person: everything the earlier person left in the screen's memory is dropped at once
+ *   (review M-1: so nothing of theirs is shown even when the new person's read then fails), the
+ *   screen shows loading and reads again; that read, as the new person, deletes the earlier
+ *   person's stored entry. Until then the entry stays on the device and is never shown or sent
+ *   (every send goes through the gate).
+ * - No answer before the send: the person is unchanged as far as the app knows; the outcome is
+ *   dropped, the typed words stay, and the screen shows its ordinary error with the reference.
+ * - No answer after a renewal: the person now signed in is unknown, so the earlier person's words
+ *   are dropped too (review M-1), and the ordinary error is shown. The stored entry is kept.
+ */
+export function jobSendRefusal(screen: JobSendScreen): OwnerRefusal {
+  const error = (failure: ApiFailure): void => {
+    screen.show({
+      phase: 'error',
+      state: classifyFailure(failure),
+      reference: failure.correlationId,
+    });
+  };
+  return {
+    other: () => {
+      screen.forget();
+      screen.show({ phase: 'loading' });
+      screen.reload();
+    },
+    failed: (failure) => {
+      screen.clearOutcome();
+      error(failure);
+    },
+    failedAfterRenewal: (failure) => {
+      screen.forget();
+      error(failure);
     },
   };
 }

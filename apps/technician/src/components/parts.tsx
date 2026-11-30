@@ -39,6 +39,7 @@ import {
   sendPart,
   settlePart,
 } from '../lib/parts';
+import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -169,8 +170,8 @@ export type Outcome =
 
 export interface PartsHandlers {
   readonly edit: (draft: Draft) => void;
-  /** "Correct this part": fills the form; `gone` when the earlier part's item is not offered now. */
-  readonly correct: (draft: Draft, gone: boolean) => void;
+  /** "Correct this part": fills the form; `gone` says why the earlier part's item is not chosen now. */
+  readonly correct: (draft: Draft, gone: EquipmentGone | undefined) => void;
   readonly save: () => void;
   readonly check: () => void;
   readonly forget: () => void;
@@ -241,6 +242,66 @@ const FIELD_WORDS: Readonly<Record<NamedField, string>> = Object.freeze({
 /** FIX-SVC-008 Part B D-3: said when a re-read no longer offers the item the person chose. */
 export const EQUIPMENT_GONE =
   'The equipment item you chose is no longer listed by Fixora. Choose again, or record the part without it.';
+
+/**
+ * Review m1: said when a choice is cleared because the list could not be read just now (a failed
+ * or unreadable read). It claims only that: nothing about whether Fixora still lists the item.
+ */
+export const EQUIPMENT_NOT_READ =
+  'The equipment list could not be read just now, so Fitted to was set back to None of these. Read the parts again to choose the item again, or record the part without it.';
+
+/** Review m2: said after "Correct this part" when the list does not offer the earlier part's item. */
+export const EQUIPMENT_EARLIER_GONE =
+  'The equipment item on the earlier part is no longer offered, so Fitted to is set to None of these.';
+
+/**
+ * Review m-4: said after "Correct this part" when the list could not be read, so the earlier part's
+ * item cannot be offered; nothing was chosen on this form, so nothing is said to be "set back".
+ */
+export const EQUIPMENT_EARLIER_NOT_READ =
+  "The equipment list could not be read just now, so Fitted to is set to None of these for this correction. Read the parts again to choose the earlier part's item, or record the part without it.";
+
+/**
+ * Why "Fitted to" was set back to none (FIX-SVC-008 Part B D-3, review m1 and m2): the list was
+ * answered and does not offer the item; the list could not be read; or a correction's earlier item
+ * is not offered.
+ */
+export type EquipmentGone = 'not_offered' | 'not_read' | 'earlier_not_offered' | 'earlier_not_read';
+
+const GONE_WORDS: Readonly<Record<EquipmentGone, string>> = Object.freeze({
+  not_offered: EQUIPMENT_GONE,
+  not_read: EQUIPMENT_NOT_READ,
+  earlier_not_offered: EQUIPMENT_EARLIER_GONE,
+  earlier_not_read: EQUIPMENT_EARLIER_NOT_READ,
+});
+
+/**
+ * Second review min-2: a list Fixora answered clears a notice that only said the list could not be
+ * read ("Read the parts again" must not leave it standing); any other notice stays.
+ */
+export function goneAfterRead(
+  gone: EquipmentGone | undefined,
+  equipment: EquipmentState,
+): EquipmentGone | undefined {
+  const answered = equipment.kind === 'list' || equipment.kind === 'not_listed';
+  return answered && (gone === 'not_read' || gone === 'earlier_not_read') ? undefined : gone;
+}
+
+/** The words of a gone notice. */
+export function goneWords(gone: EquipmentGone): string {
+  return GONE_WORDS[gone];
+}
+
+/**
+ * Why an item is not offered by this list: an answer from Fixora (a list, or "not listed here")
+ * says so; any other state only says the list could not be read (review m1).
+ */
+export function goneReason(equipment: EquipmentState, correction: boolean): EquipmentGone {
+  if (equipment.kind === 'list' || equipment.kind === 'not_listed') {
+    return correction ? 'earlier_not_offered' : 'not_offered';
+  }
+  return correction ? 'earlier_not_read' : 'not_read';
+}
 
 /** The label of an item by id in the current list, or the words for an item this list cannot name. */
 function fittedWords(equipment: EquipmentState, id: string, gone: string): string {
@@ -553,12 +614,16 @@ function FittedTo({
 }: {
   readonly draft: Draft;
   readonly equipment: EquipmentState;
-  readonly gone: boolean;
+  readonly gone: EquipmentGone | undefined;
   readonly onChoose: (equipmentId: string | null) => void;
 }) {
   const offered = equipment.kind === 'list' ? offeredEquipment(equipment.items) : [];
   const notice = noItemsNotice(equipment, offered);
-  const described = ['part-equipment-help', notice?.id, gone ? 'part-equipment-gone' : undefined]
+  const described = [
+    'part-equipment-help',
+    notice?.id,
+    gone !== undefined ? 'part-equipment-gone' : undefined,
+  ]
     .filter((id) => id !== undefined)
     .join(' ');
   return (
@@ -608,9 +673,14 @@ function FittedTo({
           {notice.words}
         </p>
       )}
-      {gone ? (
-        <p id="part-equipment-gone" className="notice" data-testid="part-equipment-gone">
-          {EQUIPMENT_GONE}
+      {gone !== undefined ? (
+        <p
+          id="part-equipment-gone"
+          className="notice"
+          data-testid="part-equipment-gone"
+          data-gone={gone}
+        >
+          {goneWords(gone)}
         </p>
       ) : null}
     </fieldset>
@@ -629,7 +699,7 @@ function PartForm({
   readonly draft: Draft;
   readonly view: PartsView;
   readonly equipment: EquipmentState;
-  readonly gone: boolean;
+  readonly gone: EquipmentGone | undefined;
   readonly handlers: PartsHandlers;
   readonly problems: Problems;
   readonly inputRef?: Ref<HTMLTextAreaElement & HTMLInputElement> | undefined;
@@ -798,7 +868,7 @@ function UnsavedPart({
 export function correctionOf(
   part: PartView,
   equipment: EquipmentState,
-): { readonly draft: Draft; readonly gone: boolean } {
+): { readonly draft: Draft; readonly gone: EquipmentGone | undefined } {
   const fitted = part.equipmentId === null ? undefined : offeredItem(equipment, part.equipmentId);
   return {
     draft: Object.freeze({
@@ -810,7 +880,8 @@ export function correctionOf(
       correcting: part.id,
       equipmentId: fitted?.id ?? null,
     }),
-    gone: part.equipmentId !== null && fitted === undefined,
+    gone:
+      part.equipmentId !== null && fitted === undefined ? goneReason(equipment, true) : undefined,
   };
 }
 
@@ -818,7 +889,7 @@ export function correctionOf(
 export function PartsRegion({
   view,
   equipment,
-  gone = false,
+  gone,
   draft,
   outcome,
   handlers,
@@ -829,7 +900,7 @@ export function PartsRegion({
   readonly view: PartsView;
   readonly equipment: EquipmentState;
   /** A re-read no longer offers the item the person chose (D-3): the notice is shown. */
-  readonly gone?: boolean;
+  readonly gone?: EquipmentGone | undefined;
   readonly draft: Draft;
   readonly outcome: Outcome | undefined;
   readonly handlers: PartsHandlers;
@@ -928,7 +999,7 @@ export function PartsBody({
   inputRef,
   refreshing = false,
   rereadFailed = false,
-  gone = false,
+  gone,
 }: {
   readonly screen: Screen;
   readonly draft: Draft;
@@ -942,7 +1013,7 @@ export function PartsBody({
   /** A background re-read failed: the last view is kept with a small notice (rule 6). */
   readonly rereadFailed?: boolean;
   /** FIX-SVC-008 Part B D-3: the chosen item is no longer offered. */
-  readonly gone?: boolean;
+  readonly gone?: EquipmentGone | undefined;
 }) {
   const equipment: EquipmentState =
     screen.phase === 'ready' ? screen.equipment : { kind: 'not_read' };
@@ -1041,7 +1112,10 @@ export function PartsBody({
   return (
     <>
       <div aria-live="polite" aria-atomic="true" data-testid="parts-live" style={VISUALLY_HIDDEN}>
-        {[announcementOf(outcome), gone && screen.phase === 'ready' ? EQUIPMENT_GONE : '']
+        {[
+          announcementOf(outcome),
+          gone !== undefined && screen.phase === 'ready' ? goneWords(gone) : '',
+        ]
           .filter((t) => t !== '')
           .join(' ')}
       </div>
@@ -1079,7 +1153,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const [focusTick, setFocusTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [rereadFailed, setRereadFailed] = useState(false);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState<EquipmentGone | undefined>(undefined);
   const [store] = useState<PartIntentStore>(() => devicePartIntentStore());
   const [gate] = useState<ReadGate>(() => createReadGate());
   const mounted = useRef(true);
@@ -1133,9 +1207,44 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     const intent = held();
     if (intent === undefined || sendingRef.current) return;
     sendingRef.current = true;
+    // shown at once, so an earlier answer is never left on the page while the person is read
+    // again; a refusal drops it
     announce({ kind: 'sending' });
     try {
-      const settled = settlePart(await sendPart(api, session, intent));
+      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+      const refusal = jobSendRefusal({
+        clearOutcome: () => {
+          if (mounted.current) setOutcome(undefined);
+        },
+        forget: () => {
+          if (!mounted.current) return;
+          setDraft(EMPTY_DRAFT);
+          setOutcome(undefined);
+          setProblems(NO_PROBLEMS);
+          setGone(undefined);
+        },
+        show: (next) => {
+          if (!mounted.current) return;
+          setScreen(next);
+          setRefreshing(false);
+        },
+        reload: () => {
+          if (mounted.current) setAttempt((n) => n + 1);
+        },
+      });
+      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+      // anyone else (or no answer) and nothing is sent
+      const gate = await ownerAllows(
+        api,
+        session,
+        intent.ownerId,
+        createCorrelation().correlationId,
+        refusal,
+      );
+      if (gate === undefined) return;
+      const settled = settlePart(await sendPart(api, gate.session, intent));
+      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+      if (gate.stopped()) return;
       if (resolvesPart(settled)) store.resolve(requestId, intent.idempotencyKey);
       if (!resolvesPart(settled)) {
         announce({
@@ -1150,7 +1259,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         reporter.report({ kind: 'funnel', name: 'installed_part_recorded', route });
         if (mounted.current) {
           setDraft(EMPTY_DRAFT);
-          setGone(false);
+          setGone(undefined);
         }
       } else if (isRefusal(settled) && mounted.current) {
         // a refusal loses no words: what was sent is what is kept, unless the person typed since
@@ -1211,7 +1320,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         // another person now: nothing of the earlier person stays on the screen
         setDraft(EMPTY_DRAFT);
         setOutcome(undefined);
-        setGone(false);
+        setGone(undefined);
       }
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself)
@@ -1260,6 +1369,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       }
       viewRef.current = view;
       equipmentRef.current = equipment;
+      setGone((current) => goneAfterRead(current, equipment));
       // the choice is bound to the list it was made from: an item no longer offered goes back to
       // none, and the person is told (never dropped silently)
       const chosen = draftRef.current.equipmentId;
@@ -1267,7 +1377,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         setDraft((current) =>
           current.equipmentId === chosen ? { ...current, equipmentId: null } : current,
         );
-        setGone(true);
+        setGone(goneReason(equipment, false));
       }
       // a correction whose target the server no longer offers starts over as a new part (words kept)
       setDraft((current) =>
@@ -1291,7 +1401,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const handlers: PartsHandlers = {
     edit: (next) => {
       // a new choice answers the notice that the earlier one is no longer listed
-      if (next.equipmentId !== draft.equipmentId) setGone(false);
+      if (next.equipmentId !== draft.equipmentId) setGone(undefined);
       setDraft(next);
       if (hasProblems(problems)) setProblems(problemsOf(next));
     },
@@ -1319,7 +1429,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         draft.equipmentId === null ? null : offeredItem(equipmentRef.current, draft.equipmentId);
       if (fitted === undefined) {
         setDraft({ ...draft, equipmentId: null });
-        setGone(true);
+        setGone(goneReason(equipmentRef.current, false));
         return;
       }
       // OD-W5-12 option A: nothing is stored or sent while the device says it is offline
