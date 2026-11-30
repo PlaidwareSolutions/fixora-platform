@@ -53,8 +53,9 @@ describe('drafts across an ended session', () => {
     const { session, drafts } = await setup(['user-a', undefined]);
     session.markExpired();
     await session.signIn(request);
-    // the controller keeps the screen (it cannot tell); the app drops its own copies
-    expect(session.getState()).toEqual({ status: 'signed_in' });
+    // the controller fails closed too since FIX-AUTH-CLIENT-RENEWAL-SUBJECT (a new epoch); the app
+    // drops its own copies either way
+    expect(session.getState()).toEqual({ status: 'signed_in', epoch: 1 });
     expect(drafts.get('review-a:note')).toBeUndefined();
   });
 

@@ -207,10 +207,11 @@ describe('FIX-TECH-OWNER-BIND: a handed-over phone shows and sends nothing of th
     w.idp.as(B);
     await w.session.restore();
     await bSeesNothing(w, keys);
-    // the stores of this fix and the finding store deleted A's entries on B's read; the queue keeps
-    // them unread for the sign-out clear (FIX-TECH-016 review MINOR-4) and never sends them
     for (const key of keys.slice(0, 3)) expect(w.storage.text()).not.toContain(key);
-    expect(w.queue.list(A)).toHaveLength(1);
+    // since FIX-AUTH-CLIENT-RENEWAL-SUBJECT the session controller sees a different person arrive on
+    // the same controller (A was never signed out) and runs the sign-out cleanups, queue included
+    expect(w.session.getState()).toMatchObject({ status: 'signed_in', epoch: 1 });
+    expect(w.queue.list(A)).toHaveLength(0);
   });
 
   it('a different person signing in over an expired session runs the same cleanups', async () => {

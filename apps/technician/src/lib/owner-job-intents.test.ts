@@ -144,6 +144,9 @@ function world(after: string | null, expireFirst: boolean) {
     signIn: () => Promise.resolve({ kind: 'signed_in' }),
     signOut: () => Promise.resolve(),
     credential: () => Promise.resolve('token'),
+    // the provider names the same person throughout (as the deployed adapters do); only the
+    // server's answer changes, which is the case the owner gate exists for
+    subject: () => 'provider-subject',
   } as unknown as SignInProvider;
   const session = createSessionController({ provider });
   const sent: Sent[] = [];
@@ -244,6 +247,9 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
       signIn: () => Promise.resolve({ kind: 'signed_in' }),
       signOut: () => Promise.resolve(),
       credential: () => Promise.resolve('token'),
+      // the provider names the same person throughout (as the deployed adapters do); only the
+      // server's answer changes, which is the case the owner gate exists for
+      subject: () => 'provider-subject',
     } as unknown as SignInProvider;
     const session = createSessionController({ provider });
     let reads = 0;
