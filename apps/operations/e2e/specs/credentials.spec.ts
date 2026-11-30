@@ -151,6 +151,8 @@ test('onboarding (AC-1): every review leg of the staff script from the screen, w
   await enter(page, cs, workbench(1));
   await expect(page.getByTestId('technician-status')).toHaveText('Identity check pending');
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible.');
+  // rule R-1 on the workbench (review round item 4)
+  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
   await axe(page);
 
   // verify each record: start, then verify, for the technician's and the company's credential
@@ -482,4 +484,35 @@ test('a technician that does not exist, and an address that is not an identifier
   await page.goto('/ops/credentials/not-an-id');
   await expect(page.getByTestId('not-found')).toBeVisible();
   expect(cs.requestsTo(/not-an-id/)).toHaveLength(0);
+});
+
+test('a failed re-read keeps what is shown, says so and switches actions off until a read answers (review round item 2)', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW' })];
+  await enter(page, cs, workbench(1));
+  const button = panel(page, 'approve').getByRole('button', { name: 'Review and confirm' });
+  await expect(button).toBeEnabled();
+  cs.failNext = {
+    match: /^\/api\/v1\/technicians\/[0-9a-f-]{36}$/,
+    answer: {
+      status: 503,
+      body: {
+        error: { code: 'DATABASE_UNAVAILABLE', message: 'x', retryable: true, details: {} },
+      },
+    },
+  };
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('[data-refusal="unavailable"]')).toBeVisible();
+  // what was shown stays, and no decision can be sent from it
+  await expect(page.getByTestId('technician-status')).toHaveText('Waiting for approval');
+  await expect(button).toBeDisabled();
+  await expect(panel(page, 'approve')).toContainText('could not be read again');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('[data-refusal="unavailable"]')).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  expect(cs.requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  noViolations(cs);
 });

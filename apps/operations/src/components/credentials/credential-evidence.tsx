@@ -4,7 +4,11 @@ import type { CredentialEvidenceReadResponse } from '@fixora/api-client';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import { type CredentialDeps, readCredentialEvidence } from '../../lib/credentials/credential-api';
+import {
+  type CredentialDeps,
+  type CredentialResult,
+  readCredentialEvidence,
+} from '../../lib/credentials/credential-api';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useShell } from '../../lib/shell-context';
 import { pointsAt } from '../review/evidence-panel';
@@ -21,7 +25,7 @@ import { CredentialNotice } from './credential-notice';
 
 type Answer = CredentialEvidenceReadResponse;
 
-type State =
+export type State =
   | { readonly phase: 'idle' }
   | { readonly phase: 'loading' }
   | { readonly phase: 'ready'; readonly answer: Answer }
@@ -112,15 +116,38 @@ export function DocumentList({
   );
 }
 
+/**
+ * One explicit read and what its answer does (review round item 1): a success is shown; the second
+ * factor replaces the screen; a refusal whose text says the record was read again (the credential is
+ * no longer under review, or it or its technician is gone: effect `refetch`) reads the workbench again,
+ * so the text is true; every refusal is shown in place.
+ */
+export async function evidenceRead(
+  read: () => Promise<CredentialResult<Answer>>,
+  on: {
+    readonly onBlock: (refusal: CredentialRefusal) => void;
+    readonly onRefetch: () => void;
+  },
+): Promise<State> {
+  const result = await read();
+  if (result.ok) return { phase: 'ready', answer: result.data };
+  if (result.refusal.effect === 'second_factor') on.onBlock(result.refusal);
+  else if (result.refusal.effect === 'refetch') on.onRefetch();
+  return { phase: 'refused', refusal: result.refusal };
+}
+
 export function CredentialEvidence({
   credentialId,
   deps,
   onBlock,
+  onRefetch,
 }: {
   readonly credentialId: string;
   readonly deps: CredentialDeps;
   /** A refusal that replaces the screen (the second factor). */
   readonly onBlock: (refusal: CredentialRefusal) => void;
+  /** Read the workbench again (the server's answer says the record is not as shown). */
+  readonly onRefetch: () => void;
 }) {
   const { settings } = useServices();
   const { degraded } = useShell();
@@ -144,14 +171,10 @@ export function CredentialEvidence({
 
   const show = (): void => {
     setState({ phase: 'loading' });
-    void readCredentialEvidence(deps, credentialId).then((result) => {
-      if (result.ok) {
-        setState({ phase: 'ready', answer: result.data });
-        return;
-      }
-      if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
-      setState({ phase: 'refused', refusal: result.refusal });
-    });
+    void evidenceRead(() => readCredentialEvidence(deps, credentialId), {
+      onBlock,
+      onRefetch,
+    }).then(setState);
   };
 
   return (

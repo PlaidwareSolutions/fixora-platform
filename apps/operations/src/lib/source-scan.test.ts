@@ -176,7 +176,7 @@ describe('source scans', () => {
   });
 
   it('puts no credential, token or session value in a URL, a log or a template string', () => {
-    expect(hits(/console\.(log|debug|warn|error)/)).toEqual([]);
+    expect(hits(/console\.(log|debug|warn|error|info|table|dir|trace)\b/)).toEqual([]);
     expect(hits(/\?(token|session|jwt|code)=/i)).toEqual([]);
     expect(
       hits(/router\.(push|replace)|window\.location\.(href|assign|replace)|location\.search/),

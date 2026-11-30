@@ -89,6 +89,7 @@ function CredentialTable({
                   credentialId={credential.id}
                   deps={context.deps}
                   onBlock={onBlock}
+                  onRefetch={context.onRefetch}
                 />
               ) : null}
               {credentialOffer(credential.status).map((action) => (

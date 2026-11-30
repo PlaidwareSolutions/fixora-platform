@@ -73,7 +73,7 @@ async function setup(responses: Response[]) {
     drafts: createDraftStore(() => 1),
     sleep: () => Promise.resolve(),
   };
-  return { deps, seen };
+  return { deps, seen, session: parts.session };
 }
 
 const BASE = 'https://api.example.test/api/v1';
@@ -242,5 +242,33 @@ describe('the reads (D-3, D-6)', () => {
     const result = await readWorkbench(deps, TECHNICIAN_ID);
     expect(result.ok ? 'ok' : result.refusal.id).toBe('technician_not_found');
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe('a submission is bound to the person it was started for (G-CMD-RETRY-PERSON-1; review round item 3)', () => {
+  it('a 503, then a sign-out during the wait: ONE request, a refusal, nothing sent after it', async () => {
+    const { deps, seen, session } = await setup([
+      problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'),
+      ok(technician({ status: 'APPROVED' })),
+    ]);
+    const result = await approveTechnician(
+      { ...deps, sleep: () => session.signOut() },
+      SCOPE,
+      TECHNICIAN_ID,
+      4,
+    );
+    expect(result.ok).toBe(false);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('the same person throughout: the retry is sent with the same key and succeeds', async () => {
+    const { deps, seen } = await setup([
+      problem(503, 'AUTH_AUTHORIZER_UNAVAILABLE'),
+      ok(technician({ status: 'APPROVED' })),
+    ]);
+    const result = await approveTechnician(deps, SCOPE, TECHNICIAN_ID, 4);
+    expect(result.ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.headers['idempotency-key']).toBe(seen[0]?.headers['idempotency-key']);
   });
 });

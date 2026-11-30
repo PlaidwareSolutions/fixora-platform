@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import type { CredentialResult } from '../../lib/credentials/credential-api';
+import type { CredentialEvidenceReadResponse } from '@fixora/api-client';
+
 import type { CredentialDeps } from '../../lib/credentials/credential-api';
 import {
   BLOCK_ID,
@@ -16,9 +19,9 @@ import type { WorkbenchData } from '../../lib/credentials/use-credential-data';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
-import { DocumentList, TypedDetail } from './credential-evidence';
+import { DocumentList, TypedDetail, evidenceRead } from './credential-evidence';
 import { CredentialNotice } from './credential-notice';
-import { WorkbenchBody } from './technician-workbench';
+import { TechnicianWorkbench, WorkbenchBody } from './technician-workbench';
 
 /**
  * The workbench body for each status (FIX-OPSW-007 D-4 to D-12), rendered to static markup. What is
@@ -296,5 +299,63 @@ describe('fail closed (D-3, D-12, D-13)', () => {
       />,
     );
     expect(reasons).toContain('FIXTURE_CODE');
+  });
+});
+
+describe('the evidence read (review round item 1)', () => {
+  const refused =
+    (
+      id: CredentialRefusal['id'],
+      effect: CredentialRefusal['effect'],
+    ): (() => Promise<CredentialResult<CredentialEvidenceReadResponse>>) =>
+    () =>
+      Promise.resolve({ ok: false, refusal: { id, effect, reference: 'r' } });
+
+  async function run(read: () => Promise<CredentialResult<CredentialEvidenceReadResponse>>) {
+    const calls = { refetch: 0, block: 0 };
+    const state = await evidenceRead(read, {
+      onRefetch: () => {
+        calls.refetch += 1;
+      },
+      onBlock: () => {
+        calls.block += 1;
+      },
+    });
+    return { state, calls };
+  }
+
+  it.each([
+    ['credential_not_under_review'],
+    ['credential_not_found'],
+    ['technician_not_found'],
+  ] as const)('%s reads the workbench again, as its text says, and is shown', async (id) => {
+    const { state, calls } = await run(refused(id, 'refetch'));
+    expect(calls).toEqual({ refetch: 1, block: 0 });
+    expect(state).toEqual({ phase: 'refused', refusal: { id, effect: 'refetch', reference: 'r' } });
+  });
+
+  it('a refusal kept on screen reads nothing again; the second factor replaces the screen; a success is shown', async () => {
+    expect((await run(refused('supply_storage_unavailable', 'retry'))).calls).toEqual({
+      refetch: 0,
+      block: 0,
+    });
+    expect((await run(refused('second_factor', 'second_factor'))).calls).toEqual({
+      refetch: 0,
+      block: 1,
+    });
+    const ok = await run(() => Promise.resolve({ ok: true, data: EVIDENCE, replayed: false }));
+    expect(ok.state).toEqual({ phase: 'ready', answer: EVIDENCE });
+    expect(ok.calls).toEqual({ refetch: 0, block: 0 });
+  });
+});
+
+describe('rule R-1 on the workbench (review round item 4)', () => {
+  it('the technician workbench shows the not-for-real-data notice', () => {
+    const markup = render(
+      testServices().services,
+      <TechnicianWorkbench technicianId="00000501-0000-4000-8000-000000000000" />,
+    );
+    expect(markup).toContain('data-testid="r1-notice"');
+    expect(markup).toContain('do not use this with real data');
   });
 });
